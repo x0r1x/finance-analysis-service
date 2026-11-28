@@ -335,7 +335,11 @@ class ExecutionConfiguration:
 
 
 def run_identity(plan_content_sha256: str, configuration: ExecutionConfiguration) -> str:
-    """Идентичность прогона: хеш плана и отпечаток параметров."""
+    """Идентичность разрешённого исполнения: хеш плана и параметры, которые прогон применил.
+
+    Это не номер попытки. Повтор тех же фактов и тех же параметров даёт тот же идентификатор.
+    https://www.w3.org/TR/prov-dm/#term-Activity
+    """
 
     return content_digest({"configuration": configuration.fingerprint(), "plan": plan_content_sha256})
 

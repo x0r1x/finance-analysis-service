@@ -293,6 +293,8 @@ class CalculationOutcome:
     result: dict
     evidence: CalculationEvidence | None
     trace: object | None = None
+    # Хеш плана и параметров, которые прогон применил. Не номер попытки.
+    execution_identity: str | None = None
 
 
 @dataclass

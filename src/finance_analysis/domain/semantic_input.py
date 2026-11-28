@@ -304,6 +304,18 @@ def resolve_metric_plan(
     confirmed, diagnostic = _split(items)
     rejected = _rejected(metric, items, bindings, expressions, chosen_variant, interest_order, shield)
     status, needs, warnings, fallbacks = _outcome(metric, bindings, items, absent, selection, chosen_variant)
+    controls, control_diagnostic, control_needs, control_status = _execution_control(
+        metric, active, bindings, absent, row_keys
+    )
+    if control_status == "missing_input" and status == "resolved":
+        status = "missing_input"
+    elif control_status == "needs_input" and status == "resolved":
+        status = "needs_input"
+    if control_needs:
+        seen = {(item.reason, item.subject) for item in needs}
+        needs = needs + tuple(item for item in control_needs if (item.reason, item.subject) not in seen)
+    if control_diagnostic:
+        diagnostic = diagnostic + control_diagnostic
     return seal(
         metric_id=metric,
         variant=chosen_variant,
@@ -334,7 +346,7 @@ def resolve_metric_plan(
         ),
         resolution_engine_version=RESOLUTION_ENGINE_VERSION,
         definition_hash=bound_hash,
-        execution_control=_execution_control(metric, active, bindings, absent, row_keys),
+        execution_control=controls,
     )
 
 
@@ -344,28 +356,65 @@ def _execution_control(
     bindings: Sequence[Mapping[str, Any]],
     absent: frozenset[str],
     row_keys: Mapping[str, str] | None,
-) -> tuple[ExecutionControlInput, ...]:
+) -> tuple[
+    tuple[ExecutionControlInput, ...],
+    tuple[DiagnosticCandidate, ...],
+    tuple[NeedsInput, ...],
+    str | None,
+]:
     """Строка debt_service, которую LLCR и PLCR читают не как слагаемое.
 
     Обе роли у LLCR. У PLCR только допуск тестового периода: горизонт она не режет.
+    Нет строки — missing_input. Несколько основных — needs_input, кандидаты в diagnostic.
     """
 
     if active is None or metric not in {"llcr", "plcr"} or not _discounted_loan_life(active[0]):
-        return ()
+        return (), (), (), None
     roles = (
         ("coverage_test_eligibility", "horizon_boundary")
         if metric == "llcr"
         else ("coverage_test_eligibility",)
     )
-    primary, _missing, ambiguous = _select_primary(_with_confirmed_paid(bindings, absent), "debt_service")
-    binding_key = None
-    row_key = None
-    # Неоднозначная строка не подтверждается: калькулятор по-прежнему спрашивает, а не выбирает молча.
-    if primary is not None and not ambiguous:
-        raw = primary.get("binding_key")
-        binding_key = str(raw) if raw else None
-        row_key = str(primary.get("row_key") or (row_keys or {}).get(binding_key or "") or "") or None
+    visible = _with_confirmed_paid(bindings, absent)
+    primary, _missing, ambiguous = _select_primary(visible, "debt_service")
+    if ambiguous:
+        candidates = tuple(
+            DiagnosticCandidate("debt_service", *_row_identity(row, row_keys))
+            for row in _debt_service_rows(visible)
+        )
+        return _control_roles(roles), candidates, (NeedsInput("concept", "ambiguous", "debt_service"),), "needs_input"
+    if primary is None:
+        reason = "absent_in_book" if "debt_service" in _absent_names(visible, absent) else "concept_unknown"
+        return _control_roles(roles), (), (NeedsInput("concept", reason, "debt_service"),), "missing_input"
+    return _control_roles(roles, *_row_identity(primary, row_keys)), (), (), None
+
+
+def _control_roles(
+    roles: tuple[str, ...],
+    binding_key: str | None = None,
+    row_key: str | None = None,
+) -> tuple[ExecutionControlInput, ...]:
     return tuple(ExecutionControlInput("debt_service", role, binding_key, row_key) for role in roles)
+
+
+def _debt_service_rows(bindings: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [
+        row
+        for row in bindings
+        if row.get("is_primary")
+        and row.get("status") in {"bound", "bound_with_warning"}
+        and not row.get("stale")
+        and declared_concept(row) == "debt_service"
+    ]
+
+
+def _row_identity(
+    row: Mapping[str, Any], row_keys: Mapping[str, str] | None
+) -> tuple[str | None, str | None]:
+    raw = row.get("binding_key")
+    binding_key = str(raw) if raw else None
+    row_key = str(row.get("row_key") or (row_keys or {}).get(binding_key or "") or "") or None
+    return binding_key, row_key
 
 
 def _discounted_loan_life(expr: MetricExpression) -> bool:

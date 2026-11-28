@@ -156,7 +156,16 @@ class LoanLifeExecutor:
         self.request = request
 
     def execute(self, context: MetricExecutionContext) -> CalculationOutcome:
-        return _outcome(_guarded_call(self.request, context, lambda: _call_loan_life(self.request, context)))
+        configuration = configuration_for(self.request)
+        context = replace(context, configuration=configuration)
+        result = _guarded_call(self.request, context, lambda: _call_loan_life(self.request, context))
+        identity = None
+        digest = getattr(context.plan, "content_sha256", None)
+        if digest and context.configuration is not None:
+            from finance_analysis.domain.resolved_plan import run_identity
+
+            identity = run_identity(digest, context.configuration)
+        return _outcome(result, identity)
 
 
 class ReducedExecutor:
@@ -299,10 +308,10 @@ def _guarded_call(request: CalculationRequest, context: MetricExecutionContext, 
     )
 
 
-def _outcome(result) -> CalculationOutcome:
+def _outcome(result, execution_identity: str | None = None) -> CalculationOutcome:
     from finance_analysis.domain.execution_branches import take_trace
 
-    return CalculationOutcome(result, None, take_trace())
+    return CalculationOutcome(result, None, take_trace(), execution_identity)
 
 
 def _refusal(metric: str, reason: str) -> dict:
@@ -340,7 +349,43 @@ def _call_dispatch_cover(request: CalculationRequest, context: MetricExecutionCo
 def _call_loan_life(request: CalculationRequest, context: MetricExecutionContext):
     from finance_analysis.domain.cover_metrics import loan_life_ratio
 
-    return loan_life_ratio(request.metric, basis=request.basis, plan=context.plan, **_common(request))
+    configuration = context.configuration or configuration_for(request)
+    common = dict(_common(request))
+    common["explicit_phases"] = configuration.explicit_phases
+    common["sign_convention"] = configuration.sign_convention
+    common["marker_class"] = configuration.marker_class
+    return loan_life_ratio(
+        request.metric,
+        basis=configuration.basis,
+        plan=context.plan,
+        **common,
+    )
+
+
+# Профиль, который ветвь LLCR реально читает. Чужой ключ в идентичность не входит.
+_PROFILE_READ = {"llcr": ("llcr_definition",)}
+
+
+def configuration_for(request: CalculationRequest):
+    """Параметры, которые этот вызов передаёт в расчёт. Не соседний черновик."""
+
+    from finance_analysis.domain.resolved_plan import ExecutionConfiguration
+
+    common = request.common or {}
+    profile = request.profile or {}
+    kept = tuple(
+        (key, str(profile[key]))
+        for key in _PROFILE_READ.get(request.metric, ())
+        if key in profile and profile[key] is not None
+    )
+    marker = common.get("marker_class")
+    return ExecutionConfiguration(
+        basis=request.basis,
+        marker_class=None if marker is None else str(marker),
+        explicit_phases=bool(common.get("explicit_phases", False)),
+        sign_convention=str(common.get("sign_convention") or "outflow_negative"),
+        profile=kept,
+    )
 
 
 def _call_reduced(request: CalculationRequest, context: MetricExecutionContext):
