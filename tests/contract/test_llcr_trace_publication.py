@@ -265,6 +265,53 @@ async def test_oversize_llcr_book_is_a_companion_failure(tmp_path, monkeypatch):
     )
 
 
+async def test_problem_json_is_not_a_successful_trace_body(tmp_path):
+    """application/problem+json — формат ошибки, не успешный application/json.
+
+    Обычные клиенты (json, application/*, */*, без Accept) получают прежнюю заглушку.
+    https://www.rfc-editor.org/rfc/rfc9457
+    https://www.rfc-editor.org/rfc/rfc9110#name-content-negotiation
+    """
+
+    app, url, got, book = await _published(tmp_path)
+    execution_id = url.rsplit("/", 1)[-1]
+    stub = next(item for item in got["evidences"] if getattr(item, "metric", None) == "llcr")
+    expected = _envelope(_ANALYSIS, execution_id, stub, got)
+    async with _http(app) as client:
+        problem = await client.get(url, headers={"Accept": "application/problem+json"})
+        plain = await client.get(url)
+        json_accept = await client.get(url, headers={"Accept": "application/json"})
+        star = await client.get(url, headers={"Accept": "application/*"})
+        wildcard = await client.get(url, headers={"Accept": "*/*"})
+    assert problem.status_code != 200
+    assert not problem.headers["content-type"].startswith("application/json")
+    assert "trace" not in problem.json()
+    assert plain.json() == expected
+    assert json_accept.json() == expected
+    assert star.json() == expected
+    assert wildcard.json() == expected
+    assert expected["trace"]["evidence_id"] != book.evidence_id
+
+
+def test_english_api_describes_the_llcr_accept_representation():
+    """Английское описание того же Accept и того же списка, что и русское."""
+
+    text = Path(__file__).resolve().parents[2].joinpath("docs/en/api.md").read_text(encoding="utf-8")
+    list_bullet = next(
+        line
+        for line in text.splitlines()
+        if line.startswith("- `GET /v1/books/{job_id}/analyses/{analysis_id}/traces` —")
+    )
+    detail = next(
+        line
+        for line in text.splitlines()
+        if line.startswith("- `GET /v1/books/{job_id}/analyses/{analysis_id}/traces/{execution_id}`")
+    )
+    assert "only the default representation" in list_bullet
+    assert "application/vnd.fas.analysis-trace.llcr+json" in detail
+    assert "evidence_not_supported" in detail
+
+
 def test_trace_list_documents_only_the_default_representation():
     """Список описывает заглушку. Нового поля в теле списка нет."""
 

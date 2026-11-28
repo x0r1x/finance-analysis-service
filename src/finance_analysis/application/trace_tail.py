@@ -67,10 +67,8 @@ def chosen_trace_media(accept: str | None) -> str | None:
     if accept is None or not str(accept).strip():
         return _JSON_MEDIA
     llcr_q = _media_quality(accept, LLCR_TRACE_MEDIA)
-    json_q = max(
-        _media_quality(accept, _JSON_MEDIA),
-        _exact_quality(accept, "application/problem+json"),
-    )
+    # application/problem+json — тело ошибки (RFC 9457), не успешный json.
+    json_q = _media_quality(accept, _JSON_MEDIA)
     if llcr_q > 0 and llcr_q > json_q:
         return LLCR_TRACE_MEDIA
     if json_q > 0:
@@ -107,17 +105,6 @@ def _media_quality(accept: str, media: str) -> float:
             best_spec = spec
             best_q = quality
     return best_q if best_spec >= 0 else 0.0
-
-
-def _exact_quality(accept: str, media: str) -> float:
-    best = 0.0
-    seen = False
-    for name, quality in _accept_qualities(accept):
-        if name != media:
-            continue
-        seen = True
-        best = max(best, quality)
-    return best if seen else 0.0
 
 
 def _accept_qualities(accept: str):
@@ -239,6 +226,8 @@ async def publish_trace(
     except Exception as exc:
         raise TracePublishError("pointer", execution_id) from exc
     if slot == "committed":
+        # Ограничение этой версии: подтверждённый след возвращается как есть.
+        # Повтор спутника без пересчёта метрики — работа следующей версии.
         return await read_trace(store, pointer, analysis_id=analysis_id, execution_id=execution_id)
     if slot in {"reserved", "pending_object", "pending"}:
         wrote = False
@@ -363,9 +352,10 @@ async def publish_llcr_book(
         await store.put_if_absent(key, body)
     except AlreadyExists:
         await _keep_same_book(store, key, body, analysis_id, execution_id)
-        return
     except Exception as exc:
         raise TracePublishError("put", execution_id) from exc
+    # Повтор и первая запись ставят один и тот же замок, если режим его требует.
+    # https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html
     if policy is None:
         return
     if retainer is None:
@@ -468,7 +458,7 @@ async def read_trace_archive(store, pointer, *, analysis_id: str, execution_id: 
     return payload
 
 
-async def reconcile_traces(store, pointer) -> dict:
+async def reconcile_traces(store, pointer, *, retainer=None) -> dict:
     """Подтверждает только строку, у которой пройдены все обязательные стадии.
 
     `pending_retention` и строка с `retained_until` без пройденного замка не становятся
@@ -477,6 +467,9 @@ async def reconcile_traces(store, pointer) -> dict:
     Спутник LLCR пишется до commit. Подтверждение строки поднимает уже лежащий объект:
     это восстановление нового представления. Нет объекта книги — заглушка всё равно
     подтверждается, если её собственный объект есть.
+    Если режим требует Object Lock, спутник не считается опубликованным, пока замок
+    не поставлен. sec_17a4 и credit_org_395_1 — GOVERNANCE.
+    https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html
     """
 
     present = await _trace_keys(store)
@@ -500,6 +493,17 @@ async def reconcile_traces(store, pointer) -> dict:
                 held.append(key)
             continue
         if state in {"pending_commit", "pending", "pending_object"}:
+            companion = llcr_book_key(key)
+            needs_lock = bool(row.get("retained_until")) and companion in present
+            if needs_lock and retainer is None:
+                unfinished.append(key)
+                continue
+            if needs_lock:
+                await retainer.hold(
+                    companion,
+                    mode="GOVERNANCE",
+                    until=datetime.fromisoformat(row["retained_until"]),
+                )
             pointer.commit(row)
             committed.append(key)
     return {
