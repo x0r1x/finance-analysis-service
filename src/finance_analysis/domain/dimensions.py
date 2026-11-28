@@ -10,6 +10,37 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from typing import Literal
+
+from finance_analysis.domain.model_type import MetricExpression
+
+# «unnamed» — у карты степеней нет имени. combine(...) is None — «incompatible», не «unnamed».
+UNKNOWN = "unknown"
+INCOMPATIBLE = "incompatible"
+UNNAMED = "unnamed"
+EMPTY = "empty"
+BASE = "base"
+ONE_OF = "one_of"
+RESULT = "result"
+RATE = "rate"
+ADD_BACK = "add_back"
+COMPARE_WITH = "compare_with"
+TERMINAL = "terminal"
+UNREAD_ONE_OF = "unread:one_of"
+DimensionReason = Literal[
+    "unknown",
+    "incompatible",
+    "unnamed",
+    "empty",
+    "base",
+    "one_of",
+    "result",
+    "rate",
+    "add_back",
+    "compare_with",
+    "terminal",
+    "unread:one_of",
+]
 
 ROLES = frozenset({"measure", "assumption", "parameter"})
 TEMPORAL = frozenset({"stock", "flow", "rate", "point_in_time"})
@@ -52,6 +83,13 @@ class UnitSpec:
 
 
 @dataclass(frozen=True)
+class DimensionRefusal:
+    """Обход не свёл выражение к показателям степеней."""
+
+    reason: DimensionReason
+
+
+@dataclass(frozen=True)
 class DimensionCatalog:
     """Показатели степеней базовых величин и какие единицы к какой размерности относятся."""
 
@@ -85,6 +123,193 @@ class DimensionCatalog:
     def matches(self, name: str, exponents: Mapping[str, int]) -> bool:
         current = self.exponents.get(name)
         return current is not None and dict(current) == dict(exponents)
+
+
+def compile_dimension(
+    expression: MetricExpression,
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+) -> Mapping[str, int] | DimensionRefusal:
+    """Показатели степеней выражения либо отказ.
+
+    Стороны складываются через combine(..., "add", ...), частное — через
+    combine(..., "ratio", ...). Неизвестная размерность — отказ, не ratio.
+    У частного нет имени, которое находит matches, — тоже отказ.
+    combine(...) is None — incompatible, не unnamed.
+
+    `rate` — входная ставка дисконтирования, а не искомая ставка. IRR так не
+    получается: один денежный поток без операции результата — отказ, а не
+    размерность этого потока. Безразмерная ставка не меняет размерность денег.
+    Денежная ставка — отказ.
+    """
+
+    terms = expression.numerator_plus + expression.numerator_minus
+    if terms and expression.one_of:
+        return DimensionRefusal(UNREAD_ONE_OF)
+    if expression.base:
+        return DimensionRefusal(BASE)
+    groups = _numerator_groups(expression)
+    denominator = expression.denominator_plus + expression.denominator_minus
+    if not groups and not denominator:
+        return _without_body(expression, concept_dimensions, catalog)
+    if not groups:
+        return DimensionRefusal(RESULT)
+    den = _fold_add(denominator, concept_dimensions, catalog) if denominator else None
+    if isinstance(den, DimensionRefusal):
+        return den
+    results: list[Mapping[str, int]] = []
+    numerator: Mapping[str, int] | None = None
+    for group in groups:
+        num = _fold_add(group, concept_dimensions, catalog)
+        if isinstance(num, DimensionRefusal):
+            return num
+        if numerator is None:
+            numerator = num[1]
+        if den is None:
+            if not _known_result(expression, group):
+                checked = _operands(expression, concept_dimensions, catalog, None, num[1])
+                if isinstance(checked, DimensionRefusal):
+                    return checked
+                return DimensionRefusal(RESULT)
+            results.append(num[1])
+            continue
+        found = catalog.combine("ratio", num[0], den[0])
+        if found is None:
+            return DimensionRefusal(INCOMPATIBLE)
+        if _named(catalog, found) is None:
+            return DimensionRefusal(UNNAMED)
+        results.append(dict(found))
+    first = dict(results[0])
+    if any(dict(item) != first for item in results[1:]):
+        return DimensionRefusal(ONE_OF)
+    checked = _operands(expression, concept_dimensions, catalog, first, numerator or {})
+    if isinstance(checked, DimensionRefusal):
+        return checked
+    return first
+
+
+def _numerator_groups(expression: MetricExpression) -> tuple[tuple[str, ...], ...]:
+    terms = expression.numerator_plus + expression.numerator_minus
+    if terms:
+        return (terms,)
+    if not expression.one_of:
+        return ()
+    order = expression.one_of_order or tuple(sorted(expression.one_of))
+    return tuple((name,) for name in order)
+
+
+def _known_result(expression: MetricExpression, terms: tuple[str, ...]) -> bool:
+    """Сумма, разность или дисконтирование. Один поток без этого — не результат."""
+
+    if len(terms) >= 2:
+        return True
+    return bool(expression.rate or expression.rates)
+
+
+def _without_body(
+    expression: MetricExpression,
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+) -> DimensionRefusal:
+    checked = _operands(expression, concept_dimensions, catalog, None, None)
+    if isinstance(checked, DimensionRefusal):
+        return checked
+    if expression.rate or expression.rates or expression.terminal or expression.add_back or expression.compare_with:
+        return DimensionRefusal(RESULT)
+    return DimensionRefusal(EMPTY)
+
+
+def _operands(
+    expression: MetricExpression,
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+    result: Mapping[str, int] | None,
+    numerator: Mapping[str, int] | None,
+) -> DimensionRefusal | None:
+    rates = expression.rates or ((expression.rate,) if expression.rate else ())
+    for name in rates:
+        dim = _known_dimension(name, concept_dimensions, catalog)
+        if dim is None:
+            return DimensionRefusal(UNKNOWN)
+        if dict(catalog.exponents[dim]):
+            return DimensionRefusal(RATE)
+    if expression.add_back is not None:
+        if numerator is None:
+            return DimensionRefusal(ADD_BACK)
+        concept, tax = expression.add_back
+        refused = _match(concept, numerator, concept_dimensions, catalog, ADD_BACK)
+        if refused is not None:
+            return refused
+        tax_dim = _known_dimension(tax, concept_dimensions, catalog)
+        if tax_dim is None:
+            return DimensionRefusal(UNKNOWN)
+        if dict(catalog.exponents[tax_dim]):
+            return DimensionRefusal(ADD_BACK)
+    if result is None:
+        for term in (expression.terminal, expression.compare_with):
+            if term is not None and _known_dimension(term, concept_dimensions, catalog) is None:
+                return DimensionRefusal(UNKNOWN)
+        return None
+    if expression.terminal is not None:
+        refused = _match(expression.terminal, result, concept_dimensions, catalog, TERMINAL)
+        if refused is not None:
+            return refused
+    if expression.compare_with is not None:
+        return _match(expression.compare_with, result, concept_dimensions, catalog, COMPARE_WITH)
+    return None
+
+
+def _match(
+    term: str,
+    powers: Mapping[str, int],
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+    reason: DimensionReason,
+) -> DimensionRefusal | None:
+    dim = _known_dimension(term, concept_dimensions, catalog)
+    if dim is None:
+        return DimensionRefusal(UNKNOWN)
+    if dict(catalog.exponents[dim]) != dict(powers):
+        return DimensionRefusal(reason)
+    return None
+
+
+def _fold_add(
+    terms: tuple[str, ...],
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+) -> tuple[str, Mapping[str, int]] | DimensionRefusal:
+    current = _known_dimension(terms[0], concept_dimensions, catalog)
+    if current is None:
+        return DimensionRefusal(UNKNOWN)
+    powers: Mapping[str, int] = dict(catalog.exponents[current])
+    for term in terms[1:]:
+        other = _known_dimension(term, concept_dimensions, catalog)
+        if other is None:
+            return DimensionRefusal(UNKNOWN)
+        found = catalog.combine("add", current, other)
+        if found is None:
+            return DimensionRefusal(INCOMPATIBLE)
+        powers = dict(found)
+    return current, powers
+
+
+def _named(catalog: DimensionCatalog, exponents: Mapping[str, int]) -> str | None:
+    for name in catalog.exponents:
+        if catalog.matches(name, exponents):
+            return name
+    return None
+
+
+def _known_dimension(
+    term: str,
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+) -> str | None:
+    name = concept_dimensions.get(term)
+    if not isinstance(name, str) or name not in catalog.exponents:
+        return None
+    return name
 
 
 def parse_catalog(document: dict) -> DimensionCatalog:
