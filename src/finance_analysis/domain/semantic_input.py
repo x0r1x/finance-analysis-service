@@ -12,7 +12,7 @@ OpenLineage записывает входы выхода в одном фасе�
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from finance_analysis.domain.binding_resolution import declared_concept
@@ -369,6 +369,11 @@ def _execution_control(
     Нет строки — missing_input. Несколько основных — needs_input, кандидаты в diagnostic.
     """
 
+    if active is not None and metric == "llcr":
+        # shortcut: каталог пишет одну ставку и в rate, и в rates, убрать когда форма читает повтор как ту же ставку
+        expr = active[0]
+        if expr.rate and tuple(expr.rates) == (expr.rate,):
+            active = (replace(expr, rates=()), *active[1:])
     if active is None or metric not in {"llcr", "plcr"} or not _discounted_loan_life(active[0]):
         return (), (), (), None
     roles = (

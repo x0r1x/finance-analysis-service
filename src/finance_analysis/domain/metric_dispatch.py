@@ -292,8 +292,10 @@ def _rejection(executor: Any, definition: Any) -> str | None:
 
 
 def _guarded_call(request: CalculationRequest, context: MetricExecutionContext, call):
+    from finance_analysis.domain.calculation_evidence import stage_evidence
     from finance_analysis.domain.execution_branches import branch_for, guarded
 
+    stage_evidence(None)
     variant = request.metric_variant or request.variant
     if request.metric in {"adscr", "dscr_min", "dscr_avg"} and (
         request.metric_variant == "housing" or request.dscr_variant == "housing"
@@ -309,9 +311,10 @@ def _guarded_call(request: CalculationRequest, context: MetricExecutionContext, 
 
 
 def _outcome(result, execution_identity: str | None = None) -> CalculationOutcome:
+    from finance_analysis.domain.calculation_evidence import take_staged_evidence
     from finance_analysis.domain.execution_branches import take_trace
 
-    return CalculationOutcome(result, None, take_trace(), execution_identity)
+    return CalculationOutcome(result, take_staged_evidence(), take_trace(), execution_identity)
 
 
 def _refusal(metric: str, reason: str) -> dict:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from functools import lru_cache
@@ -295,6 +296,24 @@ class CalculationOutcome:
     trace: object | None = None
     # Хеш плана и параметров, которые прогон применил. Не номер попытки.
     execution_identity: str | None = None
+
+
+# Книга, которую калькулятор отдал диспетчеру. Это не второй формат улики.
+_staged: ContextVar[CalculationEvidence | None] = ContextVar("staged_calculation_evidence", default=None)
+
+
+def stage_evidence(evidence: CalculationEvidence | None) -> None:
+    """Кладёт улику для текущего прогона. Пустая запись стирает предыдущую."""
+
+    _staged.set(evidence)
+
+
+def take_staged_evidence() -> CalculationEvidence | None:
+    """Забирает улику прогона. Повторный вызов её уже не видит."""
+
+    found = _staged.get()
+    _staged.set(None)
+    return found
 
 
 @dataclass

@@ -20,6 +20,7 @@ from finance_analysis.domain.calculation_evidence import (
     PeriodResult,
     TransformationStep,
     seal,
+    stage_evidence,
     trace_fields,
 )
 from finance_analysis.domain.coverage import is_coverage_test_period
@@ -701,7 +702,7 @@ def loan_life_ratio(
     if not _inside:
         from finance_analysis.domain.execution_branches import LLCR, PLCR, run_branch
 
-        return run_branch(
+        result = run_branch(
             LLCR if metric == "llcr" else PLCR,
             {"llcr_basis": basis},
             facts,
@@ -722,6 +723,15 @@ def loan_life_ratio(
             ),
             periods=periods,
         )
+        if metric == "llcr":
+            _stage_llcr_evidence(
+                result,
+                plan,
+                sign_convention=sign_convention,
+                marker_class=marker_class,
+                explicit_phases=explicit_phases,
+            )
+        return result
     if plan is not None and getattr(plan, "status", "resolved") != "resolved":
         return _unresolved_plan(metric, plan)
     if plan is not None:
@@ -803,6 +813,68 @@ def loan_life_ratio(
                 )
             )
     return _result(metric, rows, warnings=warnings)
+
+
+def _debt_service_pinned(plan) -> bool:
+    """LLCR без закреплённой строки debt_service полную улику не получает."""
+
+    if plan is None or getattr(plan, "status", None) != "resolved":
+        return False
+    roles = {
+        item.role
+        for item in getattr(plan, "execution_control", ()) or ()
+        if item.concept == "debt_service" and item.row_key
+    }
+    return {"coverage_test_eligibility", "horizon_boundary"} <= roles
+
+
+def _stage_llcr_evidence(result: dict, plan, *, sign_convention: str, marker_class, explicit_phases: bool) -> None:
+    """Полная улика только у решённого плана с закреплённым debt_service.
+
+    Хеш — содержание книги, FIPS 180-4. Идентичность прогона остаётся на исходе.
+    https://csrc.nist.gov/publications/detail/fips/180/4/final
+    """
+
+    if result.get("status") != "succeeded" or not _debt_service_pinned(plan):
+        return
+    from finance_analysis.domain.execution_branches import peek_trace
+
+    fields = trace_fields(peek_trace())
+    book = EvidenceBook(
+        metric="llcr",
+        sign_convention=sign_convention,
+        marker_class=marker_class,
+        explicit_phases=explicit_phases,
+        plan_content_sha256=plan.content_sha256,
+        semantic_model_version=getattr(plan, "semantic_model_version", None),
+    )
+    book.periods = [
+        PeriodResult(
+            axis_id=row.get("axis_id"),
+            period_id=row.get("period_id"),
+            status=str(row.get("status")),
+            reason=row.get("reason"),
+            value=row.get("value"),
+            numerator=None,
+            denominator=None,
+            steps=(),
+            window_periods=tuple(row.get("window") or ()),
+        )
+        for row in result.get("rows") or []
+        if isinstance(row, dict)
+    ]
+    version = REGISTRY[("llcr", "llcr")].implementation_version
+    stage_evidence(
+        book.freeze(
+            "succeeded",
+            version,
+            executor_id="llcr",
+            executor_version=version,
+            definition_hash=getattr(plan, "definition_hash", None),
+            calculation_origin="calculated",
+            **fields,
+        )
+    )
 
 
 def _unresolved_plan(metric: str, plan) -> dict:
