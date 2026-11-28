@@ -362,7 +362,8 @@ def _call_loan_life(request: CalculationRequest, context: MetricExecutionContext
     )
 
 
-# Профиль, который ветвь LLCR реально читает. Чужой ключ в идентичность не входит.
+# Профиль, который ветвь читает, только если явный variant не задан.
+# branch_for берёт request.metric_variant или request.variant раньше профиля.
 _PROFILE_READ = {"llcr": ("llcr_definition",)}
 
 
@@ -373,9 +374,11 @@ def configuration_for(request: CalculationRequest):
 
     common = request.common or {}
     profile = request.profile or {}
+    explicit = request.metric_variant or request.variant
+    keys = () if explicit else _PROFILE_READ.get(request.metric, ())
     kept = tuple(
         (key, str(profile[key]))
-        for key in _PROFILE_READ.get(request.metric, ())
+        for key in keys
         if key in profile and profile[key] is not None
     )
     marker = common.get("marker_class")

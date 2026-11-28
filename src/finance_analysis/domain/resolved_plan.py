@@ -32,6 +32,7 @@ def declared_resolution_dependencies() -> tuple[tuple[str, Any], ...]:
     from finance_analysis.domain.binding_resolution import (
         select_primary as _select_primary,
     )
+    from finance_analysis.domain.execution_branches import discounted_loan_life
     from finance_analysis.domain.execution_contract import ExecutionContractError
     from finance_analysis.domain.free_cash_flow import _ambiguous_primary, _basis
     from finance_analysis.domain.metrics import (
@@ -65,6 +66,7 @@ def declared_resolution_dependencies() -> tuple[tuple[str, Any], ...]:
         ("choose_one_of", choose_one_of),
         ("confirm_paid_interest", confirm_paid_interest),
         ("declared_concept", declared_concept),
+        ("discounted_loan_life", discounted_loan_life),
         ("dscr_denominator_plan", dscr_denominator_plan),
         ("interest_choice", interest_choice),
         ("recover_row", recover_row),

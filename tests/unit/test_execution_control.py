@@ -193,6 +193,82 @@ def test_ambiguous_debt_service_does_not_become_a_ratio():
     assert result["status"] == "needs_input"
 
 
+def test_ambiguous_control_wins_over_a_missing_formula_input():
+    """Неясный debt_service важнее отсутствующего cfads: статус needs_input."""
+
+    bindings = [
+        _bind("debt_outstanding", "balance"),
+        _bind("discount_rate", "rate"),
+        _bind("debt_service", "debt-short", "bk-a"),
+        _bind("debt_service", "debt-long", "bk-b"),
+    ]
+    plan = resolve_metric_plan("llcr", bindings, _LOAN)
+    assert plan is not None
+    assert plan.status == "needs_input"
+
+
+def test_explicit_variant_leaves_llcr_definition_unread():
+    """Явный variant читается раньше профиля, поэтому llcr_definition идентичность не меняет."""
+
+    from finance_analysis.domain.execution_branches import branch_for
+
+    periods, facts, bindings = _horizon_book()
+    plan = resolve_metric_plan("llcr", bindings, _LOAN)
+    common = {
+        "facts": facts,
+        "bindings": bindings,
+        "periods": periods,
+        "period_phase": {},
+        "explicit_phases": False,
+    }
+    domrf = {"llcr_definition": {"variant": "domrf"}}
+    nominal = {"llcr_definition": {"variant": "cbr590"}}
+    first = _execute("llcr", "period_end", common, plan, profile=domrf, variant="cbr590")
+    second = _execute("llcr", "period_end", common, plan, profile=nominal, variant="cbr590")
+    assert first.execution_identity == second.execution_identity
+    for profile in (domrf, nominal):
+        branch = branch_for("llcr", variant="cbr590", profile=profile)
+        assert branch is not None
+        assert branch.branch_id == "llcr.cbr590"
+
+
+def test_stale_debt_service_keeps_stale_binding():
+    stale = {**_bind("debt_service", "debt"), "stale": True}
+    bindings = [
+        _bind("cfads", "cfads"),
+        _bind("debt_outstanding", "balance"),
+        _bind("discount_rate", "rate"),
+        stale,
+    ]
+    plan = resolve_metric_plan("llcr", bindings, _LOAN)
+    assert plan is not None
+    assert plan.status == "missing_input"
+    assert {item.reason for item in plan.needs_input if item.subject == "debt_service"} == {"stale_binding"}
+    absent = resolve_metric_plan(
+        "llcr",
+        [
+            _bind("cfads", "cfads"),
+            _bind("debt_outstanding", "balance"),
+            _bind("discount_rate", "rate"),
+        ],
+        _LOAN,
+        absent=frozenset({"debt_service"}),
+    )
+    assert absent is not None
+    assert {item.reason for item in absent.needs_input if item.subject == "debt_service"} == {"absent_in_book"}
+
+
+def test_extra_semantic_formula_does_not_require_debt_service():
+    from dataclasses import replace
+
+    stock = _LOAN["llcr"]
+    for expr in (replace(stock, aggregate="sum"), replace(stock, base="ebitda")):
+        plan = resolve_metric_plan("llcr", _loan_bindings(), {"llcr": expr})
+        assert plan is not None
+        assert plan.execution_control == ()
+        assert not any(item.subject == "debt_service" for item in plan.needs_input)
+
+
 def test_missing_debt_service_is_not_a_resolved_plan():
     bindings = [
         _bind("cfads", "cfads"),
@@ -209,14 +285,23 @@ def test_missing_debt_service_is_not_a_resolved_plan():
         )
 
 
-def _execute(metric: str, basis: str, common: dict, plan, profile: dict | None = None):
+def _execute(
+    metric: str,
+    basis: str,
+    common: dict,
+    plan,
+    profile: dict | None = None,
+    variant: str | None = None,
+):
     from finance_analysis.domain.execution_contract import MetricExecutionContext
     from finance_analysis.domain.metric_dispatch import (
         CalculationRequest,
         LoanLifeExecutor,
     )
 
-    request = CalculationRequest(metric=metric, basis=basis, common=common, profile=profile)
+    request = CalculationRequest(
+        metric=metric, basis=basis, common=common, profile=profile, variant=variant
+    )
     return LoanLifeExecutor(request).execute(MetricExecutionContext(plan=plan))
 
 

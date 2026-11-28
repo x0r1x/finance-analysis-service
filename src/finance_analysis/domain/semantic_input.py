@@ -307,10 +307,11 @@ def resolve_metric_plan(
     controls, control_diagnostic, control_needs, control_status = _execution_control(
         metric, active, bindings, absent, row_keys
     )
-    if control_status == "missing_input" and status == "resolved":
-        status = "missing_input"
-    elif control_status == "needs_input" and status == "resolved":
+    # Как _outcome: неясный вход важнее отсутствующего.
+    if status == "needs_input" or control_status == "needs_input":
         status = "needs_input"
+    elif status == "missing_input" or control_status == "missing_input":
+        status = "missing_input"
     if control_needs:
         seen = {(item.reason, item.subject) for item in needs}
         needs = needs + tuple(item for item in control_needs if (item.reason, item.subject) not in seen)
@@ -376,7 +377,7 @@ def _execution_control(
         else ("coverage_test_eligibility",)
     )
     visible = _with_confirmed_paid(bindings, absent)
-    primary, _missing, ambiguous = _select_primary(visible, "debt_service")
+    primary, missing, ambiguous = _select_primary(visible, "debt_service")
     if ambiguous:
         candidates = tuple(
             DiagnosticCandidate("debt_service", *_row_identity(row, row_keys))
@@ -384,7 +385,7 @@ def _execution_control(
         )
         return _control_roles(roles), candidates, (NeedsInput("concept", "ambiguous", "debt_service"),), "needs_input"
     if primary is None:
-        reason = "absent_in_book" if "debt_service" in _absent_names(visible, absent) else "concept_unknown"
+        reason = _control_absence(missing, visible, absent)
         return _control_roles(roles), (), (NeedsInput("concept", reason, "debt_service"),), "missing_input"
     return _control_roles(roles, *_row_identity(primary, row_keys)), (), (), None
 
@@ -417,19 +418,25 @@ def _row_identity(
     return binding_key, row_key
 
 
+def _control_absence(
+    missing: str | None,
+    bindings: Sequence[Mapping[str, Any]],
+    absent: frozenset[str],
+) -> str:
+    """Причина select_primary. Отсутствие в книге и устаревшая строка — разные ответы."""
+
+    if "debt_service" in _absent_names(bindings, absent):
+        return "absent_in_book"
+    # select_primary: MISSING_STALE. Константу не импортируем: штамп принимает функцию, класс или множество.
+    if missing == "stale_binding":
+        return missing
+    return "concept_unknown"
+
+
 def _discounted_loan_life(expr: MetricExpression) -> bool:
-    return (
-        expr.numerator_plus == ("cfads",)
-        and not expr.numerator_minus
-        and expr.denominator_plus == ("debt_outstanding",)
-        and not expr.denominator_minus
-        and expr.rate == "discount_rate"
-        and not expr.one_of
-        and not expr.rates
-        and expr.terminal is None
-        and expr.compare_with is None
-        and expr.add_back is None
-    )
+    from finance_analysis.domain.execution_branches import discounted_loan_life
+
+    return discounted_loan_life(expr)
 
 
 def _split(
