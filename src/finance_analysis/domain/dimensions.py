@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
+from finance_analysis.domain.model_type import MetricExpression
+
 ROLES = frozenset({"measure", "assumption", "parameter"})
 TEMPORAL = frozenset({"stock", "flow", "rate", "point_in_time"})
 SIGNS = frozenset({"inflow", "outflow"})
@@ -52,6 +54,13 @@ class UnitSpec:
 
 
 @dataclass(frozen=True)
+class DimensionRefusal:
+    """Обход не свёл выражение к показателям степеней."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
 class DimensionCatalog:
     """Показатели степеней базовых величин и какие единицы к какой размерности относятся."""
 
@@ -85,6 +94,97 @@ class DimensionCatalog:
     def matches(self, name: str, exponents: Mapping[str, int]) -> bool:
         current = self.exponents.get(name)
         return current is not None and dict(current) == dict(exponents)
+
+
+def compile_dimension(
+    expression: MetricExpression,
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+) -> Mapping[str, int] | DimensionRefusal:
+    """Показатели степеней выражения либо отказ.
+
+    Стороны складываются через combine(..., "add", ...), частное — через
+    combine(..., "ratio", ...). Неизвестная размерность — отказ, не ratio.
+    У частного нет имени, которое находит matches, — тоже отказ.
+    `rate`, `terminal` и `add_back` сами по себе частным не становятся.
+    """
+
+    numerators = _numerators(expression)
+    denominator = expression.denominator_plus + expression.denominator_minus
+    if not numerators:
+        return DimensionRefusal("empty")
+    den = _fold_add(denominator, concept_dimensions, catalog) if denominator else None
+    if isinstance(den, DimensionRefusal):
+        return den
+    results: list[Mapping[str, int]] = []
+    for terms in numerators:
+        num = _fold_add(terms, concept_dimensions, catalog)
+        if isinstance(num, DimensionRefusal):
+            return num
+        if den is None:
+            results.append(num[1])
+            continue
+        found = catalog.combine("ratio", num[0], den[0])
+        if found is None or _named(catalog, found) is None:
+            return DimensionRefusal("unnamed")
+        results.append(dict(found))
+    first = dict(results[0])
+    if any(dict(item) != first for item in results[1:]):
+        return DimensionRefusal("one_of")
+    return first
+
+
+def _numerators(expression: MetricExpression) -> tuple[tuple[str, ...], ...]:
+    terms = expression.numerator_plus + expression.numerator_minus
+    if terms:
+        # shortcut: one_of рядом с plus/minus не читается, пока в формуле не появятся оба.
+        return (terms,)
+    if not expression.one_of:
+        return ()
+    order = expression.one_of_order or tuple(sorted(expression.one_of))
+    return tuple((name,) for name in order)
+
+
+def _fold_add(
+    terms: tuple[str, ...],
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+) -> tuple[str, Mapping[str, int]] | DimensionRefusal:
+    current = _known_dimension(terms[0], concept_dimensions, catalog)
+    if current is None:
+        return DimensionRefusal("unknown")
+    powers: Mapping[str, int] = dict(catalog.exponents[current])
+    for term in terms[1:]:
+        other = _known_dimension(term, concept_dimensions, catalog)
+        if other is None:
+            return DimensionRefusal("unknown")
+        found = catalog.combine("add", current, other)
+        if found is None:
+            return DimensionRefusal("add")
+        named = _named(catalog, found)
+        if named is None:
+            return DimensionRefusal("unnamed")
+        current = named
+        powers = dict(found)
+    return current, powers
+
+
+def _named(catalog: DimensionCatalog, exponents: Mapping[str, int]) -> str | None:
+    for name in catalog.exponents:
+        if catalog.matches(name, exponents):
+            return name
+    return None
+
+
+def _known_dimension(
+    term: str,
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+) -> str | None:
+    name = concept_dimensions.get(term)
+    if not isinstance(name, str) or name not in catalog.exponents:
+        return None
+    return name
 
 
 def parse_catalog(document: dict) -> DimensionCatalog:
