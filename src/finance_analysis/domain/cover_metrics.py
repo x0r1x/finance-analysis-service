@@ -722,6 +722,8 @@ def loan_life_ratio(
             ),
             periods=periods,
         )
+    if plan is not None and getattr(plan, "status", "resolved") != "resolved":
+        return _unresolved_plan(metric, plan)
     if plan is not None:
         from finance_analysis.domain.resolved_plan import bindings_for_plan
 
@@ -801,6 +803,19 @@ def loan_life_ratio(
                 )
             )
     return _result(metric, rows, warnings=warnings)
+
+
+def _unresolved_plan(metric: str, plan) -> dict:
+    """Статус плана — ответ. Связанный путь сюда не доходит, если план не resolved."""
+
+    return {
+        "metric": metric,
+        "rows": [],
+        "needs_input": [item.as_dict() for item in plan.needs_input],
+        "missing_inputs": [item.subject for item in plan.needs_input],
+        "warnings": [item.as_dict() for item in plan.warnings],
+        "status": "needs_input" if plan.status == "needs_input" else "missing_input",
+    }
 
 
 def _fractions(ordered: list[dict]) -> list[Decimal] | None:

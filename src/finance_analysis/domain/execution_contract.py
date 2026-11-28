@@ -16,7 +16,11 @@ from finance_analysis.domain.calculation_evidence import CalculationOutcome
 from finance_analysis.domain.covenant import resolve_covenant
 from finance_analysis.domain.metric_contract import formula_id_of
 from finance_analysis.domain.model_type import Composed, MetricExpression
-from finance_analysis.domain.resolved_plan import ResolvedMetricPlan, content_digest
+from finance_analysis.domain.resolved_plan import (
+    ExecutionConfiguration,
+    ResolvedMetricPlan,
+    content_digest,
+)
 from finance_analysis.domain.semantic_input import (
     _active,
     _interest_slot,
@@ -143,6 +147,9 @@ class MetricExecutionContext:
     slots: tuple[ResolvedFormulaSlot, ...] | None = None
     calculation_origin: str = "calculated"
     branch_id: str | None = None
+    # Параметры, с которыми этот прогон вызван. Не выбранные факты плана.
+    # https://www.w3.org/TR/prov-dm/#term-Activity
+    configuration: ExecutionConfiguration | None = None
 
 
 class MetricExecutor(Protocol):

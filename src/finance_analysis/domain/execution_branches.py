@@ -12,12 +12,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 
 from finance_analysis.domain.execution_contract import (
     ExecutionBranchDefinition,
     ExecutionContractError,
     ExecutionTrace,
+    _from_expression,
     bind_branch,
     read_input,
     reset_branch,
@@ -492,6 +493,40 @@ def guarded(request_metric: str, branch: ExecutionBranchDefinition | None, defin
         return refused
     clear_trace()
     return call()
+
+
+# Поля MetricExpression, которые нормализатор передаёт в контракт формы.
+# Новое поле сюда не входит, пока исполнитель его не читает, и формула не считается stock LLCR.
+_READ_EXPRESSION_FIELDS = frozenset(
+    {
+        "add_back",
+        "aggregate",
+        "base",
+        "compare_with",
+        "denominator_minus",
+        "denominator_plus",
+        "numerator_minus",
+        "numerator_plus",
+        "one_of",
+        "one_of_order",
+        "rate",
+        "rates",
+        "terminal",
+    }
+)
+
+
+def discounted_loan_life(expression) -> bool:
+    """Та же форма, которую исполнитель принимает у LLCR и PLCR.
+
+    Поле, которое контракт не читает, формулу не подтверждает.
+    https://json-schema.org/draft/2020-12/json-schema-core#name-unevaluatedproperties
+    """
+
+    if {item.name for item in fields(expression)} != _READ_EXPRESSION_FIELDS:
+        return False
+    normalized = _from_expression(expression, None)
+    return _shape_ok(LLCR, normalized) and _shape_ok(PLCR, normalized)
 
 
 def _shape_ok(branch: ExecutionBranchDefinition, expr) -> bool:
