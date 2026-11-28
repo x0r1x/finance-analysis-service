@@ -1,0 +1,20 @@
+{
+  "books": [
+    {
+      "id": "packt",
+      "label_version": "1",
+      "source": "eval/labels/packt.json",
+      "model_type": "project_finance",
+      "role": "locked_regression",
+      "availability": "ci"
+    },
+    {
+      "id": "rvi",
+      "label_version": "1",
+      "source": "eval/labels/rvi.json",
+      "model_type": "project_finance",
+      "role": "locked_regression",
+      "availability": "ci"
+    }
+  ]
+}
