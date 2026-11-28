@@ -1272,7 +1272,12 @@ class Analyses:
             )
             result = outcome.result
             if outcome.trace is not None:
-                branch_traces.append({"metric": metric, "trace": outcome.trace})
+                # Улика остаётся рядом со следом. В список публикации она не входит:
+                # для LLCR там по-прежнему заглушка evidence_not_supported.
+                entry = {"metric": metric, "trace": outcome.trace}
+                if outcome.evidence is not None:
+                    entry["evidence"] = outcome.evidence
+                branch_traces.append(entry)
                 _apply_trace(evidences, outcome.trace, before, metric)
             _bind_definition_hash(
                 evidences,
