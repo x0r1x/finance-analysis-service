@@ -23,6 +23,16 @@ from finance_analysis.domain.trace_limit import (
 )
 
 LOG = logging.getLogger("fas.trace")
+# Представление книги LLCR того же следа. Старый application/json его не выбирает.
+LLCR_TRACE_MEDIA = "application/vnd.fas.analysis-trace.llcr+json"
+_DEFAULT_ACCEPT = frozenset(
+    {
+        "application/json",
+        "application/problem+json",
+        "*/*",
+        "application/*",
+    }
+)
 _MISSING = {
     "reason": "pointer_missing",
     "status": "truncated",
@@ -41,6 +51,59 @@ class TracePublishError(Exception):
         super().__init__(stage)
         self.stage = stage
         self.execution_id = execution_id
+
+
+def prefer_llcr_trace(accept: str | None) -> bool:
+    """Книга LLCR, только если клиент предпочитает её прежнему json.
+
+    Нет заголовка, ``application/json`` и ``*/*`` оставляют старое тело.
+    Это согласование содержимого одного ресурса, не второй URL.
+    https://www.rfc-editor.org/rfc/rfc9110#name-content-negotiation
+    """
+
+    if accept is None or not str(accept).strip():
+        return False
+    vendor_q = 0.0
+    default_q = 0.0
+    named = False
+    for media, quality in _accept_qualities(accept):
+        if media == LLCR_TRACE_MEDIA:
+            named = True
+            vendor_q = max(vendor_q, quality)
+        elif media in _DEFAULT_ACCEPT:
+            default_q = max(default_q, quality)
+    return named and vendor_q > 0 and vendor_q > default_q
+
+
+def llcr_book_key(object_key: str) -> str:
+    """Объект книги рядом со следом.
+
+    ``delete_prefix`` ключа следа его не видит: список идёт по каталогу
+    с хвостовым слэшем. Удаление следа снимает этот ключ отдельно.
+    """
+
+    return f"{object_key}.llcr"
+
+
+def _accept_qualities(accept: str):
+    for part in str(accept).split(","):
+        bits = [item.strip() for item in part.split(";") if item.strip()]
+        if not bits:
+            continue
+        media = bits[0].lower()
+        quality = 1.0
+        for bit in bits[1:]:
+            if not bit.lower().startswith("q="):
+                continue
+            try:
+                quality = float(bit.split("=", 1)[1])
+            except ValueError:
+                quality = 0.0
+        if quality < 0:
+            quality = 0.0
+        if quality > 1:
+            quality = 1.0
+        yield media, quality
 
 
 def record_trace_failure(analysis_id: str, execution_id: str, stage: str, exc: BaseException) -> None:
@@ -185,6 +248,101 @@ async def publish_trace(
     return view
 
 
+async def publish_llcr_book(
+    store,
+    pointer,
+    *,
+    analysis_id: str,
+    execution_id: str,
+    evidence,
+    execution_source: str | None = None,
+    actor_fields: dict | None = None,
+    retention: str = "analysis",
+    retainer=None,
+    now: datetime | None = None,
+) -> None:
+    """Пишет книгу LLCR отдельно от заглушки. Сбой книги заглушку не откатывает."""
+
+    if getattr(evidence, "metric", None) != "llcr" or evidence.evidence_status != "evidence_available":
+        return
+    row = pointer.get(analysis_id, execution_id)
+    if row is None:
+        return
+    view = view_from_evidence(evidence)
+    if execution_source is not None:
+        view["execution_source"] = execution_source
+    for key in ("actor_type", "actor_id", "confirmation_kind", "binding_key", "state_seq", "inputs"):
+        if actor_fields is not None and key in actor_fields:
+            view[key] = actor_fields[key]
+    moment = now or datetime.now(UTC)
+    policy = retention_policy(retention, now=moment)
+    dropped = list(view.pop("dropped_cells", []))
+    key = llcr_book_key(row["object_key"])
+    envelope = {
+        "analysis_id": analysis_id,
+        "execution_id": execution_id,
+        "dropped_cells": dropped,
+    }
+    try:
+        body = fit_object(view, envelope, byte_limit=OBJECT_BYTE_LIMIT)
+    except TraceLimitError:
+        LOG.error("llcr_book_over_limit analysis_id=%s execution_id=%s", analysis_id, execution_id)
+        return
+    try:
+        await store.put_if_absent(key, body)
+    except AlreadyExists:
+        await _keep_same_book(store, key, body, analysis_id, execution_id)
+        return
+    except Exception as exc:
+        raise TracePublishError("put", execution_id) from exc
+    if policy is None:
+        return
+    if retainer is None:
+        await store.delete_prefix(key)
+        raise TracePublishError("retention", execution_id) from InvalidArgument("для удержания нужен замок объекта")
+    try:
+        await retainer.hold(key, mode=policy.mode, until=policy.until)
+    except Exception as exc:
+        await store.delete_prefix(key)
+        raise TracePublishError("retention", execution_id) from exc
+
+
+async def _keep_same_book(store, key: str, body: bytes, analysis_id: str, execution_id: str) -> None:
+    """Повтор той же книги остаётся. Чужое тело не затирает первое."""
+
+    try:
+        found = await store.get(key)
+    except NotFound as exc:
+        raise TracePublishError("put", execution_id) from exc
+    if found != body:
+        LOG.error("llcr_book_conflict analysis_id=%s execution_id=%s", analysis_id, execution_id)
+        raise TracePublishError("put", execution_id) from InvalidArgument(
+            "книга llcr с этим execution_id уже записана другим телом"
+        )
+
+
+async def read_llcr_book(store, pointer, *, analysis_id: str, execution_id: str) -> dict | None:
+    """Книга LLCR подтверждённого следа. Нет объекта — представления нет."""
+
+    row = pointer.get(analysis_id, execution_id)
+    if row is None or str(row.get("state") or "committed") != "committed":
+        return None
+    try:
+        raw = await store.get(llcr_book_key(row["object_key"]))
+    except NotFound:
+        return None
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    trace = payload.get("trace") if isinstance(payload, dict) else None
+    if not isinstance(trace, dict):
+        return None
+    if trace.get("metric") != "llcr" or trace.get("evidence_status") != "evidence_available":
+        return None
+    return trace
+
+
 async def read_trace(store, pointer, *, analysis_id: str, execution_id: str) -> dict:
     """Компактный DTO. Отброшенные ячейки сюда не возвращаются."""
 
@@ -214,6 +372,7 @@ async def reconcile_traces(store, pointer) -> dict:
 
     present = await _trace_keys(store)
     known = {row["object_key"] for row in pointer.list_all()}
+    companions = {llcr_book_key(key) for key in known}
     committed = []
     held = []
     unfinished = []
@@ -235,7 +394,7 @@ async def reconcile_traces(store, pointer) -> dict:
             pointer.commit(row)
             committed.append(key)
     return {
-        "orphans": sorted(present - known),
+        "orphans": sorted((present - known) - companions),
         "committed": committed,
         "held": held,
         "unfinished": unfinished,
@@ -250,6 +409,7 @@ async def delete_analysis_traces(store, pointer, analysis_id: str, *, now: datet
         if _still_held(row, moment):
             continue
         await store.delete_prefix(row["object_key"])
+        await store.delete_prefix(llcr_book_key(row["object_key"]))
         pointer.delete(analysis_id, row["execution_id"])
 
 
@@ -263,6 +423,7 @@ async def sweep_expired_traces(store, pointer, *, now: datetime) -> int:
         if _still_held(row, now) or not row.get("retained_until"):
             continue
         await store.delete_prefix(row["object_key"])
+        await store.delete_prefix(llcr_book_key(row["object_key"]))
         pointer.delete(row["analysis_id"], row["execution_id"])
         removed += 1
     if removed:

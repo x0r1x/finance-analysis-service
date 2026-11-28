@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from fastapi import Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from finance_analysis.adapters.queue.names import INTERACTIVE
 from finance_analysis.application.report import REPORT_FORMATS, choose_format
+from finance_analysis.application.trace_tail import LLCR_TRACE_MEDIA, prefer_llcr_trace
 from finance_analysis.domain.ids import job_id as check_job
 
 
@@ -93,11 +94,14 @@ def register(app, settings, *, actor, limited, svc, support, calc, findings_read
         checked = check_job(job_id)
         who = actor(request)
         await limited(request, who)
+        accept = request.headers.get("accept")
         try:
             async with support().user_inflight(who):
-                return await svc().analyses.trace(checked, analysis_id, execution_id)
+                body = await svc().analyses.trace(checked, analysis_id, execution_id, accept=accept)
         finally:
             app.state.inflight -= 1
+        media = LLCR_TRACE_MEDIA if prefer_llcr_trace(accept) else "application/json"
+        return JSONResponse(body, media_type=media, headers={"Vary": "Accept"})
 
     @app.get("/v1/books/{job_id}/findings")
     async def list_findings(job_id: str, request: Request):

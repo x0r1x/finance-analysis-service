@@ -6,18 +6,36 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from finance_analysis.application.service import Accepted
+from finance_analysis.application.trace_tail import LLCR_TRACE_MEDIA
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.errors import Forbidden, InvalidId
 from finance_analysis.domain.ids import actor_token
 
 
+def _analysis_trace_item(path: str) -> bool:
+    parts = path.split("/")
+    return (
+        len(parts) == 8
+        and parts[1] == "v1"
+        and parts[2] == "books"
+        and parts[4] == "analyses"
+        and parts[6] == "traces"
+        and bool(parts[7])
+    )
+
+
 def accept_ok(path: str, accept: str) -> bool:
-    """json везде. markdown — отчёт. SSE — только поток событий."""
+    """json везде. markdown — отчёт. SSE — только поток событий.
+
+    Книга LLCR — тот же след анализа, другой media type.
+    """
 
     header = accept.lower()
     if path == "/metrics":
         return True
     if "application/json" in header or "*/*" in header or "application/problem+json" in header:
+        return True
+    if _analysis_trace_item(path) and LLCR_TRACE_MEDIA in header:
         return True
     if path.endswith("/report"):
         return "text/markdown" in header
