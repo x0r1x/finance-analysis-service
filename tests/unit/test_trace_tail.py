@@ -18,8 +18,11 @@ from finance_analysis.adapters.storage.trace_retention import put_object_governa
 from finance_analysis.application.trace_tail import (
     TracePublishError,
     delete_analysis_traces,
+    llcr_book_key,
     log_trace_metrics,
+    publish_llcr_book,
     publish_trace,
+    read_llcr_book,
     read_trace,
     read_trace_archive,
     reconcile_traces,
@@ -1496,3 +1499,158 @@ async def test_sweep_task_removes_an_expired_trace(tmp_path):
     assert await store.stat("traces/analysis-sweep-runtime/exec-old.json") is None
     after = REGISTRY.get_sample_value("fas_trace_swept_total") or 0
     assert after == before + 1
+
+
+class _ProcessCrash(BaseException):
+    """Обрыв между записью спутника и замком. Обычный Exception его не ловит."""
+
+
+class _CompanionCrash:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, datetime]] = []
+        self.crash = True
+
+    async def hold(self, key: str, *, mode: str, until: datetime) -> None:
+        if self.crash and key.endswith(".llcr"):
+            raise _ProcessCrash()
+        self.calls.append((key, mode, until))
+
+
+def _llcr_evidence(status: str) -> CalculationEvidence:
+    return CalculationEvidence(
+        metric="llcr",
+        execution_status="succeeded" if status == "evidence_available" else "not_run",
+        implementation="llcr@1",
+        calculation_stamp="50160077790a4188",
+        plan_content_sha256=None,
+        sign_convention="outflow_negative",
+        marker_class=None,
+        explicit_phases=False,
+        sheet=False,
+        fact_observations=(),
+        fact_uses=(),
+        period_results=(),
+        evidence_status=status,
+        branch_id="llcr",
+        actual_inputs=("debt_service",),
+    )
+
+
+async def _crash_after_companion_put(tmp_path):
+    """Книга уже лежит, замок спутника не поставлен, указатель ещё не подтверждён."""
+
+    store = LocalStore(tmp_path / "objects")
+    pointer = DuckDBTracePointer(tmp_path / "pointers.duckdb")
+    retainer = _CompanionCrash()
+    book = _llcr_evidence("evidence_available")
+    with pytest.raises(_ProcessCrash):
+        await publish_trace(
+            store,
+            pointer,
+            analysis_id="analysis-lock",
+            execution_id="exec-lock",
+            evidence=_llcr_evidence("evidence_not_supported"),
+            llcr_book=book,
+            retention="sec_17a4",
+            retainer=retainer,
+            now=NOW,
+        )
+    row = pointer.get("analysis-lock", "exec-lock")
+    assert row is not None
+    assert row["state"] == "pending_commit"
+    book_key = llcr_book_key(row["object_key"])
+    assert await store.get(book_key)
+    assert not any(call[0] == book_key for call in retainer.calls)
+    return store, pointer, retainer, book, row
+
+
+@pytest.mark.asyncio
+async def test_reconcile_holds_the_companion_after_a_crash_before_lock(tmp_path):
+    """Срыв после put спутника и до hold. Сверка поднимает книгу и подтверждает замок.
+
+    Object Lock обязателен для sec_17a4 и credit_org_395_1.
+    https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html
+    """
+
+    store, pointer, retainer, _book, row = await _crash_after_companion_put(tmp_path)
+    retainer.crash = False
+    before = len(retainer.calls)
+    report = await reconcile_traces(store, pointer, retainer=retainer)
+    saved = await read_llcr_book(
+        store,
+        pointer,
+        analysis_id="analysis-lock",
+        execution_id="exec-lock",
+    )
+    book_key = llcr_book_key(row["object_key"])
+    assert row["object_key"] in report["committed"]
+    assert saved is not None
+    assert saved["evidence_status"] == "evidence_available"
+    assert any(call[0] == book_key and call[1] == "GOVERNANCE" for call in retainer.calls[before:])
+
+
+@pytest.mark.asyncio
+async def test_republish_of_the_companion_sets_object_lock(tmp_path):
+    """Повтор той же книги сверяет байты и снова ставит обязательный замок."""
+
+    store, pointer, retainer, book, row = await _crash_after_companion_put(tmp_path)
+    retainer.crash = False
+    await publish_llcr_book(
+        store,
+        pointer,
+        analysis_id="analysis-lock",
+        execution_id="exec-lock",
+        evidence=book,
+        retention="sec_17a4",
+        retainer=retainer,
+        now=NOW,
+    )
+    book_key = llcr_book_key(row["object_key"])
+    assert any(call[0] == book_key and call[1] == "GOVERNANCE" for call in retainer.calls)
+
+
+@pytest.mark.asyncio
+async def test_committed_trace_does_not_retry_the_companion(tmp_path):
+    """Подтверждённый след не переписывает спутник. Это ограничение этой версии."""
+
+    source = (
+        Path(__file__)
+        .resolve()
+        .parents[2]
+        .joinpath("src/finance_analysis/application/trace_tail.py")
+        .read_text(encoding="utf-8")
+    )
+    assert "Повтор спутника без пересчёта метрики" in source
+    store = LocalStore(tmp_path / "objects")
+    pointer = DuckDBTracePointer(tmp_path / "pointers.duckdb")
+    book = _llcr_evidence("evidence_available")
+    await publish_trace(
+        store,
+        pointer,
+        analysis_id="analysis-retry",
+        execution_id="exec-retry",
+        evidence=_llcr_evidence("evidence_not_supported"),
+        llcr_book=book,
+        retention="analysis",
+        now=NOW,
+    )
+    row = pointer.get("analysis-retry", "exec-retry")
+    assert row is not None
+    assert row["state"] == "committed"
+    book_key = llcr_book_key(row["object_key"])
+    await store.delete_prefix(book_key)
+    again = await publish_trace(
+        store,
+        pointer,
+        analysis_id="analysis-retry",
+        execution_id="exec-retry",
+        evidence=_llcr_evidence("evidence_not_supported"),
+        llcr_book=book,
+        retention="analysis",
+        now=NOW,
+    )
+    assert again["evidence_status"] == "evidence_not_supported"
+    from finance_analysis.domain.errors import NotFound
+
+    with pytest.raises(NotFound):
+        await store.get(book_key)

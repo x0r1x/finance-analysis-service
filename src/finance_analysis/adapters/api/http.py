@@ -6,17 +6,48 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from finance_analysis.application.service import Accepted
+from finance_analysis.application.trace_tail import chosen_trace_media
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.errors import Forbidden, InvalidId
 from finance_analysis.domain.ids import actor_token
 
 
+def _analysis_trace_item(path: str) -> bool:
+    parts = path.split("/")
+    return (
+        len(parts) == 8
+        and parts[1] == "v1"
+        and parts[2] == "books"
+        and parts[4] == "analyses"
+        and parts[6] == "traces"
+        and bool(parts[7])
+    )
+
+
+def note_trace_vary(path: str, response):
+    """Vary: Accept на каждый ответ следа, включая 406.
+
+    Иначе кэш отдаёт отказ другому Accept.
+    https://www.rfc-editor.org/rfc/rfc9110#name-vary
+    """
+
+    if _analysis_trace_item(path):
+        response.headers["Vary"] = "Accept"
+    return response
+
+
 def accept_ok(path: str, accept: str) -> bool:
-    """json везде. markdown — отчёт. SSE — только поток событий."""
+    """json везде. markdown — отчёт. SSE — только поток событий.
+
+    След анализа судит конкретный тип и его q, как ``chosen_trace_media``.
+    ``application/*`` — старое тело. ``q=0`` и пустой выбор — 406.
+    """
 
     header = accept.lower()
     if path == "/metrics":
         return True
+    if _analysis_trace_item(path):
+        return chosen_trace_media(accept) is not None
     if "application/json" in header or "*/*" in header or "application/problem+json" in header:
         return True
     if path.endswith("/report"):

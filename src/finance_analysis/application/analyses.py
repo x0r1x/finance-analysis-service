@@ -1382,6 +1382,7 @@ class Analyses:
             actor=actor,
             state_seq=head.state_seq,
             bindings=got.get("bindings"),
+            branch_traces=got.get("branch_traces"),
         )
         computed, needs, warnings = got["rows"], got["needs_input"], got["warnings"]
         text_rows, citations = _ratio_rows(got)
@@ -1524,6 +1525,7 @@ class Analyses:
             actor=actor,
             state_seq=target.head.state_seq,
             bindings=got.get("bindings"),
+            branch_traces=got.get("branch_traces"),
         )
         data.plans = got.get("plans") or {}
         self._trace_plans(data, metrics)
@@ -2071,8 +2073,12 @@ class Analyses:
         actor: Actor | None = None,
         state_seq: int | None = None,
         bindings=None,
+        branch_traces=None,
     ) -> list:
-        """Пишет следы и возвращает полноту публикации. Сбой не меняет статус анализа."""
+        """Пишет следы и возвращает полноту публикации. Сбой не меняет статус анализа.
+
+        Книга LLCR пишется рядом и в список evidences не входит: там остаётся заглушка.
+        """
 
         records = []
         if not evidences:
@@ -2105,12 +2111,22 @@ class Analyses:
         retention = self.service.settings.fas_trace_retention
         retainer = getattr(self.service, "trace_retainer", None)
         subjects = getattr(self.service.settings, "service_subjects", None)
+        ready = _llcr_ready(branch_traces)
         failed = False
         for index, evidence in enumerate(evidences):
             if evidence is None:
                 continue
             execution_id = _execution_id(execution_source, evidence.metric, index)
             fields = trace_actor_fields(actor, bindings, state_seq, subjects, evidence=evidence)
+            companion = None
+            companion_fields = None
+            if (
+                ready is not None
+                and evidence.metric == "llcr"
+                and evidence.evidence_status == "evidence_not_supported"
+            ):
+                companion = ready
+                companion_fields = trace_actor_fields(actor, bindings, state_seq, subjects, evidence=ready)
             try:
                 view = await publish_trace(
                     self.store,
@@ -2122,6 +2138,8 @@ class Analyses:
                     retainer=retainer,
                     execution_source=execution_source,
                     actor_fields=fields,
+                    llcr_book=companion,
+                    llcr_fields=companion_fields,
                 )
             except TracePublishError as exc:
                 failed = True
@@ -2181,7 +2199,7 @@ class Analyses:
             items.append(_trace_item(row["execution_id"], trace))
         return {"analysis_id": analysis_id, "items": items}
 
-    async def trace(self, job_id: str, analysis_id: str, execution_id: str) -> dict:
+    async def trace(self, job_id: str, analysis_id: str, execution_id: str, accept: str | None = None) -> dict:
         """Одна подтверждённая улика. Родитель без следа ветви помечен неполным.
 
         Нет строки — «след не найден». Строка ``pending_object``,
@@ -2200,6 +2218,38 @@ class Analyses:
         saved = await self._saved_trace(analysis_id, execution_id)
         if saved.get("reason") == "pointer_missing":
             raise NotFound("след не найден")
+        from finance_analysis.application.trace_tail import (
+            LLCR_TRACE_MEDIA,
+            chosen_trace_media,
+            llcr_unavailable_reason,
+            read_llcr_book,
+        )
+
+        chosen = chosen_trace_media(accept)
+        if accept is not None and str(accept).strip() and chosen is None:
+            raise NotAcceptable(
+                "нет допустимого представления analysis-trace",
+                extra={"formats": [LLCR_TRACE_MEDIA, "json"]},
+            )
+        if chosen == LLCR_TRACE_MEDIA:
+            book = await read_llcr_book(
+                self.store,
+                self.service.trace_pointer,
+                analysis_id=analysis_id,
+                execution_id=execution_id,
+            )
+            if book is None:
+                extra = {"formats": [LLCR_TRACE_MEDIA, "json"]}
+                reason = await llcr_unavailable_reason(
+                    self.store,
+                    self.service.trace_pointer,
+                    analysis_id=analysis_id,
+                    execution_id=execution_id,
+                )
+                if reason:
+                    extra["reason"] = reason
+                raise NotAcceptable("контракт analysis-trace llcr не опубликован", extra=extra)
+            saved = book
         return {
             "analysis_id": analysis_id,
             "execution_id": execution_id,
@@ -2524,6 +2574,18 @@ def _trace_available(evidences: list) -> bool:
     """Готовый след закрывает заглушку. Неполная оболочка её не заменяет."""
 
     return any(getattr(item, "evidence_status", None) == "evidence_available" for item in evidences)
+
+
+def _llcr_ready(branch_traces) -> object | None:
+    """Полная книга LLCR из разбора. В опубликованный список она не подменяет заглушку."""
+
+    for item in branch_traces or []:
+        if not isinstance(item, dict) or item.get("metric") != "llcr":
+            continue
+        evidence = item.get("evidence")
+        if getattr(evidence, "metric", None) == "llcr" and evidence.evidence_status == "evidence_available":
+            return evidence
+    return None
 
 
 def _unsupported(metric: str, sign_convention: str):
