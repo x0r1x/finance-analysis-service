@@ -17,7 +17,12 @@ from prometheus_client import (
     generate_latest,
 )
 
-from finance_analysis.adapters.api.http import accept_ok, actor, route_template
+from finance_analysis.adapters.api.http import (
+    accept_ok,
+    actor,
+    note_trace_vary,
+    route_template,
+)
 from finance_analysis.adapters.api.problems import problem_response
 from finance_analysis.adapters.api.route import register as register_routes
 from finance_analysis.adapters.queue.embedded import embedded_workers_ready
@@ -81,9 +86,12 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         started = time.perf_counter()
         accept = request.headers.get("accept") or "*/*"
         if not accept_ok(path, accept):
-            return problem_response(
-                NotAcceptable("допустим application/json", extra={"formats": ["json"]}),
-                request_id,
+            return note_trace_vary(
+                path,
+                problem_response(
+                    NotAcceptable("допустим application/json", extra={"formats": ["json"]}),
+                    request_id,
+                ),
             )
         synchronous = not any(path.startswith(prefix) for prefix in _SYNC_SKIP) and ":load" not in path
         limit_ms = settings.sync_deadline_ms
@@ -119,7 +127,7 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         template = route_template(request)
         REQUESTS.labels(request.method, template, str(response.status_code)).inc()
         LATENCY.labels(template).observe(time.perf_counter() - started)
-        return response
+        return note_trace_vary(path, response)
 
     @app.exception_handler(FasError)
     async def _fas_error(request: Request, exc: FasError):

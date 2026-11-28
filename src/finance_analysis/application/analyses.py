@@ -2102,7 +2102,6 @@ class Analyses:
             return records
         from finance_analysis.application.trace_tail import (
             TracePublishError,
-            publish_llcr_book,
             publish_trace,
             record_trace_failure,
         )
@@ -2119,6 +2118,15 @@ class Analyses:
                 continue
             execution_id = _execution_id(execution_source, evidence.metric, index)
             fields = trace_actor_fields(actor, bindings, state_seq, subjects, evidence=evidence)
+            companion = None
+            companion_fields = None
+            if (
+                ready is not None
+                and evidence.metric == "llcr"
+                and evidence.evidence_status == "evidence_not_supported"
+            ):
+                companion = ready
+                companion_fields = trace_actor_fields(actor, bindings, state_seq, subjects, evidence=ready)
             try:
                 view = await publish_trace(
                     self.store,
@@ -2130,6 +2138,8 @@ class Analyses:
                     retainer=retainer,
                     execution_source=execution_source,
                     actor_fields=fields,
+                    llcr_book=companion,
+                    llcr_fields=companion_fields,
                 )
             except TracePublishError as exc:
                 failed = True
@@ -2164,28 +2174,6 @@ class Analyses:
                         complete=complete,
                     )
                 )
-                if (
-                    ready is not None
-                    and evidence.metric == "llcr"
-                    and evidence.evidence_status == "evidence_not_supported"
-                ):
-                    try:
-                        await publish_llcr_book(
-                            self.store,
-                            pointer,
-                            analysis_id=analysis_id,
-                            execution_id=execution_id,
-                            evidence=ready,
-                            execution_source=execution_source,
-                            actor_fields=trace_actor_fields(
-                                actor, bindings, state_seq, subjects, evidence=ready
-                            ),
-                            retention=retention,
-                            retainer=retainer,
-                        )
-                    except TracePublishError as exc:
-                        # Заглушка уже записана. Сбой книги её не помечает недоступной.
-                        record_trace_failure(analysis_id, execution_id, exc.stage, exc)
         if failed and metrics:
             for item in metrics:
                 if isinstance(item, dict):
@@ -2232,11 +2220,18 @@ class Analyses:
             raise NotFound("след не найден")
         from finance_analysis.application.trace_tail import (
             LLCR_TRACE_MEDIA,
-            prefer_llcr_trace,
+            chosen_trace_media,
+            llcr_unavailable_reason,
             read_llcr_book,
         )
 
-        if prefer_llcr_trace(accept):
+        chosen = chosen_trace_media(accept)
+        if accept is not None and str(accept).strip() and chosen is None:
+            raise NotAcceptable(
+                "нет допустимого представления analysis-trace",
+                extra={"formats": [LLCR_TRACE_MEDIA, "json"]},
+            )
+        if chosen == LLCR_TRACE_MEDIA:
             book = await read_llcr_book(
                 self.store,
                 self.service.trace_pointer,
@@ -2244,10 +2239,16 @@ class Analyses:
                 execution_id=execution_id,
             )
             if book is None:
-                raise NotAcceptable(
-                    "контракт analysis-trace llcr не опубликован",
-                    extra={"formats": [LLCR_TRACE_MEDIA, "json"]},
+                extra = {"formats": [LLCR_TRACE_MEDIA, "json"]}
+                reason = await llcr_unavailable_reason(
+                    self.store,
+                    self.service.trace_pointer,
+                    analysis_id=analysis_id,
+                    execution_id=execution_id,
                 )
+                if reason:
+                    extra["reason"] = reason
+                raise NotAcceptable("контракт analysis-trace llcr не опубликован", extra=extra)
             saved = book
         return {
             "analysis_id": analysis_id,

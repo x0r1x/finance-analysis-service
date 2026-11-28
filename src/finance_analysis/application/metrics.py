@@ -10,6 +10,11 @@ TRACE_WRITE_FAILURES = Counter(
     "fas_trace_write_failures_total",
     "Сбои записи следа расчёта: объект, замок, указатель или предел",
 )
+LLCR_BOOK_UNAVAILABLE = Counter(
+    "fas_llcr_book_unavailable_total",
+    "Книга LLCR не опубликована рядом со следом",
+    ("reason",),
+)
 TRACE_SWEPT = Counter(
     "fas_trace_swept_total",
     "Следы, снятые проходом после retained_until",

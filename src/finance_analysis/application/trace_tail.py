@@ -25,14 +25,7 @@ from finance_analysis.domain.trace_limit import (
 LOG = logging.getLogger("fas.trace")
 # Представление книги LLCR того же следа. Старый application/json его не выбирает.
 LLCR_TRACE_MEDIA = "application/vnd.fas.analysis-trace.llcr+json"
-_DEFAULT_ACCEPT = frozenset(
-    {
-        "application/json",
-        "application/problem+json",
-        "*/*",
-        "application/*",
-    }
-)
+_JSON_MEDIA = "application/json"
 _MISSING = {
     "reason": "pointer_missing",
     "status": "truncated",
@@ -54,25 +47,35 @@ class TracePublishError(Exception):
 
 
 def prefer_llcr_trace(accept: str | None) -> bool:
-    """Книга LLCR, только если клиент предпочитает её прежнему json.
+    """Книга LLCR, только если её q строго выше прежнего json.
 
-    Нет заголовка, ``application/json`` и ``*/*`` оставляют старое тело.
-    Это согласование содержимого одного ресурса, не второй URL.
+    Нет заголовка, ``application/json``, ``application/*`` и ``*/*`` оставляют
+    старое тело. Равенство q тоже. Это согласование одного ресурса, не второй URL.
     https://www.rfc-editor.org/rfc/rfc9110#name-content-negotiation
     """
 
+    return chosen_trace_media(accept) == LLCR_TRACE_MEDIA
+
+
+def chosen_trace_media(accept: str | None) -> str | None:
+    """Конкретное представление и его q. Подстрока типа решением не является.
+
+    ``q=0`` representation не выбирает. Нет ни одного типа с q > 0 — ``None``:
+    отдавать ``application/json``, которого клиент не просил, нельзя.
+    """
+
     if accept is None or not str(accept).strip():
-        return False
-    vendor_q = 0.0
-    default_q = 0.0
-    named = False
-    for media, quality in _accept_qualities(accept):
-        if media == LLCR_TRACE_MEDIA:
-            named = True
-            vendor_q = max(vendor_q, quality)
-        elif media in _DEFAULT_ACCEPT:
-            default_q = max(default_q, quality)
-    return named and vendor_q > 0 and vendor_q > default_q
+        return _JSON_MEDIA
+    llcr_q = _media_quality(accept, LLCR_TRACE_MEDIA)
+    json_q = max(
+        _media_quality(accept, _JSON_MEDIA),
+        _exact_quality(accept, "application/problem+json"),
+    )
+    if llcr_q > 0 and llcr_q > json_q:
+        return LLCR_TRACE_MEDIA
+    if json_q > 0:
+        return _JSON_MEDIA
+    return None
 
 
 def llcr_book_key(object_key: str) -> str:
@@ -83,6 +86,38 @@ def llcr_book_key(object_key: str) -> str:
     """
 
     return f"{object_key}.llcr"
+
+
+def _media_quality(accept: str, media: str) -> float:
+    """q самого конкретного подходящего диапазона. Нет диапазона — 0."""
+
+    type_, _subtype = media.split("/", 1)
+    best_spec = -1
+    best_q = 0.0
+    for name, quality in _accept_qualities(accept):
+        if name == media:
+            spec = 3
+        elif name == f"{type_}/*":
+            spec = 2
+        elif name == "*/*":
+            spec = 1
+        else:
+            continue
+        if spec > best_spec or (spec == best_spec and quality > best_q):
+            best_spec = spec
+            best_q = quality
+    return best_q if best_spec >= 0 else 0.0
+
+
+def _exact_quality(accept: str, media: str) -> float:
+    best = 0.0
+    seen = False
+    for name, quality in _accept_qualities(accept):
+        if name != media:
+            continue
+        seen = True
+        best = max(best, quality)
+    return best if seen else 0.0
 
 
 def _accept_qualities(accept: str):
@@ -104,6 +139,20 @@ def _accept_qualities(accept: str):
         if quality > 1:
             quality = 1.0
         yield media, quality
+
+
+def record_llcr_book_unavailable(analysis_id: str, execution_id: str, reason: str) -> None:
+    """Книга не опубликована. Заглушка и статус основного следа не меняются."""
+
+    from finance_analysis.application.metrics import LLCR_BOOK_UNAVAILABLE
+
+    LLCR_BOOK_UNAVAILABLE.labels(reason=reason).inc()
+    LOG.error(
+        "llcr_book_unavailable analysis_id=%s execution_id=%s reason=%s",
+        analysis_id,
+        execution_id,
+        reason,
+    )
 
 
 def record_trace_failure(analysis_id: str, execution_id: str, stage: str, exc: BaseException) -> None:
@@ -145,8 +194,13 @@ async def publish_trace(
     retainer=None,
     execution_source: str | None = None,
     actor_fields: dict | None = None,
+    llcr_book=None,
+    llcr_fields: dict | None = None,
 ) -> dict:
     """Резервирует слот, пишет объект, держит замок, затем подтверждает указатель.
+
+    Книга LLCR пишется до ``commit``. Срыв указателя оставляет её на диске:
+    сверка подтверждает строку и представление становится читаемым.
 
     Состояния: `pending_object`, `pending_retention`, `pending_commit`, `committed`.
     Тот же `execution_id` слот повторно не занимает. Сбой оставляет строку:
@@ -239,6 +293,22 @@ async def publish_trace(
         "retained_until": retained,
         "state": "committed",
     }
+    if llcr_book is not None:
+        try:
+            await publish_llcr_book(
+                store,
+                pointer,
+                analysis_id=analysis_id,
+                execution_id=execution_id,
+                evidence=llcr_book,
+                execution_source=execution_source,
+                actor_fields=llcr_fields,
+                retention=retention,
+                retainer=retainer,
+                now=moment,
+            )
+        except TracePublishError as exc:
+            record_llcr_book_unavailable(analysis_id, execution_id, exc.stage)
     try:
         pointer.commit(row)
     except Exception as exc:
@@ -286,7 +356,8 @@ async def publish_llcr_book(
     try:
         body = fit_object(view, envelope, byte_limit=OBJECT_BYTE_LIMIT)
     except TraceLimitError:
-        LOG.error("llcr_book_over_limit analysis_id=%s execution_id=%s", analysis_id, execution_id)
+        await _mark_llcr_unavailable(store, key, analysis_id, execution_id, "over_limit")
+        record_llcr_book_unavailable(analysis_id, execution_id, "over_limit")
         return
     try:
         await store.put_if_absent(key, body)
@@ -319,6 +390,41 @@ async def _keep_same_book(store, key: str, body: bytes, analysis_id: str, execut
         raise TracePublishError("put", execution_id) from InvalidArgument(
             "книга llcr с этим execution_id уже записана другим телом"
         )
+
+
+async def _mark_llcr_unavailable(store, key: str, analysis_id: str, execution_id: str, reason: str) -> None:
+    """Метка вместо книги. Заглушка её не читает: в теле нет ``trace``."""
+
+    body = json.dumps(
+        {"analysis_id": analysis_id, "execution_id": execution_id, "reason": reason},
+        ensure_ascii=False,
+    ).encode()
+    try:
+        await store.put_if_absent(key, body)
+    except AlreadyExists:
+        return
+    except Exception as exc:
+        raise TracePublishError("put", execution_id) from exc
+
+
+async def llcr_unavailable_reason(store, pointer, *, analysis_id: str, execution_id: str) -> str | None:
+    """Почему книги нет. Нет метки — причины нет, заглушка всё равно читается."""
+
+    row = pointer.get(analysis_id, execution_id)
+    if row is None or str(row.get("state") or "committed") != "committed":
+        return None
+    try:
+        raw = await store.get(llcr_book_key(row["object_key"]))
+    except NotFound:
+        return None
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict) or "trace" in payload:
+        return None
+    reason = payload.get("reason")
+    return str(reason) if reason else None
 
 
 async def read_llcr_book(store, pointer, *, analysis_id: str, execution_id: str) -> dict | None:
@@ -368,6 +474,9 @@ async def reconcile_traces(store, pointer) -> dict:
     `pending_retention` и строка с `retained_until` без пройденного замка не становятся
     `committed`. Строка без объекта тоже не подтверждается: она в `unfinished`.
     Старый `pending` без `retained_until` — режим analysis, замок не требовался.
+    Спутник LLCR пишется до commit. Подтверждение строки поднимает уже лежащий объект:
+    это восстановление нового представления. Нет объекта книги — заглушка всё равно
+    подтверждается, если её собственный объект есть.
     """
 
     present = await _trace_keys(store)

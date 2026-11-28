@@ -6,7 +6,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from finance_analysis.application.service import Accepted
-from finance_analysis.application.trace_tail import LLCR_TRACE_MEDIA
+from finance_analysis.application.trace_tail import chosen_trace_media
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.errors import Forbidden, InvalidId
 from finance_analysis.domain.ids import actor_token
@@ -24,18 +24,31 @@ def _analysis_trace_item(path: str) -> bool:
     )
 
 
+def note_trace_vary(path: str, response):
+    """Vary: Accept на каждый ответ следа, включая 406.
+
+    Иначе кэш отдаёт отказ другому Accept.
+    https://www.rfc-editor.org/rfc/rfc9110#name-vary
+    """
+
+    if _analysis_trace_item(path):
+        response.headers["Vary"] = "Accept"
+    return response
+
+
 def accept_ok(path: str, accept: str) -> bool:
     """json везде. markdown — отчёт. SSE — только поток событий.
 
-    Книга LLCR — тот же след анализа, другой media type.
+    След анализа судит конкретный тип и его q, как ``chosen_trace_media``.
+    ``application/*`` — старое тело. ``q=0`` и пустой выбор — 406.
     """
 
     header = accept.lower()
     if path == "/metrics":
         return True
+    if _analysis_trace_item(path):
+        return chosen_trace_media(accept) is not None
     if "application/json" in header or "*/*" in header or "application/problem+json" in header:
-        return True
-    if _analysis_trace_item(path) and LLCR_TRACE_MEDIA in header:
         return True
     if path.endswith("/report"):
         return "text/markdown" in header

@@ -14,6 +14,7 @@ import json
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 from httpx import ASGITransport, AsyncClient
 
@@ -111,6 +112,171 @@ async def test_llcr_trace_without_the_new_contract_keeps_the_stub(tmp_path):
     assert ("llcr", "llcr@1", "evidence_not_supported") in evidence_matrix()
 
 
+async def test_application_star_keeps_the_old_trace(tmp_path):
+    """Accept: application/* — старое представление, не 406 до обработчика."""
+
+    app, url, got, book = await _published(tmp_path)
+    execution_id = url.rsplit("/", 1)[-1]
+    stub = next(item for item in got["evidences"] if getattr(item, "metric", None) == "llcr")
+    async with _http(app) as client:
+        response = await client.get(url, headers={"Accept": "application/*"})
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers.get("vary") == "Accept"
+    assert response.json() == _envelope(_ANALYSIS, execution_id, stub, got)
+    assert response.json()["trace"]["evidence_id"] != book.evidence_id
+
+
+async def test_llcr_media_at_q0_is_not_acceptable(tmp_path):
+    """q=0 не пропускает книгу и не подменяет её application/json."""
+
+    app, url, _got, _book = await _published(tmp_path)
+    async with _http(app) as client:
+        response = await client.get(url, headers={"Accept": f"{LLCR_TRACE};q=0"})
+    assert response.status_code == 406, response.text
+    assert response.headers.get("vary") == "Accept"
+    assert "trace" not in response.json()
+
+
+async def test_no_acceptable_trace_representation_is_406(tmp_path):
+    """Оба известных типа с q=0 — ни одного допустимого представления."""
+
+    app, url, _got, _book = await _published(tmp_path)
+    async with _http(app) as client:
+        response = await client.get(
+            url,
+            headers={"Accept": f"{LLCR_TRACE};q=0, application/json;q=0"},
+        )
+    assert response.status_code == 406, response.text
+    assert response.headers.get("vary") == "Accept"
+    assert "trace" not in response.json()
+
+
+async def test_not_acceptable_trace_varies_on_accept(tmp_path, monkeypatch):
+    """406 этого ресурса тоже Vary: Accept. RFC 9110, поле Vary."""
+
+    async def _missing(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr("finance_analysis.application.trace_tail.read_llcr_book", _missing)
+    app, url, got, _book = await _published(tmp_path)
+    execution_id = url.rsplit("/", 1)[-1]
+    stub = next(item for item in got["evidences"] if getattr(item, "metric", None) == "llcr")
+    async with _http(app) as client:
+        refused = await client.get(url, headers={"Accept": LLCR_TRACE})
+        plain = await client.get(url)
+    assert refused.status_code == 406, refused.text
+    assert refused.headers.get("vary") == "Accept"
+    assert plain.status_code == 200, plain.text
+    assert plain.json() == _envelope(_ANALYSIS, execution_id, stub, got)
+
+
+async def test_reconcile_restores_the_llcr_book_when_commit_crashes(tmp_path):
+    """Книга пишется до commit. Срыв commit оставляет объект, сверка его поднимает.
+
+    Нет объекта книги — заглушка по-прежнему читается.
+    """
+
+    from finance_analysis.application.trace_tail import llcr_book_key, reconcile_traces
+
+    service, analyses, store, pointer, got = await _computed(tmp_path)
+    original = pointer.commit
+
+    def crash(_row):
+        raise RuntimeError("commit crashed")
+
+    pointer.commit = crash
+    await _publish(analyses, got)
+    pointer.commit = original
+    row = pointer.list_analysis(_ANALYSIS)[0]
+    book_key = llcr_book_key(row["object_key"])
+    try:
+        stored = await store.get(book_key)
+    except NotFound:
+        stored = b""
+    assert stored, "книга должна лежать до commit, иначе сверка её не восстановит"
+    report = await reconcile_traces(store, pointer)
+    assert row["object_key"] in report["committed"]
+    await store.put(
+        report_index_key(_JOB, _ANALYSIS),
+        json.dumps({"analysis_id": _ANALYSIS, "build_key": "b" * 16}).encode(),
+    )
+    app = _bind_app(service)
+    url = f"/v1/books/{_JOB}/analyses/{_ANALYSIS}/traces/{row['execution_id']}"
+    book = next(item["evidence"] for item in got["branch_traces"] if item["metric"] == "llcr")
+    async with _http(app) as client:
+        negotiated = await client.get(url, headers={"Accept": LLCR_TRACE})
+        plain = await client.get(url)
+    assert negotiated.status_code == 200, negotiated.text
+    assert negotiated.json()["trace"]["evidence_id"] == book.evidence_id
+    assert plain.status_code == 200, plain.text
+    assert plain.json()["trace"]["evidence_status"] == "evidence_not_supported"
+    await store.delete_prefix(book_key)
+    async with _http(app) as client:
+        still = await client.get(url)
+        missing = await client.get(url, headers={"Accept": LLCR_TRACE})
+    assert still.status_code == 200, still.text
+    assert still.json()["trace"]["evidence_status"] == "evidence_not_supported"
+    assert missing.status_code == 406, missing.text
+
+
+async def test_oversize_llcr_book_is_a_companion_failure(tmp_path, monkeypatch):
+    """Предел книги — результат спутника: метрика и причина. Заглушка и статус следа прежние."""
+
+    from prometheus_client import REGISTRY
+
+    from finance_analysis.application import trace_tail
+    from finance_analysis.domain.trace_limit import TraceLimitError
+
+    real = trace_tail.fit_object
+
+    def limited(view, envelope, byte_limit):
+        if view.get("evidence_status") == "evidence_available":
+            raise TraceLimitError()
+        return real(view, envelope, byte_limit=byte_limit)
+
+    monkeypatch.setattr(trace_tail, "fit_object", limited)
+    service, analyses, store, _pointer, got = await _computed(tmp_path)
+    before = REGISTRY.get_sample_value("fas_llcr_book_unavailable_total", {"reason": "over_limit"}) or 0
+    failures = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
+    records = await _publish(analyses, got)
+    after = REGISTRY.get_sample_value("fas_llcr_book_unavailable_total", {"reason": "over_limit"}) or 0
+    assert after == before + 1
+    assert (REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0) == failures
+    llcr = next(item for item in records if item["metric"] == "llcr")
+    assert llcr["status"] == "published"
+    assert llcr["evidence_complete"] is True
+    await store.put(
+        report_index_key(_JOB, _ANALYSIS),
+        json.dumps({"analysis_id": _ANALYSIS, "build_key": "b" * 16}).encode(),
+    )
+    app = _bind_app(service)
+    url = f"/v1/books/{_JOB}/analyses/{_ANALYSIS}/traces/{llcr['execution_id']}"
+    async with _http(app) as client:
+        refused = await client.get(url, headers={"Accept": LLCR_TRACE})
+        plain = await client.get(url)
+    assert refused.status_code == 406, refused.text
+    assert refused.json()["reason"] == "over_limit"
+    assert refused.headers.get("vary") == "Accept"
+    assert plain.status_code == 200, plain.text
+    assert plain.json()["trace"]["evidence_status"] == "evidence_not_supported"
+    assert plain.json()["trace"]["evidence_id"] != next(
+        item["evidence"].evidence_id for item in got["branch_traces"] if item["metric"] == "llcr"
+    )
+
+
+def test_trace_list_documents_only_the_default_representation():
+    """Список описывает заглушку. Нового поля в теле списка нет."""
+
+    text = Path(__file__).resolve().parents[2].joinpath("docs/ru/api.md").read_text(encoding="utf-8")
+    list_bullet = next(
+        line
+        for line in text.splitlines()
+        if line.startswith("- `GET /v1/books/{job_id}/analyses/{analysis_id}/traces` —")
+    )
+    assert "только представление по умолчанию" in list_bullet
+
+
 def _envelope(analysis_id: str, execution_id: str, evidence, got: dict) -> dict:
     """Ответ analysis-trace таким, каким его пишет публикация следа."""
 
@@ -144,7 +310,7 @@ def _http(app) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
-async def _published(tmp_path):
+async def _computed(tmp_path):
     periods, facts, bindings = _series()
 
     class _Guard:
@@ -200,18 +366,20 @@ async def _published(tmp_path):
         Target(head=head, build="build", manifest={}, fresh=True),
         ["llcr"],
     )
-    await analyses._publish_traces(
+    return service, analyses, store, pointer, got
+
+
+async def _publish(analyses, got):
+    return await analyses._publish_traces(
         _ANALYSIS,
         got.get("evidences") or [],
         execution_source="ratios",
         bindings=got.get("bindings"),
         branch_traces=got.get("branch_traces"),
     )
-    await store.put(
-        report_index_key(_JOB, _ANALYSIS),
-        json.dumps({"analysis_id": _ANALYSIS, "build_key": "b" * 16}).encode(),
-    )
 
+
+def _bind_app(service):
     class _Support:
         async def rate_limit(self, _who):
             return None
@@ -220,7 +388,17 @@ async def _published(tmp_path):
         async def user_inflight(self, _who):
             yield
 
-    app = create_app(service.settings, service=service, support=_Support())
+    return create_app(service.settings, service=service, support=_Support())
+
+
+async def _published(tmp_path):
+    service, analyses, store, _pointer, got = await _computed(tmp_path)
+    await _publish(analyses, got)
+    await store.put(
+        report_index_key(_JOB, _ANALYSIS),
+        json.dumps({"analysis_id": _ANALYSIS, "build_key": "b" * 16}).encode(),
+    )
+    app = _bind_app(service)
     async with _http(app) as client:
         listed = await client.get(f"/v1/books/{_JOB}/analyses/{_ANALYSIS}/traces")
     assert listed.status_code == 200, listed.text
