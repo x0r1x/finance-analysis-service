@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
@@ -27,6 +28,7 @@ from finance_analysis.domain.coverage import is_coverage_test_period
 from finance_analysis.domain.metric_contract import REGISTRY, BoundInputs, implements
 from finance_analysis.domain.metrics import (
     RATIO,
+    _adopt,
     _assume_sheet_units,
     _axes_of,
     _groups,
@@ -47,6 +49,8 @@ GRAIN_MONTHS = {"year": 12, "model_year": 12, "half": 6, "half_year": 6, "quarte
 WINDOW_MONTHS = 12
 DAYS_IN_YEAR = Decimal(365)
 LOAN_LIFE = ("llcr", "plcr")
+# Черновик улики LLCR между внутренним расчётом и печатью следа.
+_llcr_draft: ContextVar[EvidenceBook | None] = ContextVar("llcr_evidence_draft", default=None)
 WINDOWED = ("adscr",)
 REDUCED = ("dscr_min", "dscr_avg")
 BASES = ("period_end", "period_start")
@@ -702,6 +706,7 @@ def loan_life_ratio(
     if not _inside:
         from finance_analysis.domain.execution_branches import LLCR, PLCR, run_branch
 
+        _llcr_draft.set(None)
         result = run_branch(
             LLCR if metric == "llcr" else PLCR,
             {"llcr_basis": basis},
@@ -724,13 +729,7 @@ def loan_life_ratio(
             periods=periods,
         )
         if metric == "llcr":
-            _stage_llcr_evidence(
-                result,
-                plan,
-                sign_convention=sign_convention,
-                marker_class=marker_class,
-                explicit_phases=explicit_phases,
-            )
+            _stage_llcr_evidence(result, plan)
         return result
     if plan is not None and getattr(plan, "status", "resolved") != "resolved":
         return _unresolved_plan(metric, plan)
@@ -749,10 +748,13 @@ def loan_life_ratio(
     aligned = aligned_keys(periods)
     warnings: list[dict] = []
     sheet = _assume_sheet_units(facts, [primaries["cfads"], primaries["debt_outstanding"]], warnings)
-    cfads = _sums(facts, primaries["cfads"], aligned, periods, sheet=sheet)
-    debt = _sums(facts, primaries["debt_service"], aligned, periods, sheet=sheet)
-    balance = _sums(facts, primaries["debt_outstanding"], aligned, periods, sheet=sheet)
-    rate_by_key = _sums(facts, primaries["discount_rate"], aligned, periods)
+    book = _open_llcr_book(plan, sign_convention, marker_class, explicit_phases) if metric == "llcr" else None
+    cfads = _sums(facts, primaries["cfads"], aligned, periods, sheet=sheet, book=book, concept="cfads")
+    debt = _sums(facts, primaries["debt_service"], aligned, periods, sheet=sheet, book=book, concept="debt_service")
+    balance = _sums(
+        facts, primaries["debt_outstanding"], aligned, periods, sheet=sheet, book=book, concept="debt_outstanding"
+    )
+    rate_by_key = _sums(facts, primaries["discount_rate"], aligned, periods, book=book, concept="discount_rate")
     rates = sorted(set(rate_by_key.values()))
     rows: list[dict] = []
     for axis in sorted(_axes_of(facts, primaries["debt_service"])):
@@ -778,40 +780,75 @@ def loan_life_ratio(
             if not is_coverage_test_period(debt_service_nonzero=payment != 0, phase=phase, explicit_phases=explicit_phases):
                 continue
             if metric == "llcr" and index == final:
-                rows.append(_row(metric, period, None, "not_computed", "final_debt_service_period"))
+                horizon = {}
+                if book is not None:
+                    horizon["_trace_periods"] = [item["period_id"] for item, _key in keyed]
+                _emit(rows, book, metric, period, None, "not_computed", "final_debt_service_period", **horizon)
                 continue
             if fractions is None:
-                rows.append(_row(metric, period, None, "missing_input", "no_period_dates"))
+                _emit(rows, book, metric, period, None, "missing_input", "no_period_dates")
                 continue
             owed = balance.get(key)
             if owed is None:
-                rows.append(_row(metric, period, None, "missing_input", "no_binding"))
+                _emit(rows, book, metric, period, None, "missing_input", "no_binding")
                 continue
             if owed <= 0:
                 reason = "zero_balance" if owed == 0 else "negative_balance"
-                rows.append(_row(metric, period, None, "not_computed", reason))
+                _emit(rows, book, metric, period, None, "not_computed", reason)
                 continue
             first = index + 1 if basis == "period_end" else index
             last = final if metric == "llcr" else len(keyed) - 1
-            npv, used, error = _npv(keyed[first : last + 1], fractions[first : last + 1], cfads, rate_by_key, rates, key)
+            window = keyed[first : last + 1]
+            audit: dict = {}
+            npv, used, error = _npv(
+                window, fractions[first : last + 1], cfads, rate_by_key, rates, key, audit if book is not None else None
+            )
             if error:
-                rows.append(_row(metric, period, None, "missing_input", error))
+                _emit(rows, book, metric, period, None, "missing_input", error)
                 continue
             if metric == "llcr":
                 # §5.7: в числителе LLCR ещё DSRA без дисконта; понятия `dsra_balance` пока нет.
                 warnings.append({"code": "dsra_not_included", "params": {"axis_id": axis, "period_id": period["period_id"]}})
-            rows.append(
-                _row(
-                    metric,
+            steps = ()
+            if book is not None:
+                window_keys = {item_key for _item, item_key in window}
+                _adopt(
+                    book,
                     period,
-                    _ratio(npv, owed),
-                    "computed",
-                    None,
-                    basis=basis,
-                    window=[item["period_id"] for item, _key in keyed[first : last + 1]],
-                    inputs={"npv_cfads": str(npv.quantize(Decimal("0.000001"))), "debt_outstanding": str(owed), "periods": used},
+                    aligned,
+                    (
+                        ("numerator", "cfads", window_keys),
+                        ("denominator", "debt_outstanding", {key}),
+                        ("rate", "discount_rate", window_keys | {key}),
+                    ),
+                    {},
                 )
+                steps = (_npv_step(book, window, npv, audit),)
+            _emit(
+                rows,
+                book,
+                metric,
+                period,
+                _ratio(npv, owed),
+                "computed",
+                None,
+                basis=basis,
+                window=[item["period_id"] for item, _key in window],
+                inputs={"npv_cfads": str(npv.quantize(Decimal("0.000001"))), "debt_outstanding": str(owed), "periods": used},
+                numerator=npv,
+                denominator=owed,
+                steps=steps,
             )
+        if book is not None:
+            _adopt(
+                book,
+                keyed[final][0],
+                aligned,
+                (("horizon_boundary", "debt_service", {item_key for _item, item_key in keyed}),),
+                {},
+            )
+    if book is not None and _llcr_audit_ready(book):
+        _llcr_draft.set(book)
     return _result(metric, rows, warnings=warnings)
 
 
@@ -828,19 +865,12 @@ def _debt_service_pinned(plan) -> bool:
     return {"coverage_test_eligibility", "horizon_boundary"} <= roles
 
 
-def _stage_llcr_evidence(result: dict, plan, *, sign_convention: str, marker_class, explicit_phases: bool) -> None:
-    """Полная улика только у решённого плана с закреплённым debt_service.
+def _open_llcr_book(plan, sign_convention: str, marker_class, explicit_phases: bool) -> EvidenceBook | None:
+    """Книга LLCR. Способ показа периода здесь не сверяется, basis_sides остаётся пустым."""
 
-    Хеш — содержание книги, FIPS 180-4. Идентичность прогона остаётся на исходе.
-    https://csrc.nist.gov/publications/detail/fips/180/4/final
-    """
-
-    if result.get("status") != "succeeded" or not _debt_service_pinned(plan):
-        return
-    from finance_analysis.domain.execution_branches import peek_trace
-
-    fields = trace_fields(peek_trace())
-    book = EvidenceBook(
+    if not _debt_service_pinned(plan):
+        return None
+    return EvidenceBook(
         metric="llcr",
         sign_convention=sign_convention,
         marker_class=marker_class,
@@ -848,21 +878,76 @@ def _stage_llcr_evidence(result: dict, plan, *, sign_convention: str, marker_cla
         plan_content_sha256=plan.content_sha256,
         semantic_model_version=getattr(plan, "semantic_model_version", None),
     )
-    book.periods = [
+
+
+def _emit(rows: list[dict], book: EvidenceBook | None, metric: str, period, value, status: str, reason, **extra) -> None:
+    numerator = extra.pop("numerator", None)
+    denominator = extra.pop("denominator", None)
+    steps = extra.pop("steps", ())
+    rows.append(_row(metric, period, value, status, reason, **extra))
+    if book is None:
+        return
+    book.periods.append(
         PeriodResult(
-            axis_id=row.get("axis_id"),
-            period_id=row.get("period_id"),
-            status=str(row.get("status")),
-            reason=row.get("reason"),
-            value=row.get("value"),
-            numerator=None,
-            denominator=None,
-            steps=(),
-            window_periods=tuple(row.get("window") or ()),
+            axis_id=rows[-1].get("axis_id"),
+            period_id=rows[-1].get("period_id"),
+            status=str(rows[-1].get("status")),
+            reason=rows[-1].get("reason"),
+            value=rows[-1].get("value"),
+            numerator=numerator,
+            denominator=denominator,
+            steps=tuple(steps),
+            window_periods=tuple(rows[-1].get("window") or ()),
         )
-        for row in result.get("rows") or []
-        if isinstance(row, dict)
-    ]
+    )
+
+
+def _npv_step(book: EvidenceBook, window, total: Decimal, audit: dict) -> TransformationStep:
+    refs: list[str] = []
+    origins = (book.origins or {}).get("cfads", {})
+    for _period, key in window:
+        refs.extend(origins.get(key, {}).get("refs") or ())
+    return TransformationStep(
+        1,
+        "npv",
+        tuple(refs),
+        total,
+        {
+            "window_periods": tuple(audit.get("window_periods") or ()),
+            "rates": tuple(audit.get("rates") or ()),
+            "time_fractions": tuple(audit.get("time_fractions") or ()),
+            "discount_result": audit.get("discount_result", total),
+        },
+    )
+
+
+def _llcr_audit_ready(book: EvidenceBook) -> bool:
+    """Полная улика есть, только когда факты, числитель, знаменатель и шаги NPV записаны."""
+
+    computed = [item for item in book.periods or [] if item.status == "computed"]
+    if not book.observations or not book.fact_uses or not computed:
+        return False
+    return all(item.numerator is not None and item.denominator is not None and item.steps for item in computed)
+
+
+def _stage_llcr_evidence(result: dict, plan) -> None:
+    """Полная улика только у решённого плана с закреплённым debt_service.
+
+    Хеш — содержание книги, FIPS 180-4. Идентичность прогона остаётся на исходе.
+    Без фактов и шагов NPV статус evidence_available не ставится.
+    https://csrc.nist.gov/publications/detail/fips/180/4/final
+    """
+
+    book = _llcr_draft.get()
+    _llcr_draft.set(None)
+    if result.get("status") != "succeeded" or not _debt_service_pinned(plan) or book is None:
+        return
+    if not _llcr_audit_ready(book):
+        return
+    from finance_analysis.domain.calculation_evidence import llcr_calculation_stamp
+    from finance_analysis.domain.execution_branches import peek_trace
+
+    fields = trace_fields(peek_trace())
     version = REGISTRY[("llcr", "llcr")].implementation_version
     stage_evidence(
         book.freeze(
@@ -872,6 +957,8 @@ def _stage_llcr_evidence(result: dict, plan, *, sign_convention: str, marker_cla
             executor_version=version,
             definition_hash=getattr(plan, "definition_hash", None),
             calculation_origin="calculated",
+            stamp=llcr_calculation_stamp(),
+            evidence_status="evidence_available",
             **fields,
         )
     )
@@ -906,11 +993,12 @@ def _fractions(ordered: list[dict]) -> list[Decimal] | None:
     return found
 
 
-def _npv(window, fractions, cfads, rate_by_key, rates, valuation_key) -> tuple[Decimal, int, str | None]:
+def _npv(window, fractions, cfads, rate_by_key, rates, valuation_key, audit: dict | None = None) -> tuple[Decimal, int, str | None]:
     """NPV CFADS окна на дату оценки; дисконт накапливается по периодам.
 
     Период окна без CFADS — `no_binding`, как у DSCR: ноль вместо факта не
     подставляется. Ставка вне `RATE_RANGE` — `rate_out_of_range`.
+    ``audit`` получает окно, ставки, доли года и итог только у успешного прохода.
     """
 
     with localcontext() as ctx:
@@ -918,6 +1006,9 @@ def _npv(window, fractions, cfads, rate_by_key, rates, valuation_key) -> tuple[D
         total = Decimal(0)
         factor = Decimal(1)
         used = 0
+        seen_periods: list[str] = []
+        seen_rates: list[Decimal] = []
+        seen_fractions: list[Decimal] = []
         for (period, key), fraction in zip(window, fractions, strict=True):
             rate = rate_by_key.get(key)
             if rate is None:
@@ -934,6 +1025,14 @@ def _npv(window, fractions, cfads, rate_by_key, rates, valuation_key) -> tuple[D
                 return Decimal(0), 0, "no_binding"
             total += flow * factor
             used += 1
+            seen_periods.append(str(period["period_id"]))
+            seen_rates.append(rate)
+            seen_fractions.append(fraction)
+        if audit is not None:
+            audit["window_periods"] = seen_periods
+            audit["rates"] = seen_rates
+            audit["time_fractions"] = seen_fractions
+            audit["discount_result"] = total
         return total, used, None
 
 

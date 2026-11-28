@@ -606,3 +606,52 @@ def composed_calculation_stamp() -> str:
 
     text = "\n".join(f"{name}\n{source}" for name, source in composed_calculation_sources())
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def declared_llcr_dependencies() -> tuple[tuple[str, Any], ...]:
+    """Исходники NPV LLCR. Штамп покрытия от них не зависит."""
+
+    from finance_analysis.domain.cover_metrics import (
+        DAYS_IN_YEAR,
+        GRAIN_MONTHS,
+        RATE_RANGE,
+        _ctx,
+        _dated,
+        _fractions,
+        _npv,
+        _ordered,
+        _ratio,
+        grain_months,
+        loan_life_ratio,
+    )
+    from finance_analysis.domain.metrics import quantize_ratio
+
+    named = (
+        ("DAYS_IN_YEAR", DAYS_IN_YEAR),
+        ("GRAIN_MONTHS", GRAIN_MONTHS),
+        ("RATE_RANGE", RATE_RANGE),
+        ("_ctx", _ctx),
+        ("_dated", _dated),
+        ("_fractions", _fractions),
+        ("_npv", _npv),
+        ("_ordered", _ordered),
+        ("_ratio", _ratio),
+        ("grain_months", grain_months),
+        ("loan_life_ratio", loan_life_ratio),
+        ("quantize_ratio", quantize_ratio),
+    )
+    return tuple(sorted(named))
+
+
+def llcr_calculation_sources() -> tuple[tuple[str, str], ...]:
+    parts = [("llcr", "1")]
+    parts.extend((name, _dependency_source(obj)) for name, obj in declared_llcr_dependencies())
+    return tuple(parts)
+
+
+@lru_cache(maxsize=1)
+def llcr_calculation_stamp() -> str:
+    """16 hex исходников NPV LLCR. ``llcr@1`` этот хеш не заменяет."""
+
+    text = "\n".join(f"{name}\n{source}" for name, source in llcr_calculation_sources())
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]

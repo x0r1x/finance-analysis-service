@@ -125,6 +125,86 @@ def test_llcr_evidence_is_kept_when_the_analysis_is_unpacked():
     assert ("llcr", "llcr@1", "evidence_available") not in evidence_matrix()
 
 
+def test_scaled_sources_change_the_evidence_when_the_ratio_stays():
+    """Те же частное и ячейки при других CFADS и остатке — другая улика.
+
+    Числитель, знаменатель и шаги NPV входят в книгу. Иначе evidence_id
+    не видит исходные числа.
+    """
+
+    periods, facts, bindings = _book()
+    plan = resolve_metric_plan("llcr", bindings, _LOAN)
+    assert plan is not None and plan.status == "resolved"
+    base = _execute(_common(periods, facts, bindings), plan)
+    scaled = _execute(_common(periods, _scaled(facts, ("cfads", "balance"), Decimal(2)), bindings), plan)
+    base_row = next(row for row in base.result["rows"] if row["status"] == "computed")
+    scaled_row = next(row for row in scaled.result["rows"] if row["status"] == "computed")
+
+    assert base.evidence.evidence_status == "evidence_available"
+    assert scaled_row["value"] == base_row["value"]
+    assert base.evidence.evidence_id != scaled.evidence.evidence_id
+    counted = next(item for item in base.evidence.period_results if item.status == "computed")
+    assert counted.numerator is not None and counted.denominator is not None and counted.steps
+    step = counted.steps[0]
+    assert step.parameters["window_periods"]
+    assert step.parameters["rates"]
+    assert step.parameters["time_fractions"]
+    assert step.parameters["discount_result"] == counted.numerator
+    assert _values(base.evidence, "cfads")
+    assert _values(scaled.evidence, "cfads") == {item * 2 for item in _values(base.evidence, "cfads")}
+    assert _values(scaled.evidence, "debt_outstanding") == {
+        item * 2 for item in _values(base.evidence, "debt_outstanding")
+    }
+
+
+def test_horizon_debt_service_stays_in_the_evidence():
+    """Ноль 2027 задаёт горизонт и остаётся зависимостью, хотя окно кончается в 2026."""
+
+    periods, facts, bindings = _book()
+    for fact in facts:
+        if fact["row_key"] == "debt" and fact["period_id"] == "2027":
+            fact["cell_id"] = "debt-2027"
+    plan = resolve_metric_plan("llcr", bindings, _LOAN)
+    evidence = _execute(_common(periods, facts, bindings), plan).evidence
+    window = next(item for item in evidence.period_results if item.period_id == "2025")
+
+    assert window.window_periods == ("2026",)
+    assert "2027" not in window.window_periods
+    assert any(
+        item.cell_id == "debt-2027" and item.concept == "debt_service" and item.operand == "horizon_boundary"
+        for item in evidence.fact_uses
+    )
+    assert "debt-2027" in evidence.actual_fact_uses
+
+
+def test_llcr_stamp_changes_when_the_discount_changes():
+    """Штамп читает путь NPV. Версия исполнителя его не заменяет."""
+
+    import hashlib
+
+    from finance_analysis.domain.calculation_evidence import (
+        llcr_calculation_sources,
+        llcr_calculation_stamp,
+    )
+
+    periods, facts, bindings = _book()
+    plan = resolve_metric_plan("llcr", bindings, _LOAN)
+    evidence = _execute(_common(periods, facts, bindings), plan).evidence
+    sources = dict(llcr_calculation_sources())
+    base = llcr_calculation_stamp()
+
+    assert evidence.implementation == "llcr@1"
+    assert evidence.calculation_stamp == base
+    assert evidence.calculation_stamp != evidence.implementation
+    for name in ("_npv", "_fractions", "DAYS_IN_YEAR"):
+        changed = [
+            (key, source + "\n" if key == name else source) for key, source in llcr_calculation_sources()
+        ]
+        text = "\n".join(f"{key}\n{source}" for key, source in changed)
+        assert hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] != base
+        assert name in sources
+
+
 def test_unresolved_debt_service_does_not_carry_full_evidence():
     periods, facts, bindings = _book()
     missing = resolve_metric_plan(
@@ -217,6 +297,17 @@ def _book():
         _bind("debt_service", "debt", "bk-debt"),
     ]
     return periods, facts, bindings
+
+
+def _scaled(facts: list[dict], row_keys: tuple[str, ...], factor: Decimal) -> list[dict]:
+    return [
+        {**fact, "normalized_value": fact["normalized_value"] * factor} if fact["row_key"] in row_keys else fact
+        for fact in facts
+    ]
+
+
+def _values(evidence, concept: str) -> set[Decimal]:
+    return {item.effective_value for item in evidence.fact_uses if item.concept == concept}
 
 
 def _series(row_key: str, periods: list[dict], values: list[str]) -> list[dict]:
