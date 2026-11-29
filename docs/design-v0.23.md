@@ -305,7 +305,7 @@ Builder для FAS всегда один — один `BUILDER_BASE_URL`, ско
 | агент | ряд показателя по понятию во времени | `POST …/series` (`concepts[]`), периоды из `POST …/periods:resolve` |
 | агент | агрегат или срез по листам и периодам | `POST …/slice` |
 | агент | DSCR/ICR/LLCR/PLCR | `POST …/analyses` `{type: ratios}` |
-| агент | аудит и находки, объяснение находки | `POST …/analyses` `{type: audit}` → `GET …/findings`, `GET …/findings/{fingerprint}` |
+| агент | аудит и находки, объяснение находки | `POST …/analyses` `{type: audit}` или succeeded `full` с `findings_complete` → `GET …/findings`, `GET …/findings/{fingerprint}`. Источник — последний succeeded `audit` или последний succeeded `full` с `findings_complete`, новейший побеждает |
 | агент | «что влияет на ячейку / на что влияет» | `POST …/analyses` `{type: impact, target}` |
 | агент | посчитать выражение над процитированными ячейками | `POST …/expression` |
 | агент | сравнить кейсы, сборки или две книги | `POST …:compare` |

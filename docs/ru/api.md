@@ -40,7 +40,7 @@
 
 ## Анализы
 
-- `POST /v1/books/{job_id}/analyses` — `type` равен `audit`, `ratios`, `impact` или `full`. См. [анализы](analyses.md).
+- `POST /v1/books/{job_id}/analyses` — `type` равен `audit`, `ratios`, `impact` или `full`. См. [анализы](analyses.md): три формы запроса `full` и правило источника находок — в подразделе «Три формы запроса full».
 - `GET /v1/books/{job_id}/analyses` и `GET /v1/books/{job_id}/analyses/{analysis_id}` — список и один сохранённый анализ.
 - `GET /v1/books/{job_id}/analyses/{analysis_id}/report?format=json|md` — отдать сохранённый результат.
 - `GET /v1/books/{job_id}/analyses/{analysis_id}/traces` — список улик расчёта этого анализа. Книга и анализ сверяются так же, как `GET` анализа. Подтверждённый указатель (`committed`) даёт `execution_id`, `evidence_id`, `metric` и `branch_trace`. Список описывает только представление по умолчанию: `evidence_id` в нём — идентификатор заглушки. Согласованный `GET` той же `execution_id` может вернуть другой `evidence_id` книги. Нового поля у списка нет. Указатель `pending_object`, `pending_retention` или `pending_commit` входит в список только как `execution_id` и `publication`, без тела: объект ещё не опубликован ([transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)).

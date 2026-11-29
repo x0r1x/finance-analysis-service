@@ -57,6 +57,21 @@ async def _export() -> None:
     print(await GlossaryStore(store).export_patch(), end="")
 
 
+async def _restore_findings(job_id: str, analysis_id: str, op_id: str) -> None:
+    """Явная команда. Старт сервиса и GET её не вызывают."""
+
+    from finance_analysis.application.analyses import restore_findings_source
+    from finance_analysis.application.operations import read_op
+
+    store = build_storage(Settings())
+    operation = await read_op(store, op_id)
+    result = await restore_findings_source(store, job_id, analysis_id, operation)
+    if result is None:
+        print("признак не записан")
+        raise SystemExit(1)
+    print(json.dumps({"analysis_id": analysis_id, "findings_complete": True}, ensure_ascii=False))
+
+
 async def _requeue(entry_id: str | None) -> None:
     settings = Settings()
     jobs = await TaskiqJobs.open(settings)
@@ -225,6 +240,13 @@ def main(argv: list[str] | None = None) -> None:
     ops_sub = ops.add_subparsers(dest="ops_command")
     requeue = ops_sub.add_parser("requeue")
     requeue.add_argument("entry_id", nargs="?")
+    restore = ops_sub.add_parser(
+        "restore-findings",
+        help="дописать findings_complete по телу операции, без пересчёта отчёта",
+    )
+    restore.add_argument("job_id")
+    restore.add_argument("analysis_id")
+    restore.add_argument("op_id")
     args = parser.parse_args(argv)
     if args.command == "storage" and args.storage_command == "sync":
         asyncio.run(_sync(args.source, args.destination, dry_run=args.dry_run, verify=args.verify))
@@ -255,6 +277,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "ops" and args.ops_command == "requeue":
         asyncio.run(_requeue(args.entry_id))
+        return
+    if args.command == "ops" and args.ops_command == "restore-findings":
+        asyncio.run(_restore_findings(args.job_id, args.analysis_id, args.op_id))
         return
     parser.print_help()
     sys.exit(2)

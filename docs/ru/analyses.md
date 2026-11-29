@@ -10,6 +10,40 @@
 
 `render` — `json` или `md`. Он выбирает формат отчёта, который сохраняется вместе с результатом. Метрики `full` по умолчанию, когда ключ `metrics` не передан, — только `dscr`.
 
+## Три формы запроса full
+
+Нет ключа `metrics` — в отчёт входят DSCR и аудит. DSCR может быть `input_absent`. Находки полные, если нет ключа `rules` и scope пустой:
+
+```json
+{"type":"full","render":"json"}
+```
+
+Явный список считает аудит и этот набор:
+
+```json
+{"type":"full","metrics":["icr","dscr"]}
+```
+
+Нет ключа `rules` — все правила. Пустой список не гоняет ни одного, и `findings_complete` тогда false:
+
+```json
+{"type":"full","rules":[]}
+```
+
+Непустой `scope` режет находки, признак false. Пустой список в scope нормализация выбрасывает:
+
+```json
+{"type":"full","scope":{"sheets":["PF Model"]}}
+```
+
+`target` добавляет impact и сам по себе признак не снимает:
+
+```json
+{"type":"full","target":{"cell_id":"S!A1"}}
+```
+
+`GET /findings` и карточка отпечатка берут один источник на этой сборке и `state_seq`: последний succeeded `audit`, либо последний succeeded `full` с `findings_complete` true. Побеждает больший `analysis_id`. Частичный `full`, `ratios` и `impact` источником не становятся. Нет такого отчёта — `404`, код `no_audit`, подсказка по-прежнему `{"type": "audit"}`.
+
 `total_debt` — запас на дату: долгосрочные и краткосрочные заемные средства плюс обязательство по аренде (строки 1410 и 1510 плюс ФСБУ 25 / IFRS 16). Это не коэффициент. Имя передают в `metrics`. Поля профиля: `debt_standard` (`ras`, `ifrs`, `gaap`, по умолчанию `ras`) и `include_operating_lease_liability` (по умолчанию включено, только US GAAP). Нет источника аренды — статус `not_computed`, а не сумма одних заемных средств. Для корпоративной книги показатель необязательный. Проектное финансирование его не считает.
 
 Показатель каталога `ncf` — интервальная сумма сальдо текущих, инвестиционных и финансовых потоков. [ncf.md](../ncf.md) описывает чистый денежный поток за период: приток минус отток. Это не остаток денег и не `project_fcf`.
@@ -30,7 +64,7 @@
 
 `GET /v1/books/{job_id}/analyses/{analysis_id}/report?format=json|md` рисует сохранённый `result.json`. Повторное чтение того же результата побайтно совпадает. `GET` не пересчитывает и модель не вызывает.
 
-`GET /v1/books/{job_id}/findings` читает последний аудит сборки `build_key` или текущей головы, если `build_key` не передан. `rule`, `severity` и `finding_kind` задаются через запятую (`finding_kind` ∈ `error|warning|methodology|insufficient_data|ambiguity`). `concept` оставляет находки строк, привязанных к этому понятию. `page_size` по умолчанию 50.
+`GET /v1/books/{job_id}/findings` читает источник из раздела «Три формы запроса full» на сборке `build_key` или на текущей голове, если `build_key` не передан. `rule`, `severity` и `finding_kind` задаются через запятую (`finding_kind` ∈ `error|warning|methodology|insufficient_data|ambiguity`). `concept` оставляет находки строк, привязанных к этому понятию. `page_size` по умолчанию 50.
 
 `GET /v1/books/{job_id}/findings/{fingerprint}` поясняет одну находку и трассирует её граф формул. `direction` по умолчанию `precedents`. Отпечаток со старой сборки требует `build_key` этой сборки, иначе поиск идёт по текущей голове и возвращает `404`.
 
