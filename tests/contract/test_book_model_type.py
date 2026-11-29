@@ -78,7 +78,7 @@ async def _ratios(service, job: str) -> dict:
     return marker["result"]
 
 
-async def test_packt_and_rvi_are_project_finance(local_service):
+async def test_packt_and_rvi_are_project_finance(local_service, task_workers):
     """CFADS и debt service дают project_finance. Счётчики привязок не хуже среза глоссария."""
 
     for alias, job in (("packt", PACKT), ("rvi", RVI)):

@@ -2505,6 +2505,209 @@ class FasService:
             op_id or "",
         )
 
+    async def begin_analysis_stage(
+        self,
+        kind: str,
+        job_id: str,
+        analysis_id: str,
+        body: dict,
+        *,
+        actor: Actor,
+        queue: str,
+        build_key: str,
+        state_seq: int,
+        derive_key: str | None,
+        analysis_semantic_model: str | None,
+        metrics: list[str] | None = None,
+    ) -> Accepted:
+        """Ставит audit, ratios или impact в Taskiq и возвращает операцию.
+
+        Снимок тот же, что у полного отчёта: `job_id`, `analysis_id`,
+        `build_key`, `state_seq`, `derive_key`, семантическая модель и
+        нормализованное тело. Проверенного актора в снимке нет. Операция
+        рождается `running`. Метод не считает отчёт: это делает воркер
+        после `kick`. Повтор той же операции держит `analysis_id` и не
+        пишет второй результат. `analysis.full` этот метод не ставит.
+        """
+
+        stage_args = {
+            "job_id": job_id,
+            "analysis_id": analysis_id,
+            "body": body,
+            "build_key": build_key,
+            "state_seq": int(state_seq),
+            "derive_key": derive_key,
+            "analysis_semantic_model": analysis_semantic_model,
+        }
+        if metrics is not None:
+            stage_args["metrics"] = list(metrics)
+        return await self._submit(
+            "analysis",
+            queue,
+            actor,
+            {
+                "stage": f"analysis.{kind}",
+                "stage_args": stage_args,
+                "job_id": job_id,
+                "analysis_id": analysis_id,
+                "type": kind,
+            },
+        )
+
+    async def perform_analysis_audit(
+        self,
+        job_id: str,
+        analysis_id: str,
+        body: dict,
+        *,
+        build_key: str,
+        state_seq: int,
+        derive_key: str | None,
+        analysis_semantic_model: str | None = None,
+        op_id: str | None = None,
+    ) -> dict:
+        return await self._perform_analysis_once(
+            "audit",
+            job_id,
+            analysis_id,
+            body,
+            build_key=build_key,
+            state_seq=state_seq,
+            derive_key=derive_key,
+            analysis_semantic_model=analysis_semantic_model,
+            op_id=op_id,
+        )
+
+    async def perform_analysis_ratios(
+        self,
+        job_id: str,
+        analysis_id: str,
+        body: dict,
+        *,
+        metrics: list,
+        build_key: str,
+        state_seq: int,
+        derive_key: str | None,
+        analysis_semantic_model: str | None = None,
+        op_id: str | None = None,
+    ) -> dict:
+        return await self._perform_analysis_once(
+            "ratios",
+            job_id,
+            analysis_id,
+            body,
+            metrics=list(metrics),
+            build_key=build_key,
+            state_seq=state_seq,
+            derive_key=derive_key,
+            analysis_semantic_model=analysis_semantic_model,
+            op_id=op_id,
+        )
+
+    async def perform_analysis_impact(
+        self,
+        job_id: str,
+        analysis_id: str,
+        body: dict,
+        *,
+        build_key: str,
+        state_seq: int,
+        derive_key: str | None,
+        analysis_semantic_model: str | None = None,
+        op_id: str | None = None,
+    ) -> dict:
+        return await self._perform_analysis_once(
+            "impact",
+            job_id,
+            analysis_id,
+            body,
+            build_key=build_key,
+            state_seq=state_seq,
+            derive_key=derive_key,
+            analysis_semantic_model=analysis_semantic_model,
+            op_id=op_id,
+        )
+
+    async def _perform_analysis_once(
+        self,
+        kind: str,
+        job_id: str,
+        analysis_id: str,
+        body: dict,
+        *,
+        build_key: str,
+        state_seq: int,
+        derive_key: str | None,
+        analysis_semantic_model: str | None,
+        op_id: str | None,
+        metrics: list[str] | None = None,
+    ) -> dict:
+        """Считает снимок. Закрытую или отменённую операцию не переписывает.
+
+        Если `result.json` уже есть, дописывает только индекс отчёта.
+        Второй объект результата не создаёт.
+        """
+
+        if op_id and not await self._glossary_writable(op_id):
+            await self._close_cancelled_glossary(op_id)
+            return {"skipped": True}
+        actor = Actor()
+        if op_id:
+            info = (await self.get_op(op_id)).get("actor") or {}
+            actor = Actor(
+                user_id=str(info.get("user_id") or "system"),
+                client_id=str(info.get("client_id") or "worker"),
+            )
+        repaired = await self.analyses._repair_published(job_id, build_key, analysis_id, actor)
+        if repaired is not None:
+            return repaired
+        target = await self.analyses._target_pinned(
+            job_id,
+            build_key=build_key,
+            state_seq=int(state_seq),
+            derive_key=derive_key,
+            analysis_semantic_model=analysis_semantic_model,
+        )
+        if kind == "audit":
+            from finance_analysis.application.analyses import _scope
+            from finance_analysis.application.rule_engine import select_rules
+
+            value = await self.analyses._execute(
+                job_id,
+                target,
+                analysis_id,
+                select_rules(self.analyses.rules, body.get("rules")),
+                _scope(body),
+                [],
+                actor,
+                op_id=op_id,
+            )
+        elif kind == "ratios":
+            value = await self.analyses._execute_ratios(
+                job_id,
+                target,
+                analysis_id,
+                list(metrics or []),
+                body,
+                actor,
+                op_id=op_id,
+            )
+        else:
+            from finance_analysis.application.analyses import _impact_target
+
+            value = await self.analyses._execute_impact(
+                job_id,
+                target,
+                analysis_id,
+                _impact_target(body.get("target")),
+                body,
+                actor,
+                op_id=op_id,
+            )
+        if isinstance(value, dict) and value.get("skipped"):
+            return {"skipped": True}
+        return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
+
     async def infer_mapping(self, job_id: str, actor: Actor, *, queue: str) -> Accepted:
         """Ставит подбор сопоставления книги в очередь и возвращает операцию.
 

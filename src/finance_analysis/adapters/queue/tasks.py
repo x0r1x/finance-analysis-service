@@ -29,13 +29,20 @@ RECONCILE_TASK = "fas.reconcile_operations"
 SWEEP_TRACES_TASK = "fas.sweep_traces"
 # Повторно ставить можно только идемпотентные виды. glossary.validate сюда
 # не входит: повтор записал бы успех, не повторив запись релиза.
+# analysis.full сюда не входит: после падения клиент ставит новый type=full.
 _IDEMPOTENT = {"book.load", "glossary.remap"}
+# Один analysis_id и одна публикация результата. Повтор доставки считает снова,
+# второй result.json не пишет. analysis.full в этот набор не входит.
+_RESULT_ONCE = {"analysis.audit", "analysis.ratios", "analysis.impact"}
 _SERVICE_STAGES = {
     "glossary.transition": "perform_glossary_transition",
     "glossary.decide": "perform_proposal_decision",
     "glossary.remap": "perform_glossary_remap",
     "mapping.infer": "perform_mapping_infer",
     "analysis.full": "perform_analysis_full",
+    "analysis.audit": "perform_analysis_audit",
+    "analysis.ratios": "perform_analysis_ratios",
+    "analysis.impact": "perform_analysis_impact",
 }
 
 
@@ -462,14 +469,19 @@ def _resumable(operation: dict) -> bool:
     """Операцию можно продолжить, если в нагрузке есть шаг и повтор безопасен.
 
     `operation` — тело операции. Повторять можно `book.load` и
-    `glossary.remap`, а также операцию с полем `idempotent`. Без шага
-    повтор нечего выполнять, поэтому метод возвращает ложь и проверку
-    зависших операций не просит ставить пустую задачу.
+    `glossary.remap`, операцию с полем `idempotent`, а также audit, ratios
+    и impact: у них одна публикация результата на `analysis_id`.
+    `analysis.full` сюда не входит. Без шага повтор нечего выполнять,
+    поэтому метод возвращает ложь и проверку зависших операций не просит
+    ставить пустую задачу.
     """
 
     payload = operation.get("payload") or {}
-    if not payload.get("stage"):
+    stage = payload.get("stage")
+    if not stage:
         return False
+    if stage in _RESULT_ONCE:
+        return True
     return operation.get("kind") in _IDEMPOTENT or bool(payload.get("idempotent"))
 
 

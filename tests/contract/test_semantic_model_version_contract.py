@@ -15,7 +15,7 @@ from tests.conftest import JOB
 pytestmark = pytest.mark.asyncio
 
 
-async def test_book_and_run_expose_smv_beside_derive_key(local_service):
+async def test_book_and_run_expose_smv_beside_derive_key(local_service, task_workers):
     actor = Actor()
     head = await local_service.perform_load(JOB, actor=actor, fence=1)
     assert head.derive_key

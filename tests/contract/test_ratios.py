@@ -58,7 +58,7 @@ def _concept(row: dict, concept: str) -> dict:
     return {"kind": "concept.set", "target": row["binding_key"], "value": concept, "expected_seq": None}
 
 
-async def test_rvi_dscr_quotient_and_icr(local_service):
+async def test_rvi_dscr_quotient_and_icr(local_service, task_workers):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     cash = await _row(local_service, "CFADS")
     debt = await _row(local_service, "Total debt service")
@@ -119,7 +119,7 @@ def _first_value(facts: list[dict], row_key: str) -> Decimal:
     return Decimal(str(ordered[0]["normalized_value"]))
 
 
-async def test_rvi_min_and_average_dscr_match_the_model_summary(local_service):
+async def test_rvi_min_and_average_dscr_match_the_model_summary(local_service, task_workers):
     """Re-performance (§12 фаза 3): min и среднее DSCR FAS = сводка Live-кейса книги."""
 
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
@@ -149,7 +149,7 @@ async def test_rvi_min_and_average_dscr_match_the_model_summary(local_service):
     assert skipped == [{"metric": "llcr", "applicability": "optional", "skipped": "input_absent"}]
 
 
-async def test_concept_absent_gives_absent_in_book_and_missing_total_row(local_service):
+async def test_concept_absent_gives_absent_in_book_and_missing_total_row(local_service, task_workers):
     """`concept.absent` (§5.10.5): FAS не переспрашивает, метрика — missing_input, находка missing_total_row."""
 
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
@@ -172,7 +172,7 @@ async def test_concept_absent_gives_absent_in_book_and_missing_total_row(local_s
     assert "llcr" in missing[0]["params"]["needed_by"]
 
 
-async def test_required_concept_absent_still_asks(local_service):
+async def test_required_concept_absent_still_asks(local_service, task_workers):
     """Обязательный вход DSCR с `concept.absent` остаётся вопросом."""
 
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
