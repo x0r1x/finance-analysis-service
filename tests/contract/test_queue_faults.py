@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 import redis.asyncio as redis_async
@@ -448,6 +449,106 @@ async def test_cancel_during_publish_does_not_override_commit(
         assert (await local_service.get_op(operation["id"]))["status"] == "succeeded"
         assert await local_service.store.stat(marker_key) is not None
 
+
+async def test_cancel_after_compute_publishes_no_traces(local_service, settings, redis_runtime, monkeypatch):
+    """Отмена после расчёта и до следов не оставляет committed trace, result и индекс."""
+
+    import asyncio
+
+    async with _runtime(local_service, settings, redis_runtime, monkeypatch):
+        head, _token = await _load(local_service)
+        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        analysis_id = operation["payload"]["analysis_id"]
+        gate = asyncio.Event()
+        release = asyncio.Event()
+        real = Analyses.compute_metrics
+
+        async def _hold(self, job_id, target, metrics):
+            got = await real(self, job_id, target, metrics)
+            gate.set()
+            await release.wait()
+            return got
+
+        Analyses.compute_metrics = _hold
+        task = asyncio.create_task(run_operation(_task(operation)))
+        try:
+            await asyncio.wait_for(gate.wait(), timeout=60)
+            cancelled = await local_service.cancel_op(operation["id"], ACTOR)
+            assert cancelled["status"] == "cancelled"
+            release.set()
+            await task
+        finally:
+            release.set()
+            Analyses.compute_metrics = real
+        assert (await local_service.get_op(operation["id"]))["status"] == "cancelled"
+        marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
+        index_key = keys.report_index_key(RVI, analysis_id)
+        assert await local_service.store.stat(marker_key) is None
+        assert await local_service.store.stat(index_key) is None
+        committed = [
+            row
+            for row in local_service.trace_pointer.list_analysis(analysis_id)
+            if row.get("state") == "committed"
+        ]
+        assert committed == []
+
+
+async def test_retry_after_partial_parquet_keeps_one_execution(
+    local_service, settings, redis_runtime, monkeypatch
+):
+    """Обрыв после ratios.parquet: повтор с другим расчётом не смешивает набор."""
+
+    async with _runtime(local_service, settings, redis_runtime, monkeypatch):
+        head, _token = await _load(local_service)
+        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        analysis_id = operation["payload"]["analysis_id"]
+        calls = {"n": 0}
+        real = Analyses.compute_metrics
+
+        async def _tagged(self, job_id, target, metrics):
+            got = await real(self, job_id, target, metrics)
+            calls["n"] += 1
+            tag = f"exec-{calls['n']}"
+            got = {
+                **got,
+                "rows": [{**row, "reason": tag, "value": Decimal(calls["n"])} for row in got["rows"]],
+            }
+            return got
+
+        Analyses.compute_metrics = _tagged
+        real_put = local_service.store.put_if_absent
+        died = {"ratios": False}
+
+        async def _die_after_ratios(key, data):
+            meta = await real_put(key, data)
+            if str(key).endswith("/ratios.parquet") and not died["ratios"]:
+                died["ratios"] = True
+                raise _WorkerDied()
+            return meta
+
+        local_service.store.put_if_absent = _die_after_ratios
+        try:
+            with pytest.raises(_WorkerDied):
+                await run_operation(_task(operation))
+        finally:
+            local_service.store.put_if_absent = real_put
+            Analyses.compute_metrics = real
+        Analyses.compute_metrics = _tagged
+        try:
+            done = await run_operation(_task(operation))
+        finally:
+            Analyses.compute_metrics = real
+        assert done["status"] == "succeeded"
+        assert calls["n"] == 2
+        ratios_key = keys.result_key(RVI, head.build_key, analysis_id, "ratios.parquet")
+        marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
+        stored_rows = await local_service.parquet.read(await local_service.store.get(ratios_key))
+        marker = json.loads(await local_service.store.get(marker_key))
+        parquet_tags = {row.get("reason") for row in stored_rows}
+        result_tags = {row.get("reason") for row in marker["result"]["result_data"]["ratios"]}
+        assert stored_rows
+        assert parquet_tags == result_tags
+        assert len(parquet_tags) == 1
 
 async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings, redis_runtime, monkeypatch):
     """Обрыв после run.parquet: повтор берёт время и описание файла из сохранённых байтов."""

@@ -361,6 +361,10 @@ async def test_05_interactive_fairness_and_latency(chaos):
         await asyncio.sleep(0.02)
     assert bob_stamps
     assert bob_stamps[0] < alice_starts[4]
+    # Первая задача этого пользователя уже в работе. Если она закончится, пока
+    # список ожидания пуст, complete() уменьшит счётчик и лимит не сработает.
+    # Остановка воркера проверяет сам лимит, без зависимости от длительности sleep.
+    worker.stop()
     capped = 0
     with pytest.raises(RateLimited):
         for capped in range(21):

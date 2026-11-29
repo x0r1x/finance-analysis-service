@@ -1441,7 +1441,12 @@ class Analyses:
         started = _now()
         head = target.head
         scope = _scope(body)
+        ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
+        if ready is not None:
+            return ready["result"]
         got = await self.compute_metrics(job_id, target, metrics)
+        if await self._seal_before_publish(op_id) is False:
+            return {"skipped": True}
         await self._publish_traces(
             analysis_id,
             got.get("evidences") or [],
@@ -1510,8 +1515,6 @@ class Analyses:
         _attach_book_rows(envelope, got)
         _apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
-        if op_id and await self._cancelled(op_id):
-            return {"skipped": True}
         stored = _ratio_stored(job_id, target, analysis_id, head, computed)
         if (
             await self._save_tables(
@@ -1532,6 +1535,9 @@ class Analyses:
         actor: Actor,
         op_id: str | None = None,
     ) -> dict:
+        ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
+        if ready is not None:
+            return ready["result"]
         started = _now()
         view, warnings = await self._impact_of(job_id, target, spec, body)
         head = target.head
@@ -1593,6 +1599,9 @@ class Analyses:
     ) -> dict:
         """Считает полный отчёт. Успех и провал операции закрывает воркер Taskiq."""
 
+        ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
+        if ready is not None:
+            return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
         started = _now()
@@ -1608,6 +1617,8 @@ class Analyses:
             await self.service.progress_op(op_id, "mapping")
             await self.service.progress_op(op_id, "evaluating")
         got = await self.compute_metrics(job_id, target, metrics)
+        if await self._seal_before_publish(op_id) is False:
+            return {"skipped": True}
         await self._publish_traces(
             analysis_id,
             got.get("evidences") or [],
@@ -1676,8 +1687,6 @@ class Analyses:
         _attach_book_rows(envelope, got)
         _apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
-        if op_id and await self._cancelled(op_id):
-            return {"skipped": True}
         stored = [_finding_row(job_id, target.build, head.state_seq, analysis_id, item) for item in findings]
         ratio_stored = _ratio_stored(job_id, target, analysis_id, head, got["rows"])
         tables = {}
@@ -1815,9 +1824,7 @@ class Analyses:
             "created_at_utc": started,
             "finished_at_utc": finished,
         }
-        files, created_at, finished_at = await self._files_from_stored(
-            job_id, target.build, analysis_id, {**tables, "run": [run_row]}, started, finished
-        )
+        tables = {**tables, "run": [run_row]}
         marker = {
             "analysis_id": analysis_id,
             "analysis_type": kind,
@@ -1825,13 +1832,19 @@ class Analyses:
             "build_key": target.build,
             "state_seq": head.state_seq,
             "derive_key": target.derive_key,
-            "created_at_utc": created_at,
-            "finished_at_utc": finished_at,
-            "files": files,
             "result": envelope,
         }
-        await self._commit_result(job_id, analysis_id, marker, actor, finding_count=0, rules=[])
+        await self._commit_one_set(
+            job_id, target.build, analysis_id, tables, marker, actor, started, finished, op_id, finding_count=0, rules=[]
+        )
         return True
+
+    async def _seal_before_publish(self, op_id: str | None) -> bool:
+        """Расчёт уже есть. Отмена до первой записи следа ничего не публикует."""
+
+        if op_id and await self._cancelled(op_id):
+            return False
+        return await self._claim_publish(op_id)
 
     async def _claim_publish(self, op_id: str | None) -> bool:
         """Забирает право публиковать. Проигравшая отмене запись ничего не кладёт."""
@@ -1845,24 +1858,39 @@ class Analyses:
         await self.service.finish_op(op_id, "cancelled")
         return False
 
-    async def _files_from_stored(
+    async def _commit_one_set(
         self,
         job_id: str,
         build: str,
         analysis_id: str,
         tables: dict,
+        marker: dict,
+        actor: Actor,
         started: datetime,
         finished: datetime,
-    ) -> tuple[dict, str, str]:
-        """Описание и часы берутся из байтов, которые реально лежат в хранилище."""
+        op_id: str | None,
+        *,
+        finding_count: int,
+        rules: list,
+    ) -> None:
+        """Один прогон пишет весь набор. Повтор публикует уже зафиксированную попытку.
 
-        files = {}
+        Черновик лежит под операцией и в выдачу не входит. Имя попытки занимает
+        `stage.json` один раз: после этого публичные файлы копируются только из неё.
+        """
+
+        attempt = str(ULID()) if op_id else None
+        files: dict = {}
         created_at = _stamp(started)
         finished_at = _stamp(finished)
         for dataset, rows in tables.items():
             payload, _count = await self.service.parquet.write(dataset, rows, build_key=build)
             name = f"{dataset}.parquet"
-            stored = await self._keep_first(keys.result_key(job_id, build, analysis_id, name), payload)
+            if attempt:
+                await self.store.put_if_absent(keys.operation_stage_key(op_id or "", attempt, name), payload)
+                stored = payload
+            else:
+                stored = await self._keep_first(keys.result_key(job_id, build, analysis_id, name), payload)
             read_back = await self.service.parquet.read(stored)
             files[keys.result_rel(analysis_id, name)] = {
                 "sha256": sha256_bytes(stored),
@@ -1873,7 +1901,40 @@ class Analyses:
             if dataset == "run" and read_back:
                 created_at = _clock(read_back[0].get("created_at_utc"), started)
                 finished_at = _clock(read_back[0].get("finished_at_utc"), finished)
-        return files, created_at, finished_at
+        marker = {**marker, "created_at_utc": created_at, "finished_at_utc": finished_at, "files": files}
+        if not attempt:
+            await self._commit_result(
+                job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
+            )
+            return
+        await self.store.put_if_absent(keys.operation_stage_key(op_id, attempt, "result.json"), _dumps(marker))
+        try:
+            await self.store.put_if_absent(
+                keys.operation_stage_ready_key(op_id), _dumps({"attempt": attempt})
+            )
+        except AlreadyExists:
+            pass
+        await self._publish_ready(op_id, job_id, analysis_id, actor)
+
+    async def _publish_ready(self, op_id: str | None, job_id: str, analysis_id: str, actor: Actor) -> dict | None:
+        """Копирует уже зафиксированный набор. Новый расчёт его не подменяет."""
+
+        store = getattr(self.service, "store", None)
+        if store is None or not op_id or await store.stat(keys.operation_stage_ready_key(op_id)) is None:
+            return None
+        ready = json.loads(await store.get(keys.operation_stage_ready_key(op_id)))
+        winner = str(ready["attempt"])
+        marker = json.loads(await self.store.get(keys.operation_stage_key(op_id, winner, "result.json")))
+        build = marker["build_key"]
+        for rel in marker["files"]:
+            name = rel.rsplit("/", 1)[-1]
+            staged = await self.store.get(keys.operation_stage_key(op_id, winner, name))
+            await self._keep_first(keys.result_key(job_id, build, analysis_id, name), staged)
+        finding_count, rules = _index_counts(marker)
+        await self._commit_result(
+            job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
+        )
+        return marker
 
     async def _keep_first(self, key: str, payload: bytes) -> bytes:
         try:
@@ -1957,6 +2018,9 @@ class Analyses:
         actor: Actor,
         op_id: str | None = None,
     ) -> dict:
+        ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
+        if ready is not None:
+            return ready["result"]
         started = _now()
         needed = requirements(rules)
         data = await self._input(job_id, target, needed)
@@ -1984,6 +2048,8 @@ class Analyses:
             dscr_expression=_profile_dscr(data.profile),
         )
         ruled = await anyio.to_thread.run_sync(lambda: execute_rules(rules, data), limiter=self.service._cpu)
+        if await self._seal_before_publish(op_id) is False:
+            return {"skipped": True}
         rule_evidence = await self._publish_ruled(
             analysis_id,
             ruled,
@@ -2005,8 +2071,6 @@ class Analyses:
         envelope = self._envelope(job_id, target, analysis_id, rules, data, findings, warnings)
         _apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
-        if op_id and await self._cancelled(op_id):
-            return {"skipped": True}
         if await self._save(job_id, target, analysis_id, rules, findings, envelope, actor, started, op_id=op_id) is False:
             return {"skipped": True}
         return envelope
@@ -2099,9 +2163,6 @@ class Analyses:
                 }
             ],
         }
-        files, created_at, finished_at = await self._files_from_stored(
-            job_id, target.build, analysis_id, tables, started, finished
-        )
         marker = {
             "analysis_id": analysis_id,
             "analysis_type": "audit",
@@ -2109,16 +2170,18 @@ class Analyses:
             "build_key": target.build,
             "state_seq": head.state_seq,
             "derive_key": target.derive_key,
-            "created_at_utc": created_at,
-            "finished_at_utc": finished_at,
-            "files": files,
             "result": envelope,
         }
-        await self._commit_result(
+        await self._commit_one_set(
             job_id,
+            target.build,
             analysis_id,
+            tables,
             marker,
             actor,
+            started,
+            finished,
+            op_id,
             finding_count=len(findings),
             rules=sorted(rule.code for rule in rules),
         )
