@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import pytest
 import redis.asyncio as redis_async
@@ -23,10 +24,10 @@ from finance_analysis.adapters.queue.tasks import (
     run_operation,
 )
 from finance_analysis.application import keys
-from finance_analysis.application.analyses import Analyses
+from finance_analysis.application.analyses import Analyses, _stamp
 from finance_analysis.application.operations import create_op
 from finance_analysis.application.service import Accepted
-from finance_analysis.domain.book import Actor
+from finance_analysis.domain.book import Actor, sha256_bytes
 from finance_analysis.domain.errors import DependencyUnavailable, NotFound
 from tests.books import job_id
 from tests.chaos.harness import WorkerProc
@@ -363,6 +364,150 @@ async def test_redelivery_does_not_create_a_second_result(local_service, setting
         assert (await local_service.get_op(operation["id"]))["status"] == "succeeded"
         reports = await local_service.analyses._reports(RVI)
         assert [item["analysis_id"] for item in reports] == [analysis_id]
+
+
+async def test_cancel_after_last_check_publishes_nothing(local_service, settings, redis_runtime, monkeypatch):
+    """Отмена после последней проверки _cancelled не оставляет result.json и индекс."""
+
+    import asyncio
+
+    async with _runtime(local_service, settings, redis_runtime, monkeypatch):
+        head, _token = await _load(local_service)
+        operation = await _enqueue(local_service, {"type": "audit", "async": True})
+        analysis_id = operation["payload"]["analysis_id"]
+        gate = asyncio.Event()
+        release = asyncio.Event()
+        real = Analyses._cancelled
+        held = {"done": False}
+
+        async def _hold(self, op_id):
+            verdict = await real(self, op_id)
+            if verdict is False and not held["done"]:
+                held["done"] = True
+                gate.set()
+                await release.wait()
+            return verdict
+
+        Analyses._cancelled = _hold
+        task = asyncio.create_task(run_operation(_task(operation)))
+        try:
+            await asyncio.wait_for(gate.wait(), timeout=60)
+            cancelled = await local_service.cancel_op(operation["id"], ACTOR)
+            assert cancelled["status"] == "cancelled"
+            release.set()
+            await task
+        finally:
+            release.set()
+            Analyses._cancelled = real
+        closed = await local_service.get_op(operation["id"])
+        assert closed["status"] == "cancelled"
+        assert "outcome" not in closed
+        assert "queued" not in closed.values()
+        marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
+        index_key = keys.report_index_key(RVI, analysis_id)
+        assert await local_service.store.stat(marker_key) is None
+        assert await local_service.store.stat(index_key) is None
+
+
+async def test_cancel_during_publish_does_not_override_commit(
+    local_service, settings, redis_runtime, monkeypatch
+):
+    """Когда фиксация уже началась, cancel_op не ставит cancelled."""
+
+    import asyncio
+
+    async with _runtime(local_service, settings, redis_runtime, monkeypatch):
+        head, _token = await _load(local_service)
+        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        analysis_id = operation["payload"]["analysis_id"]
+        marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
+        gate = asyncio.Event()
+        release = asyncio.Event()
+        real_put = local_service.store.put_if_absent
+        held = {"done": False}
+
+        async def _hold_result(key, data):
+            if key == marker_key and not held["done"]:
+                held["done"] = True
+                gate.set()
+                await release.wait()
+            return await real_put(key, data)
+
+        local_service.store.put_if_absent = _hold_result
+        task = asyncio.create_task(run_operation(_task(operation)))
+        try:
+            await asyncio.wait_for(gate.wait(), timeout=60)
+            answer = await local_service.cancel_op(operation["id"], ACTOR)
+            assert answer["status"] != "cancelled"
+            release.set()
+            done = await task
+        finally:
+            release.set()
+            local_service.store.put_if_absent = real_put
+        assert done["status"] == "succeeded"
+        assert (await local_service.get_op(operation["id"]))["status"] == "succeeded"
+        assert await local_service.store.stat(marker_key) is not None
+
+
+async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings, redis_runtime, monkeypatch):
+    """Обрыв после run.parquet: повтор берёт время и описание файла из сохранённых байтов."""
+
+    import finance_analysis.application.analyses as analyses_mod
+
+    async with _runtime(local_service, settings, redis_runtime, monkeypatch):
+        head, _token = await _load(local_service)
+        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        analysis_id = operation["payload"]["analysis_id"]
+        first = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
+        second = datetime(2024, 6, 7, 8, 9, 10, tzinfo=UTC)
+        clock = {"at": first}
+
+        def _frozen():
+            return clock["at"]
+
+        monkeypatch.setattr(analyses_mod, "_now", _frozen)
+        run_key = keys.result_key(RVI, head.build_key, analysis_id, "run.parquet")
+        marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
+        index_key = keys.report_index_key(RVI, analysis_id)
+        real_put = local_service.store.put_if_absent
+        died = {"run": False}
+
+        async def _die_after_run(key, data):
+            meta = await real_put(key, data)
+            if key == run_key and not died["run"]:
+                died["run"] = True
+                raise _WorkerDied()
+            return meta
+
+        local_service.store.put_if_absent = _die_after_run
+        try:
+            with pytest.raises(_WorkerDied):
+                await run_operation(_task(operation))
+        finally:
+            local_service.store.put_if_absent = real_put
+        assert await local_service.store.stat(run_key) is not None
+        assert await local_service.store.stat(marker_key) is None
+        clock["at"] = second
+        done = await run_operation(_task(operation))
+        assert done["status"] == "succeeded"
+        run_blob = await local_service.store.get(run_key)
+        run_row = (await local_service.parquet.read(run_blob))[0]
+        marker = json.loads(await local_service.store.get(marker_key))
+        index = json.loads(await local_service.store.get(index_key))
+        created = _stamp(run_row["created_at_utc"])
+        finished = _stamp(run_row["finished_at_utc"])
+        assert created == _stamp(first)
+        assert finished == _stamp(first)
+        assert marker["created_at_utc"] == created
+        assert marker["finished_at_utc"] == finished
+        assert index["created_at_utc"] == created
+        assert index["issued_at"] == finished
+        for rel, meta in marker["files"].items():
+            name = rel.rsplit("/", 1)[-1]
+            blob = await local_service.store.get(keys.result_key(RVI, head.build_key, analysis_id, name))
+            assert meta["sha256"] == sha256_bytes(blob)
+            assert meta["bytes"] == len(blob)
+            assert meta["rows"] == len(await local_service.parquet.read(blob))
 
 
 async def test_cancelled_operation_is_not_rewritten(local_service, settings, redis_runtime, monkeypatch):

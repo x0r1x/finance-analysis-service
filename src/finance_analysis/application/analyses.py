@@ -391,6 +391,14 @@ def _stamp(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _clock(value, fallback: datetime) -> str:
+    if isinstance(value, datetime):
+        return _stamp(value)
+    if isinstance(value, str) and value:
+        return value
+    return _stamp(fallback)
+
+
 def _dumps(payload: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False, default=str).encode()
 
@@ -1505,7 +1513,13 @@ class Analyses:
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
         stored = _ratio_stored(job_id, target, analysis_id, head, computed)
-        await self._save_tables(job_id, target, analysis_id, "ratios", {"ratios": stored}, envelope, actor, started)
+        if (
+            await self._save_tables(
+                job_id, target, analysis_id, "ratios", {"ratios": stored}, envelope, actor, started, op_id=op_id
+            )
+            is False
+        ):
+            return {"skipped": True}
         return envelope
 
     async def _execute_impact(
@@ -1541,7 +1555,11 @@ class Analyses:
         await self._annotate(envelope)
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
-        await self._save_tables(job_id, target, analysis_id, "impact", {}, envelope, actor, started)
+        if (
+            await self._save_tables(job_id, target, analysis_id, "impact", {}, envelope, actor, started, op_id=op_id)
+            is False
+        ):
+            return {"skipped": True}
         return envelope
 
     async def _impact_of(self, job_id: str, target: Target, spec: dict, body: dict) -> tuple[dict, list[dict]]:
@@ -1667,7 +1685,11 @@ class Analyses:
             tables["findings"] = stored
         if ratio_stored:
             tables["ratios"] = ratio_stored
-        await self._save_tables(job_id, target, analysis_id, "full", tables, envelope, actor, started)
+        if (
+            await self._save_tables(job_id, target, analysis_id, "full", tables, envelope, actor, started, op_id=op_id)
+            is False
+        ):
+            return {"skipped": True}
         return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
 
     async def _cancelled(self, op_id: str) -> bool:
@@ -1765,8 +1787,11 @@ class Analyses:
         kept = [item for item in found.findings if item.code != "missing_total_row" or item.params.get("concept") in absent_needed]
         return _AttachedFindings(kept, publications)
 
-    async def _save_tables(self, job_id, target: Target, analysis_id, kind, tables, envelope, actor, started) -> None:
-        svc = self.service
+    async def _save_tables(
+        self, job_id, target: Target, analysis_id, kind, tables, envelope, actor, started, op_id: str | None = None
+    ) -> bool:
+        if not await self._claim_publish(op_id):
+            return False
         head = target.head
         finished = _now()
         run_row = {
@@ -1790,17 +1815,9 @@ class Analyses:
             "created_at_utc": started,
             "finished_at_utc": finished,
         }
-        files = {}
-        for dataset, rows in {**tables, "run": [run_row]}.items():
-            payload, count = await svc.parquet.write(dataset, rows, build_key=target.build)
-            name = f"{dataset}.parquet"
-            stored = await self._keep_first(keys.result_key(job_id, target.build, analysis_id, name), payload)
-            files[keys.result_rel(analysis_id, name)] = {
-                "sha256": sha256_bytes(stored),
-                "rows": count,
-                "bytes": len(stored),
-                "schema": await svc.parquet.schema_tag(dataset),
-            }
+        files, created_at, finished_at = await self._files_from_stored(
+            job_id, target.build, analysis_id, {**tables, "run": [run_row]}, started, finished
+        )
         marker = {
             "analysis_id": analysis_id,
             "analysis_type": kind,
@@ -1808,12 +1825,55 @@ class Analyses:
             "build_key": target.build,
             "state_seq": head.state_seq,
             "derive_key": target.derive_key,
-            "created_at_utc": _stamp(started),
-            "finished_at_utc": _stamp(finished),
+            "created_at_utc": created_at,
+            "finished_at_utc": finished_at,
             "files": files,
             "result": envelope,
         }
         await self._commit_result(job_id, analysis_id, marker, actor, finding_count=0, rules=[])
+        return True
+
+    async def _claim_publish(self, op_id: str | None) -> bool:
+        """Забирает право публиковать. Проигравшая отмене запись ничего не кладёт."""
+
+        if not op_id:
+            return True
+        from finance_analysis.application.operations import claim_outcome
+
+        if await claim_outcome(self.service.store, op_id, "commit") == "commit":
+            return True
+        await self.service.finish_op(op_id, "cancelled")
+        return False
+
+    async def _files_from_stored(
+        self,
+        job_id: str,
+        build: str,
+        analysis_id: str,
+        tables: dict,
+        started: datetime,
+        finished: datetime,
+    ) -> tuple[dict, str, str]:
+        """Описание и часы берутся из байтов, которые реально лежат в хранилище."""
+
+        files = {}
+        created_at = _stamp(started)
+        finished_at = _stamp(finished)
+        for dataset, rows in tables.items():
+            payload, _count = await self.service.parquet.write(dataset, rows, build_key=build)
+            name = f"{dataset}.parquet"
+            stored = await self._keep_first(keys.result_key(job_id, build, analysis_id, name), payload)
+            read_back = await self.service.parquet.read(stored)
+            files[keys.result_rel(analysis_id, name)] = {
+                "sha256": sha256_bytes(stored),
+                "rows": len(read_back),
+                "bytes": len(stored),
+                "schema": await self.service.parquet.schema_tag(dataset),
+            }
+            if dataset == "run" and read_back:
+                created_at = _clock(read_back[0].get("created_at_utc"), started)
+                finished_at = _clock(read_back[0].get("finished_at_utc"), finished)
+        return files, created_at, finished_at
 
     async def _keep_first(self, key: str, payload: bytes) -> bytes:
         try:
@@ -1947,7 +2007,8 @@ class Analyses:
         await self._annotate(envelope)
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
-        await self._save(job_id, target, analysis_id, rules, findings, envelope, actor, started)
+        if await self._save(job_id, target, analysis_id, rules, findings, envelope, actor, started, op_id=op_id) is False:
+            return {"skipped": True}
         return envelope
 
     def _envelope(self, job_id, target: Target, analysis_id, rules, data, findings, warnings) -> dict:
@@ -2005,8 +2066,11 @@ class Analyses:
             row_fallbacks=catalog.row_fallbacks,
         )
 
-    async def _save(self, job_id, target: Target, analysis_id, rules, findings, envelope, actor, started) -> None:
-        svc = self.service
+    async def _save(
+        self, job_id, target: Target, analysis_id, rules, findings, envelope, actor, started, op_id: str | None = None
+    ) -> bool:
+        if not await self._claim_publish(op_id):
+            return False
         head = target.head
         finished = _now()
         tables = {
@@ -2035,17 +2099,9 @@ class Analyses:
                 }
             ],
         }
-        files = {}
-        for dataset, rows in tables.items():
-            payload, count = await svc.parquet.write(dataset, rows, build_key=target.build)
-            name = f"{dataset}.parquet"
-            stored = await self._keep_first(keys.result_key(job_id, target.build, analysis_id, name), payload)
-            files[keys.result_rel(analysis_id, name)] = {
-                "sha256": sha256_bytes(stored),
-                "rows": count,
-                "bytes": len(stored),
-                "schema": await svc.parquet.schema_tag(dataset),
-            }
+        files, created_at, finished_at = await self._files_from_stored(
+            job_id, target.build, analysis_id, tables, started, finished
+        )
         marker = {
             "analysis_id": analysis_id,
             "analysis_type": "audit",
@@ -2053,8 +2109,8 @@ class Analyses:
             "build_key": target.build,
             "state_seq": head.state_seq,
             "derive_key": target.derive_key,
-            "created_at_utc": _stamp(started),
-            "finished_at_utc": _stamp(finished),
+            "created_at_utc": created_at,
+            "finished_at_utc": finished_at,
             "files": files,
             "result": envelope,
         }
@@ -2066,6 +2122,7 @@ class Analyses:
             finding_count=len(findings),
             rules=sorted(rule.code for rule in rules),
         )
+        return True
 
     async def _reports(self, job_id: str) -> list[dict]:
         found = []

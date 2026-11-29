@@ -46,6 +46,23 @@ async def create_op(
     return body
 
 
+async def claim_outcome(store, op_id: str, outcome: str) -> str:
+    """Один условный create решает исход. Второй вызов читает уже записанный.
+
+    `put_if_absent` — compare-and-swap на отсутствие ключа. Локальное
+    хранилище делает его через `link` (EEXIST), S3 — через `if_not_exists`.
+    Повтор не переписывает первое решение и не добавляет поле в `op.json`.
+    """
+
+    key = keys.operation_seal_key(op_id)
+    try:
+        await store.put_if_absent(key, dumps({"outcome": outcome}))
+    except AlreadyExists:
+        pass
+    stored = json.loads(await store.get(key))
+    return str(stored.get("outcome") or "")
+
+
 async def append_event(store, op_id: str, event: dict) -> dict:
     stamp = _now()
     for seq in range(1, 64):

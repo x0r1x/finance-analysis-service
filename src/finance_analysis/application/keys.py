@@ -100,3 +100,9 @@ def operation_key(op_id: str) -> str:
 
 def operation_event_key(op_id: str, seq: int) -> str:
     return f"operations/{check_ulid(op_id)}/events/{seq:06d}.json"
+
+
+def operation_seal_key(op_id: str) -> str:
+    """Решение «публиковать или отменить». В тело операции не входит."""
+
+    return f"operations/{check_ulid(op_id)}/seal.json"

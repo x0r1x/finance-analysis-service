@@ -39,7 +39,12 @@ from finance_analysis.application.metrics import (
     GLOSSARY_UNKNOWN_SHARE,
 )
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.application.operations import append_event, create_op, read_op
+from finance_analysis.application.operations import (
+    append_event,
+    claim_outcome,
+    create_op,
+    read_op,
+)
 from finance_analysis.application.ports import Models
 from finance_analysis.application.project import (
     attach_graph_links,
@@ -1865,9 +1870,18 @@ class FasService:
             await asyncio.sleep(0.05)
 
     async def cancel_op(self, op_id: str, actor: Actor) -> dict:
+        """Отменяет операцию, только если публикация результата ещё не забрала исход.
+
+        Решение — один `claim_outcome`. Если воркер уже записал `commit`,
+        метод не ставит `cancelled` и не поднимает флаг отмены: иначе
+        поздний `finish_op` не смог бы закрыть успех.
+        """
+
         current = await self.get_op(op_id)
         if current["status"] in {"succeeded", "failed", "cancelled"}:
             return current
+        if await claim_outcome(self.store, op_id, "cancel") != "cancel":
+            return await self.get_op(op_id)
         await self.support.cache_set(f"fas:op:{op_id}:cancel", b"1", 86_400)
         return await self.finish_op(op_id, "cancelled", result={"actor": actor.user_id})
 

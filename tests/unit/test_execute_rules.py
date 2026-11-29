@@ -252,7 +252,7 @@ async def test_audit_writes_execution_source_and_not_a_plan(tmp_path, monkeypatc
 
     saved = {}
 
-    async def _save(*args):
+    async def _save(*args, **_kwargs):
         saved["envelope"] = args[5]
 
     analyses._input = _input
@@ -711,7 +711,7 @@ async def test_two_evidences_of_one_rule_keep_distinct_execution_ids(tmp_path):
     async def _input(job_id, target, needed):
         return AuditInput()
 
-    async def _save(*args):
+    async def _save(*args, **_kwargs):
         return None
 
     analyses._input = _input
@@ -746,7 +746,7 @@ async def _audit_when_publish_fails(tmp_path, monkeypatch, error):
 
     saved = {}
 
-    async def _save(*args):
+    async def _save(*args, **_kwargs):
         saved["envelope"] = args[5]
 
     async def _quiet(*_args, **_kwargs):
