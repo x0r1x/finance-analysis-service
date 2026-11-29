@@ -17,7 +17,7 @@ pytestmark = pytest.mark.asyncio
 PACKT = job_id("packt")
 
 
-async def test_ratios_analysis_writes_the_trace_outside_the_result(local_service):
+async def test_ratios_analysis_writes_the_trace_outside_the_result(local_service, task_workers):
     result = await local_service.analyses.run(
         PACKT, {"type": "ratios", "metrics": ["dscr"]}, Actor(), wait_sec=120
     )

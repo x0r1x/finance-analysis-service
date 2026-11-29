@@ -56,11 +56,12 @@ async def _bind(service, label: str, concept: str) -> None:
     assert posted["results"][0]["status"] == "accepted", posted
 
 
-async def test_ratios_on_a_past_build_and_compare_two_builds(tmp_path, settings, redis_runtime):
+async def test_ratios_on_a_past_build_and_compare_two_builds(tmp_path, settings, redis_runtime, task_workers):
     root = tmp_path / "builder"
     shutil.copytree(BUILDER_ROOT / RVI, root / RVI)
     store = await open_storage(settings)
     service = FasService(settings, store, PyarrowParquet(), FixtureBuilder(root), WrenQuery(settings), redis_runtime)
+    service.jobs = task_workers
     await service.perform_load(RVI, actor=Actor(), fence=1)
     # cfads на этой книге неоднозначен (§5.5): для частного нужна выбранная строка.
     await _bind(service, "CFADS", "cfads")

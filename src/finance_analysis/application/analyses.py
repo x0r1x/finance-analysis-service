@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -54,6 +53,7 @@ from finance_analysis.domain.deadline import effective
 from finance_analysis.domain.errors import (
     AlreadyExists,
     DependencyUnavailable,
+    FasError,
     InvalidArgument,
     NoAudit,
     NotAcceptable,
@@ -85,6 +85,7 @@ from finance_analysis.plugins.rules.coverage import (
 )
 
 ANALYSIS_TYPES = ("audit", "ratios", "impact", "full")
+_INTERACTIVE = "fas:interactive"
 RATIO_METRICS = (
     "dscr",
     "icr",
@@ -388,6 +389,14 @@ def _now() -> datetime:
 
 def _stamp(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _clock(value, fallback: datetime) -> str:
+    if isinstance(value, datetime):
+        return _stamp(value)
+    if isinstance(value, str) and value:
+        return value
+    return _stamp(fallback)
 
 
 def _dumps(payload: dict) -> bytes:
@@ -794,6 +803,29 @@ def _apply_rule_evidence(envelope: dict, records: list) -> None:
         finding["evidence_status"] = "published" if complete else worst["status"]
 
 
+def _index_counts(marker: dict) -> tuple[int, list]:
+    if marker.get("analysis_type") == "audit":
+        result = marker.get("result") or {}
+        findings = (result.get("result_data") or {}).get("findings") or []
+        rules = ((result.get("versions") or {}).get("rules")) or []
+        return len(findings), sorted(rules)
+    return 0, []
+
+
+def _error_from_operation(error: dict) -> FasError:
+    """Поднимает ту же ошибку, что воркер записал в операцию."""
+
+    detail = str(error.get("detail") or error.get("title") or "операция не выполнена")
+    exc = FasError(detail)
+    exc.code = str(error.get("code") or "failed")
+    exc.status = int(error.get("status") or 500)
+    exc.title = str(error.get("title") or "Ошибка операции")
+    exc.retryable = bool(error.get("retryable"))
+    skip = {"type", "title", "status", "detail", "code", "retryable"}
+    exc.extra = {key: value for key, value in error.items() if key not in skip}
+    return exc
+
+
 class Analyses:
     """Сценарии `…/analyses` и `…/findings`. Чтение книги — через `FasService`."""
 
@@ -1025,51 +1057,35 @@ class Analyses:
         if render not in (None, "json", "md"):
             raise NotAcceptable("render: json или md", extra={"formats": ["json", "md"]})
         if kind == "ratios":
-            return await self._ratios(job_id, body, actor, wait_sec=wait_sec)
+            return await self._ratios(job_id, body, actor, wait_sec=wait_sec, queue=queue)
         if kind == "impact":
-            return await self._impact(job_id, body, actor, wait_sec=wait_sec)
+            return await self._impact(job_id, body, actor, wait_sec=wait_sec, queue=queue)
         if kind == "full":
             return await self._full(job_id, body, actor, wait_sec=wait_sec, queue=queue)
         if kind != "audit":
             raise InvalidArgument("type должен быть audit", extra={"supported": list(ANALYSIS_TYPES)})
-        rules = select_rules(self.rules, body.get("rules"))
-        scope = _scope(body)
-        notes: list[dict] = []
+        select_rules(self.rules, body.get("rules"))
+        _scope(body)
         target = await self._target(job_id, actor, body.get("build_key"), wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
         analysis_id = str(ULID())
-        work = self.service.spawn(self._execute(job_id, target, analysis_id, rules, scope, notes, actor))
-        if body.get("async") is True:
-            return await self._defer(job_id, actor, analysis_id, work)
-        budget = max(0.1, min(wait_sec, self.service.settings.sync_deadline_ms / 1000) * 0.8)
-        try:
-            return await asyncio.wait_for(asyncio.shield(work), timeout=budget)
-        except TimeoutError:
-            return await self._defer(job_id, actor, analysis_id, work)
+        return await self._enqueue_and_maybe_wait(
+            job_id, body, actor, target, analysis_id, kind="audit", wait_sec=wait_sec, queue=queue, wide=False
+        )
 
-    async def _impact(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float):
+    async def _impact(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float, queue: str | None = None):
         from finance_analysis.application.service import Accepted
 
-        spec = _impact_target(body.get("target"))
+        _impact_target(body.get("target"))
         target = await self._target(job_id, actor, body.get("build_key"), wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
         analysis_id = str(ULID())
-        work = self.service.spawn(self._execute_impact(job_id, target, analysis_id, spec, body, actor))
-        wide = False
-        try:
-            periods = await self.service._dataset_rows(job_id, target.head, "dim_period")
-            wide = len(periods) > self.service.settings.sync_max_periods
-        except (NotFound, StopIteration):
-            wide = False
-        if body.get("async") is True or wide:
-            return await self._defer(job_id, actor, analysis_id, work, kind="impact")
-        budget = max(0.1, min(wait_sec, self.service.settings.sync_deadline_ms / 1000) * 0.8)
-        try:
-            return await asyncio.wait_for(asyncio.shield(work), timeout=budget)
-        except TimeoutError:
-            return await self._defer(job_id, actor, analysis_id, work, kind="impact")
+        wide = await self._wider_than_sync(job_id, target)
+        return await self._enqueue_and_maybe_wait(
+            job_id, body, actor, target, analysis_id, kind="impact", wait_sec=wait_sec, queue=queue, wide=wide
+        )
 
     async def _full(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float, queue: str | None = None):
         """Всегда 202. Ставит полный отчёт в очередь Taskiq (`fas:interactive`)."""
@@ -1098,7 +1114,7 @@ class Analyses:
             analysis_semantic_model=target.analysis_semantic_model,
         )
 
-    async def _ratios(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float):
+    async def _ratios(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float, queue: str | None = None):
         from finance_analysis.application.service import Accepted
 
         metrics = _check_metrics(body.get("metrics"))
@@ -1106,20 +1122,65 @@ class Analyses:
         if isinstance(target, Accepted):
             return target
         analysis_id = str(ULID())
-        work = self.service.spawn(self._execute_ratios(job_id, target, analysis_id, list(metrics), body, actor))
-        wide = False
+        wide = await self._wider_than_sync(job_id, target)
+        return await self._enqueue_and_maybe_wait(
+            job_id,
+            body,
+            actor,
+            target,
+            analysis_id,
+            kind="ratios",
+            wait_sec=wait_sec,
+            queue=queue,
+            wide=wide,
+            metrics=list(metrics),
+        )
+
+    async def _wider_than_sync(self, job_id: str, target: Target) -> bool:
         try:
             periods = await self.service._dataset_rows(job_id, target.head, "dim_period")
-            wide = len(periods) > self.service.settings.sync_max_periods
         except (NotFound, StopIteration):
-            wide = False
+            return False
+        return len(periods) > self.service.settings.sync_max_periods
+
+    async def _enqueue_and_maybe_wait(
+        self,
+        job_id: str,
+        body: dict,
+        actor: Actor,
+        target: Target,
+        analysis_id: str,
+        *,
+        kind: str,
+        wait_sec: float,
+        queue: str | None,
+        wide: bool,
+        metrics: list[str] | None = None,
+    ):
+        """Ставит задачу в брокер и только потом ждёт бюджет. До kick ответа нет."""
+
+        accepted = await self.service.begin_analysis_stage(
+            kind,
+            job_id,
+            analysis_id,
+            body,
+            actor=actor,
+            queue=queue or _INTERACTIVE,
+            build_key=target.build,
+            state_seq=target.head.state_seq,
+            derive_key=target.derive_key,
+            analysis_semantic_model=target.analysis_semantic_model,
+            metrics=metrics,
+        )
         if body.get("async") is True or wide:
-            return await self._defer(job_id, actor, analysis_id, work, kind="ratios")
+            return accepted
         budget = max(0.1, min(wait_sec, self.service.settings.sync_deadline_ms / 1000) * 0.8)
-        try:
-            return await asyncio.wait_for(asyncio.shield(work), timeout=budget)
-        except TimeoutError:
-            return await self._defer(job_id, actor, analysis_id, work, kind="ratios")
+        done = await self.service.wait_op(accepted.operation["id"], int(budget * 1000))
+        if done["status"] == "succeeded":
+            return await self.result(job_id, analysis_id)
+        if done["status"] == "failed":
+            raise _error_from_operation(done.get("error") or {})
+        return accepted
 
     async def compute_metrics(self, job_id: str, target: Target, metrics: list[str]) -> dict:
         """Строки метрик на закреплённой сборке и состоянии; общий код `ratios` и `:compare`."""
@@ -1368,12 +1429,24 @@ class Analyses:
         }
 
     async def _execute_ratios(
-        self, job_id: str, target: Target, analysis_id: str, metrics: list[str], body: dict, actor: Actor
+        self,
+        job_id: str,
+        target: Target,
+        analysis_id: str,
+        metrics: list[str],
+        body: dict,
+        actor: Actor,
+        op_id: str | None = None,
     ) -> dict:
         started = _now()
         head = target.head
         scope = _scope(body)
+        ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
+        if ready is not None:
+            return ready["result"]
         got = await self.compute_metrics(job_id, target, metrics)
+        if await self._seal_before_publish(op_id) is False:
+            return {"skipped": True}
         await self._publish_traces(
             analysis_id,
             got.get("evidences") or [],
@@ -1443,10 +1516,28 @@ class Analyses:
         _apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
         stored = _ratio_stored(job_id, target, analysis_id, head, computed)
-        await self._save_tables(job_id, target, analysis_id, "ratios", {"ratios": stored}, envelope, actor, started)
+        if (
+            await self._save_tables(
+                job_id, target, analysis_id, "ratios", {"ratios": stored}, envelope, actor, started, op_id=op_id
+            )
+            is False
+        ):
+            return {"skipped": True}
         return envelope
 
-    async def _execute_impact(self, job_id: str, target: Target, analysis_id: str, spec: dict, body: dict, actor: Actor) -> dict:
+    async def _execute_impact(
+        self,
+        job_id: str,
+        target: Target,
+        analysis_id: str,
+        spec: dict,
+        body: dict,
+        actor: Actor,
+        op_id: str | None = None,
+    ) -> dict:
+        ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
+        if ready is not None:
+            return ready["result"]
         started = _now()
         view, warnings = await self._impact_of(job_id, target, spec, body)
         head = target.head
@@ -1468,7 +1559,13 @@ class Analyses:
             "warnings": warnings,
         }
         await self._annotate(envelope)
-        await self._save_tables(job_id, target, analysis_id, "impact", {}, envelope, actor, started)
+        if op_id and await self._cancelled(op_id):
+            return {"skipped": True}
+        if (
+            await self._save_tables(job_id, target, analysis_id, "impact", {}, envelope, actor, started, op_id=op_id)
+            is False
+        ):
+            return {"skipped": True}
         return envelope
 
     async def _impact_of(self, job_id: str, target: Target, spec: dict, body: dict) -> tuple[dict, list[dict]]:
@@ -1502,6 +1599,9 @@ class Analyses:
     ) -> dict:
         """Считает полный отчёт. Успех и провал операции закрывает воркер Taskiq."""
 
+        ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
+        if ready is not None:
+            return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
         started = _now()
@@ -1517,6 +1617,8 @@ class Analyses:
             await self.service.progress_op(op_id, "mapping")
             await self.service.progress_op(op_id, "evaluating")
         got = await self.compute_metrics(job_id, target, metrics)
+        if await self._seal_before_publish(op_id) is False:
+            return {"skipped": True}
         await self._publish_traces(
             analysis_id,
             got.get("evidences") or [],
@@ -1585,8 +1687,6 @@ class Analyses:
         _attach_book_rows(envelope, got)
         _apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
-        if op_id and await self._cancelled(op_id):
-            return {"skipped": True}
         stored = [_finding_row(job_id, target.build, head.state_seq, analysis_id, item) for item in findings]
         ratio_stored = _ratio_stored(job_id, target, analysis_id, head, got["rows"])
         tables = {}
@@ -1594,7 +1694,11 @@ class Analyses:
             tables["findings"] = stored
         if ratio_stored:
             tables["ratios"] = ratio_stored
-        await self._save_tables(job_id, target, analysis_id, "full", tables, envelope, actor, started)
+        if (
+            await self._save_tables(job_id, target, analysis_id, "full", tables, envelope, actor, started, op_id=op_id)
+            is False
+        ):
+            return {"skipped": True}
         return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
 
     async def _cancelled(self, op_id: str) -> bool:
@@ -1692,8 +1796,11 @@ class Analyses:
         kept = [item for item in found.findings if item.code != "missing_total_row" or item.params.get("concept") in absent_needed]
         return _AttachedFindings(kept, publications)
 
-    async def _save_tables(self, job_id, target: Target, analysis_id, kind, tables, envelope, actor, started) -> None:
-        svc = self.service
+    async def _save_tables(
+        self, job_id, target: Target, analysis_id, kind, tables, envelope, actor, started, op_id: str | None = None
+    ) -> bool:
+        if not await self._claim_publish(op_id):
+            return False
         head = target.head
         finished = _now()
         run_row = {
@@ -1717,17 +1824,7 @@ class Analyses:
             "created_at_utc": started,
             "finished_at_utc": finished,
         }
-        files = {}
-        for dataset, rows in {**tables, "run": [run_row]}.items():
-            payload, count = await svc.parquet.write(dataset, rows, build_key=target.build)
-            name = f"{dataset}.parquet"
-            await self.store.put_if_absent(keys.result_key(job_id, target.build, analysis_id, name), payload)
-            files[keys.result_rel(analysis_id, name)] = {
-                "sha256": sha256_bytes(payload),
-                "rows": count,
-                "bytes": len(payload),
-                "schema": await svc.parquet.schema_tag(dataset),
-            }
+        tables = {**tables, "run": [run_row]}
         marker = {
             "analysis_id": analysis_id,
             "analysis_type": kind,
@@ -1735,23 +1832,160 @@ class Analyses:
             "build_key": target.build,
             "state_seq": head.state_seq,
             "derive_key": target.derive_key,
-            "created_at_utc": _stamp(started),
-            "finished_at_utc": _stamp(finished),
-            "files": files,
             "result": envelope,
         }
-        await self.store.put_if_absent(keys.result_key(job_id, target.build, analysis_id, "result.json"), _dumps(marker))
+        await self._commit_one_set(
+            job_id, target.build, analysis_id, tables, marker, actor, started, finished, op_id, finding_count=0, rules=[]
+        )
+        return True
+
+    async def _seal_before_publish(self, op_id: str | None) -> bool:
+        """Расчёт уже есть. Отмена до первой записи следа ничего не публикует."""
+
+        if op_id and await self._cancelled(op_id):
+            return False
+        return await self._claim_publish(op_id)
+
+    async def _claim_publish(self, op_id: str | None) -> bool:
+        """Забирает право публиковать. Проигравшая отмене запись ничего не кладёт."""
+
+        if not op_id:
+            return True
+        from finance_analysis.application.operations import claim_outcome
+
+        if await claim_outcome(self.service.store, op_id, "commit") == "commit":
+            return True
+        await self.service.finish_op(op_id, "cancelled")
+        return False
+
+    async def _commit_one_set(
+        self,
+        job_id: str,
+        build: str,
+        analysis_id: str,
+        tables: dict,
+        marker: dict,
+        actor: Actor,
+        started: datetime,
+        finished: datetime,
+        op_id: str | None,
+        *,
+        finding_count: int,
+        rules: list,
+    ) -> None:
+        """Один прогон пишет весь набор. Повтор публикует уже зафиксированную попытку.
+
+        Черновик лежит под операцией и в выдачу не входит. Имя попытки занимает
+        `stage.json` один раз: после этого публичные файлы копируются только из неё.
+        """
+
+        attempt = str(ULID()) if op_id else None
+        files: dict = {}
+        created_at = _stamp(started)
+        finished_at = _stamp(finished)
+        for dataset, rows in tables.items():
+            payload, _count = await self.service.parquet.write(dataset, rows, build_key=build)
+            name = f"{dataset}.parquet"
+            if attempt:
+                await self.store.put_if_absent(keys.operation_stage_key(op_id or "", attempt, name), payload)
+                stored = payload
+            else:
+                stored = await self._keep_first(keys.result_key(job_id, build, analysis_id, name), payload)
+            read_back = await self.service.parquet.read(stored)
+            files[keys.result_rel(analysis_id, name)] = {
+                "sha256": sha256_bytes(stored),
+                "rows": len(read_back),
+                "bytes": len(stored),
+                "schema": await self.service.parquet.schema_tag(dataset),
+            }
+            if dataset == "run" and read_back:
+                created_at = _clock(read_back[0].get("created_at_utc"), started)
+                finished_at = _clock(read_back[0].get("finished_at_utc"), finished)
+        marker = {**marker, "created_at_utc": created_at, "finished_at_utc": finished_at, "files": files}
+        if not attempt:
+            await self._commit_result(
+                job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
+            )
+            return
+        await self.store.put_if_absent(keys.operation_stage_key(op_id, attempt, "result.json"), _dumps(marker))
+        try:
+            await self.store.put_if_absent(
+                keys.operation_stage_ready_key(op_id), _dumps({"attempt": attempt})
+            )
+        except AlreadyExists:
+            pass
+        await self._publish_ready(op_id, job_id, analysis_id, actor)
+
+    async def _publish_ready(self, op_id: str | None, job_id: str, analysis_id: str, actor: Actor) -> dict | None:
+        """Копирует уже зафиксированный набор. Новый расчёт его не подменяет."""
+
+        store = getattr(self.service, "store", None)
+        if store is None or not op_id or await store.stat(keys.operation_stage_ready_key(op_id)) is None:
+            return None
+        ready = json.loads(await store.get(keys.operation_stage_ready_key(op_id)))
+        winner = str(ready["attempt"])
+        marker = json.loads(await self.store.get(keys.operation_stage_key(op_id, winner, "result.json")))
+        build = marker["build_key"]
+        for rel in marker["files"]:
+            name = rel.rsplit("/", 1)[-1]
+            staged = await self.store.get(keys.operation_stage_key(op_id, winner, name))
+            await self._keep_first(keys.result_key(job_id, build, analysis_id, name), staged)
+        finding_count, rules = _index_counts(marker)
+        await self._commit_result(
+            job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
+        )
+        return marker
+
+    async def _keep_first(self, key: str, payload: bytes) -> bytes:
+        try:
+            await self.store.put_if_absent(key, payload)
+        except AlreadyExists:
+            return await self.store.get(key)
+        return payload
+
+    async def _commit_result(
+        self,
+        job_id: str,
+        analysis_id: str,
+        marker: dict,
+        actor: Actor,
+        *,
+        finding_count: int,
+        rules: list,
+    ) -> None:
+        """Пишет объект результата, затем индекс. Повтор не создаёт второй объект."""
+
+        key = keys.result_key(job_id, marker["build_key"], analysis_id, "result.json")
+        try:
+            await self.store.put_if_absent(key, _dumps(marker))
+        except AlreadyExists:
+            marker = json.loads(await self.store.get(key))
+            finding_count, rules = _index_counts(marker)
+        await self._put_report_index(
+            job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
+        )
+
+    async def _put_report_index(
+        self,
+        job_id: str,
+        analysis_id: str,
+        marker: dict,
+        actor: Actor,
+        *,
+        finding_count: int,
+        rules: list,
+    ) -> None:
         index = {
-            "analysis_id": analysis_id,
-            "analysis_type": kind,
-            "status": envelope["status"],
-            "build_key": target.build,
-            "state_seq": head.state_seq,
-            "derive_key": target.derive_key,
-            "issued_at": _stamp(finished),
-            "created_at_utc": _stamp(started),
-            "finding_count": 0,
-            "rules": [],
+            "analysis_id": marker["analysis_id"],
+            "analysis_type": marker["analysis_type"],
+            "status": marker["status"],
+            "build_key": marker["build_key"],
+            "state_seq": marker["state_seq"],
+            "derive_key": marker["derive_key"],
+            "issued_at": marker["finished_at_utc"],
+            "created_at_utc": marker["created_at_utc"],
+            "finding_count": finding_count,
+            "rules": rules,
             "actor": {"user_id": actor.user_id, "client_id": actor.client_id},
             "revoked": False,
         }
@@ -1760,26 +1994,18 @@ class Analyses:
         except AlreadyExists:
             pass
 
-    async def _defer(self, job_id: str, actor: Actor, analysis_id: str, work: asyncio.Task, *, kind: str = "audit"):
-        from finance_analysis.application.service import Accepted
+    async def _repair_published(self, job_id: str, build: str, analysis_id: str, actor: Actor) -> dict | None:
+        """Если объект результата уже есть, дописывает индекс и новый объект не пишет."""
 
-        svc = self.service
-        op = await svc.create_op("analysis", job_id, actor, {"analysis_id": analysis_id, "type": kind})
-
-        async def _finish() -> None:
-            try:
-                await work
-            except Exception as exc:  # noqa: BLE001 — любая ошибка прогона закрывает операцию
-                await svc.finish_op(op["id"], "failed", error={"code": getattr(exc, "code", "failed"), "detail": str(exc)})
-                return
-            await svc.finish_op(
-                op["id"],
-                "succeeded",
-                result={"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"},
-            )
-
-        svc.spawn(_finish())
-        return Accepted(op)
+        try:
+            marker = json.loads(await self.store.get(keys.result_key(job_id, build, analysis_id, "result.json")))
+        except NotFound:
+            return None
+        finding_count, rules = _index_counts(marker)
+        await self._put_report_index(
+            job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
+        )
+        return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
 
     async def _execute(
         self,
@@ -1790,7 +2016,11 @@ class Analyses:
         scope: dict,
         notes: list[dict],
         actor: Actor,
+        op_id: str | None = None,
     ) -> dict:
+        ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
+        if ready is not None:
+            return ready["result"]
         started = _now()
         needed = requirements(rules)
         data = await self._input(job_id, target, needed)
@@ -1818,6 +2048,8 @@ class Analyses:
             dscr_expression=_profile_dscr(data.profile),
         )
         ruled = await anyio.to_thread.run_sync(lambda: execute_rules(rules, data), limiter=self.service._cpu)
+        if await self._seal_before_publish(op_id) is False:
+            return {"skipped": True}
         rule_evidence = await self._publish_ruled(
             analysis_id,
             ruled,
@@ -1839,7 +2071,8 @@ class Analyses:
         envelope = self._envelope(job_id, target, analysis_id, rules, data, findings, warnings)
         _apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
-        await self._save(job_id, target, analysis_id, rules, findings, envelope, actor, started)
+        if await self._save(job_id, target, analysis_id, rules, findings, envelope, actor, started, op_id=op_id) is False:
+            return {"skipped": True}
         return envelope
 
     def _envelope(self, job_id, target: Target, analysis_id, rules, data, findings, warnings) -> dict:
@@ -1897,8 +2130,11 @@ class Analyses:
             row_fallbacks=catalog.row_fallbacks,
         )
 
-    async def _save(self, job_id, target: Target, analysis_id, rules, findings, envelope, actor, started) -> None:
-        svc = self.service
+    async def _save(
+        self, job_id, target: Target, analysis_id, rules, findings, envelope, actor, started, op_id: str | None = None
+    ) -> bool:
+        if not await self._claim_publish(op_id):
+            return False
         head = target.head
         finished = _now()
         tables = {
@@ -1927,17 +2163,6 @@ class Analyses:
                 }
             ],
         }
-        files = {}
-        for dataset, rows in tables.items():
-            payload, count = await svc.parquet.write(dataset, rows, build_key=target.build)
-            name = f"{dataset}.parquet"
-            await self.store.put_if_absent(keys.result_key(job_id, target.build, analysis_id, name), payload)
-            files[keys.result_rel(analysis_id, name)] = {
-                "sha256": sha256_bytes(payload),
-                "rows": count,
-                "bytes": len(payload),
-                "schema": await svc.parquet.schema_tag(dataset),
-            }
         marker = {
             "analysis_id": analysis_id,
             "analysis_type": "audit",
@@ -1945,30 +2170,22 @@ class Analyses:
             "build_key": target.build,
             "state_seq": head.state_seq,
             "derive_key": target.derive_key,
-            "created_at_utc": _stamp(started),
-            "finished_at_utc": _stamp(finished),
-            "files": files,
             "result": envelope,
         }
-        await self.store.put_if_absent(keys.result_key(job_id, target.build, analysis_id, "result.json"), _dumps(marker))
-        index = {
-            "analysis_id": analysis_id,
-            "analysis_type": "audit",
-            "status": envelope["status"],
-            "build_key": target.build,
-            "state_seq": head.state_seq,
-            "derive_key": target.derive_key,
-            "issued_at": _stamp(finished),
-            "created_at_utc": _stamp(started),
-            "finding_count": len(findings),
-            "rules": sorted(rule.code for rule in rules),
-            "actor": {"user_id": actor.user_id, "client_id": actor.client_id},
-            "revoked": False,
-        }
-        try:
-            await self.store.put_if_absent(keys.report_index_key(job_id, analysis_id), _dumps(index))
-        except AlreadyExists:
-            pass
+        await self._commit_one_set(
+            job_id,
+            target.build,
+            analysis_id,
+            tables,
+            marker,
+            actor,
+            started,
+            finished,
+            op_id,
+            finding_count=len(findings),
+            rules=sorted(rule.code for rule in rules),
+        )
+        return True
 
     async def _reports(self, job_id: str) -> list[dict]:
         found = []

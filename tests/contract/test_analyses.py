@@ -39,7 +39,7 @@ def _client(app) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
-async def test_audit_history_and_findings(app, local_service):
+async def test_audit_history_and_findings(app, local_service, task_workers):
     async with _client(app) as client:
         before = await client.get(f"/v1/books/{RVI}/findings", headers=HEADERS)
         assert before.status_code == 404, before.text
@@ -181,7 +181,7 @@ async def test_audit_history_and_findings(app, local_service):
     assert await local_service.store.stat(f"books/{RVI}/{build}/results/{analysis_id}/findings.parquet")
 
 
-async def test_audit_arguments_and_async(app):
+async def test_audit_arguments_and_async(app, task_workers):
     async with _client(app) as client:
         ratios = await client.post(f"/v1/books/{JOB}/analyses", headers=HEADERS, json={"type": "ratios"})
         assert ratios.status_code == 400
@@ -312,11 +312,12 @@ def _insert_row_on_every_sheet(folder) -> None:
     (folder / "graph.json").write_text(json.dumps(graph, ensure_ascii=False))
 
 
-async def test_fingerprint_stable_on_rebuild_in_place(tmp_path, settings, redis_runtime):
+async def test_fingerprint_stable_on_rebuild_in_place(tmp_path, settings, redis_runtime, task_workers):
     root = tmp_path / "builder"
     shutil.copytree(BUILDER_ROOT / RVI, root / RVI)
     store = await open_storage(settings)
     service = FasService(settings, store, PyarrowParquet(), FixtureBuilder(root), WrenQuery(settings), redis_runtime)
+    service.jobs = task_workers
     app = create_app(settings, service=service, support=redis_runtime)
     async with _client(app) as client:
         first = await client.post(f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "audit"})
@@ -349,7 +350,7 @@ async def test_fingerprint_stable_on_rebuild_in_place(tmp_path, settings, redis_
         assert [loc["period_id"] for loc in new[print_]["locations"]] == [loc["period_id"] for loc in item["locations"]]
 
 
-async def test_projection_upgrade_rebuilds_with_same_etag(app, local_service, monkeypatch):
+async def test_projection_upgrade_rebuilds_with_same_etag(app, local_service, monkeypatch, task_workers):
     """Сборка проекции 1 при неизменном ETag builder перестраивается (§4.10)."""
 
     monkeypatch.setattr(service_module, "FAS_PROJECTION_VERSION", "1")
@@ -390,7 +391,7 @@ async def test_projection_upgrade_rebuilds_with_same_etag(app, local_service, mo
         assert got and got <= cfads
 
 
-async def test_scope_periods_concepts_and_trace_fallback(app, local_service):
+async def test_scope_periods_concepts_and_trace_fallback(app, local_service, task_workers):
     async with _client(app) as client:
         full = await client.post(f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "audit"})
         findings = full.json()["result_data"]["findings"]

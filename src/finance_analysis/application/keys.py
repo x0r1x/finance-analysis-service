@@ -100,3 +100,25 @@ def operation_key(op_id: str) -> str:
 
 def operation_event_key(op_id: str, seq: int) -> str:
     return f"operations/{check_ulid(op_id)}/events/{seq:06d}.json"
+
+
+def operation_seal_key(op_id: str) -> str:
+    """Решение «публиковать или отменить». В тело операции не входит."""
+
+    return f"operations/{check_ulid(op_id)}/seal.json"
+
+
+def operation_stage_key(op_id: str, attempt: str, name: str) -> str:
+    """Черновик одного прогона. В выдачу книги и в тело операции не входит."""
+
+    if not attempt.isalnum() or "/" in name or name in {"", ".", ".."}:
+        from finance_analysis.domain.errors import InvalidId
+
+        raise InvalidId("черновик операции")
+    return f"operations/{check_ulid(op_id)}/stage/{attempt}/{name}"
+
+
+def operation_stage_ready_key(op_id: str) -> str:
+    """Какая попытка стала набором. В тело операции не входит."""
+
+    return f"operations/{check_ulid(op_id)}/stage.json"

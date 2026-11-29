@@ -1121,7 +1121,7 @@ def _ratio_analyses(store, pointer, *, retention: str, retainer=None, got: dict 
     async def _annotate(envelope):
         return None
 
-    async def _save(job_id, target, analysis_id, kind, tables, envelope, actor, started):
+    async def _save(job_id, target, analysis_id, kind, tables, envelope, actor, started, **_kwargs):
         analyses.saved = envelope
 
     analyses.compute_metrics = _metrics
