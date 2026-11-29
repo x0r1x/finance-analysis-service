@@ -10,6 +10,15 @@ from finance_analysis.domain.book import Actor
 from finance_analysis.domain.errors import AlreadyExists, PreconditionFailed
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
+# 0.2, 0.4, 0.6, 0.8, 0.9 — позиция стадии в конвейере, не доля сделанной работы.
+# evaluating может занять почти всё время и остаться 0.8. 1 — только succeeded.
+_STAGE_AT = {
+    "loading": 0.2,
+    "semantics": 0.4,
+    "mapping": 0.6,
+    "evaluating": 0.8,
+    "rendering": 0.9,
+}
 
 
 def dumps(payload: dict) -> bytes:
@@ -99,9 +108,22 @@ async def read_op(store, op_id: str) -> dict:
         if closed and event.get("status") in _TERMINAL:
             body["updated_at"] = event.get("at", body["updated_at"])
             continue
+        # Закрытая операция снова running — новая попытка, прогресс старой не наследуется.
+        reopened = closed and event.get("status") == "running"
         if "status" in event:
             body["status"] = event["status"]
             closed = event["status"] in _TERMINAL
+        if reopened:
+            body["progress"] = 0
+            body.pop("stage", None)
+        elif event.get("status") == "succeeded":
+            body["progress"] = 1
+        elif event.get("type") == "progress" and not closed:
+            stage = event.get("stage")
+            if isinstance(stage, str):
+                body["stage"] = stage
+                if stage in _STAGE_AT:
+                    body["progress"] = _STAGE_AT[stage]
         if "result" in event:
             body["result"] = event["result"]
         if "error" in event:
