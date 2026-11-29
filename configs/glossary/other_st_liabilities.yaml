@@ -1,0 +1,12 @@
+concept: other_st_liabilities
+pref:
+  en: "Other short-term liabilities"
+  ru: "Прочие краткосрочные обязательства"
+alt:
+  en:
+    - "Other current liabilities"
+hidden:
+  ru: ["1550", "стр. 1550"]
+definition:
+  en: "Balance sheet line 1550, the whole mixed line, not only its credit portion."
+  ru: "Строка 1550 целиком, не только её кредитная доля."

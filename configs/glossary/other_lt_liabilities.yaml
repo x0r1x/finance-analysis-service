@@ -1,0 +1,12 @@
+concept: other_lt_liabilities
+pref:
+  en: "Other long-term liabilities"
+  ru: "Прочие долгосрочные обязательства"
+alt:
+  en:
+    - "Other non-current liabilities"
+hidden:
+  ru: ["1450", "стр. 1450"]
+definition:
+  en: "Balance sheet line 1450, the whole mixed line, not only its credit portion."
+  ru: "Строка 1450 целиком, не только её кредитная доля."

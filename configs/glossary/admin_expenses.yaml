@@ -1,0 +1,9 @@
+concept: admin_expenses
+pref:
+  en: "Administrative expenses"
+  ru: "Административные расходы"
+hidden:
+  ru: ["2220", "стр. 2220"]
+definition:
+  en: "Income statement line 2220. Not landlord operating expenses."
+  ru: "Строка 2220. Не расходы арендодателя."

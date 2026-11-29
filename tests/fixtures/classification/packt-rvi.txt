@@ -99,9 +99,9 @@ packt	unknown	-	0	fd6090330385bfada8a68a7cf1d1e26785cff76c
 packt	unknown	-	0	ffe9e41786b466b18ce6880a635f59cfa84b64d8
 packt	unknown	-	0	ffed3727bcab6eb319420a2b8954ef9d4815556e
 packt	unknown	-	0	fff8316aaeabdc54ab10034e528df10bcbd89646
-rvi	bound	11
-rvi	ambiguous	6
-rvi	unknown	212
+rvi	bound	13
+rvi	ambiguous	10
+rvi	unknown	206
 rvi	not_applicable	9
 rvi	ambiguous	interest	0	0a6b4aa07a3801c87f3d3a57125dfacb86530f6c
 rvi	ambiguous	interest	0	747473cfb8a5d71300fcd5bf391c5351c0dcc5a7
@@ -109,12 +109,18 @@ rvi	ambiguous	interest	0	89155c240915d2c2e85c5b5e1274e38b50498bab
 rvi	ambiguous	principal	0	0cb8c6bc688ba7f564763616162b29fbd1752687
 rvi	ambiguous	principal	0	3627b842a93558a9080f6b5a532ae92836bb3b36
 rvi	ambiguous	principal	0	68f5c2252c1bd5b046d72f84aae9e3165a98e929
+rvi	ambiguous	share_premium	0	265a7fa962a5abd220d9f2ab1f701a6251526116
+rvi	ambiguous	share_premium	0	53a7b17d330de6f94f9db2d8ee12b02f47ab2fa7
+rvi	ambiguous	share_premium	0	71c8f2eb0224e1c9cf2f4ddccc4ecaa0e3a93a55
+rvi	ambiguous	share_premium	0	ba754dee7b5c81bff120f00f0a64faf4284109c1
 rvi	bound	cash_net	1	9a36d0f631ab91384f357395c7fd25da65c02412
 rvi	bound	cfads	1	26c58519e73e96803d94a1143ee1009ca8d2440b
 rvi	bound	debt_service	1	66aef14c5604c66141c87365e348e9586066f807
+rvi	bound	dividends_paid	1	059a2010d579fa4d7118df9de5b4093cd09d6f95
 rvi	bound	dscr	1	8d4b1c8b863bf40e90acb3487a343ede423ae0f7
 rvi	bound	ebit	1	a545291425036a4380125527908a6bcbe7a0f39a
 rvi	bound	ebitda	1	5e0e14b7380651e34e48db615e37bdfe1cc23feb
+rvi	bound	equity_total	1	6dde43ebecf3cf725f256da37aa0c13ded1192a6
 rvi	bound	forecast_energy_tariff	0	278f52b5bc30786273b48f9f8315a0f3797b3a5c
 rvi	bound	forecast_energy_tariff	0	297b1e5c267acf2ae6004c641c10d9d279a2ea0b
 rvi	bound	forecast_energy_tariff	0	9bdbb54ab57641204c8a364c54baf9778a5dd5f1
@@ -131,7 +137,6 @@ rvi	not_applicable	-	0	da49fca332c3d283697992e3a8c9bcedbafdabdc
 rvi	not_applicable	-	0	e318c0a4b7f6db69e09a34d09e2b8072f303c260
 rvi	unknown	-	0	0049e4c45c7c16411aa5ff48a38c3a84e70286f3
 rvi	unknown	-	0	02654c98b50b78f7c8d479e702e0f867bbf6fafd
-rvi	unknown	-	0	059a2010d579fa4d7118df9de5b4093cd09d6f95
 rvi	unknown	-	0	068e85af7f90f3200d449568bc7786e9934e8639
 rvi	unknown	-	0	09218e812522aa0d8303451b912db5b9b8a1d411
 rvi	unknown	-	0	0a9d77e35aeb6fbcff5f2aa6c1b868693db9a9fb
@@ -160,7 +165,6 @@ rvi	unknown	-	0	206ac86f3902e6631571526a77d6c280b9eabbf4
 rvi	unknown	-	0	2210ff08ae5cc7eb234567b57a7eaf1a34dc6c73
 rvi	unknown	-	0	261aeaa6cf1a5e3787d9f839d282b0561564bab1
 rvi	unknown	-	0	261d776b5dd8d8e4749d5c779427d020d10f2366
-rvi	unknown	-	0	265a7fa962a5abd220d9f2ab1f701a6251526116
 rvi	unknown	-	0	27b0e434371ed9b6d770164009e48e9eaf2e74e9
 rvi	unknown	-	0	296a3a16bfa2ade96dc2c6d638b3419edadae4b3
 rvi	unknown	-	0	2ade5216e58d16517022da244d618bd142848474
@@ -196,7 +200,6 @@ rvi	unknown	-	0	4da43a544cba83f10c2dd9370efbe23dad2432d5
 rvi	unknown	-	0	4ed6c76fc1610648080b9f844c4e700cca130b4b
 rvi	unknown	-	0	520a409aa3733a2a8fe0a031fc6c01f1e735b0cb
 rvi	unknown	-	0	53981d404e53acd6fc500ce617b7a93e70b7f5c4
-rvi	unknown	-	0	53a7b17d330de6f94f9db2d8ee12b02f47ab2fa7
 rvi	unknown	-	0	54e1e42b5209ac157aa017ac9549567b04cfea71
 rvi	unknown	-	0	5899a990de647dd9dcf6653bf76fa39e70460c31
 rvi	unknown	-	0	58a4a4733d116c23d695c1df88974911f84d6197
@@ -216,11 +219,9 @@ rvi	unknown	-	0	62be0193328882dda9cf0bf898c15ca66665ab6c
 rvi	unknown	-	0	63bfea342d4d880fed00004ca65db6f5581605f5
 rvi	unknown	-	0	63dc078fededc1f228b564958e9d0214b21a7174
 rvi	unknown	-	0	673e18b3187c1f83474431d169e477f7cf1f95dd
-rvi	unknown	-	0	6dde43ebecf3cf725f256da37aa0c13ded1192a6
 rvi	unknown	-	0	6e68a8f0fc66eb463cfea574a4f5dc520ca53a85
 rvi	unknown	-	0	6e7cd5eb88224eaf568f4322d8be1ba13af56f50
 rvi	unknown	-	0	6f04cb518dfff8b5460c8a9360027450b4c15097
-rvi	unknown	-	0	71c8f2eb0224e1c9cf2f4ddccc4ecaa0e3a93a55
 rvi	unknown	-	0	72274c182b0f42f7c7fc41a34cbcfa56c5221cbc
 rvi	unknown	-	0	7476f060accc8f4e76a13387811be355b350be8d
 rvi	unknown	-	0	75997d929885c0736450c31685f83a771cbc2e6b
@@ -281,7 +282,6 @@ rvi	unknown	-	0	b368bca05042bf6c1865172a8658ea9d6ec42bf4
 rvi	unknown	-	0	b3e4c2978bdcfde5344660dc2cbc8c0cdcc8a65d
 rvi	unknown	-	0	b5e4aa7a6a0800aea9609933a9a5dbd4b3dc59f5
 rvi	unknown	-	0	b78f0f3d1d7b8cb79888b5bddb023321ec4970c9
-rvi	unknown	-	0	ba754dee7b5c81bff120f00f0a64faf4284109c1
 rvi	unknown	-	0	bcc2025324803bf0c0bd7d5cdf0e206c477cfe26
 rvi	unknown	-	0	bcd342d8ada63930332cbbbe4540bf70ac0b2aaf
 rvi	unknown	-	0	bf648f1fef7322dcf75800b41d82022211873101

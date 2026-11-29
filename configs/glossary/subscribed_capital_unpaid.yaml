@@ -1,0 +1,7 @@
+concept: subscribed_capital_unpaid
+pref:
+  en: "Unpaid subscribed capital"
+  ru: "Задолженность участников (учредителей) по взносам в уставный капитал"
+definition:
+  en: "Receivable from owners for unpaid capital contributions. Not share capital."
+  ru: "Задолженность собственников по неоплаченному капиталу. Не уставный капитал."

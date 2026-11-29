@@ -1,0 +1,12 @@
+concept: statutory_reserve
+pref:
+  en: "Statutory reserve"
+  ru: "Резервный капитал"
+alt:
+  en:
+    - "Legal reserve"
+hidden:
+  ru: ["1360", "стр. 1360"]
+definition:
+  en: "Balance sheet line 1360. Not a replacement reserve."
+  ru: "Строка 1360. Не резерв замещения."

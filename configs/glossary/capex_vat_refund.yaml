@@ -1,0 +1,10 @@
+concept: capex_vat_refund
+pref:
+  en: "VAT refund on capital expenditure"
+  ru: "Возмещение НДС по капитальным затратам"
+alt:
+  en:
+    - "VAT recovered on capex"
+definition:
+  en: "Cash refund of VAT on capital expenditure. Not balance-sheet VAT line 1220."
+  ru: "Возврат НДС с капитальных затрат. Не строка 1220."

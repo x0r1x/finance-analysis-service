@@ -1,0 +1,11 @@
+concept: other_gains_losses
+pref:
+  en: "Other gains and losses"
+  ru: "Прочие доходы и расходы"
+alt:
+  ru:
+    - "Прочие доходы / расходы (вкл. разовые расходы / доходы)"
+    - "Прочие неоперационные доходы / расходы (вкл. разовые расходы / доходы)"
+definition:
+  en: "Net other gains and losses. Not line 2340 alone and not line 2350 alone."
+  ru: "Сальдо прочих доходов и расходов. Не строка 2340 и не строка 2350 по отдельности."

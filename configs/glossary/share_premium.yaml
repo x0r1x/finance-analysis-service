@@ -1,0 +1,12 @@
+concept: share_premium
+pref:
+  en: "Share premium"
+  ru: "Добавочный капитал (без переоценки)"
+alt:
+  en:
+    - "Additional paid-in capital"
+hidden:
+  ru: ["1350", "стр. 1350"]
+definition:
+  en: "Balance sheet line 1350. Not a replacement reserve."
+  ru: "Строка 1350. Не резерв замещения."

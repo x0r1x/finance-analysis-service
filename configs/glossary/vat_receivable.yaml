@@ -1,0 +1,12 @@
+concept: vat_receivable
+pref:
+  en: "VAT on purchased assets"
+  ru: "Налог на добавленную стоимость по приобретенным ценностям"
+alt:
+  en:
+    - "Value added tax receivable"
+hidden:
+  ru: ["1220", "стр. 1220"]
+definition:
+  en: "Balance sheet line 1220. Not income tax paid."
+  ru: "Строка 1220. Не уплаченный налог на прибыль."

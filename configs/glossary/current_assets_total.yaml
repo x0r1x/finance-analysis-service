@@ -1,0 +1,13 @@
+concept: current_assets_total
+pref:
+  en: "Total current assets"
+  ru: "Итого оборотных активов"
+alt:
+  ru:
+    - "Итого оборотные активы"
+    - "Итого по разделу II"
+hidden:
+  ru: ["1200", "стр. 1200"]
+definition:
+  en: "Balance sheet line 1200. Not total assets line 1600."
+  ru: "Строка 1200. Не баланс строки 1600."

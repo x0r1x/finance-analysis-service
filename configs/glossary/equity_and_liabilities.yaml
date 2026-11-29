@@ -1,0 +1,14 @@
+concept: equity_and_liabilities
+pref:
+  en: "Equity and liabilities"
+  ru: "Итого собственный капитал и обязательства"
+alt:
+  en:
+    - "Total equity and liabilities"
+  ru:
+    - "Итого обязательства и капитал"
+hidden:
+  ru: ["1700", "стр. 1700"]
+definition:
+  en: "Balance sheet line 1700. Not total assets and not a debt total."
+  ru: "Строка 1700. Не актив и не итог долга."

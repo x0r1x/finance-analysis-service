@@ -1,0 +1,9 @@
+concept: other_noncurrent_assets
+pref:
+  en: "Other non-current assets"
+  ru: "Прочие внеоборотные активы"
+hidden:
+  ru: ["1190", "стр. 1190"]
+definition:
+  en: "Balance sheet line 1190, the mixed total."
+  ru: "Строка 1190, итог смешанной строки."

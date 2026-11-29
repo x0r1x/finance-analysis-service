@@ -1,0 +1,7 @@
+concept: other_payables
+pref:
+  en: "Other payables"
+  ru: "Прочие кредиторы"
+definition:
+  en: "Payables that are not trade accounts payable."
+  ru: "Кредиторы помимо задолженности поставщикам."

@@ -1,0 +1,12 @@
+concept: participation_income
+pref:
+  en: "Income from participation"
+  ru: "Доходы от участия в других организациях"
+alt:
+  en:
+    - "Income from associates"
+hidden:
+  ru: ["2310", "стр. 2310"]
+definition:
+  en: "Income statement line 2310. Not other income line 2340."
+  ru: "Строка 2310. Не прочие доходы строки 2340."

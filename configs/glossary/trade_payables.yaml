@@ -1,0 +1,7 @@
+concept: trade_payables
+pref:
+  en: "Amounts due to suppliers"
+  ru: "Поставщики и подрядчики"
+definition:
+  en: "Amounts due to suppliers. A component of accounts payable, not the payables total."
+  ru: "Задолженность поставщикам. Часть кредиторской задолженности, не её итог."

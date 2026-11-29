@@ -26,6 +26,7 @@ from finance_analysis.domain.glossary import (
     generic_case_label,
     label_scan,
     label_surface,
+    normalize_label,
     stated_price_terms,
 )
 from finance_analysis.domain.model_type import sheet_name_key
@@ -82,6 +83,68 @@ _MULTI_PRIMARY = frozenset(
         "senior_interest_paid",
         "senior_fees",
         "senior_swaps",
+        # Одна и та же строка формы повторяется на отчёте и на управленческих копиях.
+        # Эти понятия метрики не суммируют.
+        "financial_investments_lt",
+        "financial_investments_st",
+        "vat_receivable",
+        "other_noncurrent_assets",
+        "other_current_assets",
+        "statutory_reserve",
+        "other_lt_liabilities",
+        "other_st_liabilities",
+        "admin_expenses",
+        "participation_income",
+        "interest_income",
+        "dividends_paid",
+        "noncurrent_assets_total",
+        "current_assets_total",
+        "equity_total",
+        "equity_and_liabilities",
+        "nwc_change",
+        "capex_vat_refund",
+        "business_acquisitions",
+        "construction_in_progress",
+        "other_payables",
+        "interest_coverage",
+        "debt_to_ebitda",
+        "return_on_assets",
+        "return_on_sales",
+        "other_gains_losses",
+        "operating_overhead",
+        "equity_issuance",
+        "other_investing_cash",
+        "financial_investments_change",
+        "noncurrent_liabilities_total",
+        "current_liabilities_total",
+        "provisions",
+        "subscribed_capital_unpaid",
+        "inventory_finished_goods",
+        "trade_receivables",
+        "trade_payables",
+    }
+)
+# Подпись, которая называет вид строки, а не статью. Точное совпадение после нормализации.
+_HEADING_LABELS = frozenset(
+    {
+        "расчетный показатель",
+        "финансовый показатель",
+        "коэффициент",
+        "показатель",
+        "внеоборотные активы",
+        "оборотные активы",
+        "капитал и резервы",
+        "долгосрочные обязательства",
+        "краткосрочные обязательства",
+        "рентабельность",
+        "оборачиваемость",
+        "ликвидность",
+        "долговая нагрузка",
+        "покрытие",
+        "динамика выручки",
+        "calculated indicator",
+        "financial indicator",
+        "ratio",
     }
 )
 
@@ -229,6 +292,16 @@ def assign_rows(
             marks,
             automatic,
         )
+        if item.status == "unknown" and item.concept is None and _not_a_line(row, roles):
+            item = Assignment(
+                None,
+                "not_applicable",
+                "inferred",
+                False,
+                None,
+                "peripheral",
+                evidence={"exclusion": "not_a_line"},
+            )
         missed = _statement_filtered(row, glossary, roles)
         if missed:
             filtered.setdefault(missed, []).append(row)
@@ -897,6 +970,34 @@ def _sheet_role(row: dict, roles: SheetRoles) -> str:
 def _named(name: str, aliases: tuple[str, ...]) -> bool:
     folded = sheet_name_key(name)
     return any(folded == sheet_name_key(alias) for alias in aliases)
+
+
+def _assumption_workbook(name: str, roles: SheetRoles | None) -> bool:
+    """Лист предпосылок: точное имя роли или то же имя с хвостом сценария.
+
+    «Input Assumptions» сюда не входит: следующее слово после «input» — не хвост «inputs».
+    """
+
+    if roles is None:
+        return False
+    folded = sheet_name_key(name)
+    for alias in roles.assumptions:
+        token = sheet_name_key(alias)
+        if not token:
+            continue
+        if folded == token:
+            return True
+        if folded.startswith(token) and not folded[len(token)].isalpha():
+            return True
+    return False
+
+
+def _not_a_line(row: dict, roles: SheetRoles | None) -> bool:
+    """Заголовок блока или строка листа предпосылок без своего понятия."""
+
+    if normalize_label(str(row.get("label") or "")) in _HEADING_LABELS:
+        return True
+    return _assumption_workbook(str(row.get("sheet") or ""), roles)
 
 
 def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:

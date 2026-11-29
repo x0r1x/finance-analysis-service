@@ -1,0 +1,7 @@
+concept: trade_receivables
+pref:
+  en: "Amounts due from customers"
+  ru: "Покупатели и заказчики"
+definition:
+  en: "Amounts due from customers. A component of receivables, not the receivables total."
+  ru: "Задолженность покупателей. Часть дебиторской задолженности, не её итог."

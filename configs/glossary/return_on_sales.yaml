@@ -1,0 +1,12 @@
+concept: return_on_sales
+pref:
+  en: "Return on sales"
+  ru: "Рентабельность продаж"
+alt:
+  en:
+    - "ROS"
+  ru:
+    - "Рентабельность деятельности"
+definition:
+  en: "Return on sales. Not revenue."
+  ru: "Рентабельность продаж. Не выручка."

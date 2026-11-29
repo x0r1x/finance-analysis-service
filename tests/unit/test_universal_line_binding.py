@@ -12,7 +12,7 @@ from pathlib import Path
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.domain.glossary import label_keys
-from finance_analysis.domain.mapping import assign_rows
+from finance_analysis.domain.mapping import SheetRoles, assign_rows
 
 CATALOG_VERSION = "e5e47aa50edf3a3e"
 _CLIENT = ("ашан", "auchan", "предпосылки", "inputs25012017")
@@ -64,6 +64,55 @@ _PHRASES = {
     ),
     # Остаток финансового лизинга. IFRS 16 / ФСБУ 25, не платёж периода.
     "lease_liability": ("Остаток долга по финансовому лизингу",),
+    "financial_investments_lt": (
+        "Долгосрочные финансовые вложения",
+        "Долгосрочные инвестиции",
+        "1170",
+        "стр. 1170",
+    ),
+    "financial_investments_st": (
+        "Финансовые вложения (за исключением денежных эквивалентов)",
+        "Краткосрочные финансовые вложения",
+        "Краткосрочные инвестиции",
+        "1240",
+        "стр. 1240",
+    ),
+    "vat_receivable": ("Налог на добавленную стоимость по приобретенным ценностям", "1220", "стр. 1220"),
+    "other_noncurrent_assets": ("Прочие внеоборотные активы", "1190", "стр. 1190"),
+    "other_current_assets": ("Прочие оборотные активы", "1260", "стр. 1260"),
+    "share_premium": ("Добавочный капитал (без переоценки)", "1350", "стр. 1350"),
+    "statutory_reserve": ("Резервный капитал", "1360", "стр. 1360"),
+    "other_lt_liabilities": ("Прочие долгосрочные обязательства", "1450", "стр. 1450"),
+    "other_st_liabilities": ("Прочие краткосрочные обязательства", "1550", "стр. 1550"),
+    "admin_expenses": ("Административные расходы", "2220", "стр. 2220"),
+    "participation_income": ("Доходы от участия в других организациях", "2310", "стр. 2310"),
+    "interest_income": ("Проценты к получению", "2320", "стр. 2320"),
+    "dividends_paid": ("Дивиденды уплаченные", "4322", "стр. 4322"),
+    "noncurrent_assets_total": ("Итого внеоборотных активов", "Итого по разделу I", "1100", "стр. 1100"),
+    "current_assets_total": ("Итого оборотных активов", "Итого по разделу II", "1200", "стр. 1200"),
+    "equity_total": ("Итого капитал и резервы", "1300", "стр. 1300"),
+    "equity_and_liabilities": ("Итого обязательства и капитал", "1700", "стр. 1700"),
+    "nwc_change": ("Изменение оборотного капитала", "Change in working capital"),
+    "capex_vat_refund": ("Возмещение НДС по капитальным затратам",),
+    "business_acquisitions": ("Приобретения организаций", "Acquisition of subsidiaries"),
+    "construction_in_progress": ("Незавершенное строительство", "Construction in progress"),
+    "other_payables": ("Прочие кредиторы", "Other payables"),
+    "interest_coverage": ("ISCR",),
+    "debt_to_ebitda": ("Долг/EBITDA", "Debt/EBITDA"),
+    "return_on_assets": ("Рентабельность активов", "Return on assets"),
+    "return_on_sales": ("Рентабельность продаж",),
+    "other_gains_losses": ("Прочие доходы и расходы",),
+    "operating_overhead": ("Общехозяйственные, административные, коммерческие и прочие операционные расходы",),
+    "equity_issuance": ("Proceeds from issuance of shares",),
+    "other_investing_cash": ("Прочие инвестиции, поступления от продажи активов",),
+    "financial_investments_change": ("Изменение в финансовых вложениях",),
+    "noncurrent_liabilities_total": ("Итого долгосрочные обязательства", "Итого долгосрочные обязательства:"),
+    "current_liabilities_total": ("Итого краткосрочные обязательства", "Итого краткосрочные обязательства:"),
+    "provisions": ("Резервы предстоящих расходов и платежей", "Оценочные обязательства", "1540"),
+    "subscribed_capital_unpaid": ("Задолженность участников (учредителей) по взносам в уставный капитал",),
+    "inventory_finished_goods": ("Готовая продукция и товары для перепродажи",),
+    "trade_receivables": ("Покупатели и заказчики",),
+    "trade_payables": ("Поставщики и подрядчики",),
 }
 
 
@@ -169,3 +218,35 @@ def test_two_closing_cash_codes_stay_untied_until_one_is_confirmed():
     assert confirmed["a"].source == "confirmed" and confirmed["a"].is_primary
     assert confirmed["a"].concept == "cash_balance"
     assert confirmed["b"].is_primary is False
+
+
+def test_repeated_form_line_stays_bound_on_every_copy():
+    package = load_catalog()
+    rows = [
+        _row("a", "Долгосрочные финансовые вложения", sheet="Баланс"),
+        _row("b", "Долгосрочные финансовые вложения", sheet="Справка"),
+    ]
+    assigned = assign_rows(rows, [], package)
+    assert assigned["a"].concept == assigned["b"].concept == "financial_investments_lt"
+    assert assigned["a"].status == assigned["b"].status == "bound"
+    assert assigned["a"].is_primary and assigned["b"].is_primary
+
+
+def test_heading_and_assumption_sheet_are_not_a_line():
+    package = load_catalog()
+    roles = SheetRoles(statement=("Баланс",), outputs=("Outputs",), assumptions=("Inputs", "Предпосылки"))
+    rows = [
+        _row("head", "Коэффициент", sheet="Outputs"),
+        _row("driver", "Объём", sheet="Inputs_base"),
+        _row("named", "Input Assumptions"),
+        _row("line", "Выручка от продаж", sheet="Inputs_base"),
+    ]
+    # «Input Assumptions» — лист Packt, не хвост слова Inputs.
+    rows[2]["sheet"] = "Input Assumptions"
+    assigned = assign_rows(rows, [], package, roles=roles)
+    assert assigned["head"].status == "not_applicable"
+    assert assigned["head"].concept is None
+    assert assigned["driver"].status == "not_applicable"
+    assert assigned["named"].status == "unknown"
+    assert assigned["line"].concept == "revenue"
+    assert assigned["line"].status == "bound"
