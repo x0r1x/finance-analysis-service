@@ -10,6 +10,15 @@ from finance_analysis.domain.book import Actor
 from finance_analysis.domain.errors import AlreadyExists, PreconditionFailed
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
+# 0.2, 0.4, 0.6, 0.8, 0.9 — позиция стадии в конвейере, не доля сделанной работы.
+# evaluating может занять почти всё время и остаться 0.8. 1 — только succeeded.
+_STAGE_AT = {
+    "loading": 0.2,
+    "semantics": 0.4,
+    "mapping": 0.6,
+    "evaluating": 0.8,
+    "rendering": 0.9,
+}
 
 
 def dumps(payload: dict) -> bytes:
@@ -99,9 +108,29 @@ async def read_op(store, op_id: str) -> dict:
         if closed and event.get("status") in _TERMINAL:
             body["updated_at"] = event.get("at", body["updated_at"])
             continue
+        # Новая попытка не наследует прогресс: requeue (закрыта → running) или больший
+        # run_attempt. Повтор Taskiq после падения без терминального события пишет
+        # run.started, пока операция ещё running.
+        reopened = closed and event.get("status") == "running"
+        attempt = event.get("run_attempt")
+        current_attempt = body.get("run_attempt")
+        new_attempt = (
+            isinstance(attempt, int) and isinstance(current_attempt, int) and attempt > current_attempt
+        )
         if "status" in event:
             body["status"] = event["status"]
             closed = event["status"] in _TERMINAL
+        if event.get("status") == "succeeded":
+            body["progress"] = 1
+        elif reopened or new_attempt:
+            body["progress"] = 0
+            body.pop("stage", None)
+        elif event.get("type") == "progress" and not closed:
+            stage = event.get("stage")
+            if isinstance(stage, str):
+                body["stage"] = stage
+                if stage in _STAGE_AT:
+                    body["progress"] = _STAGE_AT[stage]
         if "result" in event:
             body["result"] = event["result"]
         if "error" in event:
