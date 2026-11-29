@@ -3,7 +3,7 @@
 Результат пишется в `{build_key}/results/{analysis_id}/`: `findings.parquet`,
 `run.parquet`, затем маркер `result.json` (`put_if_absent`, последним). После
 маркера — запись индекса `_reports/{analysis_id}.json`: по нему строятся
-история анализов и поиск последнего аудита без листинга папок сборок.
+история анализов и поиск последнего отчёта с находками без листинга папок сборок.
 """
 
 from __future__ import annotations
@@ -812,6 +812,121 @@ def _index_counts(marker: dict) -> tuple[int, list]:
     return 0, []
 
 
+def findings_complete(body: dict) -> bool:
+    """Полный `full`: после нормализации нет `rules` и scope ничего не режет.
+
+    `target` и набор `metrics` полноту находок не снимают. `rules: []` остаётся
+    списком и полным прогоном не считается.
+    """
+
+    prepared = _prepare_analysis_body(body)
+    return prepared.get("rules") is None and _scope(prepared) == {}
+
+
+def findings_request(body: dict) -> dict:
+    """Снимок запроса: `rules: null` — ключа не было, scope ещё списки, не множества."""
+
+    prepared = _prepare_analysis_body(body)
+    return {"rules": prepared.get("rules"), "scope": _requested_scope(prepared)}
+
+
+def _requested_scope(body: dict) -> dict:
+    """Scope после нормализации, но списки остаются списками.
+
+    Пустой список и пустая строка находки не режут, поэтому в снимке их нет.
+    Нет ключа и пустой объект — оба `{}`.
+    """
+
+    raw = body.get("scope") or {}
+    if not isinstance(raw, dict):
+        return {}
+    scope: dict = {}
+    for key in SCOPE_LISTS:
+        value = raw.get(key)
+        if isinstance(value, list) and value:
+            scope[key] = list(value)
+    for key in SCOPE_TEXT:
+        value = raw.get(key)
+        if isinstance(value, str) and value:
+            scope[key] = value
+    return scope
+
+
+def restoration_from_operation(operation: dict, marker: dict) -> dict | None:
+    """Поля полного `full`, если операция подтверждает тело без режущих правил и scope.
+
+    Нет тела, чужой анализ или частичный запрос — `None`, не объект с `false`:
+    его нельзя отличить от прогона, который ещё не оценивали.
+    """
+
+    if operation.get("status") != "succeeded" or marker.get("status") != "succeeded":
+        return None
+    if marker.get("analysis_type") != "full":
+        return None
+    payload = operation.get("payload")
+    stage = payload.get("stage_args") if isinstance(payload, dict) else None
+    if not isinstance(stage, dict) or "body" not in stage:
+        return None
+    body = stage.get("body")
+    if not isinstance(body, dict) or stage.get("analysis_id") != marker.get("analysis_id"):
+        return None
+    if not findings_complete(body):
+        return None
+    return {"findings_complete": True, "findings_request": findings_request(body)}
+
+
+async def restore_findings_source(
+    store, job_id: str, marker: dict, operation: dict, actor: Actor
+) -> dict | None:
+    """Дописывает признак в уже лежащий маркер и перезаписывает индекс той же сборкой.
+
+    `put_if_absent` здесь не подходит: оба ключа уже есть. Живой книгой этот
+    вызов не кормится из запроса и не из CI.
+    """
+
+    patch = restoration_from_operation(operation, marker)
+    if patch is None:
+        return None
+    updated = {**marker, **patch}
+    analysis_id = str(updated["analysis_id"])
+    build = str(updated["build_key"])
+    await store.put(keys.result_key(job_id, build, analysis_id, "result.json"), _dumps(updated))
+    finding_count, rules = _index_counts(updated)
+    index = _report_index(updated, actor, finding_count=finding_count, rules=rules)
+    await store.put(keys.report_index_key(job_id, analysis_id), _dumps(index))
+    return index
+
+
+def _is_findings_source(report: dict) -> bool:
+    """Succeeded audit, либо succeeded full с `findings_complete`. Индекс уже новее сверху."""
+
+    if report.get("status") != "succeeded":
+        return False
+    if report.get("analysis_type") == "audit":
+        return True
+    return report.get("analysis_type") == "full" and report.get("findings_complete") is True
+
+
+def _report_index(marker: dict, actor: Actor, *, finding_count: int, rules: list) -> dict:
+    index = {
+        "analysis_id": marker["analysis_id"],
+        "analysis_type": marker["analysis_type"],
+        "status": marker["status"],
+        "build_key": marker["build_key"],
+        "state_seq": marker["state_seq"],
+        "derive_key": marker["derive_key"],
+        "issued_at": marker["finished_at_utc"],
+        "created_at_utc": marker["created_at_utc"],
+        "finding_count": finding_count,
+        "rules": rules,
+        "actor": {"user_id": actor.user_id, "client_id": actor.client_id},
+        "revoked": False,
+    }
+    if "findings_complete" in marker:
+        index["findings_complete"] = marker["findings_complete"]
+    return index
+
+
 def _error_from_operation(error: dict) -> FasError:
     """Поднимает ту же ошибку, что воркер записал в операцию."""
 
@@ -1578,7 +1693,7 @@ class Analyses:
         locations = [Location(cell, None, None, None) for cell in origins]
         trace = await self._trace(job_id, target, data, locations, direction=direction, depth=depth)
         try:
-            marker = await self._last_audit(job_id, target)
+            marker = await self._last_findings_report(job_id, target)
             findings = list(marker["result"]["result_data"]["findings"])
         except NoAudit:
             findings = []
@@ -1695,7 +1810,18 @@ class Analyses:
         if ratio_stored:
             tables["ratios"] = ratio_stored
         if (
-            await self._save_tables(job_id, target, analysis_id, "full", tables, envelope, actor, started, op_id=op_id)
+            await self._save_tables(
+                job_id,
+                target,
+                analysis_id,
+                "full",
+                tables,
+                envelope,
+                actor,
+                started,
+                op_id=op_id,
+                body=body,
+            )
             is False
         ):
             return {"skipped": True}
@@ -1797,7 +1923,17 @@ class Analyses:
         return _AttachedFindings(kept, publications)
 
     async def _save_tables(
-        self, job_id, target: Target, analysis_id, kind, tables, envelope, actor, started, op_id: str | None = None
+        self,
+        job_id,
+        target: Target,
+        analysis_id,
+        kind,
+        tables,
+        envelope,
+        actor,
+        started,
+        op_id: str | None = None,
+        body: dict | None = None,
     ) -> bool:
         if not await self._claim_publish(op_id):
             return False
@@ -1834,6 +1970,9 @@ class Analyses:
             "derive_key": target.derive_key,
             "result": envelope,
         }
+        if kind == "full" and envelope.get("status") == "succeeded" and body is not None:
+            marker["findings_complete"] = findings_complete(body)
+            marker["findings_request"] = findings_request(body)
         await self._commit_one_set(
             job_id, target.build, analysis_id, tables, marker, actor, started, finished, op_id, finding_count=0, rules=[]
         )
@@ -1975,20 +2114,7 @@ class Analyses:
         finding_count: int,
         rules: list,
     ) -> None:
-        index = {
-            "analysis_id": marker["analysis_id"],
-            "analysis_type": marker["analysis_type"],
-            "status": marker["status"],
-            "build_key": marker["build_key"],
-            "state_seq": marker["state_seq"],
-            "derive_key": marker["derive_key"],
-            "issued_at": marker["finished_at_utc"],
-            "created_at_utc": marker["created_at_utc"],
-            "finding_count": finding_count,
-            "rules": rules,
-            "actor": {"user_id": actor.user_id, "client_id": actor.client_id},
-            "revoked": False,
-        }
+        index = _report_index(marker, actor, finding_count=finding_count, rules=rules)
         try:
             await self.store.put_if_absent(keys.report_index_key(job_id, analysis_id), _dumps(index))
         except AlreadyExists:
@@ -2220,7 +2346,29 @@ class Analyses:
                 }
             )
         page, token = _page(items, key="analysis_id", page_size=page_size, page_token=page_token)
-        return {"items": page, "next_page_token": token}
+        counted = [await self._count_findings_on_page(job_id, item) for item in page]
+        return {"items": counted, "next_page_token": token}
+
+    async def _count_findings_on_page(self, job_id: str, report: dict) -> dict:
+        """Длина `findings` только у audit/full этой страницы, если в индексе 0 или пусто.
+
+        Индекс не пишется. Нет файла или список не список — остаётся число индекса.
+        """
+
+        kind = report.get("analysis_type")
+        count = report.get("finding_count")
+        if kind not in {"audit", "full"} or (count is not None and count != 0):
+            return report
+        try:
+            marker = await self._marker(job_id, report)
+        except NotFound:
+            return report
+        result = marker.get("result")
+        data = result.get("result_data") if isinstance(result, dict) else None
+        findings = data.get("findings") if isinstance(data, dict) else None
+        if not isinstance(findings, list):
+            return report
+        return {**report, "finding_count": len(findings)}
 
     async def _marker(self, job_id: str, report: dict) -> dict:
         key = keys.result_key(job_id, report["build_key"], report["analysis_id"], "result.json")
@@ -2517,11 +2665,10 @@ class Analyses:
         )
         return result
 
-    async def _last_audit(self, job_id: str, target: Target) -> dict:
+    async def _last_findings_report(self, job_id: str, target: Target) -> dict:
         for report in await self._reports(job_id):
             if (
-                report.get("analysis_type") == "audit"
-                and report.get("status") == "succeeded"
+                _is_findings_source(report)
                 and report.get("build_key") == target.build
                 and report.get("state_seq") == target.head.state_seq
             ):
@@ -2541,7 +2688,7 @@ class Analyses:
         target = await self._target(job_id, actor, query.get("build_key"), wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
-        marker = await self._last_audit(job_id, target)
+        marker = await self._last_findings_report(job_id, target)
         items = list(marker["result"]["result_data"]["findings"])
         rules = _codes(query.get("rule"))
         severities = _codes(query.get("severity"))
@@ -2590,13 +2737,13 @@ class Analyses:
         target = await self._target(job_id, actor, query.get("build_key"), wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
-        marker = await self._last_audit(job_id, target)
+        marker = await self._last_findings_report(job_id, target)
         found = next(
             (item for item in marker["result"]["result_data"]["findings"] if item["fingerprint"] == print_),
             None,
         )
         if found is None:
-            raise NotFound("находка не найдена в последнем аудите")
+            raise NotFound("находка не найдена в последнем отчёте с находками")
         data = await self._input(job_id, target, frozenset({"links"}))
         rule = self.rules.get(found["code"])
         locations = [Location(**item) for item in found["locations"]]

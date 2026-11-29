@@ -40,7 +40,7 @@ The response contract is `meta_layer_graphs@2.0` in `src/finance_analysis/domain
 
 ## Analyses
 
-- `POST /v1/books/{job_id}/analyses` — `type` is `audit`, `ratios`, `impact`, or `full`. See [analyses](analyses.md).
+- `POST /v1/books/{job_id}/analyses` — `type` is `audit`, `ratios`, `impact`, or `full`. See [analyses](analyses.md): the three `full` request forms and the findings-source rule are in “Three forms of a full request”.
 - `GET /v1/books/{job_id}/analyses` and `GET /v1/books/{job_id}/analyses/{analysis_id}` — list and one stored analysis.
 - `GET /v1/books/{job_id}/analyses/{analysis_id}/report?format=json|md` — render the stored result.
 - `GET /v1/books/{job_id}/analyses/{analysis_id}/traces` — calculation evidence saved for this analysis. The book and the analysis are checked the same way as `GET` of the analysis. A committed pointer returns `execution_id`, `evidence_id`, `metric`, and `branch_trace`. The list describes only the default representation: `evidence_id` there is the stub. A negotiated `GET` of the same `execution_id` can return a different book `evidence_id`. The list gains no new field. A pointer in `pending_object`, `pending_retention`, or `pending_commit` is listed only as `execution_id` and `publication`, without the object: it is not published yet ([transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)).
