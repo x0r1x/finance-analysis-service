@@ -52,7 +52,7 @@
 ## Операции
 
 - `GET /v1/operations` — список. Query: `kind`, `job_id`, `status`.
-- `GET /v1/operations/{op_id}` — одна операция. `wait_ms` ждёт завершения.
+- `GET /v1/operations/{op_id}` — одна операция. `progress` — число, позиция стадии конвейера, не доля работы; `stage` может отсутствовать ([design-v0.23.md](../design-v0.23.md) §3.2, модель `Operation`). `wait_ms` ждёт завершения.
 - `GET /v1/operations/{op_id}/events` — поток событий только на этом пути.
 - `POST /v1/operations/{op_id}:cancel` — отменить операцию в `queued` или `running`.
 

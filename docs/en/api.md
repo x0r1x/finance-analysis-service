@@ -52,7 +52,7 @@ The response contract is `meta_layer_graphs@2.0` in `src/finance_analysis/domain
 ## Operations
 
 - `GET /v1/operations` — list. Query: `kind`, `job_id`, `status`.
-- `GET /v1/operations/{op_id}` — one operation. `wait_ms` long-polls.
+- `GET /v1/operations/{op_id}` — one operation. `progress` is a number, a pipeline stage position, not a fraction of the work; `stage` may be absent ([design-v0.23.md](../design-v0.23.md) §3.2, the `Operation` model). `wait_ms` long-polls.
 - `GET /v1/operations/{op_id}/events` — server-sent events for that path only.
 - `POST /v1/operations/{op_id}:cancel` — cancel a queued or running operation.
 

@@ -39,6 +39,20 @@ async def test_late_progress_after_cancelled_does_not_move(tmp_path):
     assert body["stage"] == "evaluating"
 
 
+async def test_new_run_attempt_drops_the_stage_of_the_crashed_worker(tmp_path):
+    store, op_id = await _running(tmp_path)
+    await append_event(store, op_id, {"type": "progress", "stage": "evaluating"})
+    await append_event(
+        store,
+        op_id,
+        {"type": "run.started", "status": "running", "run_attempt": 2},
+    )
+    body = await read_op(store, op_id)
+    assert body["status"] == "running"
+    assert body["progress"] == 0
+    assert "stage" not in body
+
+
 async def test_requeue_running_does_not_keep_the_failed_attempt_progress(tmp_path):
     store, op_id = await _running(tmp_path)
     await append_event(store, op_id, {"type": "progress", "stage": "evaluating"})
