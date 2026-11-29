@@ -5,6 +5,8 @@ pref:
 alt:
   ru:
     - "Баланс"
+hidden:
+  ru: ["1600", "стр. 1600"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

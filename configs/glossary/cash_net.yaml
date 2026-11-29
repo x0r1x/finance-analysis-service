@@ -5,6 +5,8 @@ pref:
 alt:
   en:
     - "Net change in cash"
+hidden:
+  ru: ["4400", "стр. 4400"]
 definition:
   en: "Net change in cash for the period, or line 4400. This release checks the roll-forward and does not replace the book line."
   ru: "Сальдо потоков за период, строка 4400. В этом релизе проверяется тождество, строка книги не подменяется."

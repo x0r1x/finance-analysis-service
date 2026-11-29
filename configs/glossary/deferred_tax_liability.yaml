@@ -2,6 +2,8 @@ concept: deferred_tax_liability
 pref:
   en: "Deferred tax liabilities"
   ru: "Отложенные налоговые обязательства"
+hidden:
+  ru: ["1420", "стр. 1420"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

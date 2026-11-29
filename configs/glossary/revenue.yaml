@@ -5,6 +5,9 @@ pref:
 alt:
   ru:
     - "Выручка (нетто) от реализации товаров, продукции, работ, услуг (без НДС)"
+    - "Выручка от продаж"
+hidden:
+  ru: ["2110", "стр. 2110"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

@@ -2,6 +2,8 @@ concept: deferred_tax_asset
 pref:
   en: "Deferred tax assets"
   ru: "Отложенные налоговые активы"
+hidden:
+  ru: ["1180", "стр. 1180"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

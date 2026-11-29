@@ -2,6 +2,13 @@ concept: ebt
 pref:
   en: "Profit before tax"
   ru: "Прибыль (убыток) до налогообложения"
+alt:
+  en:
+    - "Earnings before tax"
+  ru:
+    - "Прибыль до налогообложения"
+hidden:
+  ru: ["2300", "стр. 2300"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

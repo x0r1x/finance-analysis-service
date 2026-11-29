@@ -2,6 +2,8 @@ concept: retained_earnings
 pref:
   en: "Accumulated profit or loss"
   ru: "Нераспределенная прибыль (непокрытый убыток)"
+hidden:
+  ru: ["1370", "стр. 1370"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

@@ -2,6 +2,14 @@ concept: income_tax
 pref:
   en: "Accrued income tax"
   ru: "Налог на прибыль"
+alt:
+  en:
+    - "Income tax expense"
+    - "Current income tax"
+  ru:
+    - "Текущий налог на прибыль"
+hidden:
+  ru: ["2410", "стр. 2410", "2411", "стр. 2411"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

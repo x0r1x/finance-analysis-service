@@ -2,6 +2,11 @@ concept: selling_expenses
 pref:
   en: "Selling expenses"
   ru: "Коммерческие расходы"
+alt:
+  en:
+    - "Distribution costs"
+hidden:
+  ru: ["2210", "стр. 2210"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

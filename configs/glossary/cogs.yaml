@@ -3,8 +3,12 @@ pref:
   en: "Cost of goods sold"
   ru: "Себестоимость продаж"
 alt:
+  en:
+    - "Cost of sales"
   ru:
     - "Себестоимость реализации товаров, продукции, работ, услуг"
+hidden:
+  ru: ["2120", "стр. 2120"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."
