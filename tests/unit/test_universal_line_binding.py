@@ -229,7 +229,8 @@ def test_repeated_form_line_stays_bound_on_every_copy():
     assigned = assign_rows(rows, [], package)
     assert assigned["a"].concept == assigned["b"].concept == "financial_investments_lt"
     assert assigned["a"].status == assigned["b"].status == "bound"
-    assert assigned["a"].is_primary and assigned["b"].is_primary
+    assert assigned["a"].is_primary
+    assert assigned["b"].is_primary is False
 
 
 def test_heading_and_assumption_sheet_are_not_a_line():

@@ -99,8 +99,8 @@ packt	unknown	-	0	fd6090330385bfada8a68a7cf1d1e26785cff76c
 packt	unknown	-	0	ffe9e41786b466b18ce6880a635f59cfa84b64d8
 packt	unknown	-	0	ffed3727bcab6eb319420a2b8954ef9d4815556e
 packt	unknown	-	0	fff8316aaeabdc54ab10034e528df10bcbd89646
-rvi	bound	13
-rvi	ambiguous	10
+rvi	bound	17
+rvi	ambiguous	6
 rvi	unknown	206
 rvi	not_applicable	9
 rvi	ambiguous	interest	0	0a6b4aa07a3801c87f3d3a57125dfacb86530f6c
@@ -109,10 +109,6 @@ rvi	ambiguous	interest	0	89155c240915d2c2e85c5b5e1274e38b50498bab
 rvi	ambiguous	principal	0	0cb8c6bc688ba7f564763616162b29fbd1752687
 rvi	ambiguous	principal	0	3627b842a93558a9080f6b5a532ae92836bb3b36
 rvi	ambiguous	principal	0	68f5c2252c1bd5b046d72f84aae9e3165a98e929
-rvi	ambiguous	share_premium	0	265a7fa962a5abd220d9f2ab1f701a6251526116
-rvi	ambiguous	share_premium	0	53a7b17d330de6f94f9db2d8ee12b02f47ab2fa7
-rvi	ambiguous	share_premium	0	71c8f2eb0224e1c9cf2f4ddccc4ecaa0e3a93a55
-rvi	ambiguous	share_premium	0	ba754dee7b5c81bff120f00f0a64faf4284109c1
 rvi	bound	cash_net	1	9a36d0f631ab91384f357395c7fd25da65c02412
 rvi	bound	cfads	1	26c58519e73e96803d94a1143ee1009ca8d2440b
 rvi	bound	debt_service	1	66aef14c5604c66141c87365e348e9586066f807
@@ -126,6 +122,10 @@ rvi	bound	forecast_energy_tariff	0	297b1e5c267acf2ae6004c641c10d9d279a2ea0b
 rvi	bound	forecast_energy_tariff	0	9bdbb54ab57641204c8a364c54baf9778a5dd5f1
 rvi	bound	forecast_energy_tariff	0	c06256d542a6d2246da987b4600fe015867bd323
 rvi	bound	forecast_energy_tariff	0	db66554da4baf764bceac13a545786e39f647f77
+rvi	bound	share_premium	1	265a7fa962a5abd220d9f2ab1f701a6251526116
+rvi	bound	share_premium	0	53a7b17d330de6f94f9db2d8ee12b02f47ab2fa7
+rvi	bound	share_premium	0	71c8f2eb0224e1c9cf2f4ddccc4ecaa0e3a93a55
+rvi	bound	share_premium	0	ba754dee7b5c81bff120f00f0a64faf4284109c1
 rvi	not_applicable	-	0	1a620958a1814221efc80c42cc2b1ae8b9682d60
 rvi	not_applicable	-	0	2abc488b244cb95ed1a82d34266c75c4770ed016
 rvi	not_applicable	-	0	49dc7a5870a9be80ff9ba65708f12158c9f28edd

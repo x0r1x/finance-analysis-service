@@ -83,13 +83,19 @@ _MULTI_PRIMARY = frozenset(
         "senior_interest_paid",
         "senior_fees",
         "senior_swaps",
-        # Одна и та же строка формы повторяется на отчёте и на управленческих копиях.
-        # Эти понятия метрики не суммируют.
+    }
+)
+# Строка формы повторяется на отчёте и на копиях. Метрика её не суммирует,
+# а проверка производного состояния не принимает две основные строки.
+# Ничья оставляет одну основную, остальные связанные.
+_REPEATABLE_LINE = frozenset(
+    {
         "financial_investments_lt",
         "financial_investments_st",
         "vat_receivable",
         "other_noncurrent_assets",
         "other_current_assets",
+        "share_premium",
         "statutory_reserve",
         "other_lt_liabilities",
         "other_st_liabilities",
@@ -854,6 +860,9 @@ def _one_primary(
                     continue
                 row, item = draft[index]
                 draft[index] = (row, _drop_primary(item))
+            if concept in _REPEATABLE_LINE and kept:
+                _keep(draft, kept, kept[0], "repeated_line")
+                continue
             _tie(draft, kept, tie)
             continue
         drop = confirmed or indexes
