@@ -27,13 +27,13 @@ An explicit list runs the audit and that set:
 Omit `rules` and every rule runs. An empty list runs none, and `findings_complete` is false:
 
 ```json
-{"rules":[]}
+{"type":"full","rules":[]}
 ```
 
 A non-empty `scope` cuts findings and the flag is false. Normalization drops an empty list inside scope:
 
 ```json
-{"scope":{"sheets":["PF Model"]}}
+{"type":"full","scope":{"sheets":["PF Model"]}}
 ```
 
 `target` adds impact and does not clear the flag by itself:

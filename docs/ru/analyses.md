@@ -27,13 +27,13 @@
 Нет ключа `rules` — все правила. Пустой список не гоняет ни одного, и `findings_complete` тогда false:
 
 ```json
-{"rules":[]}
+{"type":"full","rules":[]}
 ```
 
 Непустой `scope` режет находки, признак false. Пустой список в scope нормализация выбрасывает:
 
 ```json
-{"scope":{"sheets":["PF Model"]}}
+{"type":"full","scope":{"sheets":["PF Model"]}}
 ```
 
 `target` добавляет impact и сам по себе признак не снимает:

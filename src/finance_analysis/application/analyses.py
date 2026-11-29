@@ -870,31 +870,54 @@ def restoration_from_operation(operation: dict, marker: dict) -> dict | None:
     body = stage.get("body")
     if not isinstance(body, dict) or stage.get("analysis_id") != marker.get("analysis_id"):
         return None
+    if stage.get("build_key") != marker.get("build_key") or stage.get("state_seq") != marker.get("state_seq"):
+        return None
+    if not isinstance(stage.get("job_id"), str) or not stage["job_id"]:
+        return None
     if not findings_complete(body):
         return None
     return {"findings_complete": True, "findings_request": findings_request(body)}
 
 
-async def restore_findings_source(
-    store, job_id: str, marker: dict, operation: dict, actor: Actor
-) -> dict | None:
-    """Дописывает признак в уже лежащий маркер и перезаписывает индекс той же сборкой.
+async def restore_findings_source(store, job_id: str, analysis_id: str, operation: dict) -> dict | None:
+    """Дописывает признак в уже лежащие маркер и индекс. Сам из запроса не вызывается.
 
-    `put_if_absent` здесь не подходит: оба ключа уже есть. Живой книгой этот
-    вызов не кормится из запроса и не из CI.
+    Читает оба объекта. Чужой `job_id`, сборка или `state_seq` ничего не меняют.
+    В индексе меняется только `findings_complete`: actor, даты, `revoked` и счёт
+    остаются. Повтор пишет те же байты.
     """
 
+    index_key = keys.report_index_key(job_id, analysis_id)
+    try:
+        index = json.loads(await store.get(index_key))
+    except NotFound:
+        return None
+    if not isinstance(index, dict) or index.get("analysis_id") != analysis_id:
+        return None
+    build = index.get("build_key")
+    if not isinstance(build, str):
+        return None
+    payload = operation.get("payload") if isinstance(operation, dict) else None
+    stage = payload.get("stage_args") if isinstance(payload, dict) else None
+    if not isinstance(stage, dict) or stage.get("job_id") != job_id:
+        return None
+    marker_key = keys.result_key(job_id, build, analysis_id, "result.json")
+    try:
+        marker = json.loads(await store.get(marker_key))
+    except NotFound:
+        return None
+    if not isinstance(marker, dict) or marker.get("analysis_id") != analysis_id:
+        return None
+    if marker.get("build_key") != build or marker.get("state_seq") != index.get("state_seq"):
+        return None
     patch = restoration_from_operation(operation, marker)
     if patch is None:
         return None
-    updated = {**marker, **patch}
-    analysis_id = str(updated["analysis_id"])
-    build = str(updated["build_key"])
-    await store.put(keys.result_key(job_id, build, analysis_id, "result.json"), _dumps(updated))
-    finding_count, rules = _index_counts(updated)
-    index = _report_index(updated, actor, finding_count=finding_count, rules=rules)
-    await store.put(keys.report_index_key(job_id, analysis_id), _dumps(index))
-    return index
+    updated_marker = {**marker, **patch}
+    updated_index = {**index, "findings_complete": patch["findings_complete"]}
+    await store.put(marker_key, _dumps(updated_marker))
+    await store.put(index_key, _dumps(updated_index))
+    return updated_index
 
 
 def _is_findings_source(report: dict) -> bool:
@@ -1683,7 +1706,14 @@ class Analyses:
             return {"skipped": True}
         return envelope
 
-    async def _impact_of(self, job_id: str, target: Target, spec: dict, body: dict) -> tuple[dict, list[dict]]:
+    async def _impact_of(
+        self,
+        job_id: str,
+        target: Target,
+        spec: dict,
+        body: dict,
+        findings: list[dict] | None = None,
+    ) -> tuple[dict, list[dict]]:
         direction = body.get("direction") or "precedents"
         if direction not in {"precedents", "dependents"}:
             raise InvalidArgument("direction: precedents или dependents")
@@ -1692,11 +1722,12 @@ class Analyses:
         origins = _origins(data, spec)
         locations = [Location(cell, None, None, None) for cell in origins]
         trace = await self._trace(job_id, target, data, locations, direction=direction, depth=depth)
-        try:
-            marker = await self._last_findings_report(job_id, target)
-            findings = list(marker["result"]["result_data"]["findings"])
-        except NoAudit:
-            findings = []
+        if findings is None:
+            try:
+                marker = await self._last_findings_report(job_id, target)
+                findings = list(marker["result"]["result_data"]["findings"])
+            except NoAudit:
+                findings = []
         origin = spec.get("cell_id") or spec.get("row_key") or spec.get("concept")
         view = impact_view(trace, data.link_cells, findings, str(origin), data.facts_by_cell)
         return view, list(view["warnings"])
@@ -1763,7 +1794,8 @@ class Analyses:
         warnings = list(got["warnings"])
         impact = None
         if spec:
-            impact, extra = await self._impact_of(job_id, target, spec, body)
+            current = [item.as_dict(target.manifest.get("builder_ref")) for item in findings]
+            impact, extra = await self._impact_of(job_id, target, spec, body, findings=current)
             warnings.extend(extra)
         if op_id:
             await self.service.progress_op(op_id, "rendering")
@@ -2346,6 +2378,7 @@ class Analyses:
                 }
             )
         page, token = _page(items, key="analysis_id", page_size=page_size, page_token=page_token)
+        # shortcut: одно чтение result.json на audit/full этой страницы; пакетом, когда страница станет узким местом
         counted = [await self._count_findings_on_page(job_id, item) for item in page]
         return {"items": counted, "next_page_token": token}
 
