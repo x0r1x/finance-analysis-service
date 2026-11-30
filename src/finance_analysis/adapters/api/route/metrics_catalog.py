@@ -10,7 +10,10 @@ from finance_analysis.domain.errors import NotFound
 def register(app, *, svc, read) -> None:
     @app.get("/v1/metrics")
     async def list_metrics(request: Request):
-        return await read(request, lambda _who: svc().financial_model_catalog())
+        async def load(_who):
+            return svc().financial_model_catalog()
+
+        return await read(request, load)
 
     @app.get("/v1/metrics/{metric_id}")
     async def get_metric(metric_id: str, request: Request):
