@@ -38,7 +38,9 @@ _COUNTS = {
 }
 # Неизвестные и неоднозначные строки минус входы метрик, которые тип модели не спрашивает.
 # Четыре Share premium в пуле вопросов: понятие не вход метрики, поэтому 209 + 4.
-_OPEN = {"packt": 82, "rvi": 213}
+# Packt: Opening Balance и Closing Balance вышли из unknown в opening_balance и closing_balance.
+# Это не входы метрик, тип их не спрашивает. Пул 80+2 стал 78+2.
+_OPEN = {"packt": 80, "rvi": 213}
 # У Packt interest уже основная строка. У RVI три неоднозначные строки interest остаются.
 _DROPPED = {"packt": (0, []), "rvi": (3, ["interest"])}
 # У Packt interest связан, поэтому ICR считается. LLCR и PLCR по-прежнему пропущены.
