@@ -110,6 +110,7 @@ async def _calibrator(command: str, version: str | None) -> None:
 
 
 async def _eval(prune: str | None) -> None:
+    from finance_analysis.application.mapping_baseline import record_mapping_baseline
     from finance_analysis.domain.glossary_release import package_of
 
     async def run(service):
@@ -122,6 +123,12 @@ async def _eval(prune: str | None) -> None:
             report["pruned"] = await service.evaluator.pruned(document, [item for item in prune.split(",") if item], calibrator=calibrator)
         report["glossary"] = state["active"]
         report["calibrator"] = service.calibrators.version
+        if prune is None:
+            if report["missing_books"]:
+                _print(report)
+                print("baseline не записан: книги не загружены", file=sys.stderr)
+                raise SystemExit(1)
+            await record_mapping_baseline(service, report, calibrator)
         return report
 
     _print(await _with_service(run))

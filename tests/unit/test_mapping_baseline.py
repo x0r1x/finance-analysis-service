@@ -55,3 +55,141 @@ def test_fingerprint_delta_is_the_changed_members():
     manifest = _manifest()
     changed = _changed(manifest["parent"]["members"], _members())
     assert changed == manifest["changed_members"]
+
+
+def test_assemble_keeps_the_main_parent_key():
+    from finance_analysis.application.mapping_baseline import assemble_mapping_baseline
+
+    parent = {
+        "derive_key": "8b310e3be2d3a418",
+        "fas_derive_version": "parent-fp",
+        "glossary": "g-0001:old",
+        "command": "uv run fas eval mapping",
+        "catalog_version": "e5e47aa50edf3a3e",
+        "calibrator": "none",
+        "models": "off",
+        "taxonomy": "core-1",
+        "derive_inputs": {"glossary_version": "g-0001:old"},
+    }
+    derive_inputs = {
+        "calibrator_version": "none",
+        "clm_model": "",
+        "embed_model": "",
+        "glossary_version": "g-0001:new",
+        "model_type_seq": 0,
+        "model_types_version": "types",
+        "profile_version": "p-0",
+        "rerank_model": "",
+        "sheet_roles_version": "roles",
+        "state_seq": 0,
+        "taxonomy_version": "core-1",
+    }
+    doc = assemble_mapping_baseline(
+        commit="b90689b6707fc20a1eb6f32be9468cbf3f2f6fd4",
+        parent_commit="a972287e5d9a256033b2ee0e8dbf2e323238f435",
+        parent=parent,
+        parent_members={"domain/mapping.py": "old"},
+        current_members_map={"domain/mapping.py": "new"},
+        books=[],
+        derive_inputs=derive_inputs,
+        derive_key="07d2a4ad90a4577b",
+        fas_derive_version="current-fp",
+        glossary="g-0001:new",
+        catalog_version="e5e47aa50edf3a3e",
+        calibrator="none",
+        models="off",
+        command="uv run fas eval mapping",
+        metrics={"books": 0},
+    )
+    assert doc["parent"]["derive_key"] == "8b310e3be2d3a418"
+    assert doc["parent"]["commit"] == "a972287e5d9a256033b2ee0e8dbf2e323238f435"
+    assert doc["comparable_to_previous"] is False
+    assert doc["changed_members"] == ["domain/mapping.py"]
+    assert doc["commit"] == "b90689b6707fc20a1eb6f32be9468cbf3f2f6fd4"
+
+
+async def test_eval_mapping_writes_the_baseline(tmp_path, monkeypatch):
+    from finance_analysis.application import mapping_baseline as writer
+
+    parent = {
+        "derive_key": "8b310e3be2d3a418",
+        "fas_derive_version": "parent-fp",
+        "glossary": "g-0001:old",
+        "command": "uv run fas eval mapping",
+        "catalog_version": "e5e47aa50edf3a3e",
+        "calibrator": "none",
+        "models": "off",
+        "taxonomy": "core-1",
+        "derive_inputs": {"glossary_version": "g-0001:old"},
+    }
+    monkeypatch.setattr(writer, "parent_revision", lambda: "a972287e5d9a256033b2ee0e8dbf2e323238f435")
+    monkeypatch.setattr(writer, "baseline_at", lambda _commit: parent)
+    monkeypatch.setattr(writer, "member_hashes_at", lambda _commit: {"domain/mapping.py": "old"})
+    monkeypatch.setattr(writer, "head_revision", lambda: "run-sha")
+    monkeypatch.setattr(writer, "package_of", lambda _document: None)
+
+    class Head:
+        def __init__(self) -> None:
+            self.state_seq = 0
+            self.versions = {
+                "glossary": "g-0001:new",
+                "taxonomy": "core-1",
+                "calibrator": "none",
+                "profile": "p-0",
+                "models": {},
+                "model_types": "types",
+                "model_type_seq": 0,
+                "sheet_roles": "roles",
+            }
+
+    class Eval:
+        def eval_set(self):
+            return [{"id": "packt", "job_id": "job"}]
+
+        async def book(self, _job_id, _package, *, calibrator=None):
+            return [{"status": "bound", "binding_key": "k"}], []
+
+    class Glossary:
+        async def ensure(self):
+            return {"active": "g-0001:new"}
+
+        async def document(self, _version):
+            return {"concepts": {}}
+
+    class Settings:
+        fas_eval_dir = str(tmp_path)
+
+    class Service:
+        evaluator = Eval()
+        glossary = Glossary()
+        calibrators = type("C", (), {"version": "none"})()
+        settings = Settings()
+
+        async def _read_head(self, _job_id):
+            return Head(), None
+
+    report = {
+        "summary": {
+            "accepted": 1,
+            "books": 1,
+            "brier": None,
+            "ece": None,
+            "false_binding_rate": 0.0,
+            "false_binding_rate_metric": 0.0,
+            "nil_precision": 1.0,
+            "nil_recall": 1.0,
+            "nil_recall_critical": 1.0,
+            "top1": {},
+            "top1_by_book": {},
+        },
+        "targets": {"passed": False},
+    }
+    path = await writer.record_mapping_baseline(Service(), report, None)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert path == tmp_path / "mapping" / "baseline.json"
+    assert saved["commit"] == "run-sha"
+    assert saved["parent"]["derive_key"] == "8b310e3be2d3a418"
+    assert saved["command"] == "uv run fas eval mapping"
+    assert saved["books"][0]["counts"] == {"bound": 1}
+    assert saved["comparable_to_previous"] is False
+
