@@ -139,9 +139,12 @@ def mine(
     grouped: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for signal in dedupe(signals):
         kind = signal.get("kind")
+        label = signal.get("label_norm")
+        if not isinstance(label, str) or not normalize_label(label).strip():
+            continue
         if kind not in WEIGHTS or kind in NOT_SYNONYM or not signal.get("concept"):
             continue
-        grouped[(signal["label_norm"], signal["concept"])].append(signal)
+        grouped[(label, signal["concept"])].append(signal)
     by_label: dict[str, set[str]] = defaultdict(set)
     for (label, concept), rows in grouped.items():
         if any(row.get("polarity") == "+" and row.get("kind") in STRONG for row in rows):
