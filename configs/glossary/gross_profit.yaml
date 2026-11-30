@@ -2,6 +2,8 @@ concept: gross_profit
 pref:
   en: "Gross profit"
   ru: "Валовая прибыль"
+hidden:
+  ru: ["2100", "стр. 2100"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

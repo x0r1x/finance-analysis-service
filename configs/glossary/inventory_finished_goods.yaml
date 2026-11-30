@@ -1,0 +1,7 @@
+concept: inventory_finished_goods
+pref:
+  en: "Finished goods"
+  ru: "Готовая продукция и товары для перепродажи"
+definition:
+  en: "Finished goods and goods for resale. A component of inventory, not the inventory total."
+  ru: "Готовая продукция и товары для перепродажи. Часть запасов, не итог запасов."

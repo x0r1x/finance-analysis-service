@@ -45,7 +45,7 @@ _ROUTE = {
     ("dscr", "dscr.cash_covenant"): (
         "covenant",
         "cash_covenant_dscr",
-        ("operating_cash_flow", "interest_paid", "capex", "principal"),
+        ("operating_cash_flow", "interest_paid", "capex", "principal", "other_financial_debt_service"),
     ),
     ("icr", "icr"): ("metrics", "coverage_ratio", ("ebitda", "ebit", "interest", "interest_paid")),
     ("icr", "icr.bank"): ("covenant", "bank_icr", ()),
@@ -105,7 +105,6 @@ _ROUTE = {
 # Условные входы: профиль, concept.absent, щит процентов. Остальные реализации — пусто.
 _OPTIONAL = {
     ("dscr", "dscr.ocf_covenant"): ("interest_paid",),
-    ("dscr", "dscr.cash_covenant"): ("other_financial_debt_service",),
     ("fcff", "fcff"): ("interest", "interest_paid", "income_tax_rate"),
 }
 

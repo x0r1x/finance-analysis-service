@@ -1,0 +1,9 @@
+concept: other_current_assets
+pref:
+  en: "Other current assets"
+  ru: "Прочие оборотные активы"
+hidden:
+  ru: ["1260", "стр. 1260"]
+definition:
+  en: "Balance sheet line 1260, the mixed total."
+  ru: "Строка 1260, итог смешанной строки."

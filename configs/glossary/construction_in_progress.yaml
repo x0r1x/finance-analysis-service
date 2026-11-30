@@ -1,0 +1,10 @@
+concept: construction_in_progress
+pref:
+  en: "Construction in progress"
+  ru: "Незавершенное строительство"
+alt:
+  en:
+    - "Assets under construction"
+definition:
+  en: "Cost of assets not yet ready for use. IAS 16. Not the fixed-asset total."
+  ru: "Затраты на объекты, ещё не готовые к использованию. IAS 16. Не итог основных средств."

@@ -1,0 +1,14 @@
+concept: equity_total
+pref:
+  en: "Total equity"
+  ru: "Итого капитал и резервы"
+alt:
+  ru:
+    - "Итого по разделу III"
+    - "Собственный капитал"
+    - "Итого капитал"
+hidden:
+  ru: ["1300", "стр. 1300"]
+definition:
+  en: "Balance sheet line 1300. Not total assets."
+  ru: "Строка 1300. Не валюта баланса."

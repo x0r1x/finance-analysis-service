@@ -7,6 +7,8 @@ alt:
     - "Opening cash balance"
   ru:
     - "Остаток денежных средств и денежных эквивалентов на начало отчетного периода"
+hidden:
+  ru: ["4450", "стр. 4450"]
 definition:
   en: "Opening cash of the period. This release checks the roll-forward and does not replace the book line."
   ru: "Остаток на начало периода. В этом релизе проверяется тождество, строка книги не подменяется."

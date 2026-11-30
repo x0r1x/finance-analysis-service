@@ -2,6 +2,11 @@ concept: inventory
 pref:
   en: "Inventory stock"
   ru: "Запасы"
+alt:
+  en:
+    - "Inventories"
+hidden:
+  ru: ["1210", "стр. 1210"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

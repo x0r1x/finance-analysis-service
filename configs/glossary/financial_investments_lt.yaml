@@ -1,0 +1,14 @@
+concept: financial_investments_lt
+pref:
+  en: "Long-term financial investments"
+  ru: "Долгосрочные финансовые вложения"
+alt:
+  en:
+    - "Non-current financial assets"
+  ru:
+    - "Долгосрочные инвестиции"
+hidden:
+  ru: ["1170", "стр. 1170"]
+definition:
+  en: "Balance sheet line 1170. Not cash and not cash equivalents."
+  ru: "Строка 1170. Не денежные средства и не их эквиваленты."

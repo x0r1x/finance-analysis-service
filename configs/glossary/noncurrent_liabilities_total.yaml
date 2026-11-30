@@ -1,0 +1,7 @@
+concept: noncurrent_liabilities_total
+pref:
+  en: "Total long-term liabilities"
+  ru: "Итого долгосрочные обязательства"
+definition:
+  en: "Nominative total of long-term liabilities. Not line 1400 and not debt."
+  ru: "Итог долгосрочных обязательств в именительном падеже. Не строка 1400 и не долг."

@@ -1,0 +1,10 @@
+concept: debt_to_ebitda
+pref:
+  en: "Debt to EBITDA"
+  ru: "Долг/EBITDA"
+alt:
+  en:
+    - "Debt/EBITDA"
+definition:
+  en: "Debt divided by EBITDA, as a stated ratio. Not the debt stock."
+  ru: "Долг, делённый на EBITDA. Не остаток долга."

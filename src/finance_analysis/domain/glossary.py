@@ -541,6 +541,25 @@ class GlossaryPackage:
                 found.append(next((item for item in hits if label_surface(item.text) == wanted), hits[0]))
         return tuple(found)
 
+    def concepts_for_code(self, digits: str) -> tuple[str, ...]:
+        """Понятия, чья метка — этот код строки. Пусто, если кода в глоссарии нет."""
+
+        if not isinstance(digits, str) or not digits.isdigit():
+            return ()
+        found: list[str] = []
+        seen: set[str] = set()
+        for text in (digits, f"стр. {digits}"):
+            key = _fold(text)
+            hit = self._by_norm.get(key)
+            if hit is not None and hit.concept not in seen:
+                seen.add(hit.concept)
+                found.append(hit.concept)
+            for item in self._ambiguous.get(key, ()):
+                if item.concept not in seen:
+                    seen.add(item.concept)
+                    found.append(item.concept)
+        return tuple(found)
+
     def display_label(self, concept: str, lang: str) -> str | None:
         return self.concepts[concept].pref.get(lang)
 

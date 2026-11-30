@@ -2,6 +2,8 @@ concept: share_capital
 pref:
   en: "Charter capital"
   ru: "Уставный капитал"
+hidden:
+  ru: ["1310", "стр. 1310"]
 definition:
   en: "Line of the official financial statement. This release does not calculate it."
   ru: "Строка официальной формы отчётности. В этом релизе не считается."

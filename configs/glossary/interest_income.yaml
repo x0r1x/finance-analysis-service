@@ -1,0 +1,9 @@
+concept: interest_income
+pref:
+  en: "Interest receivable"
+  ru: "Проценты к получению"
+hidden:
+  ru: ["2320", "стр. 2320"]
+definition:
+  en: "Income statement line 2320. Not interest expense line 2330."
+  ru: "Строка 2320. Не проценты к уплате строки 2330."

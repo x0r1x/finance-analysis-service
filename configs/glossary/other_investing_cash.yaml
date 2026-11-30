@@ -1,0 +1,10 @@
+concept: other_investing_cash
+pref:
+  en: "Other investing cash flow"
+  ru: "Прочие инвестиции, поступления от продажи активов"
+alt:
+  en:
+    - "Proceeds from sale of assets"
+definition:
+  en: "Other investing inflows and outflows. Not the investing section total."
+  ru: "Прочие инвестиционные поступления и платежи. Не итог инвестиционного раздела."

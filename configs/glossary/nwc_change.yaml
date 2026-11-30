@@ -1,0 +1,10 @@
+concept: nwc_change
+pref:
+  en: "Change in working capital"
+  ru: "Изменение оборотного капитала"
+alt:
+  en:
+    - "Change in net working capital"
+definition:
+  en: "Movement of net working capital. Not the stock of receivables or inventory."
+  ru: "Изменение чистого оборотного капитала. Не остаток дебиторки и не запасы."

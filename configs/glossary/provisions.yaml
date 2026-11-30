@@ -1,0 +1,12 @@
+concept: provisions
+pref:
+  en: "Estimated liabilities"
+  ru: "Резервы предстоящих расходов и платежей"
+alt:
+  ru:
+    - "Оценочные обязательства"
+hidden:
+  ru: ["1540", "стр. 1540"]
+definition:
+  en: "Balance sheet line 1540. Not the statutory reserve line 1360."
+  ru: "Строка 1540. Не резервный капитал строки 1360."

@@ -1316,23 +1316,66 @@ def test_negative_operating_cash_flow_shrinks_the_cash_covenant():
     assert got["rows"][0]["value"] == quantize(Decimal(-60) / Decimal(70))
 
 
+def _assert_cash_term_blocks_the_ratio(got: dict) -> None:
+    assert got["status"] == "missing_input"
+    assert not any(row.get("status") == "computed" for row in got["rows"])
+    assert "other_financial_debt_service" in got["missing_inputs"]
+    assert not any(item.get("code") == "undisclosed_input" for item in got["warnings"])
+
+
 def test_missing_other_financial_debt_is_not_filled_with_zero():
     facts = [item for item in _cash_facts("Y1") if item["row_key"] != "f"]
     got, _quantize = _cash_ratio(facts, _cash_bindings(other=False), [_year()])
-    assert got["status"] == "missing_input"
-    assert got["needs_input"][0]["subject"] == "other_financial_debt_service"
+    _assert_cash_term_blocks_the_ratio(got)
 
 
-def test_absent_other_financial_debt_drops_the_term():
+def test_absent_other_financial_debt_is_not_proof_the_term_is_optional():
+    """concept.absent не доказывает, что слагаемого в ковенанте нет."""
+
     facts = [item for item in _cash_facts("Y1") if item["row_key"] != "f"]
-    got, quantize = _cash_ratio(
+    got, _quantize = _cash_ratio(
         facts,
         _cash_bindings(other=False),
         [_year()],
         absent=frozenset({"other_financial_debt_service"}),
     )
-    assert got["rows"][0]["value"] == quantize(Decimal(90) / Decimal(60))
-    assert "other_financial_debt_service" not in got["rows"][0]["components"]
+    _assert_cash_term_blocks_the_ratio(got)
+
+
+def test_ambiguous_other_financial_debt_is_missing_input():
+    facts = _cash_facts("Y1")
+    bindings = [
+        *_cash_bindings(other=False),
+        _bind("other_financial_debt_service", "f"),
+        _bind("other_financial_debt_service", "g"),
+    ]
+    got, _quantize = _cash_ratio(facts, bindings, [_year()])
+    _assert_cash_term_blocks_the_ratio(got)
+
+
+def test_dropped_optional_stays_on_the_metric_trace():
+    from finance_analysis.domain.graphs import trace_metric
+    from finance_analysis.domain.model_type import MetricExpression
+
+    trace = trace_metric(
+        "dscr",
+        inputs=None,
+        bindings=_cash_bindings(other=False),
+        expressions={
+            "dscr.cash_covenant": MetricExpression(
+                numerator_plus=("operating_cash_flow", "interest_paid"),
+                numerator_minus=("capex",),
+                denominator_plus=("principal", "interest_paid", "other_financial_debt_service"),
+            )
+        },
+        variant="cash_covenant",
+        absent=frozenset({"other_financial_debt_service"}),
+        facts_available=True,
+        rows_available=True,
+    )
+    step = next(item for item in trace.steps if item.concept == "other_financial_debt_service")
+    assert step.missing_trace == "no_primary_binding"
+    assert step.binding_key is None
 
 
 def test_debt_service_does_not_double_the_cash_denominator():

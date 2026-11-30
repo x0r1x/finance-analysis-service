@@ -2,6 +2,14 @@ concept: cash_taxes
 pref:
   en: "Cash income tax paid"
   ru: "Налог на прибыль уплаченный"
+alt:
+  en:
+    - "Income tax paid"
+    - "Income taxes paid"
+  ru:
+    - "Уплаченный налог на прибыль"
+hidden:
+  ru: ["4124", "стр. 4124"]
 definition:
   en: "Income tax paid in cash"
   ru: "Налог на прибыль, уплаченный деньгами"

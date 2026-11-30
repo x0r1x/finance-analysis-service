@@ -1,0 +1,10 @@
+concept: interest_coverage
+pref:
+  en: "Interest service coverage"
+  ru: "ISCR"
+alt:
+  en:
+    - "Interest service coverage ratio"
+definition:
+  en: "Interest service coverage ratio as stated. Not the calculated ICR metric."
+  ru: "ISCR, как строка книги его называет. Не расчёт ICR."

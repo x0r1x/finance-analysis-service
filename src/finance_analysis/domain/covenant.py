@@ -2046,8 +2046,7 @@ def _concept_amount(name, series, period, ordered, aligned, basis, quarter: bool
     "dscr",
     "dscr.cash_covenant",
     implementation_version="dscr.cash_covenant@1",
-    inputs=_CASH_CORE,
-    optional_inputs=(_CASH_OTHER,),
+    inputs=(*_CASH_CORE, _CASH_OTHER),
 )
 def cash_covenant_dscr(
     *,
@@ -2062,9 +2061,10 @@ def cash_covenant_dscr(
 ) -> dict:
     """Кассовый DSCR года i. OCF со знаком, остальные входы — модули платежей.
 
-    `debt_service` в знаменатель не входит. `concept.absent` на прочей
-    финансовой задолженности убирает третье слагаемое и не подставляет ноль
-    вместо ненайденной строки. Неполный календарный год не считается.
+    `debt_service` в знаменатель не входит. Выплата по прочей финансовой
+    задолженности входит в этот состав. Нет строки, строка неоднозначна или
+    стоит `concept.absent` — это missing_input, не ноль и не посчитанный
+    коэффициент. Неполный календарный год не считается.
     """
 
     if plan is not None:
@@ -2091,15 +2091,19 @@ def cash_covenant_dscr(
             ),
             periods=periods,
         )
-    include_other = _CASH_OTHER not in absent
-    needed = (*_CASH_CORE, *((_CASH_OTHER,) if include_other else ()))
+    known = _primaries(bindings, absent)
+    needed = (*_CASH_CORE, _CASH_OTHER)
     missing = _missing("dscr", bindings, needed, absent)
     if missing:
+        needs = missing.get("needs_input") or []
+        subject = str(needs[0].get("subject") or "") if needs else ""
+        if subject == _CASH_OTHER or _CASH_OTHER in (missing.get("missing_inputs") or []):
+            missing = {**missing, "status": "missing_input"}
         note = _capitalized_interest(bindings)
         if note:
             missing["warnings"] = [*missing["warnings"], note]
         return missing
-    primaries = BoundInputs(_CASH_CORE, _primaries(bindings, absent), optional=(_CASH_OTHER,))
+    primaries = BoundInputs(needed, known)
     inputs = list(needed)
     from finance_analysis.domain.execution_branches import claim
 
@@ -2131,7 +2135,7 @@ def cash_covenant_dscr(
                 rows.append(_line("dscr", anchor, None, "not_computed", problem, inputs, window_ids, message=message))
                 continue
             numerator = _cash_numerator(keys, series, sign_convention)
-            denominator = _cash_denominator(keys, series, sign_convention, include_other=include_other)
+            denominator = _cash_denominator(keys, series, sign_convention, include_other=True)
             if numerator is None or denominator is None:
                 rows.append(_line("dscr", anchor, None, "missing_input", "no_binding", inputs, window_ids))
                 continue

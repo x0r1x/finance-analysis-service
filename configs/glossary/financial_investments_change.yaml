@@ -1,0 +1,10 @@
+concept: financial_investments_change
+pref:
+  en: "Change in financial investments"
+  ru: "Изменение в финансовых вложениях"
+alt:
+  en:
+    - "Change in financial assets"
+definition:
+  en: "Cash movement of financial investments. Not the investment stock."
+  ru: "Движение финансовых вложений. Не их остаток."

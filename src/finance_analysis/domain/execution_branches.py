@@ -90,19 +90,17 @@ CASH = _keep(
     ExecutionBranchDefinition(
         "dscr.cash_covenant",
         "variant:cash_covenant",
-        ("operating_cash_flow", "interest_paid", "capex", "principal"),
-        ("other_financial_debt_service",),
+        ("operating_cash_flow", "interest_paid", "capex", "principal", "other_financial_debt_service"),
+        (),
         (),
     ),
     _Shape(
         ("operating_cash_flow", "interest_paid"),
-        ("principal", "interest_paid"),
+        ("principal", "interest_paid", "other_financial_debt_service"),
         ("capex",),
         (),
         None,
         "period",
-        (),
-        ("other_financial_debt_service",),
     ),
 )
 LLCR = _keep(

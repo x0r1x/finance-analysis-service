@@ -1,0 +1,14 @@
+concept: dividends_paid
+pref:
+  en: "Dividends paid"
+  ru: "Дивиденды уплаченные"
+alt:
+  en:
+    - "Dividends paid to owners"
+  ru:
+    - "Денежные средства, направленные на выплату дивидендов"
+hidden:
+  ru: ["4322", "стр. 4322"]
+definition:
+  en: "Cash-flow line 4322. Not financing inflows."
+  ru: "Строка 4322. Не поступления по финансовой деятельности."

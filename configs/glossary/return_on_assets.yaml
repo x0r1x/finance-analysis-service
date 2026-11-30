@@ -1,0 +1,10 @@
+concept: return_on_assets
+pref:
+  en: "Return on assets"
+  ru: "Рентабельность активов"
+alt:
+  en:
+    - "ROA"
+definition:
+  en: "Return on assets. Not the asset stock."
+  ru: "Рентабельность активов. Не остаток активов."

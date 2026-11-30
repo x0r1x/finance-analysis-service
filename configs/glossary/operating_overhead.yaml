@@ -1,0 +1,10 @@
+concept: operating_overhead
+pref:
+  en: "Operating overhead"
+  ru: "Общехозяйственные, административные, коммерческие и прочие операционные расходы"
+alt:
+  ru:
+    - "Общехозяйственные, административные, коммерческие и прочие операционные"
+definition:
+  en: "Combined selling, administrative and other operating expenses. Not line 2220 alone."
+  ru: "Коммерческие, управленческие и прочие операционные расходы вместе. Не строка 2220 отдельно."

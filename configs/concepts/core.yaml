@@ -594,3 +594,158 @@ concepts:
     semantic_role: measure
     dimension: money
     temporal_nature: stock
+
+# Строки форм и стандартные показатели. Алиасы — имена и коды, не подписи одной книги.
+  financial_investments_lt:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  financial_investments_st:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  vat_receivable:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  other_noncurrent_assets:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  other_current_assets:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  share_premium:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  statutory_reserve:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  other_lt_liabilities:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  other_st_liabilities:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  admin_expenses:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  participation_income:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  interest_income:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  dividends_paid:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  noncurrent_assets_total:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  current_assets_total:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  equity_total:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  equity_and_liabilities:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  nwc_change:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  capex_vat_refund:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  business_acquisitions:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  construction_in_progress:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  other_payables:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  interest_coverage:
+    semantic_role: measure
+    dimension: ratio
+    temporal_nature: rate
+  debt_to_ebitda:
+    semantic_role: measure
+    dimension: ratio
+    temporal_nature: rate
+  return_on_assets:
+    semantic_role: measure
+    dimension: ratio
+    temporal_nature: rate
+  return_on_sales:
+    semantic_role: measure
+    dimension: ratio
+    temporal_nature: rate
+  other_gains_losses:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  operating_overhead:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  equity_issuance:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  other_investing_cash:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+  financial_investments_change:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+
+  noncurrent_liabilities_total:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  current_liabilities_total:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  provisions:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  subscribed_capital_unpaid:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  inventory_finished_goods:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  trade_receivables:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  trade_payables:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock

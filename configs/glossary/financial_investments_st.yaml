@@ -1,0 +1,15 @@
+concept: financial_investments_st
+pref:
+  en: "Short-term financial investments"
+  ru: "Финансовые вложения (за исключением денежных эквивалентов)"
+alt:
+  en:
+    - "Current financial assets"
+  ru:
+    - "Краткосрочные финансовые вложения"
+    - "Краткосрочные инвестиции"
+hidden:
+  ru: ["1240", "стр. 1240"]
+definition:
+  en: "Balance sheet line 1240, excluding cash equivalents."
+  ru: "Строка 1240, без денежных эквивалентов."

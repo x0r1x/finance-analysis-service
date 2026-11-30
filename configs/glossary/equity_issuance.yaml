@@ -1,0 +1,10 @@
+concept: equity_issuance
+pref:
+  en: "Equity issuance"
+  ru: "Увеличение (снижение) уставного капитала за кв. (поступления от эмиссии ценных бумаг)"
+alt:
+  en:
+    - "Proceeds from issuance of shares"
+definition:
+  en: "Cash from issuing shares. Not the share-capital stock."
+  ru: "Деньги от выпуска акций. Не остаток уставного капитала."

@@ -1,0 +1,13 @@
+concept: noncurrent_assets_total
+pref:
+  en: "Total non-current assets"
+  ru: "Итого внеоборотных активов"
+alt:
+  ru:
+    - "Итого внеоборотные активы"
+    - "Итого по разделу I"
+hidden:
+  ru: ["1100", "стр. 1100"]
+definition:
+  en: "Balance sheet line 1100. Not total assets line 1600."
+  ru: "Строка 1100. Не баланс строки 1600."

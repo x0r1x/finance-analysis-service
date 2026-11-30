@@ -10,7 +10,7 @@ import copy
 import json
 from pathlib import Path
 
-from finance_analysis.application.project import derive_rows
+from finance_analysis.application.project import attach_graph_links, derive_rows
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.calibration import bootstrap_delta
 from finance_analysis.domain.candidates import Candidate, RowEvidence
@@ -87,6 +87,11 @@ class Evaluator:
             "dim_row": await svc._dataset_rows(job_id, head, "dim_row"),
             "dim_period": await svc._dataset_rows(job_id, head, "dim_period"),
         }
+        try:
+            links = await svc._dataset_rows(job_id, head, "graph_links")
+        except (NotFound, StopIteration):
+            links = []
+        projected = attach_graph_links(projected, links)
         facts = await svc._dataset_rows(job_id, head, "fact_observation")
         events = await svc.guard.read_all(job_id)
         try:
