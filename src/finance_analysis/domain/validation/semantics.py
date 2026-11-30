@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from finance_analysis.domain.binding_resolution import declared_concept
+from finance_analysis.domain.mapping import many_primaries_ok
 
 EVENT_TYPES = frozenset(
     {
@@ -76,6 +77,6 @@ def check_derived(tables: dict, *, catalog: frozenset[str], row_keys: frozenset[
         if bound is None:
             continue
         primaries[bound] = primaries.get(bound, 0) + 1
-        if primaries[bound] > 1:
+        if primaries[bound] > 1 and not many_primaries_ok(bound):
             return Verdict(False, "concept_already_bound", "у понятия больше одной основной строки")
     return Verdict(True)

@@ -170,7 +170,8 @@ def test_lease_breakdown_sums_one_level_and_keeps_other_subaccounts():
     assert got["other"].concept != "lease_liability"
     assert got["long"].concept == "lease_liability"
     assert got["short"].concept == "lease_liability"
-    assert got["long"].is_primary and got["short"].is_primary
+    assert got["long"].status == "bound" and got["short"].status == "bound"
+    assert got["long"].is_primary is False and got["short"].is_primary is False
     assert got["mixed"].concept != "lease_liability"
     assert got["named"].concept == "lease_liability"
 

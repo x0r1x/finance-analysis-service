@@ -284,9 +284,11 @@ def test_confirmed_row_keeps_primary():
         {"seq": 2, "type": "concept.set", "target": "other", "binding_key": "other", "value": "interest"},
     ]
     got = assign_rows(rows, events, catalog, roles=_ROLES)
-    assert got["echo"].source == "confirmed" and got["echo"].is_primary
+    assert got["echo"].source == "confirmed" and got["echo"].is_primary is False
+    assert got["echo"].status == "ambiguous"
     assert got["echo"].evidence["role"] == "reference"
-    assert got["other"].source == "confirmed" and got["other"].is_primary
+    assert got["other"].source == "confirmed" and got["other"].is_primary is False
+    assert got["other"].status == "ambiguous"
     single_rows = [
         _row("plain", "Interest", sheet="Model", row_num=10),
         _row("echo", "Interest", sheet="Notes", row_num=20, formula="=Model!C10"),

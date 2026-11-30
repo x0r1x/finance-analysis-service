@@ -676,7 +676,12 @@ def _draw_and_repay(bindings, facts, key, aligned, absent, denominator) -> bool:
         principal += _payment(amount, "outflow_negative")
     if principal == 0:
         return False
-    for row in _bound(bindings, "financing_inflows", absent):
+    # Часть итога не основная: иначе SQL сложит итог и строки. Выборка кредита видна по статусу.
+    for row in bindings:
+        if declared_concept(row) != "financing_inflows" or row.get("status") not in _BOUND:
+            continue
+        if "financing_inflows" in absent and row.get("source") not in HUMAN_SOURCES:
+            continue
         if not _draw(row):
             continue
         amount, _cells, hole = _amount(facts, row, key, aligned)

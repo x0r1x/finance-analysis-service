@@ -70,10 +70,10 @@ def test_opening_and_closing_balances_stay_off_the_cash_primary():
     assert got["cash"].concept == "cash"
     assert got["cash"].is_primary is True
     assert got["open"].concept == "opening_balance"
-    assert got["open"].status == "bound"
-    assert got["open"].is_primary is True
+    assert got["open"].status == "ambiguous"
+    assert got["open"].is_primary is False
     assert got["again"].concept == "opening_balance"
-    assert got["again"].is_primary is True
+    assert got["again"].is_primary is False
     assert got["close"].concept == "closing_balance"
     assert got["close"].is_primary is True
     leftover = assign_rows([_row("raw", "Остаток сырья на начало периода")], [], load_catalog())

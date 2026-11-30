@@ -92,6 +92,28 @@ _MULTI_PRIMARY = frozenset(
         "ppe_purchases",
     }
 )
+# Эти понятия складываются из нескольких основных строк. Итог отчёта, если он один, сумму заменяет.
+_SUMMED_PRIMARIES = frozenset(
+    {
+        "financing_inflows",
+        "senior_principal",
+        "senior_interest_paid",
+        "senior_fees",
+        "senior_swaps",
+    }
+)
+
+
+def many_primaries_ok(concept: str) -> bool:
+    """Можно ли сохранить несколько основных строк понятия.
+
+    Старшие транши и части денежного потока без единственного итога складываются.
+    Остальные понятия при двух основных строках основную не выбирают.
+    """
+
+    return concept in _SUMMED_PRIMARIES
+
+
 # Подпись, которая называет вид строки, а не статью. Точное совпадение после нормализации.
 _HEADING_LABELS = frozenset(
     {
@@ -851,6 +873,62 @@ def _one_primary(
             draft[index] = (row, _drop_primary(item, ambiguous=True))
     _drop_borrowings_total(draft)
     _release_split_terms(draft)
+    _settle_duplicate_primaries(draft)
+
+
+def _settle_duplicate_primaries(draft: list[tuple[dict, Assignment]]) -> None:
+    """Убирает лишние основные строки, из-за которых пересчёт книги отклоняется.
+
+    `draft` — пары строки и привязки. Единственная подтверждённая строка
+    остаётся основной. Иначе один итог (`flow_role=total`) остаётся
+    основной, части теряют признак и статус не меняют. Несколько итогов и
+    обычное понятие не выбирают строку по порядку списка: все теряют
+    `is_primary` и становятся `ambiguous`. Аренда остаётся `bound`: долг
+    читает каждый субсчёт, а SQL не должен складывать их в одну сумму.
+    Старшие транши и части без итога не трогаются.
+    """
+
+    groups: dict[str, list[int]] = {}
+    for index, (_row, item) in enumerate(draft):
+        if item.is_primary and item.concept and item.status in {"bound", "bound_with_warning"}:
+            groups.setdefault(item.concept, []).append(index)
+    for concept, indexes in groups.items():
+        if len(indexes) < 2:
+            continue
+        confirmed = [index for index in indexes if draft[index][1].source == "confirmed"]
+        if len(confirmed) == 1:
+            for index in indexes:
+                if index in confirmed:
+                    continue
+                row, item = draft[index]
+                draft[index] = (row, _clear_extra_primary(item, ambiguous=False))
+            continue
+        totals = [index for index in indexes if draft[index][1].evidence.get("flow_role") == "total"]
+        if len(totals) == 1:
+            for index in indexes:
+                if index in totals:
+                    continue
+                row, item = draft[index]
+                draft[index] = (row, _clear_extra_primary(item, ambiguous=False))
+            continue
+        if not totals and concept in _SUMMED_PRIMARIES:
+            continue
+        for index in indexes:
+            row, item = draft[index]
+            draft[index] = (row, _clear_extra_primary(item, ambiguous=item.concept != "lease_liability"))
+
+
+def _clear_extra_primary(item: Assignment, *, ambiguous: bool) -> Assignment:
+    """Снимает основную строку даже у подтверждённой привязки.
+
+    Подтверждение не снимается в каскаде, когда рядом одна строка человека.
+    Здесь основных уже две, и оставить обе нельзя: guard отклонит всю книгу.
+    """
+
+    evidence = {**item.evidence, "selection": "duplicate_primary"}
+    if ambiguous:
+        return replace(item, status="ambiguous", is_primary=False, evidence=evidence)
+    return replace(item, is_primary=False, evidence=evidence)
 
 
 def _release_split_terms(draft: list[tuple[dict, Assignment]]) -> None:
