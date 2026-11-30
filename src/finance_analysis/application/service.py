@@ -80,7 +80,7 @@ from finance_analysis.domain.book import (
     with_links,
 )
 from finance_analysis.domain.calibration import Calibrator
-from finance_analysis.domain.deadline import bind_request_deadline, effective
+from finance_analysis.domain.deadline import bind_request_deadline, effective, sync_wait
 from finance_analysis.domain.errors import (
     AlreadyExists,
     BuilderUnstable,
@@ -392,8 +392,21 @@ class FasService:
         context.run(bind_request_deadline, None)
         task = asyncio.create_task(coro, context=context)
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(self._finish_background)
         return task
+
+    def _finish_background(self, task: asyncio.Task) -> None:
+        """Держит ссылку до конца и забирает исключение, чтобы цикл его не терял.
+
+        https://docs.python.org/3/library/asyncio-task.html#creating-tasks
+        """
+
+        self._tasks.discard(task)
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            LOG.error("фоновая задача завершилась с ошибкой", exc_info=exc)
 
     async def _read_head(self, job_id: str) -> tuple[Head | None, str | None]:
         key = keys.head_key(job_id)
@@ -1102,7 +1115,7 @@ class FasService:
         else:
             task = self.spawn(self._load_under_lock(job_id, actor, probe))
         try:
-            return await asyncio.wait_for(asyncio.shield(task), timeout=wait_sec)
+            return await asyncio.wait_for(asyncio.shield(task), timeout=sync_wait(wait_sec))
         except TimeoutError:
             if not task.done():
                 op = await self.create_op("book.load", job_id, actor, {})
