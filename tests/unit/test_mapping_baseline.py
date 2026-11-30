@@ -50,7 +50,7 @@ def test_derive_key_matches_the_recorded_inputs():
     assert parent["commit"] == "a972287e5d9a256033b2ee0e8dbf2e323238f435"
     assert parent["derive_key"] == "8b310e3be2d3a418"
     assert parent["fas_derive_version"] == "03e31052da6cb264dcf60eec2979f4a5a8d5438ff7db5944a7c8d94f3a3b9d60"
-    assert manifest["commit"] == "95082c11ea0b4cdcbe7d8ae3312a7945f7b43f0f"
+    assert manifest["commit"] == "30f5a63c8721089529bd207e3dcfa41898483e32"
     assert manifest["command"] == "uv run fas eval mapping"
     assert manifest["comparable_to_previous"] is False
     assert manifest["catalog_version"] == "e5e47aa50edf3a3e"
