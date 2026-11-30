@@ -31,3 +31,17 @@ metrics:
   debt_off_balance_ebitda: {use: not_applicable}
   fcf_identity: {use: optional}
   ncf_period: {use: optional}
+  current_ratio: {use: not_applicable}
+  quick_ratio: {use: not_applicable}
+  cash_ratio: {use: not_applicable}
+  debt_to_equity: {use: not_applicable}
+  debt_to_assets: {use: not_applicable}
+  gross_margin: {use: not_applicable}
+  operating_margin: {use: not_applicable}
+  net_margin: {use: not_applicable}
+  asset_turnover: {use: not_applicable}
+  inventory_turnover: {use: not_applicable}
+  receivables_turnover: {use: not_applicable}
+  payables_turnover: {use: not_applicable}
+  cfo_margin: {use: not_applicable}
+  working_capital_turnover: {use: not_applicable}

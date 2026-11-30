@@ -452,7 +452,7 @@ def test_lease_portfolio_and_signal_scores_only_the_full_set():
     assert item.groups == ()
     assert catalog.types["bank_leasing"].variants == {}
     metrics = catalog.types["bank_leasing"].metrics
-    assert len(RATIO_METRICS) == 22
+    assert len(RATIO_METRICS) == 36
     assert set(metrics) == set(RATIO_METRICS)
     assert metrics["ncf"] == "optional"
     assert metrics["ncf_period"] == "optional"

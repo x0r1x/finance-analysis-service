@@ -1,0 +1,7 @@
+concept: ppe_purchases
+pref:
+  en: "Purchase of property, plant and equipment"
+  ru: "Приобретение основных средств"
+definition:
+  en: "Cash purchase of property, plant and equipment. IAS 7. Not a business combination and not the whole capex line used by cash DSCR."
+  ru: "Приобретение основных средств. IAS 7. Это не объединение бизнеса и не вся строка капитальных затрат денежного DSCR."

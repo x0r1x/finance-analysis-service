@@ -89,6 +89,9 @@ def test_halyard_resolves_only_its_exact_labels():
             "net_debt",
             "tax_rate",
             "total_debt",
+            "opening_balance",
+            "closing_balance",
+            "working_capital",
         }
     )
     package = load_catalog()

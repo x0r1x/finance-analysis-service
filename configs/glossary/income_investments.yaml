@@ -1,0 +1,9 @@
+concept: income_investments
+pref:
+  en: "Income-bearing investments in tangible assets"
+  ru: "Доходные вложения в материальные ценности"
+hidden:
+  ru: ["1160", "стр. 1160"]
+definition:
+  en: "RAS balance line 1160, income-bearing investments in tangible assets. Not investment property under IAS 40 and not operating PPE (line 1150)."
+  ru: "Строка 1160 бухгалтерского баланса: доходные вложения в материальные ценности. Это не инвестиционная недвижимость IAS 40 и не основные средства строки 1150."

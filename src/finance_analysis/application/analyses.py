@@ -109,6 +109,20 @@ RATIO_METRICS = (
     "debt_off_balance_ebitda",
     "fcf_identity",
     "ncf_period",
+    "current_ratio",
+    "quick_ratio",
+    "cash_ratio",
+    "debt_to_equity",
+    "debt_to_assets",
+    "gross_margin",
+    "operating_margin",
+    "net_margin",
+    "asset_turnover",
+    "inventory_turnover",
+    "receivables_turnover",
+    "payables_turnover",
+    "cfo_margin",
+    "working_capital_turnover",
 )
 # Реализации, которые собирают EvidenceBook. Остальные каталожные — evidence_not_supported.
 EVIDENCE_AVAILABLE = frozenset(

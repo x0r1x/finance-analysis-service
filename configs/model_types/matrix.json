@@ -35,6 +35,146 @@
       "use": "not_applicable"
     }
   },
+  "asset_turnover": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "cash_ratio": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "cfo_margin": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "current_ratio": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
   "debt_incl_off_balance": {
     "bank_leasing": {
       "use": "not_applicable"
@@ -71,6 +211,76 @@
     }
   },
   "debt_off_balance_ebitda": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "debt_to_assets": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "debt_to_equity": {
     "bank_leasing": {
       "use": "not_applicable"
     },
@@ -358,6 +568,41 @@
       "use": "not_applicable"
     }
   },
+  "gross_margin": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
   "icr": {
     "bank_leasing": {
       "use": "not_applicable"
@@ -429,6 +674,41 @@
     }
   },
   "icr_lease": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "inventory_turnover": {
     "bank_leasing": {
       "use": "not_applicable"
     },
@@ -639,6 +919,41 @@
       "use": "not_applicable"
     }
   },
+  "net_margin": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
   "npv": {
     "bank_leasing": {
       "use": "not_applicable"
@@ -663,6 +978,76 @@
     },
     "ppp_concession": {
       "use": "optional"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "operating_margin": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "payables_turnover": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
     },
     "project_finance": {
       "use": "not_applicable"
@@ -709,6 +1094,76 @@
       "use": "not_applicable"
     }
   },
+  "quick_ratio": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "receivables_turnover": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
   "total_debt": {
     "bank_leasing": {
       "use": "not_applicable"
@@ -745,6 +1200,41 @@
     }
   },
   "total_debt_ebitda": {
+    "bank_leasing": {
+      "use": "not_applicable"
+    },
+    "corporate": {
+      "use": "optional"
+    },
+    "dcf_valuation": {
+      "use": "not_applicable"
+    },
+    "development_escrow": {
+      "use": "not_applicable"
+    },
+    "investment_project": {
+      "use": "not_applicable"
+    },
+    "lbo_ma": {
+      "use": "not_applicable"
+    },
+    "other": {
+      "use": "optional"
+    },
+    "ppp_concession": {
+      "use": "not_applicable"
+    },
+    "project_finance": {
+      "use": "not_applicable"
+    },
+    "real_estate_income": {
+      "use": "not_applicable"
+    },
+    "renewables_dpm": {
+      "use": "not_applicable"
+    }
+  },
+  "working_capital_turnover": {
     "bank_leasing": {
       "use": "not_applicable"
     },

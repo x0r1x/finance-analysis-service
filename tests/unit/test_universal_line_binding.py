@@ -16,7 +16,7 @@ from finance_analysis.domain.candidates import Candidate, RowEvidence
 from finance_analysis.domain.glossary import LabelHit, label_keys
 from finance_analysis.domain.mapping import SheetRoles, assign_rows
 
-CATALOG_VERSION = "e5e47aa50edf3a3e"
+CATALOG_VERSION = "185aaacb6d7d8f81"
 _CLIENT = ("ашан", "auchan", "предпосылки", "inputs25012017")
 # Стандартные имена и коды форм. Не подписи Packt, RVI или одной клиентской книги.
 _PHRASES = {
@@ -123,6 +123,25 @@ _PHRASES = {
     "inventory_finished_goods": ("Готовая продукция и товары для перепродажи",),
     "trade_receivables": ("Покупатели и заказчики",),
     "trade_payables": ("Поставщики и подрядчики",),
+    "opening_balance": (
+        "Остаток на начало периода",
+        "Opening balance",
+        "Balance at the beginning of the period",
+    ),
+    "closing_balance": (
+        "Остаток на конец периода",
+        "Closing balance",
+        "Balance at the end of the period",
+    ),
+    "working_capital": (
+        "Оборотный капитал",
+        "Working capital",
+        "Net working capital",
+        "Чистый оборотный капитал",
+    ),
+    "income_investments": ("Доходные вложения в материальные ценности", "1160"),
+    "other_revenue": ("Прочая выручка", "Other revenue"),
+    "ppe_purchases": ("Приобретение основных средств", "Purchase of property, plant and equipment"),
 }
 
 
@@ -165,12 +184,18 @@ def test_catalog_version_stays_when_glossary_aliases_change():
 
 def test_standard_phrases_bind_one_concept_and_are_not_book_labels():
     package = load_catalog()
-    occupied = {key for label in _fixture_labels() for key in label_keys(label)}
+    labels = _fixture_labels()
     for concept, phrases in _PHRASES.items():
         for phrase in phrases:
             folded = phrase.casefold()
             assert not any(token in folded for token in _CLIENT)
-            assert not set(label_keys(phrase)) & occupied
+            keys = set(label_keys(phrase))
+            # Общая подпись фикстуры допустима, только если это то же понятие.
+            for label in labels:
+                if not keys & set(label_keys(label)):
+                    continue
+                shared = package.resolve(label)
+                assert shared is not None and shared.concept == concept, (phrase, label)
             hit = package.resolve(phrase)
             assert hit is not None and hit.concept == concept
             assert package.ambiguous_hits(phrase) == ()

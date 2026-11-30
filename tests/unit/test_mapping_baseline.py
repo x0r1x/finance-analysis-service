@@ -53,13 +53,13 @@ def test_derive_key_matches_the_recorded_inputs():
     assert manifest["commit"] == "30f5a63c8721089529bd207e3dcfa41898483e32"
     assert manifest["command"] == "uv run fas eval mapping"
     assert manifest["comparable_to_previous"] is False
-    assert manifest["catalog_version"] == "e5e47aa50edf3a3e"
+    assert manifest["catalog_version"] == "185aaacb6d7d8f81"
     assert load_financial_catalog().version == manifest["catalog_version"]
     assert version_for(1, load_git_document()) == manifest["glossary"]
     assert load_model_types().version == inputs["model_types_version"]
     assert sheet_roles_version() == inputs["sheet_roles_version"]
     by_id = {book["id"]: book for book in manifest["books"]}
-    assert by_id["packt"]["counts"] == {"ambiguous": 2, "bound": 11, "not_applicable": 4, "unknown": 80}
+    assert by_id["packt"]["counts"] == {"ambiguous": 2, "bound": 13, "not_applicable": 4, "unknown": 78}
     assert by_id["rvi"]["counts"] == {"ambiguous": 10, "bound": 13, "not_applicable": 9, "unknown": 206}
     assert {book["derive_key"] for book in manifest["books"]} == {manifest["derive_key"]}
 
@@ -335,7 +335,7 @@ async def test_baseline_keeps_a_book_when_state_seq_differs(tmp_path, monkeypatc
     assert by_id["one"]["derive_key"] != by_id["two"]["derive_key"]
     assert "state_seq" not in saved
     assert saved["glossary"] == "g-0001:new"
-    assert saved["catalog_version"] == "e5e47aa50edf3a3e"
+    assert saved["catalog_version"] == "185aaacb6d7d8f81"
 
 
 async def test_eval_mapping_does_not_write_without_the_flag(tmp_path, monkeypatch):

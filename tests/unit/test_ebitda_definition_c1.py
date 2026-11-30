@@ -35,7 +35,6 @@ _IFRS_SKIP = (
 )
 _FRESH = frozenset(
     {
-        "profit_from_sales",
         "ifrs_operating_profit",
         "other_income",
         "other_expense",

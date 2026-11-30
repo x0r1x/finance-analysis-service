@@ -208,6 +208,20 @@ async def test_audit_arguments_and_async(app, task_workers):
             "debt_off_balance_ebitda",
             "fcf_identity",
             "ncf_period",
+            "current_ratio",
+            "quick_ratio",
+            "cash_ratio",
+            "debt_to_equity",
+            "debt_to_assets",
+            "gross_margin",
+            "operating_margin",
+            "net_margin",
+            "asset_turnover",
+            "inventory_turnover",
+            "receivables_turnover",
+            "payables_turnover",
+            "cfo_margin",
+            "working_capital_turnover",
         ]
         unknown = await client.post(f"/v1/books/{JOB}/analyses", headers=HEADERS, json={"type": "audit", "rules": ["nope"]})
         assert unknown.status_code == 400
