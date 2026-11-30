@@ -9,6 +9,7 @@ from finance_analysis.application.derived_store import DerivedWrite, write_deriv
 from finance_analysis.application.journal import Journal
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.errors import SemanticRejected
+from finance_analysis.domain.mapping import _MULTI_PRIMARY
 from finance_analysis.domain.model_type import assignment_error
 from finance_analysis.domain.phases import check_phase_order, check_phase_value
 from finance_analysis.domain.validation.semantics import (
@@ -153,7 +154,9 @@ class SemanticWriteGuard:
         )
 
     def review_derived(self, tables: dict, *, row_keys: frozenset[str]) -> Verdict:
-        return check_derived(tables, catalog=self._catalog, row_keys=row_keys)
+        return check_derived(
+            tables, catalog=self._catalog, row_keys=row_keys, repeatable=_MULTI_PRIMARY
+        )
 
     def authorize_derived(self, tables: dict, *, row_keys: frozenset[str]) -> DerivedWrite:
         verdict = self.review_derived(tables, row_keys=row_keys)

@@ -58,7 +58,13 @@ def _concept(value) -> str | None:
     return str(value)
 
 
-def check_derived(tables: dict, *, catalog: frozenset[str], row_keys: frozenset[str]) -> Verdict:
+def check_derived(
+    tables: dict,
+    *,
+    catalog: frozenset[str],
+    row_keys: frozenset[str],
+    repeatable: frozenset[str] = frozenset(),
+) -> Verdict:
     for dataset in ("bindings", "row_semantics"):
         for row in tables.get(dataset) or []:
             key = row.get("row_key")
@@ -76,6 +82,6 @@ def check_derived(tables: dict, *, catalog: frozenset[str], row_keys: frozenset[
         if bound is None:
             continue
         primaries[bound] = primaries.get(bound, 0) + 1
-        if primaries[bound] > 1:
+        if primaries[bound] > 1 and bound not in repeatable:
             return Verdict(False, "concept_already_bound", "у понятия больше одной основной строки")
     return Verdict(True)

@@ -7,8 +7,10 @@ from decimal import Decimal
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
+from finance_analysis.application.semantic_guard import SemanticWriteGuard
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.mapping import assign_rows
+from finance_analysis.domain.validation.semantics import check_derived
 
 
 def _row(key: str, label: str, **extra) -> dict:
@@ -78,6 +80,38 @@ def test_opening_and_closing_balances_stay_off_the_cash_primary():
     assert got["close"].is_primary is True
     leftover = assign_rows([_row("raw", "Остаток сырья на начало периода")], [], load_catalog())
     assert leftover["raw"].concept is None
+
+
+def test_several_opening_balances_pass_the_derived_guard():
+    tables = {
+        "bindings": [
+            {
+                "concept": "opening_balance",
+                "effective_concept": "opening_balance",
+                "is_primary": True,
+                "row_key": "a",
+            },
+            {
+                "concept": "opening_balance",
+                "effective_concept": "opening_balance",
+                "is_primary": True,
+                "row_key": "b",
+            },
+        ]
+    }
+    keys = frozenset({"a", "b"})
+    catalog = frozenset({"opening_balance", "revenue"})
+    bare = check_derived(tables, catalog=catalog, row_keys=keys)
+    assert bare.code == "concept_already_bound"
+    guard = SemanticWriteGuard(None, catalog=catalog)
+    assert guard.review_derived(tables, row_keys=keys).accepted
+    revenue = {
+        "bindings": [
+            {"concept": "revenue", "effective_concept": "revenue", "is_primary": True, "row_key": "a"},
+            {"concept": "revenue", "effective_concept": "revenue", "is_primary": True, "row_key": "b"},
+        ]
+    }
+    assert guard.review_derived(revenue, row_keys=keys).code == "concept_already_bound"
 
 
 def test_standard_statement_lines_bind_without_taking_another_primary():
