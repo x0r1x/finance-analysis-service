@@ -85,51 +85,6 @@ _MULTI_PRIMARY = frozenset(
         "senior_swaps",
     }
 )
-# Строка формы повторяется на отчёте и на копиях. Метрика её не суммирует,
-# а проверка производного состояния не принимает две основные строки.
-# Ничья оставляет одну основную, остальные связанные.
-_REPEATABLE_LINE = frozenset(
-    {
-        "financial_investments_lt",
-        "financial_investments_st",
-        "vat_receivable",
-        "other_noncurrent_assets",
-        "other_current_assets",
-        "share_premium",
-        "statutory_reserve",
-        "other_lt_liabilities",
-        "other_st_liabilities",
-        "admin_expenses",
-        "participation_income",
-        "interest_income",
-        "dividends_paid",
-        "noncurrent_assets_total",
-        "current_assets_total",
-        "equity_total",
-        "equity_and_liabilities",
-        "nwc_change",
-        "capex_vat_refund",
-        "business_acquisitions",
-        "construction_in_progress",
-        "other_payables",
-        "interest_coverage",
-        "debt_to_ebitda",
-        "return_on_assets",
-        "return_on_sales",
-        "other_gains_losses",
-        "operating_overhead",
-        "equity_issuance",
-        "other_investing_cash",
-        "financial_investments_change",
-        "noncurrent_liabilities_total",
-        "current_liabilities_total",
-        "provisions",
-        "subscribed_capital_unpaid",
-        "inventory_finished_goods",
-        "trade_receivables",
-        "trade_payables",
-    }
-)
 # Подпись, которая называет вид строки, а не статью. Точное совпадение после нормализации.
 _HEADING_LABELS = frozenset(
     {
@@ -860,9 +815,8 @@ def _one_primary(
                     continue
                 row, item = draft[index]
                 draft[index] = (row, _drop_primary(item))
-            if concept in _REPEATABLE_LINE and kept:
-                _keep(draft, kept, kept[0], "repeated_line")
-                continue
+            # Каскад уже вернул бы единственный источник или доказанную копию.
+            # Порядок списка победителем не является.
             _tie(draft, kept, tie)
             continue
         drop = confirmed or indexes

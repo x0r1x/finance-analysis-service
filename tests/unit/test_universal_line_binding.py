@@ -221,7 +221,9 @@ def test_two_closing_cash_codes_stay_untied_until_one_is_confirmed():
     assert confirmed["b"].is_primary is False
 
 
-def test_repeated_form_line_stays_bound_on_every_copy():
+def test_repeated_form_line_without_a_copy_stays_ambiguous():
+    """Одинаковая подпись без доказательства копии не выбирает первую строку."""
+
     package = load_catalog()
     rows = [
         _row("a", "Долгосрочные финансовые вложения", sheet="Баланс"),
@@ -229,23 +231,96 @@ def test_repeated_form_line_stays_bound_on_every_copy():
     ]
     assigned = assign_rows(rows, [], package)
     assert assigned["a"].concept == assigned["b"].concept == "financial_investments_lt"
-    assert assigned["a"].status == assigned["b"].status == "bound"
-    assert assigned["a"].is_primary
-    assert assigned["b"].is_primary is False
+    assert assigned["a"].status == assigned["b"].status == "ambiguous"
+    assert assigned["a"].is_primary is False and assigned["b"].is_primary is False
 
 
-def test_generic_principal_repayment_binds_and_the_zero_row_drops():
-    """«Погашение обязательств» — погашение кредитов, не имя клиента.
+def test_repeated_line_with_different_values_stays_ambiguous():
+    package = load_catalog()
+    label = "Долгосрочные финансовые вложения"
+    rows = [
+        _row("first", label),
+        _row("second", label),
+    ]
+    assigned = assign_rows(
+        rows,
+        [],
+        package,
+        periods={
+            "first": {("axis", "2020"): Decimal(1)},
+            "second": {("axis", "2020"): Decimal(2)},
+        },
+    )
+    assert assigned["first"].status == assigned["second"].status == "ambiguous"
+    assert assigned["first"].is_primary is False and assigned["second"].is_primary is False
 
-    Нулевая более узкая строка не остаётся основной.
+
+def test_same_periods_are_not_a_copy_and_order_is_not_priority():
+    package = load_catalog()
+    label = "Добавочный капитал (без переоценки)"
+    series = {("axis", "2020"): Decimal(1), ("axis", "2021"): Decimal(4)}
+    assigned = assign_rows(
+        [_row("later", label), _row("earlier", label)],
+        [],
+        package,
+        periods={"later": series, "earlier": dict(series)},
+    )
+    assert assigned["later"].concept == assigned["earlier"].concept == "share_premium"
+    assert assigned["later"].is_primary is False and assigned["earlier"].is_primary is False
+    assert assigned["later"].status == assigned["earlier"].status == "ambiguous"
+
+
+def test_proven_copy_keeps_the_longer_source():
+    package = load_catalog()
+    label = "Добавочный капитал (без переоценки)"
+    assigned = assign_rows(
+        [_row("copy", label, sheet="Справка"), _row("source", label, sheet="Баланс")],
+        [],
+        package,
+        periods={
+            "source": {("axis", "2020"): Decimal(3), ("axis", "2021"): Decimal(3)},
+            "copy": {("axis", "2020"): Decimal(3)},
+        },
+    )
+    assert assigned["source"].status == "bound" and assigned["source"].is_primary
+    assert assigned["copy"].status == "bound" and assigned["copy"].is_primary is False
+    assert assigned["copy"].evidence.get("role") == "reference"
+
+
+def test_alt_scenario_does_not_take_the_primary_by_order():
+    package = load_catalog()
+    label = "Добавочный капитал (без переоценки)"
+    assigned = assign_rows(
+        [
+            _row("stress", label, parent_label="Stress case"),
+            _row("base", label, parent_label="Base case"),
+        ],
+        [],
+        package,
+        periods={
+            "stress": {("axis", "2020"): Decimal(9)},
+            "base": {("axis", "2020"): Decimal(1)},
+        },
+    )
+    assert assigned["base"].is_primary
+    assert assigned["base"].status == "bound"
+    assert assigned["stress"].is_primary is False
+
+
+def test_bare_repayment_phrase_is_not_loan_principal():
+    """«Погашение обязательств» не доказывает тело кредита: это может быть лизинг.
+
+    Кредитный контекст остаётся у более узкой фразы. Ненулевая голая строка
+    не снимает её.
     """
 
     package = load_catalog()
     phrase = "Погашение обязательств"
     occupied = {key for label in _fixture_labels() for key in label_keys(label)}
     assert not set(label_keys(phrase)) & occupied
-    assert package.resolve(phrase).concept == "principal"
-    assert package.ambiguous_hits(phrase) == ()
+    assert package.resolve(phrase) is None or package.resolve(phrase).concept != "principal"
+    credit = "Погашение обязательств по привлеченным кредитам"
+    assert package.resolve(credit).concept == "principal"
     rows = [
         _row("generic", "Погашение обязательств, за кв."),
         _row("specific", "Погашение обязательств по привлеченным кредитам за кв."),
@@ -259,9 +334,10 @@ def test_generic_principal_repayment_binds_and_the_zero_row_drops():
             "specific": {("axis", "y"): Decimal(0)},
         },
     )
-    assert assigned["generic"].concept == assigned["specific"].concept == "principal"
-    assert assigned["generic"].status == "bound" and assigned["generic"].is_primary
-    assert assigned["specific"].status == "bound" and assigned["specific"].is_primary is False
+    assert assigned["generic"].concept != "principal"
+    assert assigned["generic"].is_primary is False
+    assert assigned["specific"].concept == "principal"
+    assert assigned["specific"].status == "bound" and assigned["specific"].is_primary
 
 
 def test_heading_and_assumption_sheet_are_not_a_line():

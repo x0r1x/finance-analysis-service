@@ -25,17 +25,19 @@ RVI = job_id("rvi")
 # forecast_energy_tariff с разной основой цены. Обе строки bound, ни одна не основная.
 # Mid case, Low case и Applied (real terms) под заголовком
 # Electricity price forecast (real terms) связаны по заголовку и тоже не основные.
-# Ожидаемый инвариант: Packt 11/2/80, RVI 17/6/206.
-# RVI: Total equity, Dividend paid и четыре Share premium связаны.
-# У Share premium одна основная строка, остальные три остаются связанными.
+# Ожидаемый инвариант: Packt 11/2/80/4, RVI 13/10/206/9.
+# RVI: Total equity и Dividend paid связаны.
+# Четыре Share premium — одна подпись в разных блоках, значения не копии.
+# Ни одна не основная: порядок строк приоритетом не является.
 # ncf_period связывает приток и отток Packt и одну строку RVI.
 # 5/6/218 — счёт RVI на main после решения 42, не текущий инвариант.
 _COUNTS = {
     "packt": {"bound": 11, "ambiguous": 2, "unknown": 80, "not_applicable": 4},
-    "rvi": {"bound": 17, "ambiguous": 6, "unknown": 206, "not_applicable": 9},
+    "rvi": {"bound": 13, "ambiguous": 10, "unknown": 206, "not_applicable": 9},
 }
 # Неизвестные и неоднозначные строки минус входы метрик, которые тип модели не спрашивает.
-_OPEN = {"packt": 82, "rvi": 209}
+# Четыре Share premium в пуле вопросов: понятие не вход метрики, поэтому 209 + 4.
+_OPEN = {"packt": 82, "rvi": 213}
 # У Packt interest уже основная строка. У RVI три неоднозначные строки interest остаются.
 _DROPPED = {"packt": (0, []), "rvi": (3, ["interest"])}
 # У Packt interest связан, поэтому ICR считается. LLCR и PLCR по-прежнему пропущены.
