@@ -96,7 +96,15 @@ _PHRASES = {
     "equity_and_liabilities": ("Итого обязательства и капитал", "1700", "стр. 1700"),
     "nwc_change": ("Изменение оборотного капитала", "Change in working capital"),
     "capex_vat_refund": ("Возмещение НДС по капитальным затратам",),
-    "business_acquisitions": ("Приобретения организаций", "Acquisition of subsidiaries"),
+    "business_acquisitions": (
+        "Приобретения организаций",
+        "Acquisition of subsidiaries",
+        "Приобретение дочерних организаций",
+    ),
+    "principal": (
+        "Погашено новых займов и кредитов",
+        "Погашено существующих займов и кредитов",
+    ),
     "construction_in_progress": ("Незавершенное строительство", "Construction in progress"),
     "other_payables": ("Прочие кредиторы", "Other payables"),
     "interest_coverage": ("ISCR",),
@@ -307,6 +315,18 @@ def test_alt_scenario_does_not_take_the_primary_by_order():
     assert assigned["base"].is_primary
     assert assigned["base"].status == "bound"
     assert assigned["stress"].is_primary is False
+
+
+def test_received_borrowings_stay_unbound():
+    """«Получено займов и кредитов» — заголовок блока, не строка 4310.
+
+    Понятие допускает несколько основных строк. Точная фраза поступления
+    «Получение кредитов и займов» по-прежнему привязывается.
+    """
+
+    package = load_catalog()
+    assert package.resolve("Получено займов и кредитов") is None
+    assert package.resolve("Получение кредитов и займов").concept == "financing_inflows"
 
 
 def test_bare_repayment_phrase_is_not_loan_principal():
