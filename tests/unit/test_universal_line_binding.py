@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from pathlib import Path
 
 from finance_analysis.application.catalog import load_catalog
@@ -231,6 +232,36 @@ def test_repeated_form_line_stays_bound_on_every_copy():
     assert assigned["a"].status == assigned["b"].status == "bound"
     assert assigned["a"].is_primary
     assert assigned["b"].is_primary is False
+
+
+def test_generic_principal_repayment_binds_and_the_zero_row_drops():
+    """«Погашение обязательств» — погашение кредитов, не имя клиента.
+
+    Нулевая более узкая строка не остаётся основной.
+    """
+
+    package = load_catalog()
+    phrase = "Погашение обязательств"
+    occupied = {key for label in _fixture_labels() for key in label_keys(label)}
+    assert not set(label_keys(phrase)) & occupied
+    assert package.resolve(phrase).concept == "principal"
+    assert package.ambiguous_hits(phrase) == ()
+    rows = [
+        _row("generic", "Погашение обязательств, за кв."),
+        _row("specific", "Погашение обязательств по привлеченным кредитам за кв."),
+    ]
+    assigned = assign_rows(
+        rows,
+        [],
+        package,
+        periods={
+            "generic": {("axis", "y"): Decimal(1)},
+            "specific": {("axis", "y"): Decimal(0)},
+        },
+    )
+    assert assigned["generic"].concept == assigned["specific"].concept == "principal"
+    assert assigned["generic"].status == "bound" and assigned["generic"].is_primary
+    assert assigned["specific"].status == "bound" and assigned["specific"].is_primary is False
 
 
 def test_heading_and_assumption_sheet_are_not_a_line():
