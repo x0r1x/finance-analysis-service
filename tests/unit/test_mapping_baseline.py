@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from finance_analysis.application.catalog import load_git_document
 from finance_analysis.application.financial_catalog import load_financial_catalog
@@ -43,18 +46,38 @@ def test_derive_key_matches_the_recorded_inputs():
     assert derive_fingerprint() == manifest["fas_derive_version"]
     assert derive_key_for(**inputs) == manifest["derive_key"]
     parent = manifest["parent"]
-    pinned = derive_key_for(**inputs, fas_derive_version=parent["fas_derive_version"])
-    assert pinned == parent["derive_key"]
+    # Ключ родителя — записанный на main, а не пересчёт тем же глоссарием.
+    assert parent["commit"] == "a972287e5d9a256033b2ee0e8dbf2e323238f435"
+    assert parent["derive_key"] == "8b310e3be2d3a418"
+    assert parent["fas_derive_version"] == "03e31052da6cb264dcf60eec2979f4a5a8d5438ff7db5944a7c8d94f3a3b9d60"
+    assert manifest["commit"] == "f6b85845486e3cb657c2021d7796981d39bf47cc"
+    assert manifest["command"] == "uv run fas eval mapping"
+    assert manifest["comparable_to_previous"] is False
+    assert manifest["catalog_version"] == "e5e47aa50edf3a3e"
     assert load_financial_catalog().version == manifest["catalog_version"]
     assert version_for(1, load_git_document()) == manifest["glossary"]
     assert load_model_types().version == inputs["model_types_version"]
     assert sheet_roles_version() == inputs["sheet_roles_version"]
+    by_id = {book["id"]: book for book in manifest["books"]}
+    assert by_id["packt"]["counts"] == {"ambiguous": 2, "bound": 11, "not_applicable": 4, "unknown": 80}
+    assert by_id["rvi"]["counts"] == {"ambiguous": 10, "bound": 13, "not_applicable": 9, "unknown": 206}
+    assert {book["derive_key"] for book in manifest["books"]} == {manifest["derive_key"]}
 
 
 def test_fingerprint_delta_is_the_changed_members():
     manifest = _manifest()
     changed = _changed(manifest["parent"]["members"], _members())
     assert changed == manifest["changed_members"]
+
+
+def test_parent_members_are_the_main_tree():
+    from finance_analysis.application.mapping_baseline import member_hashes_at
+
+    sha = "a972287e5d9a256033b2ee0e8dbf2e323238f435"
+    probe = subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], check=False)
+    if probe.returncode != 0:
+        pytest.skip("родительский коммит main отсутствует в этом checkout")
+    assert _manifest()["parent"]["members"] == member_hashes_at(sha)
 
 
 def test_assemble_keeps_the_main_parent_key():
