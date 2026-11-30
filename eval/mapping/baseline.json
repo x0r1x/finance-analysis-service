@@ -7,7 +7,20 @@
         "not_applicable": 4,
         "unknown": 80
       },
-      "derive_key": "07d2a4ad90a4577b",
+      "derive_inputs": {
+        "calibrator_version": "none",
+        "clm_model": "",
+        "embed_model": "",
+        "glossary_version": "g-0001:df6da00f56ab",
+        "model_type_seq": 0,
+        "model_types_version": "dd84154239228158",
+        "profile_version": "p-0",
+        "rerank_model": "",
+        "sheet_roles_version": "14de2fdd4ed0c548",
+        "state_seq": 0,
+        "taxonomy_version": "core-1"
+      },
+      "derive_key": "2176c572a348ecd2",
       "id": "packt",
       "job_id": "2eca70a9acd0c7b1812adcb2e1a4aacc84092f52726d001a93b9564950e5dd5e"
     },
@@ -18,7 +31,20 @@
         "not_applicable": 9,
         "unknown": 206
       },
-      "derive_key": "07d2a4ad90a4577b",
+      "derive_inputs": {
+        "calibrator_version": "none",
+        "clm_model": "",
+        "embed_model": "",
+        "glossary_version": "g-0001:df6da00f56ab",
+        "model_type_seq": 0,
+        "model_types_version": "dd84154239228158",
+        "profile_version": "p-0",
+        "rerank_model": "",
+        "sheet_roles_version": "14de2fdd4ed0c548",
+        "state_seq": 0,
+        "taxonomy_version": "core-1"
+      },
+      "derive_key": "2176c572a348ecd2",
       "id": "rvi",
       "job_id": "2f180b3eec3b8557908beafa659af75dd7c2e93dab02b176f3cab1d625ee7bac"
     }
@@ -27,10 +53,11 @@
   "catalog_version": "e5e47aa50edf3a3e",
   "changed_members": [
     "configs/concepts/core.yaml",
+    "domain/glossary.py",
     "domain/mapping.py"
   ],
   "command": "uv run fas eval mapping",
-  "commit": "f6b85845486e3cb657c2021d7796981d39bf47cc",
+  "commit": "95082c11ea0b4cdcbe7d8ae3312a7945f7b43f0f",
   "comparable_to_previous": false,
   "derive_inputs": {
     "calibrator_version": "none",
@@ -45,8 +72,9 @@
     "state_seq": 0,
     "taxonomy_version": "core-1"
   },
-  "derive_key": "07d2a4ad90a4577b",
-  "fas_derive_version": "52b42060c0e9bb564e9de7d3940b6a7e2ccb446b0e76e7e96fd69e3406639a38",
+  "derive_key": "2176c572a348ecd2",
+  "evaluated_tree": "clean",
+  "fas_derive_version": "3dc03f1c7594ddaffb0745f55d80e552affcc380fda6a7211bdf2a7d29fe15e0",
   "glossary": "g-0001:df6da00f56ab",
   "metrics": {
     "accepted": 7,
@@ -146,6 +174,41 @@
       "domain/semantic_compatibility.py": "54fb95e36d8e06028c04ba228d7c82aee4ed394e87560bd2d64b0c78af5cbdbf",
       "domain/semantics.py": "051f56df26c34eec46f66e03cbf98e904adaa39718ccc0f0bea966e7645ba7a7",
       "domain/state.py": "ebf9da3da6cd7a90ea7a0c9d2bd26151aceea67d96f7f53c9ca6f632bd9c26a8"
+    }
+  },
+  "quality": {
+    "accepted": 7,
+    "ambiguity": [
+      {
+        "ambiguous_share": 0.020618556701030927,
+        "id": "packt",
+        "within_threshold": true
+      },
+      {
+        "ambiguous_share": 0.04201680672268908,
+        "id": "rvi",
+        "within_threshold": true
+      }
+    ],
+    "ci_is_not_quality": true,
+    "failed": [
+      {
+        "check": "top1_ge_0_9",
+        "reason": "rvi interest 0/3"
+      },
+      {
+        "check": "ece_lt_0_05",
+        "reason": "ece не измерен"
+      }
+    ],
+    "false_binding_rate": 0.0,
+    "nil_precision": 0.785714,
+    "nil_recall": 1.0,
+    "quality_improved": false,
+    "targets_passed": false,
+    "thresholds": {
+      "ambiguity_share_max": 0.05,
+      "false_binding_rate_metric_max": 0.02
     }
   },
   "schema": "mapping-baseline-1",
