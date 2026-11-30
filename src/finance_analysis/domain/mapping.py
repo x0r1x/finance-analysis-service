@@ -73,6 +73,8 @@ _STATEMENT_CODE = {
     "4319": ("financing_inflows", "part"),
 }
 _SENIOR_CASH_CODE = {"4224": "senior_interest_paid", "4123": "senior_interest_paid", "4323": "senior_principal"}
+# Голые 4123, 4224, 4323 и внутренний номер формы (2330) кодом строки не становятся.
+_PAGE_MARK_ONLY = frozenset(_SENIOR_CASH_CODE) | frozenset(digits for _form, digits in _MARKED_LINE_CODES)
 _SENIOR_MARKS = ("несубордин", "старш", "senior")
 _JUNIOR_MARKS = ("субордин", "акционер", "участник", "учредител", "shareholder", "subordinated")
 _MULTI_PRIMARY = frozenset(
@@ -253,7 +255,7 @@ def assign_rows(
             marks,
             automatic,
         )
-        if item.status == "unknown" and item.concept is None and _not_a_line(row, roles):
+        if item.status == "unknown" and item.concept is None and _not_a_line(row, periods):
             item = Assignment(
                 None,
                 "not_applicable",
@@ -458,6 +460,18 @@ def _one(
         return shared
     found = lexical_hit(row, glossary)
     if found is None:
+        digits = None if _needs_page_mark(row.get("line_code")) else _registry_digits(row.get("line_code"))
+        if digits and len(glossary.concepts_for_code(digits)) > 1:
+            return Assignment(
+                None,
+                "ambiguous",
+                "inferred",
+                False,
+                None,
+                "normal",
+                None,
+                {"match_strength": "ambiguous", "line_code": digits},
+            )
         return Assignment(None, "unknown", "inferred", False, None, "peripheral")
     hit, strength, origin = found
     concept = glossary.concepts[hit.concept]
@@ -638,6 +652,13 @@ def lexical_hit(row: dict, glossary: GlossaryPackage) -> tuple[LabelHit, str, st
             return None
         return hit, strength, "row_label"
     code = marked_line_code(row.get("line_code"))
+    digits = None if code or _needs_page_mark(row.get("line_code")) else _registry_digits(row.get("line_code"))
+    if digits and digits != label:
+        owners = glossary.concepts_for_code(digits)
+        if len(owners) == 1:
+            hit = glossary.resolve(digits) or glossary.resolve(f"стр. {digits}")
+            if hit is not None and hit.kind == "hidden" and structure_pass(row, glossary.concepts[hit.concept], label=label):
+                return hit, "exact", "line_code"
     if code and code != label:
         coded = glossary.resolve_match(code)
         if coded is not None:
@@ -935,32 +956,43 @@ def _named(name: str, aliases: tuple[str, ...]) -> bool:
     return any(folded == sheet_name_key(alias) for alias in aliases)
 
 
-def _assumption_workbook(name: str, roles: SheetRoles | None) -> bool:
-    """Лист предпосылок: точное имя роли или то же имя с хвостом сценария.
+def _needs_page_mark(value: object) -> bool:
+    digits = _registry_digits(value)
+    return bool(digits and digits in _PAGE_MARK_ONLY)
 
-    «Input Assumptions» сюда не входит: следующее слово после «input» — не хвост «inputs».
+
+def _registry_digits(value: object) -> str | None:
+    """Цифры кода строки: число, «1170» или «стр. 1170». Чужой текст — не код."""
+
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        text = str(value)
+    elif isinstance(value, str):
+        text = value.strip()
+    else:
+        return None
+    stated = _STATED_LINE_CODE.match(text)
+    if stated is not None:
+        return stated.group(1)
+    if text.isdigit() and 3 <= len(text) <= 4:
+        return text
+    return None
+
+
+def _not_a_line(row: dict, periods: dict | None) -> bool:
+    """Структурный заголовок без числа, формулы и периода.
+
+    Имя листа предпосылок строку не снимает: иначе модельный кандидат
+    её уже не видит.
     """
 
-    if roles is None:
+    if row.get("formula") or row.get("has_formula"):
         return False
-    folded = sheet_name_key(name)
-    for alias in roles.assumptions:
-        token = sheet_name_key(alias)
-        if not token:
-            continue
-        if folded == token:
-            return True
-        if folded.startswith(token) and not folded[len(token)].isalpha():
-            return True
-    return False
-
-
-def _not_a_line(row: dict, roles: SheetRoles | None) -> bool:
-    """Заголовок блока или строка листа предпосылок без своего понятия."""
-
-    if normalize_label(str(row.get("label") or "")) in _HEADING_LABELS:
-        return True
-    return _assumption_workbook(str(row.get("sheet") or ""), roles)
+    series = (periods or {}).get(row.get("row_key")) or (periods or {}).get(row.get("binding_key"))
+    if series:
+        return False
+    return normalize_label(str(row.get("label") or "")) in _HEADING_LABELS
 
 
 def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:

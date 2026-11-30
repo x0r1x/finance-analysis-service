@@ -12,7 +12,8 @@ from pathlib import Path
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
-from finance_analysis.domain.glossary import label_keys
+from finance_analysis.domain.candidates import Candidate, RowEvidence
+from finance_analysis.domain.glossary import LabelHit, label_keys
 from finance_analysis.domain.mapping import SheetRoles, assign_rows
 
 CATALOG_VERSION = "e5e47aa50edf3a3e"
@@ -175,7 +176,8 @@ def test_unmatched_label_binds_by_stated_line_code():
     assert coded.source == "inferred"
     assert coded.evidence.get("line_code") == "стр. 4124"
     bare = assign_rows([_row("bare", "Прочая строка", line_code="4124")], [], package)["bare"]
-    assert bare.concept is None
+    assert bare.concept == "cash_taxes"
+    assert bare.status == "bound"
     named = assign_rows([_row("named", "4124")], [], package)["named"]
     assert named.concept == "cash_taxes"
     accrued = assign_rows([_row("accrued", "2410")], [], package)["accrued"]
@@ -354,7 +356,134 @@ def test_heading_and_assumption_sheet_are_not_a_line():
     assigned = assign_rows(rows, [], package, roles=roles)
     assert assigned["head"].status == "not_applicable"
     assert assigned["head"].concept is None
-    assert assigned["driver"].status == "not_applicable"
+    # «Объём» не заголовок блока и без чисел. Имя листа Inputs_base её не снимает.
+    assert assigned["driver"].status == "unknown"
+    assert assigned["driver"].concept is None
     assert assigned["named"].status == "unknown"
     assert assigned["line"].concept == "revenue"
     assert assigned["line"].status == "bound"
+
+
+def test_numeric_line_on_an_assumption_sheet_stays_a_line():
+    """Число, формула или период не дают снять строку по имени листа предпосылок."""
+
+    package = load_catalog()
+    roles = SheetRoles(statement=("Баланс",), outputs=("Outputs",), assumptions=("Inputs",))
+    rows = [
+        _row("capex", "CAPEX", sheet="Inputs_base", has_formula=True),
+        _row("cfads", "CFADS", sheet="Inputs_base"),
+    ]
+    assigned = assign_rows(
+        rows,
+        [],
+        package,
+        roles=roles,
+        periods={"cfads": {("axis", "2020"): Decimal(4)}},
+    )
+    assert assigned["capex"].status != "not_applicable"
+    assert assigned["cfads"].status != "not_applicable"
+    assert assigned["cfads"].concept == "cfads"
+
+
+def test_assumption_sheet_does_not_hide_the_row_from_model_candidates():
+    package = load_catalog()
+    roles = SheetRoles(statement=("Баланс",), outputs=("Outputs",), assumptions=("Inputs",))
+    evidence = {
+        "driver": RowEvidence(
+            candidates=(Candidate("capex", recall_cos=0.92, rerank_rank=1, rerank_gap=0.6),)
+        )
+    }
+    assigned = assign_rows(
+        [_row("driver", "Объём", sheet="Inputs_base")],
+        [],
+        package,
+        roles=roles,
+        evidence=evidence,
+        periods={"driver": {("axis", "2020"): Decimal(8)}},
+    )
+    assert assigned["driver"].status == "bound"
+    assert assigned["driver"].concept == "capex"
+
+
+def test_known_line_code_binds_without_the_page_mark():
+    """Однозначный код глоссария в поле line_code работает и числом, и строкой."""
+
+    package = load_catalog()
+    expected = {
+        "1170": "financial_investments_lt",
+        "1240": "financial_investments_st",
+        "4124": "cash_taxes",
+        "4311": "financing_inflows",
+    }
+    for digits, concept in expected.items():
+        for raw in (digits, int(digits)):
+            item = assign_rows([_row(f"{digits}-{raw}", "Прочая строка", line_code=raw)], [], package)
+            got = item[f"{digits}-{raw}"]
+            assert got.concept == concept, (raw, got.concept)
+            assert got.status == "bound"
+            assert len(package.concepts_for_code(digits)) == 1
+
+
+def test_unknown_line_code_does_not_bind():
+    package = load_catalog()
+    item = assign_rows([_row("bare", "Прочая строка", line_code="9999")], [], package)["bare"]
+    assert item.concept is None
+    assert item.status == "unknown"
+    assert package.concepts_for_code("9999") == ()
+
+
+def test_ambiguous_line_code_does_not_choose_a_concept():
+    package = load_catalog()
+    ambiguous = dict(package._ambiguous)
+    ambiguous["7771"] = (
+        LabelHit("financial_investments_lt", "alt", "7771"),
+        LabelHit("financial_investments_st", "alt", "7771"),
+    )
+    shared = replace_package(package, ambiguous)
+    item = assign_rows([_row("bare", "Прочая строка", line_code=7771)], [], shared)["bare"]
+    assert item.concept is None
+    assert item.status == "ambiguous"
+    assert set(shared.concepts_for_code("7771")) == {
+        "financial_investments_lt",
+        "financial_investments_st",
+    }
+
+
+def replace_package(package, ambiguous):
+    from dataclasses import replace
+
+    return replace(package, _ambiguous=ambiguous)
+
+
+def test_open_books_keep_glossary_hits_on_real_rows():
+    """Новые коды проверяются на строках открытых фикстур. Клиентские подписи в тест не копируются."""
+
+    package = load_catalog()
+    root = Path(__file__).resolve().parents[1] / "fixtures" / "builder"
+    coded = {code for code in ("1170", "1240", "4124", "4311") if package.concepts_for_code(code)}
+    assert coded == {"1170", "1240", "4124", "4311"}
+    owners = {package.concepts_for_code(code)[0] for code in coded}
+    scanned = 0
+    for path in sorted(root.glob("*/context.json")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        for row in _fact_rows(document):
+            scanned += 1
+            hit = package.resolve(str(row.get("label") or ""))
+            if hit is None or hit.concept not in owners:
+                continue
+            assigned = assign_rows(
+                [_row(row["row_key"], row["label"], sheet=row.get("sheet") or "Statement")],
+                [],
+                package,
+            )
+            got = assigned[row["row_key"]]
+            assert got.concept == hit.concept
+            assert got.status != "not_applicable"
+    assert scanned > 0
+
+
+def _fact_rows(document: dict):
+    for block in document.get("blocks") or []:
+        for row in block.get("rows") or []:
+            if row.get("kind") == "fact" and row.get("label") and row.get("row_key"):
+                yield row

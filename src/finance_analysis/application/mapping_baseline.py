@@ -28,6 +28,12 @@ from finance_analysis.domain.glossary_release import package_of
 
 SCHEMA = "mapping-baseline-1"
 COMMAND = "uv run fas eval mapping"
+FALSE_BINDING_MAX = 0.02
+AMBIGUITY_SHARE_MAX = 0.05
+
+
+class BaselineWriteError(RuntimeError):
+    """Запись базы не сложилась. Прогон mapping при этом уже посчитан."""
 _PACKAGE_PREFIX = "src/finance_analysis/"
 _PINS = (
     "glossary",
@@ -44,8 +50,19 @@ def _git(args: list[str]) -> bytes:
     return subprocess.check_output(["git", *args], cwd=configs_root())
 
 
-def parent_revision() -> str:
-    return _git(["rev-parse", "origin/main"]).decode().strip()
+def parent_revision(explicit: str | None = None) -> str:
+    """Явный коммит или merge-base с origin/main. Не голова origin/main сама по себе."""
+
+    if explicit:
+        return _git(["rev-parse", "--verify", explicit]).decode().strip()
+    return _git(["merge-base", "HEAD", "origin/main"]).decode().strip()
+
+
+def tree_state() -> str:
+    """Чистое дерево отслеживаемых файлов. Неотслеживаемые eval/local сюда не входят."""
+
+    output = _git(["status", "--porcelain", "--untracked-files=no"]).decode()
+    return "working_copy" if output.strip() else "clean"
 
 
 def head_revision() -> str:
@@ -132,9 +149,69 @@ def _metrics(report: dict) -> dict:
 
 
 def _same_pins(document: dict, parent: dict) -> bool:
-    if any(document[key] != parent.get(key) for key in _PINS):
+    if any(document.get(key) != parent.get(key) for key in _PINS):
         return False
+    if "derive_inputs" not in document:
+        return True
     return document["derive_inputs"] == parent.get("derive_inputs")
+
+
+def quality_of(report: dict, books: list[dict]) -> dict:
+    """Какие пороги не пройдены. targets_passed false не называется ростом качества."""
+
+    summary = report.get("summary") or {}
+    targets = report.get("targets") or {}
+    checks = targets.get("checks") or {}
+    failed: list[dict] = []
+    if checks.get("top1_ge_0_9") is False:
+        weak = []
+        for book, concepts in (summary.get("top1_by_book") or {}).items():
+            for concept, item in concepts.items():
+                if item.get("total") and (item.get("rate") or 0) < 0.9:
+                    weak.append(f"{book} {concept} {item.get('correct')}/{item.get('total')}")
+        failed.append({"check": "top1_ge_0_9", "reason": "; ".join(weak) or "top-1 ниже 0.9"})
+    if checks.get("ece_lt_0_05") is False:
+        ece = summary.get("ece")
+        failed.append({"check": "ece_lt_0_05", "reason": "ece не измерен" if ece is None else f"ece {ece}"})
+    if checks.get("false_le_0_02") is False:
+        failed.append(
+            {
+                "check": "false_le_0_02",
+                "reason": f"false_binding_rate_metric {summary.get('false_binding_rate_metric')}",
+            }
+        )
+    if checks.get("nil_recall_critical_ge_0_9") is False:
+        failed.append(
+            {
+                "check": "nil_recall_critical_ge_0_9",
+                "reason": f"nil_recall_critical {summary.get('nil_recall_critical')}",
+            }
+        )
+    ambiguity = []
+    for book in books:
+        counts = book.get("counts") or {}
+        total = sum(counts.values())
+        share = None if not total else counts.get("ambiguous", 0) / total
+        within = share is not None and share <= AMBIGUITY_SHARE_MAX
+        ambiguity.append({"id": book.get("id"), "ambiguous_share": share, "within_threshold": within})
+        if share is not None and not within:
+            failed.append({"check": "ambiguity_share", "reason": f"{book.get('id')} {share}"})
+    passed = bool(targets.get("passed"))
+    return {
+        "accepted": summary.get("accepted"),
+        "ambiguity": ambiguity,
+        "ci_is_not_quality": not passed,
+        "failed": failed,
+        "false_binding_rate": summary.get("false_binding_rate"),
+        "nil_precision": summary.get("nil_precision"),
+        "nil_recall": summary.get("nil_recall"),
+        "quality_improved": False if not passed else None,
+        "targets_passed": passed,
+        "thresholds": {
+            "ambiguity_share_max": AMBIGUITY_SHARE_MAX,
+            "false_binding_rate_metric_max": FALSE_BINDING_MAX,
+        },
+    }
 
 
 def assemble_mapping_baseline(
@@ -188,42 +265,47 @@ def write_mapping_baseline(path: Path, document: dict) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-async def record_mapping_baseline(service, report: dict, calibrator) -> Path:
-    """Пишет базу по книгам этого прогона. Ключ родителя берётся из `origin/main`."""
+async def record_mapping_baseline(service, report: dict, calibrator, parent: str | None = None) -> Path:
+    """Пишет базу. У каждой книги свой derive_key. Общий ключ — только если он один."""
 
+    try:
+        return await _record_mapping_baseline(service, report, calibrator, parent)
+    except BaselineWriteError:
+        raise
+    except Exception as exc:
+        raise BaselineWriteError(str(exc)) from exc
+
+
+async def _record_mapping_baseline(service, report: dict, calibrator, parent: str | None) -> Path:
     state = await service.glossary.ensure()
     package = package_of(await service.glossary.document(state["active"]))
     books = []
-    inputs = None
-    key = None
     for item in service.evaluator.eval_set():
         bindings, _rows = await service.evaluator.book(item["job_id"], package, calibrator=calibrator)
         head, _token = await service._read_head(item["job_id"])
         if head is None:
             raise RuntimeError(f"нет головы книги {item['id']}")
         current = derive_inputs_of(head)
-        current_key = derive_key_for(**current)
-        if inputs is None:
-            inputs, key = current, current_key
-        elif inputs != current or key != current_key:
-            raise RuntimeError("книги eval разошлись по derive_key")
         counts = Counter((row.get("status") or "unknown") for row in bindings)
         books.append(
             {
                 "counts": dict(sorted(counts.items())),
-                "derive_key": current_key,
+                "derive_inputs": current,
+                "derive_key": derive_key_for(**current),
                 "id": str(item["id"]),
                 "job_id": item["job_id"],
             }
         )
-    if inputs is None or key is None:
+    if not books:
         raise RuntimeError("в прогоне нет книг")
-    parent_commit = parent_revision()
-    parent = baseline_at(parent_commit)
+    inputs = books[0]["derive_inputs"]
+    key = books[0]["derive_key"]
+    parent_commit = parent_revision(parent) if parent else parent_revision()
+    parent_doc = baseline_at(parent_commit)
     document = assemble_mapping_baseline(
         commit=head_revision(),
         parent_commit=parent_commit,
-        parent=parent,
+        parent=parent_doc,
         parent_members=member_hashes_at(parent_commit),
         books=books,
         derive_inputs=inputs,
@@ -236,6 +318,23 @@ async def record_mapping_baseline(service, report: dict, calibrator) -> Path:
         command=COMMAND,
         metrics=_metrics(report),
     )
+    if len({book["derive_key"] for book in books}) != 1:
+        document.pop("derive_key", None)
+    if len({json.dumps(book["derive_inputs"], sort_keys=True) for book in books}) != 1:
+        document.pop("derive_inputs", None)
+        document["comparable_to_previous"] = _same_pins(document, parent_doc)
+    document["evaluated_tree"] = tree_state()
+    document["quality"] = quality_of(report, books)
+    report["quality"] = document["quality"]
     path = Path(service.settings.fas_eval_dir) / "mapping" / "baseline.json"
     write_mapping_baseline(path, document)
     return path
+
+
+async def finish_mapping_eval(service, report: dict, calibrator, *, write_baseline: bool, parent: str | None = None):
+    """Без флага файл не пишется. Ошибка записи остаётся BaselineWriteError."""
+
+    if not write_baseline:
+        report["quality"] = quality_of(report, [])
+        return None
+    return await record_mapping_baseline(service, report, calibrator, parent)

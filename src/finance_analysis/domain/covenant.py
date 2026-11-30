@@ -82,9 +82,7 @@ _CYCLE = frozenset({"dscr", "dscr_covenant"})
 _REPORTED_READ = "dscr.reported"
 _MISMATCH = Decimal("0.005")
 _CASH_OTHER = "other_financial_debt_service"
-_CASH_OPTIONAL = (_CASH_OTHER,)
 _CASH_CORE = ("operating_cash_flow", "interest_paid", "capex", "principal")
-_UNDISCLOSED = "Слагаемое не раскрыто и в коэффициент не вошло."
 _CAPITALIZED_INTEREST = re.compile(r"(?<!\d)4224(?!\d)")
 CAPITALIZED_INTEREST = (
     "Проценты в стоимости инвестиционного актива, в надбавку к OCF не входят."
@@ -2048,8 +2046,7 @@ def _concept_amount(name, series, period, ordered, aligned, basis, quarter: bool
     "dscr",
     "dscr.cash_covenant",
     implementation_version="dscr.cash_covenant@1",
-    inputs=_CASH_CORE,
-    optional_inputs=_CASH_OPTIONAL,
+    inputs=(*_CASH_CORE, _CASH_OTHER),
 )
 def cash_covenant_dscr(
     *,
@@ -2064,10 +2061,10 @@ def cash_covenant_dscr(
 ) -> dict:
     """Кассовый DSCR года i. OCF со знаком, остальные входы — модули платежей.
 
-    `debt_service` в знаменатель не входит. Необязательное слагаемое без
-    строки или с `concept.absent` выпадает, ноль не подставляется, и
-    посчитанный коэффициент получает предупреждение. Неполный календарный
-    год не считается.
+    `debt_service` в знаменатель не входит. Выплата по прочей финансовой
+    задолженности входит в этот состав. Нет строки, строка неоднозначна или
+    стоит `concept.absent` — это missing_input, не ноль и не посчитанный
+    коэффициент. Неполный календарный год не считается.
     """
 
     if plan is not None:
@@ -2095,16 +2092,18 @@ def cash_covenant_dscr(
             periods=periods,
         )
     known = _primaries(bindings, absent)
-    omitted = [name for name in _CASH_OPTIONAL if name in absent or name not in known]
-    include_other = _CASH_OTHER not in omitted
-    needed = (*_CASH_CORE, *(name for name in _CASH_OPTIONAL if name not in omitted))
+    needed = (*_CASH_CORE, _CASH_OTHER)
     missing = _missing("dscr", bindings, needed, absent)
     if missing:
+        needs = missing.get("needs_input") or []
+        subject = str(needs[0].get("subject") or "") if needs else ""
+        if subject == _CASH_OTHER or _CASH_OTHER in (missing.get("missing_inputs") or []):
+            missing = {**missing, "status": "missing_input"}
         note = _capitalized_interest(bindings)
         if note:
             missing["warnings"] = [*missing["warnings"], note]
         return missing
-    primaries = BoundInputs(_CASH_CORE, _primaries(bindings, absent), optional=(_CASH_OTHER,))
+    primaries = BoundInputs(needed, known)
     inputs = list(needed)
     from finance_analysis.domain.execution_branches import claim
 
@@ -2136,7 +2135,7 @@ def cash_covenant_dscr(
                 rows.append(_line("dscr", anchor, None, "not_computed", problem, inputs, window_ids, message=message))
                 continue
             numerator = _cash_numerator(keys, series, sign_convention)
-            denominator = _cash_denominator(keys, series, sign_convention, include_other=include_other)
+            denominator = _cash_denominator(keys, series, sign_convention, include_other=True)
             if numerator is None or denominator is None:
                 rows.append(_line("dscr", anchor, None, "missing_input", "no_binding", inputs, window_ids))
                 continue
@@ -2147,14 +2146,6 @@ def cash_covenant_dscr(
             line["components"] = {name: _component_cells(facts, primaries[name], window) for name in inputs}
             line["variant"] = "cash_covenant"
             rows.append(line)
-    if omitted and any(row["status"] == "computed" for row in rows):
-        warnings.extend(
-            {
-                "code": "undisclosed_input",
-                "params": {"concept": name, "message": _UNDISCLOSED},
-            }
-            for name in omitted
-        )
     status = "succeeded"
     message = None
     if rows and not any(row["status"] == "computed" for row in rows):
