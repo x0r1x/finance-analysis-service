@@ -420,6 +420,25 @@ async def test_glossary_resolve_text_alias(app):
     assert resolved.json()["results"][0]["match"]["concept"] == "cfads"
 
 
+async def test_metrics_catalog_http(app, local_service):
+    # financial_model_catalog синхронный. Книга не нужна: read() ждёт async load, иначе await dict.
+    catalog = local_service.financial_model_catalog()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+        listed = await client.get("/v1/metrics")
+        known = await client.get("/v1/metrics/dscr")
+        missing = await client.get("/v1/metrics/no-such-metric")
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert body["version"] == catalog["version"]
+    assert "dscr" in body["indicators"]
+    assert body == catalog
+    assert known.status_code == 200, known.text
+    assert known.json() == local_service.financial_model_indicator("dscr")
+    assert known.json()["catalog_version"] == catalog["version"]
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["code"] == "not_found"
+
+
 async def test_redis_lock_excludes(redis_runtime):
     async with redis_runtime.lock("book:demo", 500) as first:
         with pytest.raises(TimeoutError):
