@@ -1,0 +1,10 @@
+concept: closing_balance
+pref:
+  en: "Closing balance"
+  ru: "Остаток на конец периода"
+alt:
+  en:
+    - "Balance at the end of the period"
+definition:
+  en: "Closing carrying amount of a stock in its own schedule."
+  ru: "Остаток на конец периода в локальном блоке движения балансовой статьи."

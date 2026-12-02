@@ -1,0 +1,10 @@
+concept: opening_balance
+pref:
+  en: "Opening balance"
+  ru: "Остаток на начало периода"
+alt:
+  en:
+    - "Balance at the beginning of the period"
+definition:
+  en: "Opening carrying amount of a stock in its own schedule."
+  ru: "Остаток на начало периода в локальном блоке движения балансовой статьи."

@@ -16,7 +16,7 @@ from finance_analysis.domain.candidates import Candidate, RowEvidence
 from finance_analysis.domain.glossary import LabelHit, label_keys
 from finance_analysis.domain.mapping import SheetRoles, assign_rows
 
-CATALOG_VERSION = "e5e47aa50edf3a3e"
+CATALOG_VERSION = "1f2815087ee149ae"
 _CLIENT = ("ашан", "auchan", "предпосылки", "inputs25012017")
 # Стандартные имена и коды форм. Не подписи Packt, RVI или одной клиентской книги.
 _PHRASES = {
@@ -96,7 +96,10 @@ _PHRASES = {
     "equity_and_liabilities": ("Итого обязательства и капитал", "1700", "стр. 1700"),
     "nwc_change": ("Изменение оборотного капитала", "Change in working capital"),
     "capex_vat_refund": ("Возмещение НДС по капитальным затратам",),
-    "business_acquisitions": ("Приобретения организаций", "Acquisition of subsidiaries"),
+    "business_acquisitions": (
+        "Приобретения организаций",
+        "Acquisition of subsidiaries",
+    ),
     "construction_in_progress": ("Незавершенное строительство", "Construction in progress"),
     "other_payables": ("Прочие кредиторы", "Other payables"),
     "interest_coverage": ("ISCR",),
@@ -115,6 +118,23 @@ _PHRASES = {
     "inventory_finished_goods": ("Готовая продукция и товары для перепродажи",),
     "trade_receivables": ("Покупатели и заказчики",),
     "trade_payables": ("Поставщики и подрядчики",),
+    "opening_balance": (
+        "Остаток на начало периода",
+        "Opening balance",
+        "Balance at the beginning of the period",
+    ),
+    "closing_balance": (
+        "Остаток на конец периода",
+        "Closing balance",
+        "Balance at the end of the period",
+    ),
+    "working_capital": (
+        "Net working capital",
+        "Чистый оборотный капитал",
+    ),
+    "income_investments": ("Доходные вложения в материальные ценности", "1160"),
+    "other_revenue": ("Прочая выручка", "Other revenue"),
+    "ppe_purchases": ("Приобретение основных средств", "Purchase of property, plant and equipment"),
 }
 
 
@@ -157,15 +177,51 @@ def test_catalog_version_stays_when_glossary_aliases_change():
 
 def test_standard_phrases_bind_one_concept_and_are_not_book_labels():
     package = load_catalog()
-    occupied = {key for label in _fixture_labels() for key in label_keys(label)}
+    labels = _fixture_labels()
     for concept, phrases in _PHRASES.items():
         for phrase in phrases:
             folded = phrase.casefold()
             assert not any(token in folded for token in _CLIENT)
-            assert not set(label_keys(phrase)) & occupied
+            keys = set(label_keys(phrase))
+            # Общая подпись фикстуры допустима, только если это то же понятие.
+            for label in labels:
+                if not keys & set(label_keys(label)):
+                    continue
+                shared = package.resolve(label)
+                assert shared is not None and shared.concept == concept, (phrase, label)
             hit = package.resolve(phrase)
             assert hit is not None and hit.concept == concept
             assert package.ambiguous_hits(phrase) == ()
+
+
+def test_ambiguous_financial_labels_do_not_enter_the_glossary():
+    package = load_catalog()
+    for label in (
+        "Оборотный капитал",
+        "Working capital",
+        "Приобретение дочерних организаций",
+        "Погашено новых займов и кредитов",
+        "Погашено существующих займов и кредитов",
+    ):
+        assert package.resolve(label) is None
+
+
+def test_inventory_stock_requires_context_for_a_breakdown_total():
+    package = load_catalog()
+    got = assign_rows(
+        [
+            _row("days", "Запасы", label_path_json='["Оборачиваемость"]'),
+            _row("stock", "Запасы, в т.ч.,", parent_label="II. ОБОРОТНЫЕ АКТИВЫ", unit=None),
+            _row("no_context", "Запасы, в т.ч.,", unit=None),
+        ],
+        [],
+        package,
+        evidence={"days": RowEvidence(candidates=(Candidate("inventory", lexical=True),))},
+    )
+    assert got["stock"].concept == "inventory" and got["stock"].is_primary
+    assert got["days"].concept is None
+    assert got["days"].evidence["nil"] == "structure_filtered"
+    assert got["no_context"].concept is None
 
 
 def test_unmatched_label_binds_by_stated_line_code():
@@ -307,6 +363,18 @@ def test_alt_scenario_does_not_take_the_primary_by_order():
     assert assigned["base"].is_primary
     assert assigned["base"].status == "bound"
     assert assigned["stress"].is_primary is False
+
+
+def test_received_borrowings_stay_unbound():
+    """«Получено займов и кредитов» — заголовок блока, не строка 4310.
+
+    Понятие допускает несколько основных строк. Точная фраза поступления
+    «Получение кредитов и займов» по-прежнему привязывается.
+    """
+
+    package = load_catalog()
+    assert package.resolve("Получено займов и кредитов") is None
+    assert package.resolve("Получение кредитов и займов").concept == "financing_inflows"
 
 
 def test_bare_repayment_phrase_is_not_loan_principal():

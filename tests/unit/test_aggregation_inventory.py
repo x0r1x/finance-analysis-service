@@ -83,6 +83,11 @@ AGGREGATION_INVENTORY = (
         'num_default = "last" if aggregations is None and metric in _EBITDA_STOCK else "sum"',
     ),
     (
+        "turnover_bounds_last_without_map",
+        "src/finance_analysis/domain/covenant.py",
+        'fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)',
+    ),
+    (
         "substitute_denominator_sum",
         "src/finance_analysis/domain/covenant.py",
         '_term_fold(name, aggregations, "sum")',

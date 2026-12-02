@@ -749,3 +749,29 @@ concepts:
     semantic_role: measure
     dimension: money
     temporal_nature: stock
+  opening_balance:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  closing_balance:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  working_capital:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  income_investments:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: stock
+  other_revenue:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+    expected_sign: inflow
+  ppe_purchases:
+    semantic_role: measure
+    dimension: money
+    temporal_nature: flow
+    expected_sign: outflow

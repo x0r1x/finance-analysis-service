@@ -464,7 +464,19 @@ def declared_calculation_dependencies() -> tuple[tuple[str, Any], ...]:
         unconfirmed_scale,
     )
     from finance_analysis.domain.period_basis import _as_date as _period_as_date
-    from finance_analysis.domain.period_basis import _year_of, basis_of, restate_series
+    from finance_analysis.domain.period_basis import (
+        _month_span,
+        _year_of,
+        _ytd_bounds,
+        basis_of,
+        grain_span,
+        restate_series,
+    )
+    from finance_analysis.domain.periods import (
+        _month_end,
+        resolve_period_dates,
+        split_period_key,
+    )
 
     named = (
         ("RATIO", RATIO),
@@ -473,6 +485,8 @@ def declared_calculation_dependencies() -> tuple[tuple[str, Any], ...]:
         ("WINDOW_MONTHS", WINDOW_MONTHS),
         ("_dated", _dated),
         ("_month_last", _month_last),
+        ("_month_end", _month_end),
+        ("_month_span", _month_span),
         ("add_months", add_months),
         ("_as_date", _as_date),
         ("_assume_sheet_units", _assume_sheet_units),
@@ -502,12 +516,16 @@ def declared_calculation_dependencies() -> tuple[tuple[str, Any], ...]:
         ("_sums", _sums),
         ("_window", _window),
         ("_year_of", _year_of),
+        ("_ytd_bounds", _ytd_bounds),
         ("aligned_keys", aligned_keys),
         ("basis_of", basis_of),
         ("calculate_coverage", calculate_coverage),
+        ("grain_span", grain_span),
         ("is_coverage_test_period", is_coverage_test_period),
         ("quantize_ratio", quantize_ratio),
+        ("resolve_period_dates", resolve_period_dates),
         ("restate_series", restate_series),
+        ("split_period_key", split_period_key),
         ("unconfirmed_scale", unconfirmed_scale),
     )
     return tuple(sorted(named))
@@ -530,10 +548,15 @@ def calculation_stamp() -> str:
 def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
     """Исходники составного исполнителя. Штамп покрытия от них не зависит."""
 
+    from finance_analysis.domain.binding_resolution import declared_concept
     from finance_analysis.domain.covenant import (
+        _AVERAGE_STOCK_METRICS,
+        _POSITIVE_DENOMINATOR_METRICS,
         _all_last,
         _chosen_keys,
+        _cite_used,
         _definition_formula,
+        _earlier_inventory,
         _fold_side,
         _part,
         _rolls,
@@ -549,11 +572,14 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         _ordered,
         _ratio,
         _window,
+        add_months,
         grain_months,
     )
     from finance_analysis.domain.metrics import (
         _assume_sheet_units,
         _axes_of,
+        _binding_evidence,
+        _figure_taken,
         _flow_basis,
         _payment,
         _sums,
@@ -562,8 +588,21 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         unconfirmed_scale,
     )
     from finance_analysis.domain.period_basis import basis_of
+    from finance_analysis.domain.resolved_plan import (
+        ExecutionControlInput,
+        ResolvedInput,
+        recover_row,
+    )
+    from finance_analysis.domain.semantic_input import (
+        _row_identity,
+        inventory_window_inputs,
+    )
 
     named = (
+        ("ExecutionControlInput", ExecutionControlInput),
+        ("ResolvedInput", ResolvedInput),
+        ("_AVERAGE_STOCK_METRICS", tuple(sorted(_AVERAGE_STOCK_METRICS))),
+        ("_POSITIVE_DENOMINATOR_METRICS", tuple(sorted(_POSITIVE_DENOMINATOR_METRICS))),
         ("_all_last", _all_last),
         ("_as_date", _cover_as_date),
         ("_ctx", _ctx),
@@ -571,24 +610,33 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         ("_ordered", _ordered),
         ("_assume_sheet_units", _assume_sheet_units),
         ("_axes_of", _axes_of),
+        ("_binding_evidence", _binding_evidence),
         ("_chosen_keys", _chosen_keys),
+        ("_cite_used", _cite_used),
+        ("_earlier_inventory", _earlier_inventory),
+        ("_figure_taken", _figure_taken),
         ("_flow_basis", _flow_basis),
         ("_fold_side", _fold_side),
         ("_part", _part),
         ("_payment", _payment),
         ("_ratio", _ratio),
         ("_rolls", _rolls),
+        ("_row_identity", _row_identity),
         ("_series_present", _series_present),
         ("_span", _span),
         ("_stock_choice", _stock_choice),
         ("_sums", _sums),
         ("_term_fold", _term_fold),
         ("_window", _window),
+        ("add_months", add_months),
         ("aligned_keys", aligned_keys),
         ("basis_of", basis_of),
         ("composed_ratio", composed_ratio),
+        ("declared_concept", declared_concept),
         ("grain_months", grain_months),
+        ("inventory_window_inputs", inventory_window_inputs),
         ("quantize_ratio", quantize_ratio),
+        ("recover_row", recover_row),
         ("unconfirmed_scale", unconfirmed_scale),
     )
     return tuple(sorted(named))

@@ -15,12 +15,20 @@ import re
 from datetime import date, datetime
 from decimal import Decimal
 
-from finance_analysis.domain.glossary import label_features, label_scan
+from finance_analysis.domain.book import parse_decimal_text
+from finance_analysis.domain.glossary import label_features, label_scan, normalize_label
+from finance_analysis.domain.periods import resolve_period_dates, split_period_key
 
 _YTD = ("нарастающим итогом", "накопленным итогом", "с начала года")
 _LTM = ("last 12 months", "за 12 месяцев")
 _LTM_WORD = re.compile(r"(?<!\w)ltm(?!\w)")
 _GRAIN_MONTHS = {"year": 12, "model_year": 12, "half": 6, "half_year": 6, "quarter": 3, "month": 1}
+_QUARTER_DIFFERENCE = re.compile(
+    r'^=IF\(R(?:\d+|\[-?\d+\])C(?:\[0\])?="1",'
+    r'(?P<source>R(?:\d+|\[-?\d+\]))C(?:\[0\])?,'
+    r'(?P=source)C(?:\[0\])?-(?P=source)C\[-1\]\)$'
+)
+_QUARTER_STATEMENT = re.compile(r"\b(?:за\s+(?:кв\.|квартал\b)|for the quarter\b|quarterly\b)", re.IGNORECASE)
 
 
 def classify_period_basis(
@@ -55,9 +63,91 @@ def classify_period_basis(
         return "period", "default"
     if _ltm_formula(row, links, calendar, series, facts):
         return "ltm", "formula"
-    if _ytd_formula(row, links, calendar, series, facts):
+    if row.get("ytd_from_quarterly_series") or _ytd_formula(row, links, calendar, series, facts):
         return "ytd", "formula"
     return "period", "default"
+
+
+def accumulated_quarter_sources(
+    rows: list[dict], by_row: dict[str | None, list[dict]] | None, periods: list[dict] | None
+) -> set[str]:
+    """Находит накопительный ряд по формуле поквартального ряда и её кэшу."""
+
+    if not by_row or not periods:
+        return set()
+    quarter_starts = {}
+    for period in periods:
+        start = _as_date(period.get("period_start"))
+        end = _as_date(period.get("period_end"))
+        if (
+            period.get("grain") == "quarter" and start and end and start.year == end.year
+            and start.day == 1 and start.month in (1, 4, 7, 10) and end.month == start.month + 2
+        ):
+            quarter_starts[(period["axis_id"], period["period_id"])] = start
+    if not quarter_starts:
+        return set()
+    located: dict[tuple[str, int], list[dict]] = {}
+    for row in rows:
+        if row.get("kind") == "fact" and isinstance(row.get("row_num"), int):
+            located.setdefault((str(row.get("sheet")), row["row_num"]), []).append(row)
+    accumulated = set()
+    for row in rows:
+        number = row.get("row_num")
+        formula = row.get("formula")
+        if not isinstance(number, int) or not isinstance(formula, str) or not _QUARTER_STATEMENT.search(_row_header(row)):
+            continue
+        match = _QUARTER_DIFFERENCE.fullmatch("".join(formula.upper().split()))
+        if match is None:
+            continue
+        ref = match["source"][1:]
+        source_number = number + int(ref[1:-1]) if ref.startswith("[") else int(ref)
+        label = normalize_label(str(row.get("label") or ""))
+        candidates = [
+            source for source in located.get((str(row.get("sheet")), source_number), [])
+            if label and source is not row and normalize_label(str(source.get("label") or "")) == label
+        ]
+        if len(candidates) != 1:
+            continue
+        source_key = candidates[0]["row_key"]
+        source_values = _quarter_numbers(by_row.get(source_key, []), quarter_starts)
+        own_values = _quarter_numbers(by_row.get(row.get("row_key"), []), quarter_starts)
+        if _confirms_quarter_difference(source_values, own_values):
+            accumulated.add(source_key)
+    return accumulated
+
+
+def _quarter_numbers(facts: list[dict], starts: dict) -> dict[tuple[str, date], Decimal]:
+    values = {}
+    for fact in facts:
+        start = starts.get((fact.get("axis_id"), fact.get("period_id")))
+        raw = fact.get("normalized_value")
+        value = parse_decimal_text(str(raw)) if raw is not None else None
+        if start is not None and value is not None and value.is_finite():
+            key = (fact["axis_id"], start)
+            if key in values and values[key] != value:
+                return {}
+            values[key] = value
+    return values
+
+
+def _confirms_quarter_difference(source: dict, quarterly: dict) -> bool:
+    reset = False
+    differences = 0
+    for (axis, start), value in quarterly.items():
+        current = source.get((axis, start))
+        if current is None:
+            continue
+        previous = Decimal(0) if start.month == 1 else source.get((axis, start.replace(month=start.month - 3)))
+        if previous is None:
+            continue
+        expected = current - previous
+        if abs(value - expected) > max(1, abs(value), abs(expected)) * Decimal("1e-10"):
+            return False
+        if start.month == 1 and current != 0:
+            reset = True
+        elif previous != 0:
+            differences += 1
+    return reset and differences >= 2
 
 
 def basis_of(binding: dict) -> tuple[str, str]:
@@ -88,53 +178,69 @@ def restate_series(
 ) -> dict[tuple, Decimal]:
     """Переводит нарастающий итог в значение за период.
 
-    Вычитание делается только если способ показа поставлен по заголовку или
-    по формуле этой же строки. В начале года ряд не вычитается из прошлого
-    года: формула в этот момент сбрасывается. Если предыдущий период того же
-    года пуст, текущий период из ряда убирается, а не вычитается из более
-    раннего значения. Строка `ltm` и строка `period` возвращаются как есть.
-    Ряд без такого источника не пересчитывается.
+    Для подгодового периода после начала года нужен накопительный вход с
+    той же оси и тем же зерном накануне его начала. Годовой период и первый
+    период с 1 января уже содержат свои итоговые значения.
     """
 
     basis, source = basis_of(binding)
     if basis != "ytd" or source not in {"header", "formula"}:
         return totals
     result = dict(totals)
-    by_axis: dict[str, list[dict]] = {}
+    slots = []
+    ends: dict[tuple, set[tuple]] = {}
     for period in periods:
-        by_axis.setdefault(str(period.get("axis_id") or ""), []).append(period)
+        axis = period.get("axis_id")
+        own = (axis, period.get("period_id"))
+        key = aligned.get(own, own)
+        span = grain_span(period.get("grain"))
+        start, end = _ytd_bounds(period, span)
+        year = start.year if start is not None else _year_of(period)
+        valid = span is not None and start is not None and end is not None and start <= end
+        slots.append((key, axis, span, year, start, valid))
+        if valid:
+            ends.setdefault((axis, span, year, end.toordinal()), set()).add(key)
+
     known = origins or {}
-    for items in by_axis.values():
-        ordered = sorted(items, key=lambda item: item.get("period_index") or 0)
-        previous_year = None
-        previous_raw = None
+    for key, axis, span, year, start, valid in slots:
+        if key not in totals or span == 12:
+            continue
+        if valid and (start.month, start.day) == (1, 1):
+            continue
         previous_key = None
-        previous_present = False
-        for period in ordered:
-            own = (period.get("axis_id"), period.get("period_id"))
-            key = aligned.get(own, own)
-            year = _year_of(period)
-            present = key in totals
-            same_year = year is not None and year == previous_year
-            if present and same_year and previous_present and previous_raw is not None:
-                result[key] = totals[key] - previous_raw
-                if journal is not None:
-                    journal.append(_ytd_note(known, key, previous_key, totals[key], previous_raw, year, None))
-            elif present and same_year and not previous_present:
-                result.pop(key, None)
-                if journal is not None:
-                    journal.append(_ytd_note(known, key, previous_key, totals[key], None, year, "previous_ytd_missing"))
-            if year is not None:
-                previous_year = year
-            if present:
-                previous_key = key
-                previous_raw = totals[key]
-                previous_present = True
-            else:
-                previous_key = None
-                previous_raw = None
-                previous_present = False
+        if valid:
+            candidates = ends.get((axis, span, year, start.toordinal() - 1), ())
+            if len(candidates) == 1:
+                previous_key, = candidates
+        previous = totals.get(previous_key)
+        current = totals[key]
+        if previous is None:
+            result.pop(key, None)
+        else:
+            result[key] = current - previous
+        if journal is not None:
+            reason = "previous_ytd_missing" if previous is None else None
+            journal.append(_ytd_note(known, key, previous_key, current, previous, year, reason))
     return result
+
+
+def _ytd_bounds(period: dict, span: int | None) -> tuple[date | None, date | None]:
+    start = _as_date(period.get("period_start"))
+    end = _as_date(period.get("period_end"))
+    if span in {None, 12} or (start is not None and end is not None):
+        return start, end
+    base, _ = split_period_key(str(period.get("period_key_base") or period.get("period_id") or ""))
+    try:
+        left, right, _ = resolve_period_dates(
+            base, calendar_year=_year_of(period), start_date=None, end_date=None, previous_end=None
+        )
+    except ValueError:
+        return start, end
+    if left is None or right is None or len(_month_span(left, right)) != span:
+        return start, end
+    if start not in (None, left) or end not in (None, right):
+        return start, end
+    return left, right
 
 
 def _ytd_note(origins, key, previous_key, current, previous, year, reason):
@@ -142,6 +248,7 @@ def _ytd_note(origins, key, previous_key, current, previous, year, reason):
     previous_origin = origins.get(previous_key) or {}
     return {
         "key": key,
+        "previous_key": previous_key,
         "current_cells": tuple(current_origin.get("cells") or ()),
         "previous_cells": tuple(previous_origin.get("cells") or ()),
         "current_raw": current_origin.get("raw", current),

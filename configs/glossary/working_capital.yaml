@@ -1,0 +1,10 @@
+concept: working_capital
+pref:
+  en: "Net working capital"
+  ru: "Чистый оборотный капитал"
+alt:
+  ru:
+    - "ЧОК"
+definition:
+  en: "Reported net working capital stock, equal to current assets less current liabilities."
+  ru: "Чистый оборотный капитал в отчётности равен оборотным активам за вычетом краткосрочных обязательств."

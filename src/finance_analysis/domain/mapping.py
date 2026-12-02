@@ -41,6 +41,9 @@ from finance_analysis.domain.references import blank_series, link_target, values
 MATERIAL_SHARE = 0.05
 _NOT_MONEY = frozenset({"%", "percent", "rate", "ratio", "x", "count", "years", "date"})
 _MONEY = frozenset({"money", "price"})
+_DAY_UNITS = frozenset({"day", "days", "дн", "день", "дня", "дней"})
+_TURNOVER_LABEL = re.compile(r"\b(?:оборачиваемост\w*|turnover)\b", re.IGNORECASE)
+_CURRENT_ASSETS_LABEL = re.compile(r"\b(?:оборотные активы|current assets)\b", re.IGNORECASE)
 MODEL_LABEL = "model:"
 AGREE_SHARE = Decimal("0.8")
 _HUMAN = frozenset({"concept.set", "concept.confirmed"})
@@ -77,15 +80,18 @@ _SENIOR_CASH_CODE = {"4224": "senior_interest_paid", "4123": "senior_interest_pa
 _PAGE_MARK_ONLY = frozenset(_SENIOR_CASH_CODE) | frozenset(digits for _form, digits in _MARKED_LINE_CODES)
 _SENIOR_MARKS = ("несубордин", "старш", "senior")
 _JUNIOR_MARKS = ("субордин", "акционер", "участник", "учредител", "shareholder", "subordinated")
-_MULTI_PRIMARY = frozenset(
+_LOCAL_CONCEPTS = frozenset({"opening_balance", "closing_balance", "ppe_purchases"})
+_SENIOR_ADDITIVE = frozenset({"senior_principal", "senior_interest_paid", "senior_fees", "senior_swaps"})
+_SPECIAL_PRIMARY = _LOCAL_CONCEPTS | _SENIOR_ADDITIVE | {"lease_liability", "financing_inflows"}
+_FINANCING_TOTAL_LABELS = frozenset(
     {
-        "lease_liability",
-        "financing_inflows",
-        "senior_principal",
-        "senior_interest_paid",
-        "senior_fees",
-        "senior_swaps",
+        normalize_label("Financing inflows"),
+        normalize_label("Gross financing inflows"),
+        normalize_label("Поступления по финансовой деятельности"),
     }
+)
+_FINANCING_PART_LABELS = frozenset(
+    {normalize_label("Proceeds from borrowings"), normalize_label("Получение кредитов и займов")}
 )
 # Подпись, которая называет вид строки, а не статью. Точное совпадение после нормализации.
 _HEADING_LABELS = frozenset(
@@ -136,6 +142,21 @@ def marked_line_code(value: object) -> str | None:
     if text in _BALANCE_LINE_CODES or text in _CASHFLOW_LINE_CODES:
         return text
     return None
+
+
+def is_local_binding(concept: str) -> bool:
+    return concept in _LOCAL_CONCEPTS
+
+
+def many_primaries_ok(concept: str, evidence: list[dict]) -> bool:
+    """Старшие транши и доказанные части валового притока допускают суммирование."""
+
+    if concept in _SENIOR_ADDITIVE:
+        return True
+    if concept != "financing_inflows":
+        return False
+    parts = {_financing_part(item) for item in evidence}
+    return None not in parts and len(parts) == len(evidence)
 
 
 def debt_seniority(row: dict) -> str:
@@ -194,6 +215,29 @@ def _coded_assignment(row: dict, glossary: GlossaryPackage, concept: str, code: 
         None,
         {"line_code": code, "flow_role": role, "match_strength": "line_code"},
     )
+
+
+def _financing_part(evidence: dict) -> str | None:
+    if evidence.get("flow_role") != "part":
+        return None
+    digits = _stated_digits(marked_line_code(evidence.get("line_code") or evidence.get("flow_part_code")))
+    if _STATEMENT_CODE.get(digits) == ("financing_inflows", "part"):
+        return digits
+    return None
+
+
+def _financing_role_evidence(row: dict) -> dict:
+    label = str(row.get("label") or "")
+    code = marked_line_code(row.get("line_code")) or marked_line_code(label)
+    digits = _stated_digits(code)
+    if digits in _STATEMENT_CODE and _STATEMENT_CODE[digits][0] == "financing_inflows":
+        return {"flow_role": _STATEMENT_CODE[digits][1], "line_code": code}
+    name = normalize_label(label)
+    if name in _FINANCING_TOTAL_LABELS:
+        return {"flow_role": "total"}
+    if name in _FINANCING_PART_LABELS:
+        return {"flow_role": "part", "flow_part_code": "4311"}
+    return {}
 
 
 @dataclass(frozen=True)
@@ -273,6 +317,10 @@ def assign_rows(
             item = decide(row, found, glossary, calibrator)
         elif found is not None and found.degraded:
             item = replace(item, evidence={**item.evidence, "degraded": list(found.degraded)})
+        if item.concept == "financing_inflows" and "flow_role" not in item.evidence:
+            flow = _financing_role_evidence(row)
+            if flow:
+                item = replace(item, evidence={**item.evidence, **flow})
         draft.append((row, item))
     _mark_references(draft, links, periods, roles)
     _mark_facets(draft, links)
@@ -301,10 +349,35 @@ def structure_failures(row: dict, concept, *, label: str) -> tuple[str, ...]:
         found.append("unit_mismatch")
     if concept.unit == "ratio" and unit in _MONEY:
         found.append("unit_mismatch")
+    if concept.id == "inventory":
+        failure = _inventory_failure(row, label, unit)
+        if failure:
+            found.append(failure)
+    if (
+        concept.id == "working_capital"
+        and normalize_label(label) in {"working capital", "оборотный капитал"}
+        and "ЧОК" not in _peel(label).abbrevs
+    ):
+        found.append("negative_label")
     scanned = label_scan(label)
     if any(label_scan(item) in scanned for item in concept.negative):
         found.append("negative_label")
     return tuple(found)
+
+
+def _inventory_failure(row: dict, label: str, unit: str) -> str | None:
+    context = " ".join(
+        (*_label_path(row), str(row.get("parent_label") or ""), str(row.get("label_path_text") or ""))
+    )
+    if unit.strip(". ") in _DAY_UNITS or _TURNOVER_LABEL.search(f"{label} {context}"):
+        return "unit_mismatch"
+    if normalize_label(label) == "запасы в т ч":
+        if unit == "money" or _CURRENT_ASSETS_LABEL.search(context):
+            return None
+        if _registry_digits(row.get("line_code")) == "1210" or "1210" in _peel(label).codes:
+            return None
+        return "missing_stock_context"
+    return None
 
 
 def structure_pass(row: dict, concept, *, label: str) -> bool:
@@ -750,7 +823,7 @@ def _one_primary(
             # Разная основа цены — не одна величина. Пул основной строки у каждой свой.
             owners.setdefault((item.concept, _terms_key(item)), []).append(index)
     for key, indexes in list(owners.items()):
-        if key[0] in _MULTI_PRIMARY:
+        if key[0] in _SPECIAL_PRIMARY:
             continue
         headed = [index for index in indexes if _via_heading(draft[index][1])]
         labeled = [index for index in indexes if index not in headed]
@@ -846,6 +919,68 @@ def _one_primary(
             draft[index] = (row, _drop_primary(item, ambiguous=True))
     _drop_borrowings_total(draft)
     _release_split_terms(draft)
+    _settle_remaining_primaries(draft)
+
+
+def _settle_remaining_primaries(draft: list[tuple[dict, Assignment]]) -> None:
+    """Сохраняет локальные привязки и разрешает несколько основных строк после каскада."""
+
+    groups: dict[str, list[int]] = {}
+    for index, (row, item) in enumerate(draft):
+        if not item.is_primary or not item.concept or item.status not in {"bound", "bound_with_warning"}:
+            continue
+        if is_local_binding(item.concept):
+            draft[index] = (row, replace(item, is_primary=False, evidence={**item.evidence, "selection": "local_scope"}))
+        else:
+            groups.setdefault(item.concept, []).append(index)
+    for concept, indexes in groups.items():
+        if concept == "financing_inflows" and len(indexes) > 1:
+            indexes = _without_financing_copies(draft, indexes)
+        if len(indexes) < 2:
+            continue
+        confirmed = [index for index in indexes if draft[index][1].source == "confirmed"]
+        evidence = [draft[index][1].evidence for index in indexes]
+        totals = [
+            index
+            for index, entry in zip(indexes, evidence, strict=True)
+            if entry.get("flow_role") == "total"
+        ]
+        if len(confirmed) == 1:
+            winner, reason = confirmed[0], "confirmed"
+        elif len(confirmed) < 2 and len(totals) == 1:
+            winner, reason = totals[0], "flow_total"
+        elif many_primaries_ok(concept, evidence):
+            continue
+        else:
+            winner, reason = None, "duplicate_primary"
+        for index in indexes:
+            if index == winner:
+                continue
+            row, item = draft[index]
+            status = "ambiguous" if winner is None and concept != "lease_liability" else item.status
+            draft[index] = (
+                row,
+                replace(item, status=status, is_primary=False, evidence={**item.evidence, "selection": reason}),
+            )
+
+
+def _without_financing_copies(draft: list[tuple[dict, Assignment]], indexes: list[int]) -> list[int]:
+    sources = {str(draft[index][0]["row_key"]): draft[index][1].evidence for index in indexes}
+    kept = []
+    for index in indexes:
+        row, item = draft[index]
+        evidence = item.evidence
+        target = sources.get(evidence.get("reference_of"))
+        if (
+            item.source != "confirmed"
+            and target is not None
+            and evidence.get("flow_role") == target.get("flow_role")
+            and _financing_part(evidence) == _financing_part(target)
+        ):
+            draft[index] = (row, _drop_primary(item))
+        else:
+            kept.append(index)
+    return kept
 
 
 def _release_split_terms(draft: list[tuple[dict, Assignment]]) -> None:

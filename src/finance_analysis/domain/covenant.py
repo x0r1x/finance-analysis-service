@@ -31,6 +31,7 @@ from finance_analysis.domain.cover_metrics import (
     _ordered,
     _ratio,
     _window,
+    add_months,
     grain_months,
 )
 from finance_analysis.domain.free_cash_flow import free_cash_flow
@@ -49,10 +50,15 @@ from finance_analysis.domain.metrics import (
     SCALE_UNCONFIRMED,
     _assume_sheet_units,
     _axes_of,
+    _binding_evidence,
     _component_cells,
+    _figure_taken,
     _flow_basis,
+    _note,
+    _origin_refs,
     _payment,
     _primaries,
+    _restate_step,
     _step,
     _sums,
     aligned_keys,
@@ -71,7 +77,9 @@ from finance_analysis.domain.metrics import (
 from finance_analysis.domain.model_type import Composed, MetricExpression, Side
 from finance_analysis.domain.net_cash_flow import net_cash_flow
 from finance_analysis.domain.period_basis import _as_date, basis_of
+from finance_analysis.domain.resolved_plan import ResolvedInput, recover_row
 from finance_analysis.domain.returns import fcf_identity, project_return
+from finance_analysis.domain.semantic_input import inventory_window_inputs
 
 DEFAULT_DEFINITION_TEXT = "определение по умолчанию, не из договора"
 _WINDOWS = frozenset({"LTM", "period"})
@@ -606,7 +614,13 @@ def _remember_composed(
     assert book is not None
     _fill_periods(book, list(result.get("rows") or []))
     status = result.get("status")
-    if status == "succeeded":
+    if (
+        book.metric in STATEMENT_TRACE_METRICS
+        and any(item.steps for item in book.periods)
+        and not any(item.status == "computed" for item in book.periods)
+    ):
+        execution = "refused"
+    elif status == "succeeded":
         execution = "succeeded"
     elif status in {"scale_unconfirmed", "basis_mismatch", "input_absent"}:
         execution = "refused"
@@ -811,13 +825,28 @@ def composed_ratio(
     flow_ltm = bool(summed) and all(basis.get(name) == "ltm" for name in summed)
     span_name = "period" if flow_ltm else window_name
     numerator_stock = _all_last(num_names, aggregations, num_default)
+    turnover = formula.window == "LTM" and metric in _AVERAGE_STOCK_METRICS
     absent_message = _stock_message(num_names)
     home_name = formula.denominator.plus[0] if formula.denominator.plus else formula.denominator.minus[0]
     shared = frozenset(formula.numerator.plus) & frozenset(formula.denominator.plus)
     payment_terms = formula.payment_terms
     rows = []
-    for axis in sorted(_axes_of(facts, primaries[home_name])):
+    home_axes = _axes_of(facts, primaries[home_name])
+    earlier = None
+    if turnover and metric == "inventory_turnover" and num_names == ("cogs",) and den_names == ("inventory",):
+        earlier = _earlier_inventory(facts, periods, bindings, primaries, home_axes, absent, plan, sheet)
+    for axis in sorted(home_axes | ({earlier[0]} if earlier else set())):
         ordered = _ordered(periods, axis)
+        axis_series = series
+        stock_binding_key = primaries["inventory"].get("binding_key") if earlier is not None else None
+        before_primary = None
+        if earlier is not None and axis == earlier[0]:
+            _, before_primary, stock, stock_facts = earlier
+            axis_series = {
+                **series,
+                "inventory": _sums(stock_facts, stock, aligned, ordered, sheet=sheet, book=book, concept="inventory"),
+            }
+            stock_binding_key = stock.get("binding_key")
         axis_keys = [aligned.get((axis, item["period_id"]), (axis, item["period_id"])) for item in ordered]
         dated = numerator_stock and any(
             _stock_choice(item, periods, aligned, series.get(name) or {})[0] is not None
@@ -827,6 +856,8 @@ def composed_ratio(
         on_axis = any(key in (series.get(name) or {}) for name in num_names for key in axis_keys)
         debt_on_axis = not (numerator_stock and window_name == "LTM") or on_axis or dated
         for period in ordered:
+            if before_primary is not None and (not period.get("period_end") or period["period_end"] >= before_primary):
+                continue
             if unbound:
                 rows.append(
                     _line(
@@ -844,6 +875,13 @@ def composed_ratio(
             marker = period.get("marker_class")
             if marker_class and marker and marker != marker_class:
                 continue
+            opening_end = None
+            if turnover:
+                end = period.get("period_end")
+                if end is None:
+                    rows.append(_line(metric, period, None, "not_computed", "stock_boundaries_absent", inputs, None))
+                    continue
+                opening_end = add_months(end + timedelta(days=1), -12) - timedelta(days=1)
             keys, window, problem = _span(span_name, ordered, period, aligned, axis)
             if problem and not debt_on_axis:
                 rows.append(
@@ -856,6 +894,8 @@ def composed_ratio(
                 message = PARTIAL_DENOMINATOR if roll and problem == "partial_window" else None
                 rows.append(_line(metric, period, None, "not_computed", problem, inputs, window, message=message))
                 continue
+            num_terms = [] if book is not None else None
+            den_terms = [] if book is not None else None
             numerator, num_fold, num_used = _fold_side(
                 keys,
                 series,
@@ -870,10 +910,11 @@ def composed_ratio(
                 period=period,
                 periods=periods,
                 aligned=aligned,
+                terms=num_terms,
             )
             denominator, den_fold, den_used = _fold_side(
                 keys,
-                series,
+                axis_series,
                 formula.denominator,
                 aggregations=aggregations,
                 default="sum",
@@ -883,8 +924,10 @@ def composed_ratio(
                 convention=sign_convention,
                 basis=basis,
                 period=period,
-                periods=periods,
+                periods=ordered if before_primary is not None else periods,
                 aligned=aligned,
+                opening_end=opening_end,
+                terms=den_terms,
             )
             fold_problem = num_fold or den_fold
             if fold_problem:
@@ -906,22 +949,41 @@ def composed_ratio(
                 )
                 continue
             if numerator is None or denominator is None:
+                if book is not None and metric in STATEMENT_TRACE_METRICS:
+                    steps = _missing_ytd_steps(book, keys, inputs, basis, aggregations)
+                    if steps:
+                        _record_period(book, period, "missing_input", "no_binding", None, None, None, steps, window)
                 rows.append(_line(metric, period, None, "missing_input", "no_binding", inputs, window))
                 continue
-            _cite_used(book, period, aligned, num_used, "numerator")
-            _cite_used(book, period, aligned, den_used, "denominator")
             steps: list = []
-            _step(steps, "numerator_assembly", _operand_refs(book, period, "numerator"), numerator)
-            _step(steps, "denominator_assembly", _operand_refs(book, period, "denominator"), denominator)
+            num_refs = _assembly_refs(steps, book, period, aligned, num_used, "numerator")
+            _step(steps, "numerator_assembly", num_refs, numerator, terms=num_terms)
+            numerator_step = steps[-1].step_id
+            den_refs = _assembly_refs(
+                steps, book, period, aligned, den_used, "denominator", binding_key=stock_binding_key,
+            )
+            _step(steps, "denominator_assembly", den_refs, denominator, terms=den_terms)
             if denominator == 0:
                 status = "no_debt_service" if metric == "dscr" else "missing_input"
                 _record_period(book, period, status, "zero_denominator", None, numerator, denominator, steps, window)
                 rows.append(_line(metric, period, None, status, "zero_denominator", inputs, window))
                 continue
+            if denominator < 0 and metric in _POSITIVE_DENOMINATOR_METRICS:
+                _record_period(book, period, "not_computed", "negative_denominator", None, numerator, denominator, steps, window)
+                rows.append(_line(metric, period, None, "not_computed", "negative_denominator", inputs, window))
+                continue
             value = _ratio(numerator, denominator)
-            _step(steps, "ratio", ("step:1", "step:2"), value)
+            _step(steps, "ratio", (f"step:{numerator_step}", f"step:{steps[-1].step_id}"), value)
             _record_period(book, period, "computed", None, value, numerator, denominator, steps, window)
             line = _line(metric, period, value, "computed", None, inputs, window)
+            if turnover and book is not None:
+                line["components"] = {
+                    operand: [
+                        ref.removeprefix("cell:") for ref in _operand_refs(book, period, operand)
+                        if ref.startswith("cell:")
+                    ]
+                    for operand in ("numerator", "denominator")
+                }
             if metric == "net_debt_ebitda":
                 used = [period] if flow_ltm else [item for item in ordered if item["period_id"] in set(window or [])]
                 line["components"] = {
@@ -949,7 +1011,9 @@ def composed_ratio(
     elif any(row.get("reason") == "ambiguous_stock" for row in rows) and not any(row["status"] == "computed" for row in rows):
         status = "not_computed"
         message = _AMBIGUOUS_STOCK
-    elif any(row.get("reason") in {"not_folded", "aggregation_unknown"} for row in rows) and not any(
+    elif any(row.get("reason") in {
+        "not_folded", "aggregation_unknown", "stock_boundaries_absent", "negative_denominator",
+    } for row in rows) and not any(
         row["status"] == "computed" for row in rows
     ):
         status = "not_computed"
@@ -959,7 +1023,68 @@ def composed_ratio(
     return finish(result)
 
 
+def _earlier_inventory(facts, periods, bindings, primaries, home_axes, absent, plan, sheet):
+    """Единственный остаток на оси себестоимости до начала основного ряда."""
+
+    if plan is None:
+        inputs = [
+            ResolvedInput(name, "all_of", "", row.get("binding_key"), row["row_key"])
+            for name, row in primaries.items()
+        ]
+        controls = inventory_window_inputs("inventory_turnover", bindings, inputs, absent)
+    else:
+        controls = plan.execution_control
+    candidates = [
+        row
+        for item in controls if item.concept == "inventory" and item.role == "earlier_stock"
+        if (row := recover_row(bindings, item)) is not None
+    ]
+    if not candidates:
+        return None
+    cogs = primaries["cogs"]
+    cogs_axes = _axes_of(facts, cogs)
+    if len(cogs_axes) != 1 or cogs_axes & home_axes:
+        return None
+    axis = next(iter(cogs_axes))
+    calendar = {(period["axis_id"], period["period_id"]): _as_date(period.get("period_end")) for period in periods}
+    first = min(
+        (
+            end for fact in facts
+            if fact["row_key"] == primaries["inventory"]["row_key"]
+            and (end := calendar.get((fact["axis_id"], fact["period_id"]))) is not None
+            and _figure_taken(fact, sheet=sheet)[0] is not None
+        ),
+        default=None,
+    )
+    if first is None:
+        return None
+    on_axis = [fact for fact in facts if fact["axis_id"] == axis]
+    stock_rows = {fact["row_key"] for fact in on_axis}
+    eligible = [
+        row for row in candidates
+        if row["row_key"] in stock_rows and _binding_evidence(row).get("component_of") not in stock_rows
+    ]
+    if len(eligible) != 1:
+        return None
+    stock = eligible[0]
+    pair = [cogs, stock]
+    if unconfirmed_scale(facts, pair) or _assume_sheet_units(facts, pair, []) != sheet:
+        return None
+    stock_facts = [fact for fact in on_axis if fact["row_key"] == stock["row_key"]]
+    numeric = [fact["period_id"] for fact in stock_facts if _figure_taken(fact, sheet=sheet)[0] is not None]
+    if len(numeric) != len(set(numeric)):
+        return None
+    return axis, first, stock, stock_facts
+
+
 _KNOWN_FOLDS = frozenset({"sum", "last", "average", "none"})
+_AVERAGE_STOCK_METRICS = frozenset({
+    "asset_turnover", "inventory_turnover", "receivables_turnover", "payables_turnover", "working_capital_turnover",
+})
+STATEMENT_TRACE_METRICS = frozenset({"net_margin", "operating_margin", "quick_ratio"})
+_POSITIVE_DENOMINATOR_METRICS = frozenset({
+    "debt_to_equity", "gross_margin", "operating_margin", "net_margin", "cfo_margin", "working_capital_turnover",
+})
 
 
 def _term_fold(name: str, aggregations: Mapping[str, str] | None, default: str) -> str | None:
@@ -1002,8 +1127,10 @@ def _fold_side(
     period: dict,
     periods: list[dict],
     aligned: dict,
+    opening_end: date | None = None,
+    terms: list[dict[str, str | int | Decimal]] | None = None,
 ) -> tuple[Decimal | None, str | None, tuple[tuple[str, tuple], ...]]:
-    """Остаток (`last`) берётся на дату, поток складывается окном. Неизвестная свёртка не подменяется."""
+    """Остаток берётся на дату или на обе границы оборота. Поток собирается за окно."""
 
     total = Decimal(0)
     used: list[tuple[str, tuple]] = []
@@ -1011,29 +1138,39 @@ def _fold_side(
         *((item, 1, False) for item in side.plus),
         *((item, -1, True) for item in side.minus),
     ):
-        fold = _term_fold(name, aggregations, default)
+        fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)
         if fold is None:
             return None, "aggregation_unknown", ()
         if fold == "last":
-            value, problem, key = _stock_choice(period, periods, aligned, series.get(name) or {})
+            values = series.get(name) or {}
+            value, problem, key = _stock_choice(period, periods, aligned, values)
             if problem:
                 return None, problem, ()
+            if opening_end is not None:
+                before, problem, opening_key = _stock_choice(period, periods, aligned, values, as_of=opening_end)
+                if problem:
+                    return None, problem, ()
+                if before is None or value is None or opening_key is None:
+                    return None, "stock_boundaries_absent", ()
+                value = (before + value) / 2
+                used.append((name, opening_key))
             if value is None or key is None:
                 return None, None, ()
-            total += sign * value
             used.append((name, key))
-            continue
-        chosen, problem = _chosen_keys(keys, name, basis, aggregations)
-        if problem:
-            return None, problem, ()
-        pay = forced_pay or pay_plus or name in pay_names or name in pay_terms
-        part, problem = _part(keys, series, name, convention, pay, basis, aggregations)
-        if problem:
-            return None, problem, ()
-        if part is None:
-            return None, None, ()
-        total += sign * part
-        used.extend((name, key) for key in chosen or ())
+        else:
+            pay = forced_pay or pay_plus or name in pay_names or name in pay_terms
+            chosen, problem = _chosen_keys(keys, name, basis, aggregations)
+            if problem:
+                return None, problem, ()
+            value, problem = _part(keys, series, name, convention, pay, basis, aggregations)
+            if problem:
+                return None, problem, ()
+            if value is None:
+                return None, None, ()
+            used.extend((name, key) for key in chosen or ())
+        total += sign * value
+        if terms is not None:
+            terms.append({"concept": name, "coefficient": sign, "value": value})
     return total, None, tuple(used)
 
 
@@ -2959,8 +3096,8 @@ _AMBIGUOUS_STOCK = (
 
 
 def _stock_choice(
-    period: dict, periods: list[dict], aligned: dict, values: dict
-) -> tuple[Decimal | None, str | None]:
+    period: dict, periods: list[dict], aligned: dict, values: dict, *, as_of: date | None = None,
+) -> tuple[Decimal | None, str | None, tuple | None]:
     """Остаток на дату конца периода, без зависимости от порядка списка.
 
     Сначала берётся остаток той же оси. Если его нет, берётся единственный
@@ -2970,9 +3107,9 @@ def _stock_choice(
 
     axis = period["axis_id"]
     own = aligned.get((axis, period["period_id"]), (axis, period["period_id"]))
-    if own in values:
+    if as_of is None and own in values:
         return values[own], None, own
-    end = period.get("period_end")
+    end = as_of or period.get("period_end")
     if end is None:
         return None, None, None
     seen: dict[tuple, dict] = {}
@@ -3076,7 +3213,48 @@ def _chosen_keys(keys, name: str, basis: dict | None, aggregations: Mapping[str,
     return list(keys), None
 
 
-def _cite_used(book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...], operand: str) -> None:
+def _missing_ytd_steps(book, keys, concepts, basis, aggregations) -> list[TransformationStep]:
+    steps: list[TransformationStep] = []
+    for concept in concepts:
+        chosen, _ = _chosen_keys(keys, concept, basis, aggregations)
+        for key in chosen or ():
+            note = _note(book, concept, key)
+            if note is not None and note["reason"] == "previous_ytd_missing":
+                _restate_step(steps, note, _origin_refs(book, concept, key))
+    return steps
+
+
+def _assembly_refs(
+    steps: list[TransformationStep], book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...],
+    operand: str, *, binding_key: str | None = None,
+) -> tuple[str, ...]:
+    if book is None:
+        return ()
+    if book.metric not in STATEMENT_TRACE_METRICS:
+        _cite_used(book, period, aligned, used, operand, binding_key=binding_key)
+        return _operand_refs(book, period, operand)
+
+    refs = []
+    sources = list(used)
+    for concept, key in used:
+        current_refs = _origin_refs(book, concept, key)
+        note = _note(book, concept, key)
+        if note is None or note["reason"] is not None:
+            refs.extend(current_refs)
+            continue
+        previous = note["previous_key"]
+        sources.append((concept, previous))
+        previous_refs = _origin_refs(book, concept, previous)
+        _restate_step(steps, note, (*current_refs, *previous_refs))
+        refs.append(f"step:{steps[-1].step_id}")
+    _cite_used(book, period, aligned, tuple(sources), operand, binding_key=binding_key)
+    return tuple(dict.fromkeys(refs))
+
+
+def _cite_used(
+    book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...], operand: str,
+    *, binding_key: str | None = None,
+) -> None:
     if book is None:
         return
     result_axis = period.get("axis_id")
@@ -3084,7 +3262,7 @@ def _cite_used(book, period: dict, aligned: dict, used: tuple[tuple[str, tuple],
     taken = set()
     for concept, key in used:
         for obs in book.observations or []:
-            if obs.concept != concept:
+            if obs.concept != concept or (binding_key is not None and obs.binding_key != binding_key):
                 continue
             own = (obs.axis_id, obs.period_id)
             if aligned.get(own, own) != key:

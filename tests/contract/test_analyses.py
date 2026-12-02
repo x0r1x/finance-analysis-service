@@ -16,10 +16,12 @@ from finance_analysis.adapters.builder.fixture import FixtureBuilder
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet, load_schema
 from finance_analysis.adapters.storage.store import open_storage
 from finance_analysis.adapters.wren.query import WrenQuery
+from finance_analysis.application import keys
 from finance_analysis.application import service as service_module
 from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.model_types import load_metric_inputs
 from finance_analysis.application.service import FasService
+from finance_analysis.domain import book as book_module
 from finance_analysis.domain.book import Actor
 from tests.books import BUILDER_ROOT, job_id
 from tests.conftest import JOB
@@ -208,6 +210,20 @@ async def test_audit_arguments_and_async(app, task_workers):
             "debt_off_balance_ebitda",
             "fcf_identity",
             "ncf_period",
+            "current_ratio",
+            "quick_ratio",
+            "cash_ratio",
+            "debt_to_equity",
+            "debt_to_assets",
+            "gross_margin",
+            "operating_margin",
+            "net_margin",
+            "asset_turnover",
+            "inventory_turnover",
+            "receivables_turnover",
+            "payables_turnover",
+            "cfo_margin",
+            "working_capital_turnover",
         ]
         unknown = await client.post(f"/v1/books/{JOB}/analyses", headers=HEADERS, json={"type": "audit", "rules": ["nope"]})
         assert unknown.status_code == 400
@@ -310,6 +326,102 @@ def _insert_row_on_every_sheet(folder) -> None:
             link["formula"] = _CELL.sub(lambda m: f"{m.group(1)}{int(m.group(2)) + 1}", link["formula"])
     (folder / "context.json").write_text(json.dumps(context, ensure_ascii=False))
     (folder / "graph.json").write_text(json.dumps(graph, ensure_ascii=False))
+
+
+async def test_saved_reports_follow_the_derive_key_without_losing_old_results(app, local_service, monkeypatch, task_workers):
+    await local_service.perform_load(RVI, actor=Actor(), fence=1)
+    store = local_service.store
+    async with _client(app) as client:
+        root = f"/v1/books/{RVI}"
+
+        async def get(path, **params):
+            response = await client.get(root + path, headers=HEADERS, params=params)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        async def run(body):
+            response = await client.post(root + "/analyses", headers={**HEADERS, "Prefer": "respond-async"}, json=body)
+            assert response.status_code == 202, response.text
+            done = await local_service.wait_op(response.json()["id"], 120_000)
+            assert done["status"] == "succeeded", done
+            return await get(f"/analyses/{done['result']['analysis_id']}")
+
+        async def strip_derive(result, *, strip_result=False):
+            analysis_id = result["analysis_id"]
+            index_key = keys.report_index_key(RVI, analysis_id)
+            result_key = keys.result_key(RVI, result["build_key"], analysis_id, "result.json")
+            for key in (index_key, result_key):
+                data = json.loads(await store.get(key))
+                data.pop("derive_key", None)
+                if strip_result and key == result_key:
+                    data["result"]["versions"].pop("derive_key")
+                await store.put(key, json.dumps(data).encode())
+
+        audit = await run({"type": "audit"})
+        old = await run({"type": "ratios", "metrics": ["dscr"]})
+        old_id = old["analysis_id"]
+        build = old["build_key"]
+        old_trace_path = f"/analyses/{old_id}/traces"
+        old_traces = await get(old_trace_path)
+        execution_id = old_traces["items"][0]["execution_id"]
+        trace_path = f"{old_trace_path}/{execution_id}"
+        old_trace = await get(trace_path)
+        assert (await get("/findings"))["analysis_id"] == audit["analysis_id"]
+        await strip_derive(old)
+        await strip_derive(audit)
+        assert (await get(f"/analyses/{old_id}"))["is_latest"] is True
+
+        monkeypatch.setattr(book_module, "derive_fingerprint", lambda: "contract-test-changed-derive")
+        await local_service._rederive_under_lock(RVI)
+        book = await get("")
+        assert book["derive_key"] != old["versions"]["derive_key"]
+        assert (book["build_key"], book["state_seq"]) == (build, old["versions"]["state_seq"])
+
+        stale = await get(f"/analyses/{old_id}")
+        assert stale["result_data"] == old["result_data"]
+        assert stale["versions"] == old["versions"]
+        assert await get(old_trace_path) == old_traces
+        assert await get(trace_path) == old_trace
+        observations = {
+            "old_result_is_latest": stale["is_latest"],
+            "old_history_current": next(
+                item["current"] for item in (await get("/analyses"))["items"] if item["analysis_id"] == old_id
+            ),
+        }
+        for name, query in (("implicit", {}), ("explicit", {"build_key": build})):
+            response = await client.get(root + "/findings", headers=HEADERS, params=query)
+            observations[f"before_audit_{name}"] = (response.status_code, response.json().get("code"))
+
+        new = await run({"type": "audit"})
+        new_id = new["analysis_id"]
+        assert new["versions"]["derive_key"] == book["derive_key"]
+        await strip_derive(new)
+        observations["new_result_is_latest"] = (await get(f"/analyses/{new_id}"))["is_latest"]
+        observations["new_history_current"] = next(
+            item["current"] for item in (await get("/analyses"))["items"] if item["analysis_id"] == new_id
+        )
+        filtered = await client.get(root + "/findings", headers=HEADERS, params={"concept": "cfads"})
+        observations["new_findings_with_concept"] = (filtered.status_code, filtered.json().get("analysis_id"))
+        assert (await get("/findings", build_key=build))["analysis_id"] == new_id
+
+        await strip_derive(old, strip_result=True)
+        unknown = await get(f"/analyses/{old_id}")
+        assert unknown["result_data"] == old["result_data"]
+        observations["unknown_result_is_latest"] = unknown["is_latest"]
+        observations["unknown_history_current"] = next(
+            item["current"] for item in (await get("/analyses"))["items"] if item["analysis_id"] == old_id
+        )
+        assert observations == {
+            "old_result_is_latest": False,
+            "old_history_current": False,
+            "before_audit_implicit": (404, "no_audit"),
+            "before_audit_explicit": (404, "no_audit"),
+            "new_result_is_latest": True,
+            "new_history_current": True,
+            "new_findings_with_concept": (200, new_id),
+            "unknown_result_is_latest": False,
+            "unknown_history_current": False,
+        }
 
 
 async def test_fingerprint_stable_on_rebuild_in_place(tmp_path, settings, redis_runtime, task_workers):

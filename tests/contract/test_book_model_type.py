@@ -25,19 +25,22 @@ RVI = job_id("rvi")
 # forecast_energy_tariff с разной основой цены. Обе строки bound, ни одна не основная.
 # Mid case, Low case и Applied (real terms) под заголовком
 # Electricity price forecast (real terms) связаны по заголовку и тоже не основные.
-# Ожидаемый инвариант: Packt 11/2/80/4, RVI 13/10/206/9.
+# Ожидаемый инвариант: Packt 13/2/78/4, RVI 13/10/206/9.
+# Packt +2 bound / −2 unknown: Opening Balance и Closing Balance стали opening_balance и closing_balance.
 # RVI: Total equity и Dividend paid связаны.
 # Четыре Share premium — одна подпись в разных блоках, значения не копии.
 # Ни одна не основная: порядок строк приоритетом не является.
 # ncf_period связывает приток и отток Packt и одну строку RVI.
 # 5/6/218 — счёт RVI на main после решения 42, не текущий инвариант.
 _COUNTS = {
-    "packt": {"bound": 11, "ambiguous": 2, "unknown": 80, "not_applicable": 4},
+    "packt": {"bound": 13, "ambiguous": 2, "unknown": 78, "not_applicable": 4},
     "rvi": {"bound": 13, "ambiguous": 10, "unknown": 206, "not_applicable": 9},
 }
 # Неизвестные и неоднозначные строки минус входы метрик, которые тип модели не спрашивает.
 # Четыре Share premium в пуле вопросов: понятие не вход метрики, поэтому 209 + 4.
-_OPEN = {"packt": 82, "rvi": 213}
+# Packt: Opening Balance и Closing Balance вышли из unknown в opening_balance и closing_balance.
+# Это не входы метрик, тип их не спрашивает. Пул 80+2 стал 78+2.
+_OPEN = {"packt": 80, "rvi": 213}
 # У Packt interest уже основная строка. У RVI три неоднозначные строки interest остаются.
 _DROPPED = {"packt": (0, []), "rvi": (3, ["interest"])}
 # У Packt interest связан, поэтому ICR считается. LLCR и PLCR по-прежнему пропущены.
@@ -124,18 +127,32 @@ async def test_packt_and_rvi_are_project_finance(local_service, task_workers):
         )
         # Срез 2, FCFF, total_debt и debt_incl_off_balance на project_finance не считаются.
         assert hidden == [
+            "asset_turnover",
+            "cash_ratio",
+            "cfo_margin",
+            "current_ratio",
             "debt_incl_off_balance",
             "debt_off_balance_ebitda",
+            "debt_to_assets",
+            "debt_to_equity",
             "escrow_blended_rate",
             "escrow_coverage",
             "fcf_identity",
             "fcff",
+            "gross_margin",
             "icr_lease",
+            "inventory_turnover",
             "irr",
             "net_debt_ebitda",
+            "net_margin",
             "npv",
+            "operating_margin",
+            "payables_turnover",
+            "quick_ratio",
+            "receivables_turnover",
             "total_debt",
             "total_debt_ebitda",
+            "working_capital_turnover",
         ], alias
         assert ratios["model_type"]["primary"] == "project_finance"
         assert "book_rows" not in ratios["result_data"], alias

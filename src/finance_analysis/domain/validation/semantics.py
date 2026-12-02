@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from finance_analysis.domain.binding_resolution import declared_concept
+from finance_analysis.domain.mapping import is_local_binding, many_primaries_ok
 
 EVENT_TYPES = frozenset(
     {
@@ -58,13 +60,23 @@ def _concept(value) -> str | None:
     return str(value)
 
 
+def _binding_evidence(row: dict) -> dict:
+    evidence = row.get("evidence") or row.get("evidence_json")
+    if isinstance(evidence, str):
+        try:
+            evidence = json.loads(evidence)
+        except json.JSONDecodeError:
+            return {}
+    return evidence if isinstance(evidence, dict) else {}
+
+
 def check_derived(tables: dict, *, catalog: frozenset[str], row_keys: frozenset[str]) -> Verdict:
     for dataset in ("bindings", "row_semantics"):
         for row in tables.get(dataset) or []:
             key = row.get("row_key")
             if key and key not in row_keys:
                 return Verdict(False, "ref_not_found", "строка не найдена в книге")
-    primaries: dict[str, int] = {}
+    primaries: dict[str, list[dict]] = {}
     for row in tables.get("bindings") or []:
         names = [_concept(row.get("concept")), _concept(row.get("effective_concept"))]
         for name in names:
@@ -75,7 +87,10 @@ def check_derived(tables: dict, *, catalog: frozenset[str], row_keys: frozenset[
         bound = _concept(declared_concept(row))
         if bound is None:
             continue
-        primaries[bound] = primaries.get(bound, 0) + 1
-        if primaries[bound] > 1:
+        if is_local_binding(bound):
+            return Verdict(False, "concept_already_bound", "у локального понятия нет основной строки")
+        evidence = primaries.setdefault(bound, [])
+        evidence.append(_binding_evidence(row) if bound == "financing_inflows" else {})
+        if len(evidence) > 1 and not many_primaries_ok(bound, evidence):
             return Verdict(False, "concept_already_bound", "у понятия больше одной основной строки")
     return Verdict(True)

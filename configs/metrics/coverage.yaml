@@ -176,3 +176,73 @@ metrics:
     definition: "Чистый денежный поток за период: приток денежных средств минус отток денежных средств."
     numerator: {plus: [cash_inflow], minus: [cash_outflow]}
     window: period
+  current_ratio:
+    definition: "Текущая ликвидность: оборотные активы / краткосрочные обязательства. IAS 1, обычная практика. Нет входа или он неоднозначен — числа нет."
+    numerator: {plus: [current_assets_total]}
+    denominator: {plus: [current_liabilities_total]}
+    window: period
+  quick_ratio:
+    definition: "Упрощённая быстрая ликвидность: (оборотные активы − запасы) / краткосрочные обязательства. Предоплаты и НДС к возмещению отдельно не вычитаются. Нет запаса — нет результата."
+    numerator: {plus: [current_assets_total], minus: [inventory]}
+    denominator: {plus: [current_liabilities_total]}
+    window: period
+  cash_ratio:
+    definition: "Абсолютная ликвидность: денежные средства / краткосрочные обязательства. IAS 7, обычная практика."
+    numerator: {plus: [cash]}
+    denominator: {plus: [current_liabilities_total]}
+    window: period
+  debt_to_equity:
+    definition: "Долг / собственный капитал. Коэффициент рассчитывается при положительном собственном капитале."
+    numerator: {plus: [total_debt]}
+    denominator: {plus: [equity_total]}
+    window: period
+  debt_to_assets:
+    definition: "Долг / активы. IAS 1, обычная практика."
+    numerator: {plus: [total_debt]}
+    denominator: {plus: [total_assets]}
+    window: period
+  gross_margin:
+    definition: "Валовая рентабельность: валовая прибыль / выручка при положительной выручке."
+    numerator: {plus: [gross_profit]}
+    denominator: {plus: [revenue]}
+    window: period
+  operating_margin:
+    definition: "Рентабельность продаж: прибыль от продаж / выручка при положительной выручке."
+    numerator: {plus: [profit_from_sales]}
+    denominator: {plus: [revenue]}
+    window: period
+  net_margin:
+    definition: "Чистая рентабельность: чистая прибыль / выручка при положительной выручке."
+    numerator: {plus: [net_income]}
+    denominator: {plus: [revenue]}
+    window: period
+  asset_turnover:
+    definition: "Оборачиваемость активов: выручка за LTM / средний остаток активов на начало и конец окна."
+    numerator: {plus: [revenue]}
+    denominator: {plus: [total_assets]}
+    window: LTM
+  inventory_turnover:
+    definition: "Оборачиваемость запасов: себестоимость за LTM / средний остаток запасов на начало и конец окна."
+    numerator: {plus: [cogs]}
+    denominator: {plus: [inventory]}
+    window: LTM
+  receivables_turnover:
+    definition: "Оборачиваемость дебиторской задолженности: выручка за LTM / средний остаток ДЗ на начало и конец окна."
+    numerator: {plus: [revenue]}
+    denominator: {plus: [receivables]}
+    window: LTM
+  payables_turnover:
+    definition: "Оборачиваемость кредиторской задолженности: себестоимость за LTM / средний остаток КЗ на начало и конец окна."
+    numerator: {plus: [cogs]}
+    denominator: {plus: [trade_payables]}
+    window: LTM
+  cfo_margin:
+    definition: "Операционный денежный поток / выручка при положительной выручке."
+    numerator: {plus: [operating_cash_flow]}
+    denominator: {plus: [revenue]}
+    window: period
+  working_capital_turnover:
+    definition: "Оборачиваемость чистого оборотного капитала: выручка за LTM / средний остаток ЧОК на начало и конец окна. Средний остаток должен быть положительным."
+    numerator: {plus: [revenue]}
+    denominator: {plus: [working_capital]}
+    window: LTM

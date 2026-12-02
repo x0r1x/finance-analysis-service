@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 
 from finance_analysis.application.catalog import load_catalog
@@ -170,7 +171,8 @@ def test_line_codes_bind_statement_balances_and_leave_net_financing():
     assert got["in"].evidence.get("flow_role") == "total"
     assert got["loan"].concept == "financing_inflows"
     assert got["loan"].evidence.get("flow_role") == "part"
-    assert got["in"].is_primary and got["loan"].is_primary
+    assert got["in"].is_primary
+    assert got["loan"].status == "bound" and not got["loan"].is_primary
     assert got["net"].concept != "financing_inflows"
     assert got["pay"].concept != "financing_inflows"
     assert got["body"].concept != "financing_inflows"
@@ -969,7 +971,7 @@ def _book_bindings(rows: list[dict]) -> tuple[dict, list[dict]]:
                 "label": row["label"],
                 "label_path": row.get("label_path"),
                 "label_path_text": row.get("label_path_text", row["label"]),
-                "evidence": dict(item.evidence),
+                "evidence_json": json.dumps(item.evidence),
             }
         )
     return assigned, bindings
@@ -992,7 +994,7 @@ def test_synthetic_developer_statement_is_not_a_live_book():
     for key in ("draw", "equity", "shares", "bonds", "other_in"):
         assert assigned[key].concept == "financing_inflows"
         assert assigned[key].evidence.get("flow_role") == "part"
-        assert assigned[key].is_primary
+        assert not assigned[key].is_primary
     assert assigned["net"].concept != "financing_inflows"
     assert assigned["pay"].concept != "financing_inflows"
     assert assigned["prin_a"].concept == "senior_principal"

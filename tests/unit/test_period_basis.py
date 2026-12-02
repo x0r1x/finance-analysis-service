@@ -7,6 +7,7 @@ import json
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
 from openpyxl import Workbook
 
 from finance_analysis.application.project import attach_graph_links
@@ -481,6 +482,79 @@ def test_a_missing_quarter_is_not_subtracted_into_the_next_one():
     by_period = {row["period_id"]: row for row in result["rows"]}
     assert periods[2]["period_id"] not in by_period
     assert by_period[periods[3]["period_id"]]["value"] == Decimal("4.0000000000")
+
+
+@pytest.mark.parametrize(
+    ("grain", "bounds", "expected"),
+    [
+        ("quarter", [((4, 1), (6, 30)), ((10, 1), (12, 31))], []),
+        ("quarter", [((1, 1), (3, 31)), ((7, 1), (9, 30)), ((10, 1), (12, 31))], [(0, 10), (2, 10)]),
+        ("month", [((2, 1), (2, 29)), ((3, 1), (3, 31)), ((5, 1), (5, 31))], [(1, 10)]),
+        ("half", [((1, 1), (6, 30)), ((7, 1), (12, 31))], [(0, 10), (1, 10)]),
+        ("half_year", [((7, 1), (12, 31))], []),
+        ("year", [((1, 1), (12, 31))], [(0, 10)]),
+    ],
+)
+def test_ytd_requires_a_calendar_predecessor_of_the_same_grain(grain, bounds, expected):
+    periods = [
+        {
+            "axis_id": "axis",
+            "period_id": str(i),
+            "period_index": i,
+            "grain": grain,
+            "period_start": date(2024, *start),
+            "period_end": date(2024, *end),
+        }
+        for i, (start, end) in enumerate(bounds)
+    ]
+    totals = {("axis", str(i)): Decimal(10 * (i + 1)) for i in range(len(periods))}
+    binding = {"evidence": {"period_basis": "ytd", "period_basis_source": "formula"}}
+    journal = []
+    assert restate_series(totals, binding, periods, {}, journal=journal) == {
+        ("axis", str(i)): Decimal(value) for i, value in expected
+    }
+    excluded = set(totals) - {("axis", str(i)) for i, _ in expected}
+    assert {note["key"] for note in journal if note["reason"] == "previous_ytd_missing"} == excluded
+
+
+def test_ytd_does_not_use_a_contiguous_period_of_a_different_grain():
+    q1, q2, *_ = _quarters(2024, 4)
+    march = {**q1, "grain": "month", "period_start": date(2024, 3, 1)}
+    binding = {"evidence": {"period_basis": "ytd", "period_basis_source": "header"}}
+    totals = {(p["axis_id"], p["period_id"]): Decimal(value) for p, value in ((march, 10), (q2, 30))}
+    assert restate_series(totals, binding, [march, q2], {}) == {}
+
+
+def test_ytd_resolves_legacy_calendar_keys_but_respects_explicit_boundaries():
+    q1, q2, *_ = _quarters(2024, 4)
+    q1 = {**q1, "period_start": None, "period_end": None}
+    q2 = {**q2, "period_start": None, "period_end": None, "period_index": -1}
+    totals = {(p["axis_id"], p["period_id"]): Decimal(value) for p, value in ((q1, 10), (q2, 30))}
+    binding = {"evidence": {"period_basis": "ytd", "period_basis_source": "header"}}
+    q1_key, q2_key = totals
+    assert restate_series(totals, binding, [q2, q1], {}) == {q1_key: Decimal(10), q2_key: Decimal(20)}
+
+    may = {**q2, "period_start": date(2024, 5, 1), "period_end": date(2024, 7, 31)}
+    assert restate_series(totals, binding, [q1, may], {}) == {q1_key: Decimal(10)}
+
+
+def test_ytd_keeps_full_model_years_across_the_calendar_boundary():
+    periods = [
+        {
+            "axis_id": "model",
+            "period_id": str(year),
+            "period_index": index,
+            "grain": "model_year",
+            "period_start": date(year, 7, 1),
+            "period_end": date(year + 1, 6, 30),
+        }
+        for index, year in enumerate((2024, 2025))
+    ]
+    totals = {("model", "2024"): Decimal(10), ("model", "2025"): Decimal(20)}
+    binding = {"evidence": {"period_basis": "ytd", "period_basis_source": "header"}}
+    journal = []
+    assert restate_series(totals, binding, periods, {}, journal=journal) == totals
+    assert journal == []
 
 
 def test_ytd_is_decumulated_for_the_metric_and_not_dropped():

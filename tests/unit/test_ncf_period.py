@@ -183,7 +183,8 @@ def test_ncf_is_money_and_does_not_replace_project_fcf_or_cash():
     assert ncf.inputs.concepts == frozenset({"cash_inflow", "cash_outflow"})
     assert catalog.indicators["irr"].unit == "ratio"
     assert "ncf_period" not in load_model_types().composed
-    assert list(load_metric_inputs())[-1] == "ncf_period"
+    assert "ncf_period" in list(load_metric_inputs())
+    assert list(load_metric_inputs())[-1] == "working_capital_turnover"
     types = load_model_types()
     for type_id in types.types:
         assert applicability(types, (type_id,), "ncf_period") == "optional", type_id

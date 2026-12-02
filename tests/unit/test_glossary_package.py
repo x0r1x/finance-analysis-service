@@ -184,6 +184,12 @@ _IDS = frozenset(
         "inventory_finished_goods",
         "trade_receivables",
         "trade_payables",
+        "opening_balance",
+        "closing_balance",
+        "working_capital",
+        "income_investments",
+        "other_revenue",
+        "ppe_purchases",
     }
 )
 

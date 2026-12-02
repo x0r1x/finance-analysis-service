@@ -23,6 +23,7 @@ from finance_analysis.domain.free_cash_flow import (
 )
 from finance_analysis.domain.metrics import (
     HUMAN_SOURCES,
+    _binding_evidence,
     _primaries,
     choose_one_of,
     confirm_paid_interest,
@@ -347,7 +348,36 @@ def resolve_metric_plan(
         ),
         resolution_engine_version=RESOLUTION_ENGINE_VERSION,
         definition_hash=bound_hash,
-        execution_control=controls,
+        execution_control=controls + inventory_window_inputs(metric, bindings, confirmed, absent, row_keys),
+    )
+
+
+def inventory_window_inputs(
+    metric: str,
+    bindings: Sequence[Mapping[str, Any]],
+    confirmed: Sequence[ResolvedInput],
+    absent: frozenset[str],
+    row_keys: Mapping[str, str] | None = None,
+) -> tuple[ExecutionControlInput, ...]:
+    """Кандидаты на тот же остаток для более ранней оси. Основная привязка остаётся в inputs."""
+
+    if metric != "inventory_turnover" or "inventory" in absent:
+        return ()
+    selected = {item.concept: recover_row(bindings, item) for item in confirmed}
+    inventory, cogs = selected.get("inventory"), selected.get("cogs")
+    if not inventory or not cogs or inventory.get("source") in HUMAN_SOURCES:
+        return ()
+    scenario = _binding_evidence(cogs).get("scenario")
+    return tuple(
+        ExecutionControlInput("inventory", "earlier_stock", *_row_identity(row, row_keys))
+        for row in bindings
+        if declared_concept(row) == "inventory"
+        and row.get("status") == "bound"
+        and not row.get("is_primary")
+        and not row.get("stale")
+        and row.get("unit") in (None, "money")
+        and _binding_evidence(row).get("scenario") == scenario
+        and _binding_evidence(row).get("match_strength") in (None, "exact")
     )
 
 

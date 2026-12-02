@@ -233,6 +233,20 @@ composed(
     "debt_off_balance_ebitda",
     "состав из каталога, забаланс только снимает обязательность",
 )
+composed("current_ratio", "current_ratio", "состав целиком из каталога")
+composed("quick_ratio", "quick_ratio", "состав целиком из каталога")
+composed("cash_ratio", "cash_ratio", "состав целиком из каталога")
+composed("debt_to_equity", "debt_to_equity", "состав целиком из каталога")
+composed("debt_to_assets", "debt_to_assets", "состав целиком из каталога")
+composed("gross_margin", "gross_margin", "состав целиком из каталога")
+composed("operating_margin", "operating_margin", "состав целиком из каталога")
+composed("net_margin", "net_margin", "состав целиком из каталога")
+composed("asset_turnover", "asset_turnover", "состав целиком из каталога")
+composed("inventory_turnover", "inventory_turnover", "состав целиком из каталога")
+composed("receivables_turnover", "receivables_turnover", "состав целиком из каталога")
+composed("payables_turnover", "payables_turnover", "состав целиком из каталога")
+composed("cfo_margin", "cfo_margin", "состав целиком из каталога")
+composed("working_capital_turnover", "working_capital_turnover", "состав целиком из каталога")
 
 _IMPLEMENTATION_MODULES = (
     "finance_analysis.domain.cash_flow",

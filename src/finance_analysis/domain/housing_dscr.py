@@ -19,6 +19,7 @@ from finance_analysis.domain.metric_contract import (
 from finance_analysis.domain.metrics import (
     _BOUND,
     HUMAN_SOURCES,
+    _binding_evidence,
     _figure,
     _payment,
     aligned_keys,
@@ -525,7 +526,7 @@ def _role(row: dict) -> str | None:
 
 
 def _concept_amount(rows, facts, key, aligned, *, payment: bool, convention: str):
-    totals = [row for row in rows if (row.get("evidence") or {}).get("flow_role") == "total"]
+    totals = [row for row in rows if _binding_evidence(row).get("flow_role") == "total"]
     return _sum_rows(totals or rows, facts, key, aligned, payment, convention)
 
 
@@ -566,10 +567,10 @@ def _amount(facts, row, key, aligned):
     return total, cells, False
 
 
-def _bound(bindings, concept, absent) -> list[dict]:
+def _bound(bindings, concept, absent, *, primary: bool = True) -> list[dict]:
     found = []
     for row in bindings:
-        if declared_concept(row) != concept or not row.get("is_primary"):
+        if declared_concept(row) != concept or (primary and not row.get("is_primary")):
             continue
         if row.get("status") not in _BOUND:
             continue
@@ -580,7 +581,7 @@ def _bound(bindings, concept, absent) -> list[dict]:
 
 
 def _code(row: dict) -> str | None:
-    evidence = row.get("evidence") if isinstance(row.get("evidence"), dict) else {}
+    evidence = _binding_evidence(row)
     raw = evidence.get("line_code") or row.get("line_code")
     code = marked_line_code(raw)
     if not code:
@@ -592,7 +593,7 @@ def _code(row: dict) -> str | None:
 
 
 def _text(row: dict) -> str:
-    evidence = row.get("evidence") if isinstance(row.get("evidence"), dict) else {}
+    evidence = _binding_evidence(row)
     parts = [
         str(row.get("label") or ""),
         str(row.get("label_path_text") or ""),
@@ -676,7 +677,12 @@ def _draw_and_repay(bindings, facts, key, aligned, absent, denominator) -> bool:
         principal += _payment(amount, "outflow_negative")
     if principal == 0:
         return False
-    for row in _bound(bindings, "financing_inflows", absent):
+    for row in _bound(bindings, "financing_inflows", absent, primary=False):
+        evidence = _binding_evidence(row)
+        if not row.get("is_primary") and (
+            evidence.get("flow_role") != "part" or evidence.get("selection") != "flow_total"
+        ):
+            continue
         if not _draw(row):
             continue
         amount, _cells, hole = _amount(facts, row, key, aligned)
