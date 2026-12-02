@@ -43,6 +43,7 @@ from finance_analysis.domain.book import (
     sha256_bytes,
 )
 from finance_analysis.domain.book_cite import cite_type_book_rows
+from finance_analysis.domain.covenant import _AVERAGE_STOCK_METRICS
 from finance_analysis.domain.cover_metrics import (
     BASES,
     DIRECTIONS,
@@ -304,7 +305,7 @@ _COMPOSED_METRICS = frozenset(
         "total_debt_ebitda",
         "debt_off_balance_ebitda",
     }
-)
+) | _AVERAGE_STOCK_METRICS
 
 
 def _composed_definitions(

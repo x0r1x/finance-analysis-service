@@ -7,13 +7,17 @@ from decimal import Decimal
 
 import pytest
 
+from finance_analysis.application.analyses import _composed_definitions
 from finance_analysis.application.catalog import load_catalog
+from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.project import prepare_rows
 from finance_analysis.application.semantic_guard import SemanticWriteGuard
 from finance_analysis.domain.covenant import composed_ratio
+from finance_analysis.domain.execution_contract import slots_for
 from finance_analysis.domain.mapping import assign_rows
 from finance_analysis.domain.period_basis import classify_period_basis
+from finance_analysis.domain.semantic_input import resolve_metric_plan
 from finance_analysis.domain.validation.semantics import check_derived
 
 
@@ -399,3 +403,72 @@ def test_financing_total_replaces_primary_parts():
     )
     assert all(item.concept == "financing_inflows" and item.status == "bound" for item in got.values())
     assert [key for key, item in got.items() if item.is_primary] == ["total"]
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("complete", 1),
+        ("planned", 1),
+        ("missing_opening", None),
+        ("split", None),
+        ("different_scenario", None),
+        ("manual", None),
+    ],
+)
+def test_inventory_turnover_uses_a_coherent_earlier_reporting_axis(mode, expected):
+    historical = [
+        _quarter(0, date(2023, 10, 1), date(2023, 12, 31)),
+        _quarter(1, date(2024, 1, 1), date(2024, 3, 31)),
+        _quarter(2, date(2024, 4, 1), date(2024, 6, 30)),
+        _quarter(3, date(2024, 7, 1), date(2024, 9, 30)),
+        _quarter(4, date(2024, 10, 1), date(2024, 12, 31)),
+    ]
+    projected = [
+        dict(historical[0], axis_id="forecast", timeline_id="forecast", period_end=date(2025, 12, 31),
+             period_start=date(2025, 10, 1)),
+    ]
+    inventory = _bind("inventory", "projection") | {"source": "confirmed" if mode == "manual" else "inferred"}
+    bindings = [
+        inventory,
+        _bind("cogs", "cost"),
+        _bind("inventory", "historical") | {
+            "is_primary": False, "evidence": {"scenario": "stress"} if mode == "different_scenario" else {},
+        },
+        _bind("inventory", "other_scenario") | {"is_primary": False},
+        _bind("inventory", "days") | {"is_primary": False, "unit": "days"},
+    ]
+    facts = [
+        _fact("projection", "Q0", "80") | {"axis_id": "forecast"},
+        *(_fact("cost", f"Q{i}", "10") for i in range(1, 5)),
+        _fact("historical" if mode != "split" else "other_scenario", "Q4", "50"),
+        _fact("days", "Q0", "17"),
+        _fact("days", "Q4", "21"),
+    ]
+    if mode != "missing_opening":
+        facts.append(_fact("historical", "Q0", "30"))
+    models = load_model_types()
+    plan = definition = slots = None
+    evidence = []
+    if mode == "planned":
+        definition = _composed_definitions(models, load_financial_catalog())["inventory_turnover"]
+        plan = resolve_metric_plan("inventory_turnover", bindings, models.metric_expressions, definition=definition)
+        assert plan is not None and plan.status == "resolved"
+        assert {item.row_key for item in plan.execution_control} == {"historical", "other_scenario"}
+        slots = slots_for(definition, plan)
+    result = composed_ratio(
+        "inventory_turnover", models.composed["inventory_turnover"],
+        facts=facts, bindings=bindings, periods=historical + projected,
+        aggregations={"cogs": "sum", "inventory": "last"}, plan=plan,
+        definition=definition, slots=slots, collect=evidence,
+    )
+    calculated = {(row["axis_id"], row["period_id"]): row["value"] for row in result["rows"]}
+    assert calculated.get(("a", "Q4")) == expected
+    if mode == "missing_opening":
+        target = next(row for row in result["rows"] if (row["axis_id"], row["period_id"]) == ("a", "Q4"))
+        assert target["reason"] == "stock_boundaries_absent"
+    if mode == "planned":
+        trace, = evidence
+        assert trace.evidence_status == "evidence_available"
+        assert {use.cell_id for use in trace.fact_uses if use.operand == "denominator"} == {
+            "historical!Q0", "historical!Q4",
+        }

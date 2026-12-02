@@ -530,12 +530,15 @@ def calculation_stamp() -> str:
 def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
     """Исходники составного исполнителя. Штамп покрытия от них не зависит."""
 
+    from finance_analysis.domain.binding_resolution import declared_concept
     from finance_analysis.domain.covenant import (
         _AVERAGE_STOCK_METRICS,
         _POSITIVE_DENOMINATOR_METRICS,
         _all_last,
         _chosen_keys,
+        _cite_used,
         _definition_formula,
+        _earlier_inventory,
         _fold_side,
         _part,
         _rolls,
@@ -557,6 +560,8 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
     from finance_analysis.domain.metrics import (
         _assume_sheet_units,
         _axes_of,
+        _binding_evidence,
+        _figure_taken,
         _flow_basis,
         _payment,
         _sums,
@@ -565,8 +570,19 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         unconfirmed_scale,
     )
     from finance_analysis.domain.period_basis import basis_of
+    from finance_analysis.domain.resolved_plan import (
+        ExecutionControlInput,
+        ResolvedInput,
+        recover_row,
+    )
+    from finance_analysis.domain.semantic_input import (
+        _row_identity,
+        inventory_window_inputs,
+    )
 
     named = (
+        ("ExecutionControlInput", ExecutionControlInput),
+        ("ResolvedInput", ResolvedInput),
         ("_AVERAGE_STOCK_METRICS", tuple(sorted(_AVERAGE_STOCK_METRICS))),
         ("_POSITIVE_DENOMINATOR_METRICS", tuple(sorted(_POSITIVE_DENOMINATOR_METRICS))),
         ("_all_last", _all_last),
@@ -576,13 +592,18 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         ("_ordered", _ordered),
         ("_assume_sheet_units", _assume_sheet_units),
         ("_axes_of", _axes_of),
+        ("_binding_evidence", _binding_evidence),
         ("_chosen_keys", _chosen_keys),
+        ("_cite_used", _cite_used),
+        ("_earlier_inventory", _earlier_inventory),
+        ("_figure_taken", _figure_taken),
         ("_flow_basis", _flow_basis),
         ("_fold_side", _fold_side),
         ("_part", _part),
         ("_payment", _payment),
         ("_ratio", _ratio),
         ("_rolls", _rolls),
+        ("_row_identity", _row_identity),
         ("_series_present", _series_present),
         ("_span", _span),
         ("_stock_choice", _stock_choice),
@@ -593,8 +614,11 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         ("aligned_keys", aligned_keys),
         ("basis_of", basis_of),
         ("composed_ratio", composed_ratio),
+        ("declared_concept", declared_concept),
         ("grain_months", grain_months),
+        ("inventory_window_inputs", inventory_window_inputs),
         ("quantize_ratio", quantize_ratio),
+        ("recover_row", recover_row),
         ("unconfirmed_scale", unconfirmed_scale),
     )
     return tuple(sorted(named))

@@ -37,6 +37,7 @@ def declared_resolution_dependencies() -> tuple[tuple[str, Any], ...]:
     from finance_analysis.domain.free_cash_flow import _ambiguous_primary, _basis
     from finance_analysis.domain.metrics import (
         HUMAN_SOURCES,
+        _binding_evidence,
         _primaries,
         choose_one_of,
         confirm_paid_interest,
@@ -61,6 +62,7 @@ def declared_resolution_dependencies() -> tuple[tuple[str, Any], ...]:
         ("ShieldDecision", ShieldDecision),
         ("_ambiguous_primary", _ambiguous_primary),
         ("_basis", _basis),
+        ("_binding_evidence", _binding_evidence),
         ("_primaries", _primaries),
         ("_select_primary", _select_primary),
         ("choose_one_of", choose_one_of),
@@ -192,9 +194,10 @@ class LineageRow:
 
 @dataclass(frozen=True)
 class ExecutionControlInput:
-    """Вспомогательный вход плана. Не слагаемое формулы.
+    """Вспомогательный вход плана вне основных привязок.
 
-    Роль — зачем расчёт читает строку: тестовый период или граница горизонта.
+    Роль определяет назначение строки: тестовый период, граница горизонта
+    или уже объявленное слагаемое на более ранней шкале.
     Строка входит в хеш: смена привязки меняет план.
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
