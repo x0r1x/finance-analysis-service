@@ -23,6 +23,7 @@ from finance_analysis.domain.derive_fingerprint import (
 from finance_analysis.domain.glossary_release import version_for
 
 MANIFEST = Path(__file__).resolve().parents[2] / "eval" / "mapping" / "baseline.json"
+MAIN_SHA = "d870476260671882b0c9677bfd56d33644a16ca6"
 
 
 def _manifest() -> dict:
@@ -47,13 +48,13 @@ def test_derive_key_matches_the_recorded_inputs():
     assert derive_key_for(**inputs) == manifest["derive_key"]
     parent = manifest["parent"]
     # Ключ родителя — записанный на main, а не пересчёт тем же глоссарием.
-    assert parent["commit"] == "a972287e5d9a256033b2ee0e8dbf2e323238f435"
-    assert parent["derive_key"] == "8b310e3be2d3a418"
-    assert parent["fas_derive_version"] == "03e31052da6cb264dcf60eec2979f4a5a8d5438ff7db5944a7c8d94f3a3b9d60"
-    assert manifest["commit"] == "d90665beb4f83599a9cd1552509fc21f9eef6b6c"
+    assert parent["commit"] == MAIN_SHA
+    assert parent["derive_key"] == "2176c572a348ecd2"
+    assert parent["fas_derive_version"] == "3dc03f1c7594ddaffb0745f55d80e552affcc380fda6a7211bdf2a7d29fe15e0"
+    assert manifest["commit"] == "b390210074a51398bcfcf3973cdb0f29c04fc624"
     assert manifest["command"] == "uv run fas eval mapping"
     assert manifest["comparable_to_previous"] is False
-    assert manifest["catalog_version"] == "185aaacb6d7d8f81"
+    assert manifest["catalog_version"] == "1f2815087ee149ae"
     assert load_financial_catalog().version == manifest["catalog_version"]
     assert version_for(1, load_git_document()) == manifest["glossary"]
     assert load_model_types().version == inputs["model_types_version"]
@@ -73,11 +74,10 @@ def test_fingerprint_delta_is_the_changed_members():
 def test_parent_members_are_the_main_tree():
     from finance_analysis.application.mapping_baseline import member_hashes_at
 
-    sha = "a972287e5d9a256033b2ee0e8dbf2e323238f435"
-    probe = subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], check=False)
+    probe = subprocess.run(["git", "cat-file", "-e", f"{MAIN_SHA}^{{commit}}"], check=False)
     if probe.returncode != 0:
         pytest.skip("родительский коммит main отсутствует в этом checkout")
-    assert _manifest()["parent"]["members"] == member_hashes_at(sha)
+    assert _manifest()["parent"]["members"] == member_hashes_at(MAIN_SHA)
 
 
 def test_assemble_keeps_the_main_parent_key():
@@ -335,7 +335,7 @@ async def test_baseline_keeps_a_book_when_state_seq_differs(tmp_path, monkeypatc
     assert by_id["one"]["derive_key"] != by_id["two"]["derive_key"]
     assert "state_seq" not in saved
     assert saved["glossary"] == "g-0001:new"
-    assert saved["catalog_version"] == "185aaacb6d7d8f81"
+    assert saved["catalog_version"] == load_financial_catalog().version
 
 
 async def test_eval_mapping_does_not_write_without_the_flag(tmp_path, monkeypatch):
