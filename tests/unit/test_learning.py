@@ -3,6 +3,8 @@
 import json
 from decimal import Decimal
 
+import pytest
+
 from finance_analysis.adapters.ml.cluster import HdbscanCluster
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.storage.store import LocalStore
@@ -697,6 +699,67 @@ async def test_record_decisions_keeps_rows_when_label_norm_is_empty(tmp_path):
     active = await learning.examples.active()
     assert {row["concept"] for row in active} == {"cfads"}
     assert {row["label_norm"] for row in active} == _kept_norms(kept)
+
+
+@pytest.mark.parametrize(
+    ("old_label", "saved_example"),
+    [
+        ("Updated CFADS", True),
+        (None, True),
+        ("…", True),
+        (None, False),
+        ("…", False),
+    ],
+)
+async def test_superseded_decision_preserves_the_rest_of_the_batch(tmp_path, old_label, saved_example):
+    learning, _glossary = _learning(tmp_path, models=Models(embed=FakeEmbed()))
+    old = {"seq": 1, "type": "concept.set", "binding_key": "kA", "value": "cfads"}
+    old_row = {"binding_key": "kA", "label": "Previous CFADS", "label_path_text": "CF › Previous CFADS"}
+    if saved_example:
+        await learning.record_decisions(
+            "job", [old], rows={"kA": old_row}, bindings={}, events=[old], profile=None, glossary_version="g", package=CATALOG
+        )
+        assert [(row["binding_key"], row["concept"]) for row in await learning.examples.active()] == [
+            ("kA", "cfads")
+        ]
+    transfer = {
+        "seq": 2, "type": "concept.set", "binding_key": "kB", "value": "cfads",
+        "supersedes": {"seq": 1},
+    }
+    ordinary = {"seq": 3, "type": "concept.confirmed", "binding_key": "kC", "value": "interest"}
+    rows = {
+        "kB": {"binding_key": "kB", "label": "Current CFADS"},
+        "kC": {"binding_key": "kC", "label": "Interest"},
+    }
+    if old_label is not None:
+        rows["kA"] = {"binding_key": "kA", "label": old_label}
+    done = await learning.record_decisions(
+        "job", [transfer, ordinary], rows=rows, bindings={}, events=[old, transfer, ordinary],
+        profile=None, glossary_version="g", package=CATALOG,
+    )
+    assert done == {"signals": 2, "examples": 2 + saved_example}
+    old_examples = sorted(
+        (row for row in await learning.examples.all_rows() if row["binding_key"] == "kA"),
+        key=lambda row: row["seq"],
+    )
+    if saved_example:
+        assert [(row["seq"], row["kind"]) for row in old_examples] == [(1, "set"), (2, "superseded")]
+        retired = old_examples[-1]
+        current_norm = normalize_label(old_label or "").strip()
+        assert retired["label_norm"] == (current_norm or old_examples[0]["label_norm"])
+        assert retired["path_text"] == (old_label if current_norm else old_row["label_path_text"])
+        assert retired["embedding_f32"] is None
+    else:
+        assert old_examples == []
+    active = await learning.examples.active()
+    assert {(row["binding_key"], row["kind"], row["concept"]) for row in active} == {
+        ("kB", "set", "cfads"), ("kC", "confirmed", "interest"),
+    }
+    assert all(row["embedding_f32"] for row in active)
+    assert {
+        (row["binding_key"], row["concept"], row["kind"]) for row in await learning.signals.rows()
+        if row["binding_key"] != "kA"
+    } == {("kB", "cfads", "human.confirmed"), ("kC", "interest", "human.confirmed")}
 
 
 async def test_mine_keeps_candidates_when_label_norm_is_empty(tmp_path):

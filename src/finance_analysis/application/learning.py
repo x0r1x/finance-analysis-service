@@ -117,6 +117,7 @@ class Learning:
 
         signals: list[dict] = []
         examples: list[dict] = []
+        active_examples: dict[str, dict] | None = None
         by_seq = {int(event["seq"]): event for event in events if isinstance(event.get("seq"), int)}
         texts: list[str] = []
         for record in records:
@@ -164,21 +165,38 @@ class Learning:
             superseded = (record.get("supersedes") or {}).get("seq") if isinstance(record.get("supersedes"), dict) else record.get("supersedes_seq")
             old = by_seq.get(int(superseded)) if isinstance(superseded, int) else None
             if old and old.get("binding_key") and old.get("binding_key") != key:
-                examples.append(
-                    {
-                        "job_id": job_id,
-                        "binding_key": old["binding_key"],
-                        "seq": int(record.get("seq") or 0),
-                        "kind": "superseded",
-                        "concept": old.get("value") if isinstance(old.get("value"), str) else None,
-                        "path_text": str((rows.get(old["binding_key"]) or {}).get("label_path_text") or ""),
-                        "label_norm": "",
-                        "candidates_json": "{}",
-                        "profile_id": profile,
-                        "glossary_version": glossary_version,
-                    }
-                )
-                texts.append("")
+                old_key = old["binding_key"]
+                old_row = rows.get(old_key) or {}
+                old_label = str(old_row.get("label") or "")
+                old_norm = normalize_label(old_label).strip()
+                old_path = str(old_row.get("label_path_text") or old_label)
+                if not old_norm:
+                    if active_examples is None:
+                        active_examples = {
+                            example["binding_key"]: example
+                            for example in await self.examples.active()
+                            if example["job_id"] == job_id
+                        }
+                    stored = active_examples.get(old_key)
+                    if stored is not None:
+                        old_norm = stored["label_norm"]
+                        old_path = stored["path_text"]
+                if old_norm:
+                    examples.append(
+                        {
+                            "job_id": job_id,
+                            "binding_key": old_key,
+                            "seq": int(record.get("seq") or 0),
+                            "kind": "superseded",
+                            "concept": old.get("value") if isinstance(old.get("value"), str) else None,
+                            "path_text": old_path,
+                            "label_norm": old_norm,
+                            "candidates_json": "{}",
+                            "profile_id": profile,
+                            "glossary_version": glossary_version,
+                        }
+                    )
+                    texts.append("")
             if kind in {"concept.confirmed", "concept.set"} and concept and not label_is_known(package, label):
                 # Метки нет в глоссарии → предложение synonym_of с готовой меткой, без LLM (§5.10.4 п. 7).
                 known = [package.concepts[concept].pref.get(lang, "") for lang in ("ru", "en")] if concept in package.concepts else []
