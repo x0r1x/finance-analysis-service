@@ -5,7 +5,7 @@ packt	not_applicable	4
 packt	ambiguous	capex	0	58a5a22ce9a3af3081b95333e24283e6d81af30e
 packt	ambiguous	capex	0	8618b63c3e101803552471c5ee91744ec8b276f3
 packt	bound	cfads	1	c692382b9f612c6ba06cbc766b91ad8cce6fafc4
-packt	bound	closing_balance	1	58b6df918ee2469b2506ef6965dc110aa561d89f
+packt	bound	closing_balance	0	58b6df918ee2469b2506ef6965dc110aa561d89f
 packt	bound	debt_service	1	195cdf44f6a06be7c87e5fa8265a3b40970f79bc
 packt	bound	ebit	1	60705176a78faaec7e8e55c16f3fcf6152a5d863
 packt	bound	ebitda	1	919dbfb47142fba14217d1857515e9fdde8006e2
@@ -13,7 +13,7 @@ packt	bound	interest	0	6e22fbc7c7107ec96cfef9efb0e605ac64121300
 packt	bound	interest	0	bdfbc6da164589a3af16846dbbedbc7e58929b80
 packt	bound	interest	1	cb2753e64746c5d7e1523da9d59ecce6c4f13f43
 packt	bound	ncf	1	2c8c5d280261b5958db981b7a268f8cc2b7ccc69
-packt	bound	opening_balance	1	68b940eddaf74fc7f3536473afb3a234954ac02f
+packt	bound	opening_balance	0	68b940eddaf74fc7f3536473afb3a234954ac02f
 packt	bound	principal	0	01798598c991889fd02e8525209f666191768fd1
 packt	bound	principal	1	8dd50b2e6107e8fe6f41ed162381f814bb3a0555
 packt	bound	tax_rate	1	f53fe76cc0d1a204d2e5e04378b8c67c3d46113b
