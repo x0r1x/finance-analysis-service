@@ -1,10 +1,11 @@
-"""Фоновый пересчёт не теряет ошибку и успевает ответить 202 до 504."""
+"""Фоновый пересчёт возвращает операцию до дедлайна HTTP-запроса."""
 
 from __future__ import annotations
 
 import asyncio
 import gc
 import logging
+from dataclasses import replace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -45,24 +46,56 @@ async def test_background_failure_is_logged_and_retrieved(local_service, caplog)
     assert not any("never retrieved" in str(item.get("message", "")) for item in seen)
 
 
-async def test_slow_rederive_answers_202_inside_the_sync_deadline(settings, local_service, redis_runtime):
-    await local_service.ensure(JOB, Actor(), wait_sec=60)
-    settings.sync_deadline_ms = 500
-
-    async def stale(job_id, head):
-        return "stale-derive"
-
-    async def slow(job_id):
-        await asyncio.sleep(1.5)
-        head, _token = await local_service._read_head(job_id)
-        assert head is not None
-        return head
-
-    local_service._current_derive = stale
-    local_service._rederive_under_lock = slow
-    app = create_app(settings, service=local_service, support=redis_runtime)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
-        book = await client.get(f"/v1/books/{JOB}")
-    assert book.status_code == 202, book.text
-    assert book.json()["id"]
+@pytest.mark.parametrize("fails", [False, True], ids=["published", "failed"])
+async def test_slow_rederive_answers_202_and_finishes_operation(
+    settings, local_service, redis_runtime, monkeypatch, caplog, fails,
+):
+    first = await local_service.ensure(JOB, Actor(), wait_sec=60)
     await local_service.settle()
+    version = "0" * 16
+    local_service.model_types = replace(local_service.model_types, version=version)
+    problem = RuntimeError("rederive test failure")
+
+    if fails:
+        async def fail_derive(*_args):
+            raise problem
+
+        monkeypatch.setattr(local_service, "_fold_derived", fail_derive)
+
+    app = create_app(settings, service=local_service, support=redis_runtime)
+    book_url = f"/v1/books/{JOB}"
+    try:
+        with caplog.at_level(logging.ERROR, logger="fas.service"):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+                async with redis_runtime.lock(f"book:{JOB}", settings.lock_ttl_ms):
+                    accepted = await client.get(book_url, headers={"X-FAS-Deadline-Ms": "1500"})
+                    assert accepted.status_code == 202, accepted.text
+                    op_id = accepted.json()["id"]
+                    op_url = accepted.headers["operation-location"]
+                    assert op_url == f"/v1/operations/{op_id}"
+                    pending = await client.get(op_url)
+                    assert pending.status_code == 200, pending.text
+                    assert pending.json()["status"] in {"queued", "running"}
+
+                finished = await client.get(op_url, params={"wait_ms": 10000})
+                assert finished.status_code == 200, finished.text
+                outcome = finished.json()
+                assert outcome["id"] == op_id
+
+                if fails:
+                    assert outcome["status"] == "failed", outcome
+                    assert outcome["error"]["detail"] == str(problem)
+                    assert any(record.exc_info and record.exc_info[1] is problem for record in caplog.records)
+                    current, _ = await local_service._read_head(JOB)
+                    assert current.derive_key == first.derive_key
+                else:
+                    assert outcome["status"] == "succeeded", outcome
+                    assert local_service.fold_runs == 1
+                    refreshed = await client.get(book_url)
+                    assert refreshed.status_code == 200, refreshed.text
+                    assert refreshed.json()["build_key"] == first.build_key
+                    assert refreshed.json()["derive_key"] != first.derive_key
+                    assert refreshed.json()["versions"]["model_types"] == version
+                    assert local_service.fold_runs == 1
+    finally:
+        await local_service.settle()
