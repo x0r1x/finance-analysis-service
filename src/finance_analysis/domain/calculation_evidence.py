@@ -464,7 +464,19 @@ def declared_calculation_dependencies() -> tuple[tuple[str, Any], ...]:
         unconfirmed_scale,
     )
     from finance_analysis.domain.period_basis import _as_date as _period_as_date
-    from finance_analysis.domain.period_basis import _year_of, basis_of, restate_series
+    from finance_analysis.domain.period_basis import (
+        _month_span,
+        _year_of,
+        _ytd_bounds,
+        basis_of,
+        grain_span,
+        restate_series,
+    )
+    from finance_analysis.domain.periods import (
+        _month_end,
+        resolve_period_dates,
+        split_period_key,
+    )
 
     named = (
         ("RATIO", RATIO),
@@ -473,6 +485,8 @@ def declared_calculation_dependencies() -> tuple[tuple[str, Any], ...]:
         ("WINDOW_MONTHS", WINDOW_MONTHS),
         ("_dated", _dated),
         ("_month_last", _month_last),
+        ("_month_end", _month_end),
+        ("_month_span", _month_span),
         ("add_months", add_months),
         ("_as_date", _as_date),
         ("_assume_sheet_units", _assume_sheet_units),
@@ -502,12 +516,16 @@ def declared_calculation_dependencies() -> tuple[tuple[str, Any], ...]:
         ("_sums", _sums),
         ("_window", _window),
         ("_year_of", _year_of),
+        ("_ytd_bounds", _ytd_bounds),
         ("aligned_keys", aligned_keys),
         ("basis_of", basis_of),
         ("calculate_coverage", calculate_coverage),
+        ("grain_span", grain_span),
         ("is_coverage_test_period", is_coverage_test_period),
         ("quantize_ratio", quantize_ratio),
+        ("resolve_period_dates", resolve_period_dates),
         ("restate_series", restate_series),
+        ("split_period_key", split_period_key),
         ("unconfirmed_scale", unconfirmed_scale),
     )
     return tuple(sorted(named))

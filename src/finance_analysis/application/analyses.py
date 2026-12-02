@@ -43,7 +43,10 @@ from finance_analysis.domain.book import (
     sha256_bytes,
 )
 from finance_analysis.domain.book_cite import cite_type_book_rows
-from finance_analysis.domain.covenant import _AVERAGE_STOCK_METRICS
+from finance_analysis.domain.covenant import (
+    _AVERAGE_STOCK_METRICS,
+    STATEMENT_TRACE_METRICS,
+)
 from finance_analysis.domain.cover_metrics import (
     BASES,
     DIRECTIONS,
@@ -305,7 +308,7 @@ _COMPOSED_METRICS = frozenset(
         "total_debt_ebitda",
         "debt_off_balance_ebitda",
     }
-) | _AVERAGE_STOCK_METRICS
+) | _AVERAGE_STOCK_METRICS | STATEMENT_TRACE_METRICS
 
 
 def _composed_definitions(
@@ -945,6 +948,14 @@ def _is_findings_source(report: dict) -> bool:
     return report.get("analysis_type") == "full" and report.get("findings_complete") is True
 
 
+def _saved_derive_key(record: dict) -> str | None:
+    return record.get("derive_key") or ((record.get("result") or {}).get("versions") or {}).get("derive_key")
+
+
+def _same_build_state(record: dict, build: str, state_seq: int) -> bool:
+    return record.get("build_key") == build and record.get("state_seq") == state_seq
+
+
 def _report_index(marker: dict, actor: Actor, *, finding_count: int, rules: list) -> dict:
     index = {
         "analysis_id": marker["analysis_id"],
@@ -1521,7 +1532,7 @@ class Analyses:
             warnings.extend(result["warnings"])
             published = [{**row, "metric": metric} for row in result["rows"]]
             computed.extend(published)
-            if published and not _trace_available(evidences[before:]):
+            if published and not _has_published_evidence(evidences[before:], metric):
                 evidences.append(_unsupported(metric, common["sign_convention"]))
                 if outcome.trace is not None:
                     _apply_trace(evidences, outcome.trace, len(evidences) - 1, metric)
@@ -2384,39 +2395,30 @@ class Analyses:
                 continue
             if status and report.get("status") != status:
                 continue
-            items.append(
-                {
-                    **report,
-                    "current": bool(
-                        head and report.get("build_key") == head.build_key and report.get("state_seq") == head.state_seq
-                    ),
-                }
-            )
+            items.append(report)
         page, token = _page(items, key="analysis_id", page_size=page_size, page_token=page_token)
-        # shortcut: одно чтение result.json на audit/full этой страницы; пакетом, когда страница станет узким местом
-        counted = [await self._count_findings_on_page(job_id, item) for item in page]
-        return {"items": counted, "next_page_token": token}
+        return {"items": [await self._history_item(job_id, item, head) for item in page], "next_page_token": token}
 
-    async def _count_findings_on_page(self, job_id: str, report: dict) -> dict:
-        """Длина `findings` только у audit/full этой страницы, если в индексе 0 или пусто.
+    async def _history_item(self, job_id: str, report: dict, head: Head | None) -> dict:
+        """Поля старого индекса восстанавливаются из result.json на текущей странице."""
 
-        Индекс не пишется. Нет файла или список не список — остаётся число индекса.
-        """
-
-        kind = report.get("analysis_type")
-        count = report.get("finding_count")
-        if kind not in {"audit", "full"} or (count is not None and count != 0):
-            return report
-        try:
-            marker = await self._marker(job_id, report)
-        except NotFound:
-            return report
-        result = marker.get("result")
-        data = result.get("result_data") if isinstance(result, dict) else None
-        findings = data.get("findings") if isinstance(data, dict) else None
-        if not isinstance(findings, list):
-            return report
-        return {**report, "finding_count": len(findings)}
+        same_state = head is not None and _same_build_state(report, head.build_key, head.state_seq)
+        derive = _saved_derive_key(report)
+        needs_count = report.get("analysis_type") in {"audit", "full"} and report.get("finding_count") in (None, 0)
+        item = dict(report)
+        if needs_count or (same_state and derive is None):
+            try:
+                marker = await self._marker(job_id, report)
+            except NotFound:
+                marker = {}
+            derive = derive or _saved_derive_key(marker)
+            if needs_count:
+                data = (marker.get("result") or {}).get("result_data")
+                findings = data.get("findings") if isinstance(data, dict) else None
+                if isinstance(findings, list):
+                    item["finding_count"] = len(findings)
+        item["current"] = bool(head and same_state and derive == head.derive_key)
+        return item
 
     async def _marker(self, job_id: str, report: dict) -> dict:
         key = keys.result_key(job_id, report["build_key"], report["analysis_id"], "result.json")
@@ -2708,19 +2710,23 @@ class Analyses:
             raise NotFound("анализ не найден") from None
         head, _token = await self.service._read_head(job_id)
         result = dict(marker["result"])
+        derive = _saved_derive_key(marker) or _saved_derive_key(report)
         result["is_latest"] = bool(
-            head and marker["build_key"] == head.build_key and marker["state_seq"] == head.state_seq
+            head and _same_build_state(marker, head.build_key, head.state_seq) and derive == head.derive_key
         )
         return result
 
     async def _last_findings_report(self, job_id: str, target: Target) -> dict:
         for report in await self._reports(job_id):
-            if (
-                _is_findings_source(report)
-                and report.get("build_key") == target.build
-                and report.get("state_seq") == target.head.state_seq
-            ):
-                return await self._marker(job_id, report)
+            if not _is_findings_source(report) or not _same_build_state(report, target.build, target.head.state_seq):
+                continue
+            indexed = _saved_derive_key(report)
+            if indexed is not None and indexed != target.derive_key:
+                continue
+            marker = await self._marker(job_id, report)
+            derive = _saved_derive_key(marker) or indexed
+            if derive == target.derive_key:
+                return {**marker, "derive_key": derive}
         raise NoAudit(
             "на этой сборке и состоянии аудита ещё не было",
             extra={
@@ -2982,10 +2988,13 @@ def _apply_trace(evidences: list, trace, start: int, metric: str) -> None:
         evidences[index] = seal(replace(item, **fields))
 
 
-def _trace_available(evidences: list) -> bool:
-    """Готовый след закрывает заглушку. Неполная оболочка её не заменяет."""
+def _has_published_evidence(evidences: list, metric: str) -> bool:
+    """Для коэффициентов отчётности диагностика отказа публикуется самостоятельно."""
 
-    return any(getattr(item, "evidence_status", None) == "evidence_available" for item in evidences)
+    statuses = {"evidence_available"}
+    if metric in STATEMENT_TRACE_METRICS:
+        statuses.add("evidence_unavailable")
+    return any(getattr(item, "evidence_status", None) in statuses for item in evidences)
 
 
 def _llcr_ready(branch_traces) -> object | None:

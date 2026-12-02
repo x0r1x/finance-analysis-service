@@ -17,6 +17,7 @@ from decimal import Decimal
 
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.glossary import label_features, label_scan, normalize_label
+from finance_analysis.domain.periods import resolve_period_dates, split_period_key
 
 _YTD = ("нарастающим итогом", "накопленным итогом", "с начала года")
 _LTM = ("last 12 months", "за 12 месяцев")
@@ -177,53 +178,69 @@ def restate_series(
 ) -> dict[tuple, Decimal]:
     """Переводит нарастающий итог в значение за период.
 
-    Вычитание делается только если способ показа поставлен по заголовку или
-    по формуле этой же строки. В начале года ряд не вычитается из прошлого
-    года: формула в этот момент сбрасывается. Если предыдущий период того же
-    года пуст, текущий период из ряда убирается, а не вычитается из более
-    раннего значения. Строка `ltm` и строка `period` возвращаются как есть.
-    Ряд без такого источника не пересчитывается.
+    Для подгодового периода после начала года нужен накопительный вход с
+    той же оси и тем же зерном накануне его начала. Годовой период и первый
+    период с 1 января уже содержат свои итоговые значения.
     """
 
     basis, source = basis_of(binding)
     if basis != "ytd" or source not in {"header", "formula"}:
         return totals
     result = dict(totals)
-    by_axis: dict[str, list[dict]] = {}
+    slots = []
+    ends: dict[tuple, set[tuple]] = {}
     for period in periods:
-        by_axis.setdefault(str(period.get("axis_id") or ""), []).append(period)
+        axis = period.get("axis_id")
+        own = (axis, period.get("period_id"))
+        key = aligned.get(own, own)
+        span = grain_span(period.get("grain"))
+        start, end = _ytd_bounds(period, span)
+        year = start.year if start is not None else _year_of(period)
+        valid = span is not None and start is not None and end is not None and start <= end
+        slots.append((key, axis, span, year, start, valid))
+        if valid:
+            ends.setdefault((axis, span, year, end.toordinal()), set()).add(key)
+
     known = origins or {}
-    for items in by_axis.values():
-        ordered = sorted(items, key=lambda item: item.get("period_index") or 0)
-        previous_year = None
-        previous_raw = None
+    for key, axis, span, year, start, valid in slots:
+        if key not in totals or span == 12:
+            continue
+        if valid and (start.month, start.day) == (1, 1):
+            continue
         previous_key = None
-        previous_present = False
-        for period in ordered:
-            own = (period.get("axis_id"), period.get("period_id"))
-            key = aligned.get(own, own)
-            year = _year_of(period)
-            present = key in totals
-            same_year = year is not None and year == previous_year
-            if present and same_year and previous_present and previous_raw is not None:
-                result[key] = totals[key] - previous_raw
-                if journal is not None:
-                    journal.append(_ytd_note(known, key, previous_key, totals[key], previous_raw, year, None))
-            elif present and same_year and not previous_present:
-                result.pop(key, None)
-                if journal is not None:
-                    journal.append(_ytd_note(known, key, previous_key, totals[key], None, year, "previous_ytd_missing"))
-            if year is not None:
-                previous_year = year
-            if present:
-                previous_key = key
-                previous_raw = totals[key]
-                previous_present = True
-            else:
-                previous_key = None
-                previous_raw = None
-                previous_present = False
+        if valid:
+            candidates = ends.get((axis, span, year, start.toordinal() - 1), ())
+            if len(candidates) == 1:
+                previous_key, = candidates
+        previous = totals.get(previous_key)
+        current = totals[key]
+        if previous is None:
+            result.pop(key, None)
+        else:
+            result[key] = current - previous
+        if journal is not None:
+            reason = "previous_ytd_missing" if previous is None else None
+            journal.append(_ytd_note(known, key, previous_key, current, previous, year, reason))
     return result
+
+
+def _ytd_bounds(period: dict, span: int | None) -> tuple[date | None, date | None]:
+    start = _as_date(period.get("period_start"))
+    end = _as_date(period.get("period_end"))
+    if span in {None, 12} or (start is not None and end is not None):
+        return start, end
+    base, _ = split_period_key(str(period.get("period_key_base") or period.get("period_id") or ""))
+    try:
+        left, right, _ = resolve_period_dates(
+            base, calendar_year=_year_of(period), start_date=None, end_date=None, previous_end=None
+        )
+    except ValueError:
+        return start, end
+    if left is None or right is None or len(_month_span(left, right)) != span:
+        return start, end
+    if start not in (None, left) or end not in (None, right):
+        return start, end
+    return left, right
 
 
 def _ytd_note(origins, key, previous_key, current, previous, year, reason):
@@ -231,6 +248,7 @@ def _ytd_note(origins, key, previous_key, current, previous, year, reason):
     previous_origin = origins.get(previous_key) or {}
     return {
         "key": key,
+        "previous_key": previous_key,
         "current_cells": tuple(current_origin.get("cells") or ()),
         "previous_cells": tuple(previous_origin.get("cells") or ()),
         "current_raw": current_origin.get("raw", current),

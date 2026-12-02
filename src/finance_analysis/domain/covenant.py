@@ -54,8 +54,11 @@ from finance_analysis.domain.metrics import (
     _component_cells,
     _figure_taken,
     _flow_basis,
+    _note,
+    _origin_refs,
     _payment,
     _primaries,
+    _restate_step,
     _step,
     _sums,
     aligned_keys,
@@ -611,7 +614,13 @@ def _remember_composed(
     assert book is not None
     _fill_periods(book, list(result.get("rows") or []))
     status = result.get("status")
-    if status == "succeeded":
+    if (
+        book.metric in STATEMENT_TRACE_METRICS
+        and any(item.steps for item in book.periods)
+        and not any(item.status == "computed" for item in book.periods)
+    ):
+        execution = "refused"
+    elif status == "succeeded":
         execution = "succeeded"
     elif status in {"scale_unconfirmed", "basis_mismatch", "input_absent"}:
         execution = "refused"
@@ -885,6 +894,8 @@ def composed_ratio(
                 message = PARTIAL_DENOMINATOR if roll and problem == "partial_window" else None
                 rows.append(_line(metric, period, None, "not_computed", problem, inputs, window, message=message))
                 continue
+            num_terms = [] if book is not None else None
+            den_terms = [] if book is not None else None
             numerator, num_fold, num_used = _fold_side(
                 keys,
                 series,
@@ -899,6 +910,7 @@ def composed_ratio(
                 period=period,
                 periods=periods,
                 aligned=aligned,
+                terms=num_terms,
             )
             denominator, den_fold, den_used = _fold_side(
                 keys,
@@ -915,6 +927,7 @@ def composed_ratio(
                 periods=ordered if before_primary is not None else periods,
                 aligned=aligned,
                 opening_end=opening_end,
+                terms=den_terms,
             )
             fold_problem = num_fold or den_fold
             if fold_problem:
@@ -936,15 +949,20 @@ def composed_ratio(
                 )
                 continue
             if numerator is None or denominator is None:
+                if book is not None and metric in STATEMENT_TRACE_METRICS:
+                    steps = _missing_ytd_steps(book, keys, inputs, basis, aggregations)
+                    if steps:
+                        _record_period(book, period, "missing_input", "no_binding", None, None, None, steps, window)
                 rows.append(_line(metric, period, None, "missing_input", "no_binding", inputs, window))
                 continue
-            _cite_used(book, period, aligned, num_used, "numerator")
-            _cite_used(
-                book, period, aligned, den_used, "denominator", binding_key=stock_binding_key,
-            )
             steps: list = []
-            _step(steps, "numerator_assembly", _operand_refs(book, period, "numerator"), numerator)
-            _step(steps, "denominator_assembly", _operand_refs(book, period, "denominator"), denominator)
+            num_refs = _assembly_refs(steps, book, period, aligned, num_used, "numerator")
+            _step(steps, "numerator_assembly", num_refs, numerator, terms=num_terms)
+            numerator_step = steps[-1].step_id
+            den_refs = _assembly_refs(
+                steps, book, period, aligned, den_used, "denominator", binding_key=stock_binding_key,
+            )
+            _step(steps, "denominator_assembly", den_refs, denominator, terms=den_terms)
             if denominator == 0:
                 status = "no_debt_service" if metric == "dscr" else "missing_input"
                 _record_period(book, period, status, "zero_denominator", None, numerator, denominator, steps, window)
@@ -955,7 +973,7 @@ def composed_ratio(
                 rows.append(_line(metric, period, None, "not_computed", "negative_denominator", inputs, window))
                 continue
             value = _ratio(numerator, denominator)
-            _step(steps, "ratio", ("step:1", "step:2"), value)
+            _step(steps, "ratio", (f"step:{numerator_step}", f"step:{steps[-1].step_id}"), value)
             _record_period(book, period, "computed", None, value, numerator, denominator, steps, window)
             line = _line(metric, period, value, "computed", None, inputs, window)
             if turnover and book is not None:
@@ -1063,6 +1081,7 @@ _KNOWN_FOLDS = frozenset({"sum", "last", "average", "none"})
 _AVERAGE_STOCK_METRICS = frozenset({
     "asset_turnover", "inventory_turnover", "receivables_turnover", "payables_turnover", "working_capital_turnover",
 })
+STATEMENT_TRACE_METRICS = frozenset({"net_margin", "operating_margin", "quick_ratio"})
 _POSITIVE_DENOMINATOR_METRICS = frozenset({
     "debt_to_equity", "gross_margin", "operating_margin", "net_margin", "cfo_margin", "working_capital_turnover",
 })
@@ -1109,6 +1128,7 @@ def _fold_side(
     periods: list[dict],
     aligned: dict,
     opening_end: date | None = None,
+    terms: list[dict[str, str | int | Decimal]] | None = None,
 ) -> tuple[Decimal | None, str | None, tuple[tuple[str, tuple], ...]]:
     """Остаток берётся на дату или на обе границы оборота. Поток собирается за окно."""
 
@@ -1136,20 +1156,21 @@ def _fold_side(
                 used.append((name, opening_key))
             if value is None or key is None:
                 return None, None, ()
-            total += sign * value
             used.append((name, key))
-            continue
-        pay = forced_pay or pay_plus or name in pay_names or name in pay_terms
-        chosen, problem = _chosen_keys(keys, name, basis, aggregations)
-        if problem:
-            return None, problem, ()
-        part, problem = _part(keys, series, name, convention, pay, basis, aggregations)
-        if problem:
-            return None, problem, ()
-        if part is None:
-            return None, None, ()
-        total += sign * part
-        used.extend((name, key) for key in chosen or ())
+        else:
+            pay = forced_pay or pay_plus or name in pay_names or name in pay_terms
+            chosen, problem = _chosen_keys(keys, name, basis, aggregations)
+            if problem:
+                return None, problem, ()
+            value, problem = _part(keys, series, name, convention, pay, basis, aggregations)
+            if problem:
+                return None, problem, ()
+            if value is None:
+                return None, None, ()
+            used.extend((name, key) for key in chosen or ())
+        total += sign * value
+        if terms is not None:
+            terms.append({"concept": name, "coefficient": sign, "value": value})
     return total, None, tuple(used)
 
 
@@ -3190,6 +3211,44 @@ def _chosen_keys(keys, name: str, basis: dict | None, aggregations: Mapping[str,
     if fold == "none" and len(keys) > 1:
         return None, "not_folded"
     return list(keys), None
+
+
+def _missing_ytd_steps(book, keys, concepts, basis, aggregations) -> list[TransformationStep]:
+    steps: list[TransformationStep] = []
+    for concept in concepts:
+        chosen, _ = _chosen_keys(keys, concept, basis, aggregations)
+        for key in chosen or ():
+            note = _note(book, concept, key)
+            if note is not None and note["reason"] == "previous_ytd_missing":
+                _restate_step(steps, note, _origin_refs(book, concept, key))
+    return steps
+
+
+def _assembly_refs(
+    steps: list[TransformationStep], book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...],
+    operand: str, *, binding_key: str | None = None,
+) -> tuple[str, ...]:
+    if book is None:
+        return ()
+    if book.metric not in STATEMENT_TRACE_METRICS:
+        _cite_used(book, period, aligned, used, operand, binding_key=binding_key)
+        return _operand_refs(book, period, operand)
+
+    refs = []
+    sources = list(used)
+    for concept, key in used:
+        current_refs = _origin_refs(book, concept, key)
+        note = _note(book, concept, key)
+        if note is None or note["reason"] is not None:
+            refs.extend(current_refs)
+            continue
+        previous = note["previous_key"]
+        sources.append((concept, previous))
+        previous_refs = _origin_refs(book, concept, previous)
+        _restate_step(steps, note, (*current_refs, *previous_refs))
+        refs.append(f"step:{steps[-1].step_id}")
+    _cite_used(book, period, aligned, tuple(sources), operand, binding_key=binding_key)
+    return tuple(dict.fromkeys(refs))
 
 
 def _cite_used(
