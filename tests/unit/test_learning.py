@@ -1,6 +1,9 @@
 """Сигналы, LF, glossary_mine в режиме предложений, unmapped/ и кластеры (§5.10.4, §5.11)."""
 
+import json
 from decimal import Decimal
+
+import pytest
 
 from finance_analysis.adapters.ml.cluster import HdbscanCluster
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
@@ -16,6 +19,7 @@ from finance_analysis.application.glossary_store import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.ports import Models
 from finance_analysis.domain.dimensions import UnitSpec
+from finance_analysis.domain.glossary import normalize_label
 from finance_analysis.domain.signals import LabelingInput, lexical_relation, mine
 from finance_analysis.plugins.labeling import (
     identity,
@@ -592,3 +596,203 @@ async def test_mine_writes_candidates_and_only_proposes(tmp_path):
     assert (await glossary.bootstrap())["seq"] == before
     origins = {item["origin"] for item in (await glossary.proposals())["proposals"]}
     assert "auto" in origins
+
+
+# Подпись из знаков даёт пустой normalize_label. Обычная подпись со знаками — нет.
+_PUNCTUATION = ("…", "...", "-", "—", "*", "№")
+_PLAIN = "Revenue"
+_SIGNED = "Costs, %"
+
+
+def _label_batches() -> tuple[list[str], list[str], list[str]]:
+    labels = [_PLAIN, _SIGNED, *_PUNCTUATION]
+    kept = [label for label in labels if normalize_label(label).strip()]
+    blank = [label for label in labels if not normalize_label(label).strip()]
+    return labels, kept, blank
+
+
+def _kept_norms(kept: list[str]) -> set[str]:
+    return {normalize_label(label).strip() for label in kept}
+
+
+def test_punctuation_and_signed_label_follow_normalize_label():
+    _labels, kept, blank = _label_batches()
+    assert _PLAIN in kept and _SIGNED in kept
+    assert blank == list(_PUNCTUATION)
+    assert normalize_label(_SIGNED).strip()
+    assert normalize_label(_SIGNED).strip() != _SIGNED
+
+
+async def test_after_derive_keeps_rows_when_label_norm_is_empty(tmp_path):
+    learning, _glossary = _learning(tmp_path)
+    _labels, kept, blank = _label_batches()
+    prepared = []
+    bindings = []
+    for index, label in enumerate((*kept, *blank)):
+        key = f"k{index}"
+        prepared.append(
+            {
+                "binding_key": key,
+                "row_key": key,
+                "label": label,
+                "label_path_text": f"Data › {label}",
+                "unit": "%",
+            }
+        )
+        bindings.append({**_binding(key, "cfads", status="unknown"), "importance": "peripheral"})
+    done = await learning.after_derive(
+        "job",
+        prepared=prepared,
+        bindings=bindings,
+        facts=[],
+        links=[],
+        embeddings={},
+        nearest={},
+        package=CATALOG,
+        glossary_version="g",
+        profile=None,
+        identities={},
+    )
+    signals = await learning.signals.rows()
+    unmapped = await learning.unmapped.rows()
+    norms = _kept_norms(kept)
+    assert {row["label_norm"] for row in signals} == norms
+    assert {row["label_text"] for row in signals} == set(kept)
+    assert {row["kind"] for row in signals} == {"lf.unit_sign"}
+    assert {row["label_norm"] for row in unmapped} == norms
+    assert {row["path_text"] for row in unmapped} == {f"Data › {label}" for label in kept}
+    assert done == {"signals": len(kept), "unmapped": len(kept)}
+
+
+async def test_record_decisions_keeps_rows_when_label_norm_is_empty(tmp_path):
+    learning, _glossary = _learning(tmp_path)
+    _labels, kept, blank = _label_batches()
+    rows: dict[str, dict] = {}
+    records = []
+    bindings = {}
+    for index, label in enumerate((*kept, *blank)):
+        key = f"k{index}"
+        rows[key] = {"binding_key": key, "row_key": key, "label": label, "label_path_text": f"Data › {label}"}
+        kind = "concept.set" if label in {_PLAIN, *blank} else "concept.confirmed"
+        records.append({"seq": index + 1, "type": kind, "binding_key": key, "value": "cfads", "actor": {"user_id": "u1"}})
+        if label == _PLAIN:
+            bindings[key] = {**_binding(key, "ebitda"), "evidence_json": "{}"}
+    done = await learning.record_decisions(
+        "job", records, rows=rows, bindings=bindings, events=records, profile=None, glossary_version="g", package=CATALOG
+    )
+    signals = await learning.signals.rows()
+    examples = await learning.examples.all_rows()
+    plain_norm = normalize_label(_PLAIN).strip()
+    signed_norm = normalize_label(_SIGNED).strip()
+    plain = [row for row in signals if row["label_norm"] == plain_norm]
+    assert sorted((row["kind"], row["polarity"], row["concept"]) for row in plain) == [
+        ("human.corrected", "+", "cfads"),
+        ("human.rejected", "-", "ebitda"),
+    ]
+    signed = [row for row in signals if row["label_norm"] == signed_norm]
+    assert [(row["kind"], row["polarity"], row["concept"]) for row in signed] == [("human.confirmed", "+", "cfads")]
+    assert {row["label_norm"] for row in signals} == _kept_norms(kept)
+    assert {row["label_text"] for row in signals} <= set(kept)
+    assert {row["label_norm"] for row in examples} == _kept_norms(kept)
+    assert not any(row["label_norm"] == "" for row in (*signals, *examples))
+    assert done == {"signals": len(signals), "examples": len(examples)}
+    active = await learning.examples.active()
+    assert {row["concept"] for row in active} == {"cfads"}
+    assert {row["label_norm"] for row in active} == _kept_norms(kept)
+
+
+@pytest.mark.parametrize(
+    ("old_label", "saved_example"),
+    [
+        ("Updated CFADS", True),
+        (None, True),
+        ("…", True),
+        (None, False),
+        ("…", False),
+    ],
+)
+async def test_superseded_decision_preserves_the_rest_of_the_batch(tmp_path, old_label, saved_example):
+    learning, _glossary = _learning(tmp_path, models=Models(embed=FakeEmbed()))
+    old = {"seq": 1, "type": "concept.set", "binding_key": "kA", "value": "cfads"}
+    old_row = {"binding_key": "kA", "label": "Previous CFADS", "label_path_text": "CF › Previous CFADS"}
+    if saved_example:
+        await learning.record_decisions(
+            "job", [old], rows={"kA": old_row}, bindings={}, events=[old], profile=None, glossary_version="g", package=CATALOG
+        )
+        assert [(row["binding_key"], row["concept"]) for row in await learning.examples.active()] == [
+            ("kA", "cfads")
+        ]
+    transfer = {
+        "seq": 2, "type": "concept.set", "binding_key": "kB", "value": "cfads",
+        "supersedes": {"seq": 1},
+    }
+    ordinary = {"seq": 3, "type": "concept.confirmed", "binding_key": "kC", "value": "interest"}
+    rows = {
+        "kB": {"binding_key": "kB", "label": "Current CFADS"},
+        "kC": {"binding_key": "kC", "label": "Interest"},
+    }
+    if old_label is not None:
+        rows["kA"] = {"binding_key": "kA", "label": old_label}
+    done = await learning.record_decisions(
+        "job", [transfer, ordinary], rows=rows, bindings={}, events=[old, transfer, ordinary],
+        profile=None, glossary_version="g", package=CATALOG,
+    )
+    assert done == {"signals": 2, "examples": 2 + saved_example}
+    old_examples = sorted(
+        (row for row in await learning.examples.all_rows() if row["binding_key"] == "kA"),
+        key=lambda row: row["seq"],
+    )
+    if saved_example:
+        assert [(row["seq"], row["kind"]) for row in old_examples] == [(1, "set"), (2, "superseded")]
+        retired = old_examples[-1]
+        current_norm = normalize_label(old_label or "").strip()
+        assert retired["label_norm"] == (current_norm or old_examples[0]["label_norm"])
+        assert retired["path_text"] == (old_label if current_norm else old_row["label_path_text"])
+        assert retired["embedding_f32"] is None
+    else:
+        assert old_examples == []
+    active = await learning.examples.active()
+    assert {(row["binding_key"], row["kind"], row["concept"]) for row in active} == {
+        ("kB", "set", "cfads"), ("kC", "confirmed", "interest"),
+    }
+    assert all(row["embedding_f32"] for row in active)
+    assert {
+        (row["binding_key"], row["concept"], row["kind"]) for row in await learning.signals.rows()
+        if row["binding_key"] != "kA"
+    } == {("kB", "cfads", "human.confirmed"), ("kC", "interest", "human.confirmed")}
+
+
+async def test_mine_keeps_candidates_when_label_norm_is_empty(tmp_path):
+    _labels, kept, blank = _label_batches()
+    signals = []
+    for index, label in enumerate((*kept, *blank)):
+        signals.append(
+            {
+                "signal_id": f"s{index}",
+                "job_id": f"j{index}",
+                "binding_key": "k",
+                "label_norm": normalize_label(label).strip(),
+                "label_text": label,
+                "lang": "en",
+                "concept": "cfads",
+                "polarity": "+",
+                "kind": "human.confirmed",
+                "actor": f"u{index}",
+                "profile_id": None,
+            }
+        )
+    rows = mine(signals, owned={}, negatives={}, known_labels={})
+    for row in rows:
+        row["applied"] = "none"
+        row["conflicts_json"] = json.dumps(row.pop("conflicts"), ensure_ascii=False)
+    parquet = PyarrowParquet()
+    payload, count = await parquet.write("candidates", rows, build_key="")
+    stored = await parquet.read(payload)
+    norms = _kept_norms(kept)
+    assert {row["label_norm"] for row in stored} == norms
+    assert {row["label_text"] for row in stored} == set(kept)
+    assert count == len(norms)
+    assert all(normalize_label(row["label_norm"]).strip() for row in stored)
+    store = LocalStore(tmp_path)
+    await store.put_if_absent("glossary/candidates/run.parquet", payload)
+    assert await store.get("glossary/candidates/run.parquet") == payload

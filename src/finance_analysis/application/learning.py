@@ -56,13 +56,18 @@ def lang_of(text: str) -> str:
     return "ru" if _CYRILLIC.search(text or "") else "en"
 
 
-def _signal(job_id: str, profile: str | None, key: str | None, label: str, concept: str | None, polarity: str, kind: str, **extra) -> dict:
+def _signal(job_id: str, profile: str | None, key: str | None, label: str, concept: str | None, polarity: str, kind: str, **extra) -> dict | None:
+    """Сигнал с обязательным label_norm. Подпись из одних знаков не пишется."""
+
+    label_norm = normalize_label(label).strip()
+    if not label_norm:
+        return None
     return {
         "signal_id": str(ULID()),
         "job_id": job_id,
         "profile_id": profile,
         "binding_key": key,
-        "label_norm": normalize_label(label).strip(),
+        "label_norm": label_norm,
         "label_text": label,
         "lang": lang_of(label),
         "concept": concept,
@@ -72,6 +77,11 @@ def _signal(job_id: str, profile: str | None, key: str | None, label: str, conce
         "at_utc": datetime.now(UTC),
         **extra,
     }
+
+
+def _add_signal(rows: list[dict], row: dict | None) -> None:
+    if row is not None:
+        rows.append(row)
 
 
 class Learning:
@@ -107,6 +117,7 @@ class Learning:
 
         signals: list[dict] = []
         examples: list[dict] = []
+        active_examples: dict[str, dict] | None = None
         by_seq = {int(event["seq"]): event for event in events if isinstance(event.get("seq"), int)}
         texts: list[str] = []
         for record in records:
@@ -123,50 +134,69 @@ class Learning:
             before = declared_concept(current) or None
             common = {"actor": actor, "evidence_ref": ref, "glossary_version": glossary_version}
             if kind == "concept.confirmed" and concept:
-                signals.append(_signal(job_id, profile, key, label, concept, "+", "human.confirmed", **common))
+                _add_signal(signals, _signal(job_id, profile, key, label, concept, "+", "human.confirmed", **common))
             elif kind == "concept.set" and concept:
                 corrected = before and before != concept
-                signals.append(_signal(job_id, profile, key, label, concept, "+", "human.corrected" if corrected else "human.confirmed", **common))
+                _add_signal(signals, _signal(job_id, profile, key, label, concept, "+", "human.corrected" if corrected else "human.confirmed", **common))
                 if corrected:
-                    signals.append(_signal(job_id, profile, key, label, before, "-", "human.rejected", **common))
+                    _add_signal(signals, _signal(job_id, profile, key, label, before, "-", "human.rejected", **common))
             elif kind == "concept.rejected" and concept:
-                signals.append(_signal(job_id, profile, key, label, concept, "-", "human.rejected", **common))
+                _add_signal(signals, _signal(job_id, profile, key, label, concept, "-", "human.rejected", **common))
             elif kind == "concept.ignored":
-                signals.append(_signal(job_id, profile, key, label, before, "-", "concept.ignored", **common))
+                _add_signal(signals, _signal(job_id, profile, key, label, before, "-", "concept.ignored", **common))
             evidence = json.loads(current.get("evidence_json") or "{}")
-            examples.append(
-                {
-                    "job_id": job_id,
-                    "binding_key": key,
-                    "seq": int(record.get("seq") or 0),
-                    "kind": _HUMAN_KINDS[kind],
-                    "concept": concept or before,
-                    "path_text": str(row.get("label_path_text") or label),
-                    "label_norm": normalize_label(label).strip(),
-                    "candidates_json": json.dumps(evidence, ensure_ascii=False, sort_keys=True),
-                    "profile_id": profile,
-                    "glossary_version": glossary_version,
-                }
-            )
-            texts.append(str(row.get("label_path_text") or label))
-            superseded = (record.get("supersedes") or {}).get("seq") if isinstance(record.get("supersedes"), dict) else record.get("supersedes_seq")
-            old = by_seq.get(int(superseded)) if isinstance(superseded, int) else None
-            if old and old.get("binding_key") and old.get("binding_key") != key:
+            label_norm = normalize_label(label).strip()
+            if label_norm:
                 examples.append(
                     {
                         "job_id": job_id,
-                        "binding_key": old["binding_key"],
+                        "binding_key": key,
                         "seq": int(record.get("seq") or 0),
-                        "kind": "superseded",
-                        "concept": old.get("value") if isinstance(old.get("value"), str) else None,
-                        "path_text": str((rows.get(old["binding_key"]) or {}).get("label_path_text") or ""),
-                        "label_norm": "",
-                        "candidates_json": "{}",
+                        "kind": _HUMAN_KINDS[kind],
+                        "concept": concept or before,
+                        "path_text": str(row.get("label_path_text") or label),
+                        "label_norm": label_norm,
+                        "candidates_json": json.dumps(evidence, ensure_ascii=False, sort_keys=True),
                         "profile_id": profile,
                         "glossary_version": glossary_version,
                     }
                 )
-                texts.append("")
+                texts.append(str(row.get("label_path_text") or label))
+            superseded = (record.get("supersedes") or {}).get("seq") if isinstance(record.get("supersedes"), dict) else record.get("supersedes_seq")
+            old = by_seq.get(int(superseded)) if isinstance(superseded, int) else None
+            if old and old.get("binding_key") and old.get("binding_key") != key:
+                old_key = old["binding_key"]
+                old_row = rows.get(old_key) or {}
+                old_label = str(old_row.get("label") or "")
+                old_norm = normalize_label(old_label).strip()
+                old_path = str(old_row.get("label_path_text") or old_label)
+                if not old_norm:
+                    if active_examples is None:
+                        active_examples = {
+                            example["binding_key"]: example
+                            for example in await self.examples.active()
+                            if example["job_id"] == job_id
+                        }
+                    stored = active_examples.get(old_key)
+                    if stored is not None:
+                        old_norm = stored["label_norm"]
+                        old_path = stored["path_text"]
+                if old_norm:
+                    examples.append(
+                        {
+                            "job_id": job_id,
+                            "binding_key": old_key,
+                            "seq": int(record.get("seq") or 0),
+                            "kind": "superseded",
+                            "concept": old.get("value") if isinstance(old.get("value"), str) else None,
+                            "path_text": old_path,
+                            "label_norm": old_norm,
+                            "candidates_json": "{}",
+                            "profile_id": profile,
+                            "glossary_version": glossary_version,
+                        }
+                    )
+                    texts.append("")
             if kind in {"concept.confirmed", "concept.set"} and concept and not label_is_known(package, label):
                 # Метки нет в глоссарии → предложение synonym_of с готовой меткой, без LLM (§5.10.4 п. 7).
                 known = [package.concepts[concept].pref.get(lang, "") for lang in ("ru", "en")] if concept in package.concepts else []
@@ -200,10 +230,11 @@ class Learning:
             text = str(item.get("text") or "")
             if not text:
                 continue
-            rows.append(
+            _add_signal(
+                rows,
                 _signal(
                     "glossary", None, None, text, item.get("concept"), "-", "proposal.rejected", actor=None, evidence_ref=f"proposal:{item.get('id')}", glossary_version=None
-                )
+                ),
             )
         await self._signals(rows)
 
@@ -269,14 +300,18 @@ class Learning:
 
         votes = await anyio.to_thread.run_sync(_votes, limiter=self._cpu)
         rows = {row["binding_key"]: row for row in prepared}
-        signals = [
-            _signal(
-                job_id, profile, vote.binding_key, str(rows[vote.binding_key].get("label") or ""), vote.concept, vote.polarity, vote.kind,
-                actor="system:lf", evidence_ref=f"{job_id}:lf", glossary_version=glossary_version,
+        signals = []
+        for vote in votes:
+            source = rows.get(vote.binding_key)
+            if source is None:
+                continue
+            _add_signal(
+                signals,
+                _signal(
+                    job_id, profile, vote.binding_key, str(source.get("label") or ""), vote.concept, vote.polarity, vote.kind,
+                    actor="system:lf", evidence_ref=f"{job_id}:lf", glossary_version=glossary_version,
+                ),
             )
-            for vote in votes
-            if vote.binding_key in rows and str(rows[vote.binding_key].get("label") or "").strip()
-        ]
         await self._signals(signals)
         totals = await self._totals(facts)
         grand = sum(totals.values()) or Decimal(0)
@@ -287,7 +322,8 @@ class Learning:
                 continue
             row = rows.get(binding["binding_key"]) or {}
             label = str(row.get("label") or "")
-            if not label.strip():
+            label_norm = normalize_label(label).strip()
+            if not label_norm:
                 continue
             share = float(totals.get(row.get("row_key"), Decimal(0)) / grand) if grand else None
             unknown.append(
@@ -296,7 +332,7 @@ class Learning:
                     "job_id": job_id,
                     "binding_key": binding["binding_key"],
                     "path_text": str(row.get("label_path_text") or label),
-                    "label_norm": normalize_label(label).strip(),
+                    "label_norm": label_norm,
                     "unit": row.get("unit"),
                     "importance": binding.get("importance") or "peripheral",
                     "value_share": share,
