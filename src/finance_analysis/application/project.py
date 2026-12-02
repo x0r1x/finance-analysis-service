@@ -19,6 +19,7 @@ from finance_analysis.domain.book import (
 from finance_analysis.domain.currency import resolve_currencies
 from finance_analysis.domain.glossary import label_features
 from finance_analysis.domain.mapping import assign_rows, verify_numeric
+from finance_analysis.domain.period_basis import accumulated_quarter_sources
 from finance_analysis.domain.periods import (
     expand_ref,
     marker_class,
@@ -401,22 +402,24 @@ def prepare_rows(projected: dict[str, list[dict]], events: list[dict], glossary,
     signs = _sign_map(events)
     units = _unit_map(events)
     by_row = facts_by_row(facts)
+    accumulated = accumulated_quarter_sources(projected["dim_row"], by_row, projected.get("dim_period"))
     prepared = []
     for row in projected["dim_row"]:
         excluded, reason = exclusion(row, empty_series=series_is_empty(row["row_key"], by_row))
         inferred = infer_row(row, glossary.flows)
         sign = signs.get(row["binding_key"], inferred["sign"])
-        prepared.append(
-            {
-                **row,
-                "excluded": excluded,
-                "exclusion_reason": reason,
-                "sign": sign,
-                "nature": inferred["nature"],
-                "aggregation": inferred["aggregation"],
-                "unit_decision": units.get(row["binding_key"]),
-            }
-        )
+        inferred_row = {
+            **row,
+            "excluded": excluded,
+            "exclusion_reason": reason,
+            "sign": sign,
+            "nature": inferred["nature"],
+            "aggregation": inferred["aggregation"],
+            "unit_decision": units.get(row["binding_key"]),
+        }
+        if row["row_key"] in accumulated:
+            inferred_row["ytd_from_quarterly_series"] = True
+        prepared.append(inferred_row)
     return prepared
 
 

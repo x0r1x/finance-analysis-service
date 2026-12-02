@@ -5,11 +5,15 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
+from finance_analysis.application.project import prepare_rows
 from finance_analysis.application.semantic_guard import SemanticWriteGuard
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.mapping import assign_rows
+from finance_analysis.domain.period_basis import classify_period_basis
 from finance_analysis.domain.validation.semantics import check_derived
 
 
@@ -73,16 +77,16 @@ def test_opening_and_closing_balances_stay_off_the_cash_primary():
     assert got["cash"].is_primary is True
     assert got["open"].concept == "opening_balance"
     assert got["open"].status == "bound"
-    assert got["open"].is_primary is True
+    assert got["open"].is_primary is False
     assert got["again"].concept == "opening_balance"
-    assert got["again"].is_primary is True
+    assert got["again"].is_primary is False
     assert got["close"].concept == "closing_balance"
-    assert got["close"].is_primary is True
+    assert got["close"].is_primary is False
     leftover = assign_rows([_row("raw", "Остаток сырья на начало периода")], [], load_catalog())
     assert leftover["raw"].concept is None
 
 
-def test_several_opening_balances_pass_the_derived_guard():
+def test_derived_guard_rejects_global_primaries_for_local_balances():
     tables = {
         "bindings": [
             {
@@ -104,7 +108,7 @@ def test_several_opening_balances_pass_the_derived_guard():
     bare = check_derived(tables, catalog=catalog, row_keys=keys)
     assert bare.code == "concept_already_bound"
     guard = SemanticWriteGuard(None, catalog=catalog)
-    assert guard.review_derived(tables, row_keys=keys).accepted
+    assert guard.review_derived(tables, row_keys=keys).code == "concept_already_bound"
     revenue = {
         "bindings": [
             {"concept": "revenue", "effective_concept": "revenue", "is_primary": True, "row_key": "a"},
@@ -118,7 +122,7 @@ def test_standard_statement_lines_bind_without_taking_another_primary():
     got = assign_rows(
         [
             _row("cogs", "Себестоимость реализации товаров, продукции, работ, услуг"),
-            _row("wc", "Оборотный капитал"),
+            _row("wc", "Чистый оборотный капитал"),
             _row("ppe", "Приобретение основных средств"),
             _row("invest", "Доходные вложения в материальные ценности"),
             _row("other", "Прочая выручка"),
@@ -128,7 +132,7 @@ def test_standard_statement_lines_bind_without_taking_another_primary():
     )
     assert got["cogs"].concept == "cogs" and got["cogs"].is_primary is True
     assert got["wc"].concept == "working_capital" and got["wc"].is_primary is True
-    assert got["ppe"].concept == "ppe_purchases" and got["ppe"].is_primary is True
+    assert got["ppe"].concept == "ppe_purchases" and got["ppe"].is_primary is False
     assert got["invest"].concept == "income_investments" and got["invest"].is_primary is True
     assert got["other"].concept == "other_revenue" and got["other"].is_primary is True
 
@@ -196,27 +200,202 @@ def _quarter(index: int, start: date, end: date) -> dict:
     }
 
 
-def test_inventory_turnover_uses_the_ending_stock():
-    formula = load_model_types().composed["inventory_turnover"]
+@pytest.mark.parametrize(
+    ("metric", "flow", "stock"),
+    [
+        ("asset_turnover", "revenue", "total_assets"),
+        ("inventory_turnover", "cogs", "inventory"),
+        ("receivables_turnover", "revenue", "receivables"),
+        ("payables_turnover", "cogs", "trade_payables"),
+        ("working_capital_turnover", "revenue", "working_capital"),
+    ],
+)
+def test_turnover_uses_the_opening_and_closing_stock(metric, flow, stock):
     periods = [
+        _quarter(0, date(2023, 10, 1), date(2023, 12, 31)),
         _quarter(1, date(2024, 1, 1), date(2024, 3, 31)),
         _quarter(2, date(2024, 4, 1), date(2024, 6, 30)),
         _quarter(3, date(2024, 7, 1), date(2024, 9, 30)),
         _quarter(4, date(2024, 10, 1), date(2024, 12, 31)),
     ]
-    facts = []
-    for index, stock in ((1, "40"), (2, "40"), (3, "40"), (4, "50")):
-        facts.append(_fact("cogs", f"Q{index}", "10"))
-        facts.append(_fact("stock", f"Q{index}", stock))
+    facts = [_fact("stock", "Q0", "30")]
+    for index, balance in ((1, "100"), (2, "110"), (3, "120"), (4, "50")):
+        facts.append(_fact("flow", f"Q{index}", "10"))
+        facts.append(_fact("stock", f"Q{index}", balance))
+    formula = load_model_types().composed[metric]
     got = composed_ratio(
-        "inventory_turnover",
+        metric,
         formula,
         facts=facts,
-        bindings=[_bind("cogs", "cogs"), _bind("inventory", "stock")],
+        bindings=[_bind(flow, "flow"), _bind(stock, "stock")],
         periods=periods,
-        aggregations={"cogs": "sum", "inventory": "last"},
+        aggregations={flow: "sum", stock: "last"},
     )
     by_period = {row["period_id"]: row for row in got["rows"]}
     assert by_period["Q4"]["status"] == "computed"
-    assert by_period["Q4"]["value"] == Decimal("0.8000000000")
+    assert by_period["Q4"]["value"] == Decimal("1.0000000000")
     assert by_period["Q1"]["status"] == "not_computed"
+    missing = composed_ratio(
+        metric,
+        formula,
+        facts=facts[1:],
+        bindings=[_bind(flow, "flow"), _bind(stock, "stock")],
+        periods=periods,
+        aggregations={flow: "sum", stock: "last"},
+    )
+    assert missing["rows"][-1]["reason"] == "stock_boundaries_absent"
+    assert missing["rows"][-1]["value"] is None
+
+
+def test_turnover_uses_an_annual_flow_once_and_requires_the_prior_year_balance():
+    prior = _year() | {
+        "period_id": "Y0", "period_index": 0,
+        "period_start": date(2023, 1, 1), "period_end": date(2023, 12, 31),
+    }
+    current = _year() | {"period_start": date(2024, 1, 1), "period_end": date(2024, 12, 31)}
+    formula = load_model_types().composed["asset_turnover"]
+    result = composed_ratio(
+        "asset_turnover", formula,
+        facts=[_fact("sales", "Y1", "120"), _fact("assets", "Y0", "40"), _fact("assets", "Y1", "80")],
+        bindings=[_bind("revenue", "sales"), _bind("total_assets", "assets")],
+        periods=[prior, current],
+    )
+    assert result["rows"][-1]["value"] == 2
+
+
+def test_turnover_does_not_sum_ytd_entries():
+    quarters = [
+        _quarter(1, date(2024, 1, 1), date(2024, 3, 31)),
+        _quarter(2, date(2024, 4, 1), date(2024, 6, 30)),
+        _quarter(3, date(2024, 7, 1), date(2024, 9, 30)),
+        _quarter(4, date(2024, 10, 1), date(2024, 12, 31)),
+    ]
+    periods = [
+        dict(q, period_id=f"prior-{q['period_id']}", period_index=q["period_index"] - 4,
+             period_start=q["period_start"].replace(year=2023), period_end=q["period_end"].replace(year=2023),
+             period_key_base=f"2023{q['period_id']}")
+        for q in quarters
+    ] + [dict(q, period_key_base=f"2024{q['period_id']}") for q in quarters]
+    facts = [_fact("sales", f"Q{i}", str(10 * i)) for i in range(1, 5)]
+    facts += [_fact("sales", "prior-Q3", "30"), _fact("sales", "prior-Q4", "35")]
+    facts += [_fact("assets", "prior-Q4", "30"), _fact("assets", "Q4", "50")]
+    facts += [_fact("assets", "prior-Q3", "25"), _fact("assets", "Q3", "75")]
+    got = composed_ratio(
+        "asset_turnover", load_model_types().composed["asset_turnover"],
+        facts=facts,
+        bindings=[
+            _bind("revenue", "sales") | {"evidence": {"period_basis": "ytd", "period_basis_source": "header"}},
+            _bind("total_assets", "assets"),
+        ],
+        periods=periods,
+        aggregations={"revenue": "sum", "total_assets": "last"},
+    )
+    by_period = {row["period_id"]: row for row in got["rows"]}
+    assert by_period["Q3"]["value"] == Decimal("0.7")
+    assert by_period["Q4"]["value"] == 1
+
+
+@pytest.mark.parametrize("last_quarter", ["10", "99"])
+def test_quarterly_derivative_proves_the_source_is_ytd_only_if_the_cache_agrees(last_quarter):
+    rows = [
+        _row("accumulated", "Выручка", row_num=4),
+        _row("quarterly", "Выручка", row_num=10, label_path=["ОПиУ за кв."],
+             formula='=IF(R9C[0]="1",R[-6]C[0],R[-6]C[0]-R[-6]C[-1])'),
+    ]
+    periods = [
+        _quarter(1, date(2024, 1, 1), date(2024, 3, 31)),
+        _quarter(2, date(2024, 4, 1), date(2024, 6, 30)),
+        _quarter(3, date(2024, 7, 1), date(2024, 9, 30)),
+    ]
+    facts = [
+        _fact(key, f"Q{i}", value)
+        for key, values in (("accumulated", ("10", "20", "30")), ("quarterly", ("10", "10", last_quarter)))
+        for i, value in enumerate(values, 1)
+    ]
+    got = prepare_rows({"dim_row": rows, "dim_period": periods}, [], load_catalog(), facts)
+    basis = classify_period_basis(got[0], calendar=None, links=None, series=None)
+    assert basis == (("ytd", "formula") if last_quarter == "10" else ("period", "default"))
+
+
+@pytest.mark.parametrize(
+    ("metric", "num", "den"),
+    [("debt_to_equity", "total_debt", "equity_total"), ("net_margin", "net_income", "revenue")],
+)
+def test_statement_ratio_rejects_a_negative_denominator(metric, num, den):
+    got = composed_ratio(
+        metric, load_model_types().composed[metric],
+        facts=[_fact("n", "Y1", "-20"), _fact("d", "Y1", "-100")],
+        bindings=[_bind(num, "n"), _bind(den, "d")], periods=[_year()],
+    )
+    assert got["rows"][0]["reason"] == "negative_denominator"
+    assert got["rows"][0]["value"] is None
+
+
+def test_inventory_stock_excludes_turnover_days_in_parallel_block():
+    got = assign_rows(
+        [
+            _row("days", "Запасы", unit=None, label_path=["Оборачиваемость"]),
+            _row("stock", "Запасы, в т.ч.,", unit=None, label_path=["Оборотные активы"]),
+            _row("english_days", "Inventory stock", unit="days"),
+        ],
+        [],
+        load_catalog(),
+    )
+    assert got["stock"].concept == "inventory"
+    assert got["stock"].is_primary
+    assert got["days"].concept is None
+    assert got["english_days"].concept is None
+
+
+def test_only_explicit_net_working_capital_binds():
+    got = assign_rows(
+        [
+            _row("funding", "Оборотный капитал"),
+            _row("gross", "Working capital"),
+            _row("net", "Чистый оборотный капитал (ЧОК)"),
+        ],
+        [],
+        load_catalog(),
+    )
+    assert got["funding"].concept is None
+    assert got["gross"].concept is None
+    assert got["net"].concept == "working_capital"
+    assert got["net"].is_primary
+
+
+def test_new_repayment_parts_do_not_become_the_whole_principal():
+    catalog = load_catalog()
+    for label in ("Погашено новых займов и кредитов", "Погашено существующих займов и кредитов"):
+        got = assign_rows([_row("part", label)], [], catalog)
+        assert not got["part"].is_primary
+    got = assign_rows([_row("total", "Погашение кредитов и займов")], [], catalog)
+    assert got["total"].concept == "principal"
+    assert got["total"].is_primary
+
+
+def test_local_purchases_preserve_input_and_reference_without_primary():
+    got = assign_rows(
+        [
+            _row("plan", "Приобретение основных средств (со знаком +)", row_num=5),
+            _row("report", "Приобретение основных средств", row_num=10, formula="=R[-5]C[0]"),
+        ],
+        [],
+        load_catalog(),
+    )
+    assert all(item.concept == "ppe_purchases" and item.status == "bound" for item in got.values())
+    assert all(not item.is_primary for item in got.values())
+    assert got["report"].evidence["role"] == "reference"
+
+
+def test_financing_total_replaces_primary_parts():
+    got = assign_rows(
+        [
+            _row("total", "Поступления - всего", line_code="4310"),
+            _row("loan", "Получение кредитов и займов", line_code="4311"),
+            _row("stock", "Вклады участников", line_code="4312"),
+        ],
+        [],
+        load_catalog(),
+    )
+    assert all(item.concept == "financing_inflows" and item.status == "bound" for item in got.values())
+    assert [key for key, item in got.items() if item.is_primary] == ["total"]

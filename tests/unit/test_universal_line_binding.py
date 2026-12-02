@@ -16,7 +16,7 @@ from finance_analysis.domain.candidates import Candidate, RowEvidence
 from finance_analysis.domain.glossary import LabelHit, label_keys
 from finance_analysis.domain.mapping import SheetRoles, assign_rows
 
-CATALOG_VERSION = "185aaacb6d7d8f81"
+CATALOG_VERSION = "1f2815087ee149ae"
 _CLIENT = ("ашан", "auchan", "предпосылки", "inputs25012017")
 # Стандартные имена и коды форм. Не подписи Packt, RVI или одной клиентской книги.
 _PHRASES = {
@@ -99,11 +99,6 @@ _PHRASES = {
     "business_acquisitions": (
         "Приобретения организаций",
         "Acquisition of subsidiaries",
-        "Приобретение дочерних организаций",
-    ),
-    "principal": (
-        "Погашено новых займов и кредитов",
-        "Погашено существующих займов и кредитов",
     ),
     "construction_in_progress": ("Незавершенное строительство", "Construction in progress"),
     "other_payables": ("Прочие кредиторы", "Other payables"),
@@ -134,8 +129,6 @@ _PHRASES = {
         "Balance at the end of the period",
     ),
     "working_capital": (
-        "Оборотный капитал",
-        "Working capital",
         "Net working capital",
         "Чистый оборотный капитал",
     ),
@@ -199,6 +192,36 @@ def test_standard_phrases_bind_one_concept_and_are_not_book_labels():
             hit = package.resolve(phrase)
             assert hit is not None and hit.concept == concept
             assert package.ambiguous_hits(phrase) == ()
+
+
+def test_ambiguous_financial_labels_do_not_enter_the_glossary():
+    package = load_catalog()
+    for label in (
+        "Оборотный капитал",
+        "Working capital",
+        "Приобретение дочерних организаций",
+        "Погашено новых займов и кредитов",
+        "Погашено существующих займов и кредитов",
+    ):
+        assert package.resolve(label) is None
+
+
+def test_inventory_stock_requires_context_for_a_breakdown_total():
+    package = load_catalog()
+    got = assign_rows(
+        [
+            _row("days", "Запасы", label_path_json='["Оборачиваемость"]'),
+            _row("stock", "Запасы, в т.ч.,", parent_label="II. ОБОРОТНЫЕ АКТИВЫ", unit=None),
+            _row("no_context", "Запасы, в т.ч.,", unit=None),
+        ],
+        [],
+        package,
+        evidence={"days": RowEvidence(candidates=(Candidate("inventory", lexical=True),))},
+    )
+    assert got["stock"].concept == "inventory" and got["stock"].is_primary
+    assert got["days"].concept is None
+    assert got["days"].evidence["nil"] == "structure_filtered"
+    assert got["no_context"].concept is None
 
 
 def test_unmatched_label_binds_by_stated_line_code():

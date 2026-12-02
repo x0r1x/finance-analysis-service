@@ -6,5 +6,5 @@ alt:
   en:
     - "Balance at the end of the period"
 definition:
-  en: "Closing carrying amount of a stock. IAS 1. It is not the opening stock and not a flow. Repeated under several stocks, so more than one row may stay primary."
-  ru: "Остаток запаса на конец периода. IAS 1. Это не остаток на начало и не поток. Строка повторяется у нескольких запасов, поэтому основных строк может быть несколько."
+  en: "Closing carrying amount of a stock in its own schedule."
+  ru: "Остаток на конец периода в локальном блоке движения балансовой статьи."

@@ -531,6 +531,8 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
     """Исходники составного исполнителя. Штамп покрытия от них не зависит."""
 
     from finance_analysis.domain.covenant import (
+        _AVERAGE_STOCK_METRICS,
+        _POSITIVE_DENOMINATOR_METRICS,
         _all_last,
         _chosen_keys,
         _definition_formula,
@@ -549,6 +551,7 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         _ordered,
         _ratio,
         _window,
+        add_months,
         grain_months,
     )
     from finance_analysis.domain.metrics import (
@@ -564,6 +567,8 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
     from finance_analysis.domain.period_basis import basis_of
 
     named = (
+        ("_AVERAGE_STOCK_METRICS", tuple(sorted(_AVERAGE_STOCK_METRICS))),
+        ("_POSITIVE_DENOMINATOR_METRICS", tuple(sorted(_POSITIVE_DENOMINATOR_METRICS))),
         ("_all_last", _all_last),
         ("_as_date", _cover_as_date),
         ("_ctx", _ctx),
@@ -584,6 +589,7 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         ("_sums", _sums),
         ("_term_fold", _term_fold),
         ("_window", _window),
+        ("add_months", add_months),
         ("aligned_keys", aligned_keys),
         ("basis_of", basis_of),
         ("composed_ratio", composed_ratio),

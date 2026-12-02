@@ -5,6 +5,8 @@ pref:
 alt:
   en:
     - "Inventories"
+  ru:
+    - "Запасы, в т.ч."
 hidden:
   ru: ["1210", "стр. 1210"]
 definition:

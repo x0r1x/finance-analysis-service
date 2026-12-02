@@ -1,12 +1,10 @@
 concept: working_capital
 pref:
-  en: "Working capital"
-  ru: "Оборотный капитал"
+  en: "Net working capital"
+  ru: "Чистый оборотный капитал"
 alt:
-  en:
-    - "Net working capital"
   ru:
-    - "Чистый оборотный капитал"
+    - "ЧОК"
 definition:
-  en: "Working capital stock: current assets less current liabilities. IAS 1. Not the change in working capital and not a calculated substitute when the line is absent."
-  ru: "Оборотный капитал: оборотные активы минус краткосрочные обязательства. IAS 1. Это не изменение оборотного капитала. Если строки нет, разность в расчёт не подставляется."
+  en: "Reported net working capital stock, equal to current assets less current liabilities."
+  ru: "Чистый оборотный капитал в отчётности равен оборотным активам за вычетом краткосрочных обязательств."

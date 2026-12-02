@@ -31,6 +31,7 @@ from finance_analysis.domain.cover_metrics import (
     _ordered,
     _ratio,
     _window,
+    add_months,
     grain_months,
 )
 from finance_analysis.domain.free_cash_flow import free_cash_flow
@@ -811,6 +812,7 @@ def composed_ratio(
     flow_ltm = bool(summed) and all(basis.get(name) == "ltm" for name in summed)
     span_name = "period" if flow_ltm else window_name
     numerator_stock = _all_last(num_names, aggregations, num_default)
+    turnover = formula.window == "LTM" and metric in _AVERAGE_STOCK_METRICS
     absent_message = _stock_message(num_names)
     home_name = formula.denominator.plus[0] if formula.denominator.plus else formula.denominator.minus[0]
     shared = frozenset(formula.numerator.plus) & frozenset(formula.denominator.plus)
@@ -844,6 +846,13 @@ def composed_ratio(
             marker = period.get("marker_class")
             if marker_class and marker and marker != marker_class:
                 continue
+            opening_end = None
+            if turnover:
+                end = period.get("period_end")
+                if end is None:
+                    rows.append(_line(metric, period, None, "not_computed", "stock_boundaries_absent", inputs, None))
+                    continue
+                opening_end = add_months(end + timedelta(days=1), -12) - timedelta(days=1)
             keys, window, problem = _span(span_name, ordered, period, aligned, axis)
             if problem and not debt_on_axis:
                 rows.append(
@@ -885,6 +894,7 @@ def composed_ratio(
                 period=period,
                 periods=periods,
                 aligned=aligned,
+                opening_end=opening_end,
             )
             fold_problem = num_fold or den_fold
             if fold_problem:
@@ -918,6 +928,10 @@ def composed_ratio(
                 _record_period(book, period, status, "zero_denominator", None, numerator, denominator, steps, window)
                 rows.append(_line(metric, period, None, status, "zero_denominator", inputs, window))
                 continue
+            if denominator < 0 and metric in _POSITIVE_DENOMINATOR_METRICS:
+                _record_period(book, period, "not_computed", "negative_denominator", None, numerator, denominator, steps, window)
+                rows.append(_line(metric, period, None, "not_computed", "negative_denominator", inputs, window))
+                continue
             value = _ratio(numerator, denominator)
             _step(steps, "ratio", ("step:1", "step:2"), value)
             _record_period(book, period, "computed", None, value, numerator, denominator, steps, window)
@@ -949,7 +963,9 @@ def composed_ratio(
     elif any(row.get("reason") == "ambiguous_stock" for row in rows) and not any(row["status"] == "computed" for row in rows):
         status = "not_computed"
         message = _AMBIGUOUS_STOCK
-    elif any(row.get("reason") in {"not_folded", "aggregation_unknown"} for row in rows) and not any(
+    elif any(row.get("reason") in {
+        "not_folded", "aggregation_unknown", "stock_boundaries_absent", "negative_denominator",
+    } for row in rows) and not any(
         row["status"] == "computed" for row in rows
     ):
         status = "not_computed"
@@ -960,6 +976,12 @@ def composed_ratio(
 
 
 _KNOWN_FOLDS = frozenset({"sum", "last", "average", "none"})
+_AVERAGE_STOCK_METRICS = frozenset({
+    "asset_turnover", "inventory_turnover", "receivables_turnover", "payables_turnover", "working_capital_turnover",
+})
+_POSITIVE_DENOMINATOR_METRICS = frozenset({
+    "debt_to_equity", "gross_margin", "operating_margin", "net_margin", "cfo_margin", "working_capital_turnover",
+})
 
 
 def _term_fold(name: str, aggregations: Mapping[str, str] | None, default: str) -> str | None:
@@ -1002,8 +1024,9 @@ def _fold_side(
     period: dict,
     periods: list[dict],
     aligned: dict,
+    opening_end: date | None = None,
 ) -> tuple[Decimal | None, str | None, tuple[tuple[str, tuple], ...]]:
-    """Остаток (`last`) берётся на дату, поток складывается окном. Неизвестная свёртка не подменяется."""
+    """Остаток берётся на дату или на обе границы оборота. Поток собирается за окно."""
 
     total = Decimal(0)
     used: list[tuple[str, tuple]] = []
@@ -1011,22 +1034,31 @@ def _fold_side(
         *((item, 1, False) for item in side.plus),
         *((item, -1, True) for item in side.minus),
     ):
-        fold = _term_fold(name, aggregations, default)
+        fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)
         if fold is None:
             return None, "aggregation_unknown", ()
         if fold == "last":
-            value, problem, key = _stock_choice(period, periods, aligned, series.get(name) or {})
+            values = series.get(name) or {}
+            value, problem, key = _stock_choice(period, periods, aligned, values)
             if problem:
                 return None, problem, ()
+            if opening_end is not None:
+                before, problem, opening_key = _stock_choice(period, periods, aligned, values, as_of=opening_end)
+                if problem:
+                    return None, problem, ()
+                if before is None or value is None or opening_key is None:
+                    return None, "stock_boundaries_absent", ()
+                value = (before + value) / 2
+                used.append((name, opening_key))
             if value is None or key is None:
                 return None, None, ()
             total += sign * value
             used.append((name, key))
             continue
+        pay = forced_pay or pay_plus or name in pay_names or name in pay_terms
         chosen, problem = _chosen_keys(keys, name, basis, aggregations)
         if problem:
             return None, problem, ()
-        pay = forced_pay or pay_plus or name in pay_names or name in pay_terms
         part, problem = _part(keys, series, name, convention, pay, basis, aggregations)
         if problem:
             return None, problem, ()
@@ -2959,8 +2991,8 @@ _AMBIGUOUS_STOCK = (
 
 
 def _stock_choice(
-    period: dict, periods: list[dict], aligned: dict, values: dict
-) -> tuple[Decimal | None, str | None]:
+    period: dict, periods: list[dict], aligned: dict, values: dict, *, as_of: date | None = None,
+) -> tuple[Decimal | None, str | None, tuple | None]:
     """Остаток на дату конца периода, без зависимости от порядка списка.
 
     Сначала берётся остаток той же оси. Если его нет, берётся единственный
@@ -2970,9 +3002,9 @@ def _stock_choice(
 
     axis = period["axis_id"]
     own = aligned.get((axis, period["period_id"]), (axis, period["period_id"]))
-    if own in values:
+    if as_of is None and own in values:
         return values[own], None, own
-    end = period.get("period_end")
+    end = as_of or period.get("period_end")
     if end is None:
         return None, None, None
     seen: dict[tuple, dict] = {}

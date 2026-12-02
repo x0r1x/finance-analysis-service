@@ -15,12 +15,19 @@ import re
 from datetime import date, datetime
 from decimal import Decimal
 
-from finance_analysis.domain.glossary import label_features, label_scan
+from finance_analysis.domain.book import parse_decimal_text
+from finance_analysis.domain.glossary import label_features, label_scan, normalize_label
 
 _YTD = ("нарастающим итогом", "накопленным итогом", "с начала года")
 _LTM = ("last 12 months", "за 12 месяцев")
 _LTM_WORD = re.compile(r"(?<!\w)ltm(?!\w)")
 _GRAIN_MONTHS = {"year": 12, "model_year": 12, "half": 6, "half_year": 6, "quarter": 3, "month": 1}
+_QUARTER_DIFFERENCE = re.compile(
+    r'^=IF\(R(?:\d+|\[-?\d+\])C(?:\[0\])?="1",'
+    r'(?P<source>R(?:\d+|\[-?\d+\]))C(?:\[0\])?,'
+    r'(?P=source)C(?:\[0\])?-(?P=source)C\[-1\]\)$'
+)
+_QUARTER_STATEMENT = re.compile(r"\b(?:за\s+(?:кв\.|квартал\b)|for the quarter\b|quarterly\b)", re.IGNORECASE)
 
 
 def classify_period_basis(
@@ -55,9 +62,91 @@ def classify_period_basis(
         return "period", "default"
     if _ltm_formula(row, links, calendar, series, facts):
         return "ltm", "formula"
-    if _ytd_formula(row, links, calendar, series, facts):
+    if row.get("ytd_from_quarterly_series") or _ytd_formula(row, links, calendar, series, facts):
         return "ytd", "formula"
     return "period", "default"
+
+
+def accumulated_quarter_sources(
+    rows: list[dict], by_row: dict[str | None, list[dict]] | None, periods: list[dict] | None
+) -> set[str]:
+    """Находит накопительный ряд по формуле поквартального ряда и её кэшу."""
+
+    if not by_row or not periods:
+        return set()
+    quarter_starts = {}
+    for period in periods:
+        start = _as_date(period.get("period_start"))
+        end = _as_date(period.get("period_end"))
+        if (
+            period.get("grain") == "quarter" and start and end and start.year == end.year
+            and start.day == 1 and start.month in (1, 4, 7, 10) and end.month == start.month + 2
+        ):
+            quarter_starts[(period["axis_id"], period["period_id"])] = start
+    if not quarter_starts:
+        return set()
+    located: dict[tuple[str, int], list[dict]] = {}
+    for row in rows:
+        if row.get("kind") == "fact" and isinstance(row.get("row_num"), int):
+            located.setdefault((str(row.get("sheet")), row["row_num"]), []).append(row)
+    accumulated = set()
+    for row in rows:
+        number = row.get("row_num")
+        formula = row.get("formula")
+        if not isinstance(number, int) or not isinstance(formula, str) or not _QUARTER_STATEMENT.search(_row_header(row)):
+            continue
+        match = _QUARTER_DIFFERENCE.fullmatch("".join(formula.upper().split()))
+        if match is None:
+            continue
+        ref = match["source"][1:]
+        source_number = number + int(ref[1:-1]) if ref.startswith("[") else int(ref)
+        label = normalize_label(str(row.get("label") or ""))
+        candidates = [
+            source for source in located.get((str(row.get("sheet")), source_number), [])
+            if label and source is not row and normalize_label(str(source.get("label") or "")) == label
+        ]
+        if len(candidates) != 1:
+            continue
+        source_key = candidates[0]["row_key"]
+        source_values = _quarter_numbers(by_row.get(source_key, []), quarter_starts)
+        own_values = _quarter_numbers(by_row.get(row.get("row_key"), []), quarter_starts)
+        if _confirms_quarter_difference(source_values, own_values):
+            accumulated.add(source_key)
+    return accumulated
+
+
+def _quarter_numbers(facts: list[dict], starts: dict) -> dict[tuple[str, date], Decimal]:
+    values = {}
+    for fact in facts:
+        start = starts.get((fact.get("axis_id"), fact.get("period_id")))
+        raw = fact.get("normalized_value")
+        value = parse_decimal_text(str(raw)) if raw is not None else None
+        if start is not None and value is not None and value.is_finite():
+            key = (fact["axis_id"], start)
+            if key in values and values[key] != value:
+                return {}
+            values[key] = value
+    return values
+
+
+def _confirms_quarter_difference(source: dict, quarterly: dict) -> bool:
+    reset = False
+    differences = 0
+    for (axis, start), value in quarterly.items():
+        current = source.get((axis, start))
+        if current is None:
+            continue
+        previous = Decimal(0) if start.month == 1 else source.get((axis, start.replace(month=start.month - 3)))
+        if previous is None:
+            continue
+        expected = current - previous
+        if abs(value - expected) > max(1, abs(value), abs(expected)) * Decimal("1e-10"):
+            return False
+        if start.month == 1 and current != 0:
+            reset = True
+        elif previous != 0:
+            differences += 1
+    return reset and differences >= 2
 
 
 def basis_of(binding: dict) -> tuple[str, str]:

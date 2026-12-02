@@ -6,5 +6,5 @@ alt:
   en:
     - "Balance at the beginning of the period"
 definition:
-  en: "Opening carrying amount of a stock. IAS 1. It is not the closing stock and not a flow. Repeated under several stocks, so more than one row may stay primary."
-  ru: "Остаток запаса на начало периода. IAS 1. Это не остаток на конец и не поток. Строка повторяется у нескольких запасов, поэтому основных строк может быть несколько."
+  en: "Opening carrying amount of a stock in its own schedule."
+  ru: "Остаток на начало периода в локальном блоке движения балансовой статьи."
