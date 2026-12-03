@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from finance_analysis.application.catalog import load_git_document
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.sheet_roles import sheet_roles_version
@@ -19,9 +20,10 @@ from finance_analysis.domain.derive_fingerprint import (
     derive_fingerprint,
     package_root,
 )
+from finance_analysis.domain.glossary_release import version_for
 
 MANIFEST = Path(__file__).resolve().parents[2] / "eval" / "mapping" / "baseline.json"
-MAIN_SHA = "d870476260671882b0c9677bfd56d33644a16ca6"
+MAIN_SHA = "375ba71bf7b672cb81d5e87deca5f818a8117045"
 
 
 def _manifest() -> dict:
@@ -47,15 +49,14 @@ def test_derive_key_matches_the_recorded_inputs():
     parent = manifest["parent"]
     # Ключ родителя — записанный на main, а не пересчёт тем же глоссарием.
     assert parent["commit"] == MAIN_SHA
-    assert parent["derive_key"] == "2176c572a348ecd2"
-    assert parent["fas_derive_version"] == "3dc03f1c7594ddaffb0745f55d80e552affcc380fda6a7211bdf2a7d29fe15e0"
-    assert manifest["commit"] == "2ad63796b27dc4ec2b7a5a2f1db50167a302f9c5"
+    assert parent["derive_key"] == "6cfa45b6e2d2d35f"
+    assert parent["fas_derive_version"] == "9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429"
+    assert manifest["commit"] == "93939067d1eec9ac78aefcaf6f3db3583f8c0f20"
     assert manifest["command"] == "uv run fas eval mapping"
     assert manifest["comparable_to_previous"] is False
     assert manifest["catalog_version"] == "1f2815087ee149ae"
     assert load_financial_catalog().version == manifest["catalog_version"]
-    # Версия глоссария относится к зафиксированному прогону mapping.
-    assert inputs["glossary_version"] == manifest["glossary"]
+    assert version_for(1, load_git_document()) == manifest["glossary"]
     assert load_model_types().version == inputs["model_types_version"]
     assert sheet_roles_version() == inputs["sheet_roles_version"]
     by_id = {book["id"]: book for book in manifest["books"]}
