@@ -204,7 +204,7 @@ async def task_workers(settings, local_service, tmp_path):
     jobs = await TaskiqJobs.open(settings)
     await jobs.startup()
     local_service.jobs = jobs
-    extra = {"FAS_FIXTURE_DIR": str(BUILDER_ROOT)}
+    extra = {"FAS_FIXTURE_DIR": str(local_service.builder.root)}
     glossary = WorkerProc(settings, tmp_path, "glossary", queue=GLOSSARY, extra=extra)
     interactive = WorkerProc(settings, tmp_path, "interactive", queue=INTERACTIVE, extra=extra)
     try:
