@@ -5,6 +5,8 @@ pref:
 alt:
   en: ["CFI"]
   ru:
+    - "Итого инвестиционный денежный поток"
+    - "ИТОГО - Инвестиционный денежный поток"
     - "стр. 4200"
 definition:
   en: "Section total of investing cash flow. Not capital expenditure and not a detail line."
