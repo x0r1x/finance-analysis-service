@@ -1354,7 +1354,8 @@ class Analyses:
         bindings = await svc._dataset_rows(job_id, pinned, "bindings")
         facts = await svc._dataset_rows(job_id, pinned, "fact_observation")
         periods = await svc._dataset_rows(job_id, pinned, "dim_period")
-        facts = _with_row_scale(facts, await _dim_rows(svc, job_id, pinned))
+        dim_rows = await _dim_rows(svc, job_id, pinned)
+        facts = _with_row_scale(facts, dim_rows)
         try:
             semantics = await svc._dataset_rows(job_id, pinned, "period_semantics")
         except (NotFound, StopIteration):
@@ -1466,6 +1467,16 @@ class Analyses:
                 profile=body,
             )
             plan = plans.get("dscr") if route in {"reduced", "adscr"} else plans.get(metric)
+            metric_inputs = common
+            if metric == "gross_margin":
+                units = {
+                    row["row_key"]: {"unit": row.get("unit"), "currency": row.get("currency")}
+                    for row in dim_rows if row.get("row_key")
+                }
+                metric_inputs = {
+                    **common,
+                    "bindings": [{**row, **units.get(row.get("row_key"), {})} for row in bindings],
+                }
             outcome = run_calculation(
                 route,
                 CalculationRequest(
@@ -1473,7 +1484,7 @@ class Analyses:
                     variant=dscr_variant if metric == "dscr" else variant_of.get(metric),
                     metric_variant=variant_of.get(metric),
                     dscr_variant=dscr_variant,
-                    common=common,
+                    common=metric_inputs,
                     basis=basis,
                     direction=direction,
                     profile=body,

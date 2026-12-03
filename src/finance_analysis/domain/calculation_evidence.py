@@ -548,6 +548,7 @@ def calculation_stamp() -> str:
 def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
     """Исходники составного исполнителя. Штамп покрытия от них не зависит."""
 
+    from finance_analysis.domain import gross_margin_pair
     from finance_analysis.domain.binding_resolution import declared_concept
     from finance_analysis.domain.covenant import (
         _AVERAGE_STOCK_METRICS,
@@ -558,6 +559,7 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         _definition_formula,
         _earlier_inventory,
         _fold_side,
+        _gross_margin,
         _part,
         _rolls,
         _series_present,
@@ -587,7 +589,7 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         quantize_ratio,
         unconfirmed_scale,
     )
-    from finance_analysis.domain.period_basis import basis_of
+    from finance_analysis.domain.period_basis import basis_of, restate_series
     from finance_analysis.domain.resolved_plan import (
         ExecutionControlInput,
         ResolvedInput,
@@ -617,6 +619,7 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         ("_figure_taken", _figure_taken),
         ("_flow_basis", _flow_basis),
         ("_fold_side", _fold_side),
+        ("_gross_margin", _gross_margin),
         ("_part", _part),
         ("_payment", _payment),
         ("_ratio", _ratio),
@@ -637,6 +640,9 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         ("inventory_window_inputs", inventory_window_inputs),
         ("quantize_ratio", quantize_ratio),
         ("recover_row", recover_row),
+        ("restate_series", restate_series),
+        # Селектор и его правила сопоставимости составляют один модуль.
+        ("select_gross_margin_pairs", inspect.getsource(gross_margin_pair)),
         ("unconfirmed_scale", unconfirmed_scale),
     )
     return tuple(sorted(named))

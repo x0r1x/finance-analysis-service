@@ -88,9 +88,14 @@ AGGREGATION_INVENTORY = (
         'fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)',
     ),
     (
+        "gross_margin_only_sum_inputs",
+        "src/finance_analysis/domain/covenant.py",
+        'all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)',
+    ),
+    (
         "substitute_denominator_sum",
         "src/finance_analysis/domain/covenant.py",
-        '_term_fold(name, aggregations, "sum")',
+        'folds.update({name: _term_fold(name, aggregations, "sum") for name in den_names})',
     ),
     (
         "substitute_denominator_fold",
@@ -108,7 +113,8 @@ AGGREGATION_INVENTORY = (
 _EXPLICIT_RULES = (
     '_AGGREGATION = {"flow": "sum", "stock": "last", "rate": "none", "point_in_time": "last"}',
     'num_default = "last" if aggregations is None and metric in _EBITDA_STOCK else "sum"',
-    '_term_fold(name, aggregations, "sum")',
+    'all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)',
+    'folds.update({name: _term_fold(name, aggregations, "sum") for name in den_names})',
     'default="sum"',
     "if aggregations is None:",
     "fold = None if not aggregations else aggregations.get(name)",
