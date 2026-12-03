@@ -35,6 +35,11 @@ from finance_analysis.domain.cover_metrics import (
     grain_months,
 )
 from finance_analysis.domain.free_cash_flow import free_cash_flow
+from finance_analysis.domain.gross_margin_pair import (
+    AMBIGUOUS_PAIR,
+    NO_COMPARABLE_PAIR,
+    select_gross_margin_pairs,
+)
 from finance_analysis.domain.mapping import marked_line_code
 from finance_analysis.domain.metric_contract import (
     BoundInputs,
@@ -785,6 +790,12 @@ def composed_ratio(
         primaries = _primaries(bindings, absent)
     assert primaries is not None
     inputs = list(dict.fromkeys(needed))
+    if (
+        metric == "gross_margin"
+        and formula == Composed(Side(("gross_profit",), ()), Side(("revenue",), ()), "period")
+        and all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)
+    ):
+        return finish(_gross_margin(facts, bindings, periods, absent, marker_class, slots))
     if unconfirmed_scale(facts, [primaries[name] for name in inputs]):
         return finish(_refused(metric, periods, "scale_unconfirmed", SCALE_UNCONFIRMED, inputs))
     flow = {_flow_basis(primaries[name]) for name in inputs}
@@ -1021,6 +1032,69 @@ def composed_ratio(
     if message:
         result["message"] = message
     return finish(result)
+
+
+def _gross_margin(facts, bindings, periods, absent, marker_class, slots):
+    from finance_analysis.domain.execution_branches import note_fact
+    from finance_analysis.domain.metrics import _warnings_from_slots
+
+    metric = "gross_margin"
+    inputs = ["gross_profit", "revenue"]
+    messages = {
+        "ambiguous_pair": AMBIGUOUS_PAIR,
+        "no_comparable_pair": NO_COMPARABLE_PAIR,
+        "scale_unconfirmed": SCALE_UNCONFIRMED,
+        "unit_mismatch": "Валовая прибыль и выручка указаны в несопоставимых единицах.",
+    }
+    selected, problem = select_gross_margin_pairs(bindings, facts, periods, absent, marker_class)
+    if problem:
+        refused = _refused(metric, periods, "not_computed", messages[problem], inputs)
+        refused["rows"][0]["reason"] = problem
+        return refused
+
+    rows = []
+    warnings = _warnings_from_slots(slots) if slots is not None else []
+    for item in selected:
+        period = item.period
+        window = [period["period_id"]]
+        if item.reason:
+            status = "missing_input" if item.reason == "no_binding" else "not_computed"
+            rows.append(_line(metric, period, None, status, item.reason, inputs, window, messages.get(item.reason)))
+            continue
+
+        assert item.pair is not None and item.numerator is not None and item.denominator is not None
+        sources = {"numerator": item.numerator.facts(), "denominator": item.denominator.facts()}
+        used = sources["numerator"] + sources["denominator"]
+        scale_warnings: list[dict] = []
+        sheet = _assume_sheet_units(used, [item.pair.profit, item.pair.revenue], scale_warnings)
+        for warning in scale_warnings:
+            if warning not in warnings:
+                warnings.append(warning)
+        for fact in used:
+            note_fact(fact)
+        denominator = item.denominator.amount(sheet=sheet)
+        if denominator == 0:
+            rows.append(_line(metric, period, None, "missing_input", "zero_denominator", inputs, window))
+            continue
+        if denominator < 0:
+            rows.append(_line(metric, period, None, "not_computed", "negative_denominator", inputs, window))
+            continue
+
+        value = _ratio(item.numerator.amount(sheet=sheet), denominator)
+        components = {
+            name: list(dict.fromkeys(str(fact["cell_id"]) for fact in observations if fact.get("cell_id")))
+            for name, observations in sources.items()
+        }
+        rows.append(_line(metric, period, value, "computed", None, inputs, window, components=components))
+
+    result = {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": "succeeded"}
+    if not any(row["status"] == "computed" for row in rows):
+        refused = next((row for row in rows if row["status"] == "not_computed"), None)
+        if refused is not None:
+            result["status"] = "not_computed"
+            if "message" in refused:
+                result["message"] = refused["message"]
+    return result
 
 
 def _earlier_inventory(facts, periods, bindings, primaries, home_axes, absent, plan, sheet):
