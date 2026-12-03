@@ -50,3 +50,20 @@ def effective(default_ms: float) -> Deadline:
     if request is None or request.at >= own.at:
         return own
     return request
+
+
+def sync_wait(wait_sec: float, *, reserve: float = 0.5) -> float:
+    """Сколько ждать фоновую работу, чтобы ответ 202 успел уйти до дедлайна запроса.
+
+    Без дедлайна запроса остаётся `wait_sec`. Иначе берётся меньшее из него и
+    остатка минус `reserve`: за эту паузу обработчик записывает операцию.
+    Ноль значит, что ждать уже нечего.
+    """
+
+    request = _REQUEST.get()
+    if request is None:
+        return wait_sec
+    left = request.remaining() - reserve
+    if left <= 0:
+        return 0.0
+    return min(wait_sec, left)
