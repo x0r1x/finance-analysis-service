@@ -1057,7 +1057,26 @@ def ratio_cells(row: dict, facts: list[dict], bindings: list[dict], periods: lis
 
     if row.get("status") != "computed" or row.get("axis_id") is None:
         return []
-    named = row.get("components") or {}
+    components = row.get("components")
+    if isinstance(components, list):
+        wanted = set()
+        for component in components:
+            if not isinstance(component, dict) or component.get("included") is False or component.get("value") is None:
+                continue
+            cells = component.get("cells")
+            if isinstance(cells, list):
+                wanted.update(cell for cell in cells if isinstance(cell, str) and cell)
+        selected = []
+        for fact in facts:
+            if not wanted:
+                break
+            cell = fact.get("cell_id")
+            if cell in wanted:
+                selected.append(fact)
+                wanted.remove(cell)
+        return selected
+
+    named = components or {}
     cited_cells = [cell for group in named.values() if isinstance(group, list) for cell in group]
     if cited_cells:
         wanted_cells = set(cited_cells)

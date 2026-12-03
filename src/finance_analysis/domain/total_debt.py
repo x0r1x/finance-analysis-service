@@ -421,8 +421,12 @@ def _lease_amount(period, periods, facts, rows):
             if row_conflict:
                 conflict = True
                 continue
-            if value is None and _dash_zero(grouped[key], period, periods, facts):
-                value = Decimal(0)
+            if value is None:
+                dash = _dash_zero(grouped[key], period, periods, facts)
+                if dash is not None:
+                    value = Decimal(0)
+                    if cell := dash.get("cell_id"):
+                        cells.append(cell)
             if value is None:
                 missing.append(code)
                 continue
@@ -441,7 +445,7 @@ def _lease_amount(period, periods, facts, rows):
     return value, "as_reported", _lease_source(rows), anomaly or flagged, row_conflict, cells, []
 
 
-def _dash_zero(rows: list[dict], period: dict, periods: list[dict], facts: list[dict]) -> bool:
+def _dash_zero(rows: list[dict], period: dict, periods: list[dict], facts: list[dict]) -> dict | None:
     """Прочерк в существующей ячейке — подтверждённый ноль, не пропуск строки."""
 
     end = period.get("period_end")
@@ -454,8 +458,8 @@ def _dash_zero(rows: list[dict], period: dict, periods: list[dict], facts: list[
             if _figure(fact) is not None:
                 continue
             if str(fact.get("display") or "").strip() in _DASH:
-                return True
-    return False
+                return fact
+    return None
 
 
 def _lease_kind(row: dict) -> str:

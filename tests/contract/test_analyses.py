@@ -41,6 +41,125 @@ def _client(app) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
+@pytest.fixture
+def total_debt_book(builder, tmp_path):
+    book = tmp_path / JOB
+    book.mkdir()
+    sheet = "Баланс"
+    axis = f"{sheet}!r1"
+    axes = [{
+        "id": axis, "timeline_id": axis, "sheet": sheet, "grain": "year",
+        "periods": [
+            {"col": 3, "period_key": "2025", "text": "2025", "index": 0},
+            {"col": 4, "period_key": "2026", "text": "2026", "index": 1},
+        ],
+    }]
+    rows = []
+    for index, (label, code, first, second, section) in enumerate([
+        ("Заемные средства", "1410", "10", "10", "Долгосрочные обязательства"),
+        ("Заемные средства", "1510", "5", "5", "Краткосрочные обязательства"),
+        ("в том числе обязательства по аренде", None, "7", None, None),
+        ("Операционный денежный поток", None, "40", None, None),
+        ("Капитальные затраты", None, "-10", None, None),
+        ("Проценты", None, "-3", None, "Финансовая деятельность"),
+    ], start=2):
+        rows.append({
+            "row_key": f"{sheet}|{index}|{axis}",
+            "sheet": sheet,
+            "row": index,
+            "kind": "fact",
+            "label": label,
+            "parent_label": section,
+            "label_path": [section] if section else [],
+            "unit": "money",
+            "cells": [{"col": 2, "cached_value": code}] if code else [],
+            "series": [{
+                "axis_id": axis, "values": [first, second],
+                "value_statuses": ["cached", "cached" if second is not None else "empty"],
+            }],
+        })
+    context = {
+        "schema_version": "1.15.0", "axes": axes,
+        "blocks": [{"block_id": axis, "sheet": sheet, "kind": "timeline", "label_col": 1, "rows": rows}],
+    }
+    (book / "context.json").write_text(json.dumps(context), encoding="utf-8")
+    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    builder.root = tmp_path
+    return JOB, axis
+
+
+@pytest.mark.parametrize("analysis_type", ["ratios", "full"])
+async def test_published_debt_and_fcff_keep_their_own_citations(total_debt_book, app, task_workers, analysis_type):
+    book, axis = total_debt_book
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        classified = await client.post(
+            f"/v1/books/{book}/decisions",
+            headers=HEADERS,
+            json={"decisions": [{
+                "kind": "model_type.set",
+                "target": "book",
+                "value": {"labels": ["corporate"], "primary": "corporate"},
+                "expected_seq": None,
+            }]},
+        )
+        assert classified.status_code == 200, classified.text
+        assert classified.json()["results"][0]["status"] == "accepted", classified.text
+
+        async def run(*metrics):
+            accepted = await client.post(
+                f"/v1/books/{book}/analyses",
+                headers={**HEADERS, "Prefer": "respond-async"},
+                json={"type": analysis_type, "metrics": list(metrics)},
+            )
+            assert accepted.status_code == 202, accepted.text
+            operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+            assert operation.status_code == 200, operation.text
+            assert operation.json()["status"] == "succeeded", operation.text
+            result = operation.json()["result"]
+            fetched = await client.get(result["resource"], headers=HEADERS)
+            assert fetched.status_code == 200, fetched.text
+            body = fetched.json()
+            assert body["analysis_id"] == result["analysis_id"]
+            assert body["status"] == "succeeded"
+            assert body["model_type"]["primary"] == "corporate"
+            return body
+
+        combined = await run("total_debt", "fcff")
+        separate = {metric: await run(metric) for metric in ("total_debt", "fcff")}
+
+    ratios = combined["result_data"]["ratios"]
+    by_key = {(row["metric"], row["axis_id"], row["period_id"]): row for row in ratios}
+    assert len(by_key) == len(ratios)
+    debt = by_key["total_debt", axis, "2025"]
+    fcff = by_key["fcff", axis, "2025"]
+    assert (debt["status"], debt["value"], debt["value_f"]) == ("computed", "22", 22.0)
+    assert (fcff["status"], fcff["value"], fcff["value_f"]) == ("computed", "30", 30.0), fcff
+    assert [part["role"] for part in debt["components"]] == ["borrowings_lt", "borrowings_st", "lease_liability"]
+    assert debt["cell_ids"] == ["Баланс!C2", "Баланс!C3", "Баланс!C4"]
+    assert fcff["cell_ids"] == ["Баланс!C5", "Баланс!C6"]
+    assert any(note["code"] == "fcff_interest_excluded" for note in combined["warnings"])
+    refused = by_key["total_debt", axis, "2026"]
+    assert (refused["status"], refused["reason"]) == ("not_computed", "missing_component")
+    assert refused["missing_inputs"] == ["lease_liability"]
+    assert refused["value"] is None and refused["value_f"] is None
+    assert refused["cell_ids"] == []
+    assert [part["role"] for part in refused["components"]] == ["borrowings_lt", "borrowings_st"]
+
+    citations = combined["citations"]
+    ids = [item["cell_id"] for item in citations]
+    assert ids == sorted(debt["cell_ids"] + fcff["cell_ids"])
+    assert {(item["axis_id"], item["period_id"], item["value_status"]) for item in citations} == {
+        (axis, "2025", "cached"),
+    }
+    for metric, body in separate.items():
+        rows = [row for row in ratios if row["metric"] == metric]
+        assert rows == body["result_data"]["ratios"]
+        cells = {cell for row in rows for cell in row["cell_ids"]}
+        assert [item for item in citations if item["cell_id"] in cells] == body["citations"]
+
+
 async def test_audit_history_and_findings(app, local_service, task_workers):
     async with _client(app) as client:
         before = await client.get(f"/v1/books/{RVI}/findings", headers=HEADERS)

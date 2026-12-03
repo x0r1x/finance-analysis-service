@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
+from finance_analysis.application.analyses import _ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.report import render_markdown
 from finance_analysis.domain.covenant import select_ratio
+from finance_analysis.domain.cover_metrics import ratio_cells
+from finance_analysis.domain.debt_incl_off_balance import debt_incl_off_balance
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
 
 _FORBIDDEN = "Обязательства по финансовой аренде"
@@ -46,7 +51,7 @@ def _bind(concept: str, row: str, label: str, **extra) -> dict:
     return item
 
 
-def _fact(row: str, period: str, value: str, **extra) -> dict:
+def _fact(row: str, period: str, value: str | None, **extra) -> dict:
     item = {
         "row_key": row,
         "axis_id": extra.pop("axis_id", "a"),
@@ -94,6 +99,90 @@ def _debt(bindings, facts, periods, profile=None):
         concepts=catalog.concepts,
         money=frozenset(),
     )
+
+
+def _publish(row, bindings, facts, periods):
+    rows, citations = _ratio_rows({**_common(bindings, facts, periods), "rows": [row]})
+    return rows[0], [item["cell_id"] for item in citations]
+
+
+@pytest.mark.parametrize(("include_operating", "value"), [(False, "22"), (True, "25")])
+def test_total_debt_publishes_selected_components(include_operating, value):
+    bindings = [
+        _bind("borrowings_lt", "lt", "Long-term borrowings"),
+        _bind("borrowings_lt", "lt_cross_check", "Long-term borrowings", is_primary=False),
+        _bind("borrowings_st", "st", "Short-term borrowings"),
+        _bind("finance_lease_liability", "f", "Finance lease liability"),
+        _bind("operating_lease_liability", "o", "Operating lease liability"),
+    ]
+    facts = [
+        _fact("lt", "Y", "15", cell_id="Test!A1"),
+        _fact("lt_cross_check", "Q", "15", axis_id="q", cell_id="Test!B1"),
+        _fact("st", "Y", "0", cell_id="Test!A2", value_status="zero_explicit"),
+        _fact("f", "Y", "7", cell_id="Test!A3"),
+        _fact("o", "Y", "3", cell_id="Test!A4"),
+    ]
+    periods = [_period("Y"), _period("Q", grain="quarter", axis="q")]
+    got = _debt(bindings, facts, periods, {
+        "debt_standard": "gaap", "include_operating_lease_liability": include_operating,
+    })
+    row = next(item for item in got["rows"] if item["axis_id"] == "a")
+    assert (row["status"], row["value"]) == ("computed", Decimal(value))
+    published, citations = _publish(row, bindings, facts, periods)
+
+    cells = ["Test!A1", "Test!A2", "Test!A3", "Test!B1"]
+    if include_operating:
+        cells.insert(3, "Test!A4")
+    assert published["cell_ids"] == citations == cells
+    assert published["value"] == value
+    assert published["components"] == row["components"]
+    operating = next(item for item in published["components"] if item["role"] == "operating_lease_liability")
+    assert (operating["included"], operating["cells"]) == (include_operating, ["Test!A4"])
+
+
+def test_list_and_dictionary_components_keep_their_citation_rules():
+    bindings = [_bind("borrowings_lt", "lt", "1410"), _bind("borrowings_st", "st", "1510")]
+    first = _fact("lt", "Y", "10", cell_id="Test!A1")
+    facts = [_fact("st", "Y", "5", cell_id="Test!A2"), first, {**first, "axis_id": "alias"}]
+    periods = [_period("Y")]
+    row = {
+        "metric": "total_debt", "axis_id": "a", "period_id": "Y", "status": "computed",
+        "value": Decimal(15), "inputs": ["borrowings_lt", "borrowings_st"],
+    }
+    selected = [
+        {"value": "5", "cells": ["Test!A2", "Test!A1", "Test!A1"]},
+        {"value": "10", "cells": ["Test!A1", "Test!Z99"]},
+        {"value": "0", "cells": []},
+        {"value": "0"},
+    ]
+    selected_row = {**row, "components": selected}
+    assert ratio_cells(selected_row, facts, bindings, periods, frozenset()) == facts[:2]
+    for ordering in (facts, facts[::-1]):
+        published, citations = _publish(selected_row, bindings, ordering, periods)
+        assert published["cell_ids"] == citations == ["Test!A1", "Test!A2"]
+    for components in ([], [
+        {"value": "0", "cells": ["Test!Z99", ""]},
+        {"value": "5", "cells": ["Test!A2"], "included": False},
+        {"value": None, "cells": ["Test!A1"]},
+    ]):
+        published, citations = _publish({**row, "components": components}, bindings, facts, periods)
+        assert published["cell_ids"] == citations == []
+
+    named = {**row, "components": {"operands": ["Test!A1", "Test!A2", "Test!A1"], "unused": [], "amount": "5"}}
+    assert ratio_cells(named, facts, bindings, periods, frozenset()) == facts
+    for fallback in (row, {**row, "components": {"empty": [], "amount": "5"}}):
+        published, citations = _publish(fallback, bindings, facts, periods)
+        assert published["cell_ids"] == citations == ["Test!A1", "Test!A2"]
+
+    amounts = debt_incl_off_balance(
+        components=("borrowings_lt", "borrowings_st"), facts=facts[:2], periods=periods, bindings=bindings,
+    )["rows"][0]
+    published, citations = _publish(
+        {**amounts, "metric": "debt_incl_off_balance", "value": Decimal(amounts["value"])}, bindings, facts, periods,
+    )
+    assert (published["status"], published["value"]) == ("computed", "15")
+    assert published["components"] == {"borrowings_lt": "10", "borrowings_st": "5"}
+    assert published["cell_ids"] == citations == []
 
 
 def test_glossary_defines_components_without_the_forbidden_synonym():
@@ -220,7 +309,7 @@ def test_one_c_hypothesis_requires_every_subaccount_and_keeps_an_explicit_zero()
     }
     numbers = {"1": "1920", "2": "0", "5": "93", "9": "0"}
 
-    def run(include: dict[str, str | None], dashes: frozenset[str] = frozenset()):
+    def run(include: dict[str, str | None], dashes: frozenset[str] = frozenset(), *, dash_cell="Test!C9"):
         bindings = [
             _bind("borrowings_lt", "lt", "1410", evidence={"line_code": "1410"}),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
@@ -229,36 +318,49 @@ def test_one_c_hypothesis_requires_every_subaccount_and_keeps_an_explicit_zero()
         for key, raw in include.items():
             bindings.append(_bind("lease_liability", key, labels[key], is_primary=key == "1"))
             if key in dashes:
-                blank = _fact(key, "Y", "0")
-                blank["normalized_value"] = None
-                blank["display"] = "—"
-                facts.append(blank)
+                facts.append(_fact(key, "Y", None, display="—", cell_id=dash_cell))
+                facts.append(_fact(key, "Y", None, display="—", cell_id="Test!D9"))
             elif raw is not None:
                 facts.append(_fact(key, "Y", raw))
-        return _debt(bindings, facts, [_period("Y")])["rows"][0]
+        periods = [_period("Y")]
+        row = _debt(bindings, facts, periods)["rows"][0]
+        return row, bindings, facts, periods
 
-    partial = run({"1": "1920", "5": "93"})
+    partial, *_ = run({"1": "1920", "5": "93"})
     assert partial["value"] is None
     assert partial["status"] == "not_computed"
     assert partial["reason"] == "missing_subaccount"
     assert partial["missing_inputs"] == ["76.07.2", "76.07.9"]
     assert partial["lease_measurement"] == "pv_hypothesis"
     for absent in ("1", "2", "5", "9"):
-        got = run({key: numbers[key] for key in numbers if key != absent})
+        got, *_ = run({key: numbers[key] for key in numbers if key != absent})
         assert got["value"] is None, absent
         assert got["reason"] == "missing_subaccount", absent
         assert got["missing_inputs"] == [f"76.07.{absent}"], absent
-    blank = run({"1": "1920", "2": None, "5": "93", "9": "0"})
+    blank, *_ = run({"1": "1920", "2": None, "5": "93", "9": "0"})
     assert blank["value"] is None
     assert blank["missing_inputs"] == ["76.07.2"]
-    complete = run(numbers)
+    complete, *_ = run(numbers)
     assert complete["value"] == Decimal(1827)
     assert complete["status"] == "computed"
     assert complete["lease_measurement"] == "pv_hypothesis"
-    dashed = run(numbers, dashes=frozenset({"9"}))
+    dashed, *sources = run(numbers, dashes=frozenset({"9"}))
     assert dashed["value"] == Decimal(1827)
     assert dashed["status"] == "computed"
-    zeros = run({"1": "0", "2": "0", "5": "0", "9": "0"})
+    lease = next(item for item in dashed["components"] if item["role"] == "lease_liability")
+    assert lease["cells"] == ["Баланс!1", "Баланс!2", "Баланс!5", "Test!C9"]
+    published, citations = _publish(dashed, *sources)
+    assert published["cell_ids"] == citations == sorted([*lease["cells"], "Баланс!lt", "Баланс!st"])
+    unaddressed, *sources = run(numbers, dashes=frozenset({"9"}), dash_cell=None)
+    assert (unaddressed["value"], unaddressed["status"]) == (Decimal(1827), "computed")
+    published, citations = _publish(unaddressed, *sources)
+    assert published["cell_ids"] == citations == ["Баланс!1", "Баланс!2", "Баланс!5", "Баланс!lt", "Баланс!st"]
+    absent, *sources = run({key: value for key, value in numbers.items() if key != "9"})
+    published, citations = _publish(absent, *sources)
+    assert (published["value"], published["reason"]) == (None, "missing_subaccount")
+    assert published["missing_inputs"] == ["76.07.9"]
+    assert published["cell_ids"] == citations == []
+    zeros, *_ = run({"1": "0", "2": "0", "5": "0", "9": "0"})
     assert zeros["value"] == Decimal(0)
     assert zeros["status"] == "computed"
 
@@ -529,6 +631,35 @@ def test_total_borrowings_row_is_used_only_without_the_lines():
     assert paren["row"].evidence.get("granularity") == "total"
     coded = _assign([_row("row", "Заемные средства (итого)", line_code="1410")])
     assert coded["row"].concept == "borrowings_lt"
+
+
+def test_debt_citations_follow_selected_borrowings_and_lease_levels():
+    totals = [
+        _bind("borrowings_total", "sum", "Итого заемные средства"),
+        _bind("lease_liability", "total", "76.07 Арендные обязательства"),
+        _bind("lease_liability", "part", "76.07 долгосрочные", is_primary=False),
+    ]
+    total_facts = [
+        _fact("sum", "Y", "15", cell_id="Test!A5"),
+        _fact("total", "Y", "7", cell_id="Test!A3"),
+        _fact("part", "Y", "4", cell_id="Test!A4"),
+    ]
+    periods = [_period("Y")]
+    row = _debt(totals, total_facts, periods)["rows"][0]
+    published, citations = _publish(row, totals, total_facts, periods)
+    assert published["value"] == "22"
+    assert published["cell_ids"] == citations == ["Test!A3", "Test!A5"]
+
+    bindings = [
+        *totals,
+        _bind("borrowings_lt", "lt", "1410"),
+        _bind("borrowings_st", "st", "1510"),
+    ]
+    facts = [*total_facts, _fact("lt", "Y", "10", cell_id="Test!A1"), _fact("st", "Y", "5", cell_id="Test!A2")]
+    row = _debt(bindings, facts, periods)["rows"][0]
+    published, citations = _publish(row, bindings, facts, periods)
+    assert published["value"] == "22"
+    assert published["cell_ids"] == citations == ["Test!A1", "Test!A2", "Test!A3"]
 
 
 def test_ifrs_uses_the_same_three_roles():
