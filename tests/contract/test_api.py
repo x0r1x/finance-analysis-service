@@ -440,6 +440,7 @@ async def test_metrics_catalog_http(app, local_service):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
         listed = await client.get("/v1/metrics")
         known = await client.get("/v1/metrics/dscr")
+        total_debt = await client.get("/v1/metrics/total_debt")
         missing = await client.get("/v1/metrics/no-such-metric")
     assert listed.status_code == 200, listed.text
     body = listed.json()
@@ -449,6 +450,13 @@ async def test_metrics_catalog_http(app, local_service):
     assert known.status_code == 200, known.text
     assert known.json() == local_service.financial_model_indicator("dscr")
     assert known.json()["catalog_version"] == catalog["version"]
+    assert body["indicators"]["total_debt"]["unit"] == "money"
+    assert body["indicators"]["debt_incl_off_balance"]["unit"] == "money"
+    assert body["indicators"]["debt_to_equity"]["unit"] == "ratio"
+    assert body["indicators"]["irr"]["unit"] == "ratio"
+    assert total_debt.status_code == 200, total_debt.text
+    assert total_debt.json()["unit"] == "money"
+    assert total_debt.json()["unit"] == body["indicators"]["total_debt"]["unit"]
     assert missing.status_code == 404, missing.text
     assert missing.json()["code"] == "not_found"
 

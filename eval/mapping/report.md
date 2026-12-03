@@ -173,3 +173,63 @@ Other inputs, same on both sides: glossary `g-0001:abb472e2c064`, taxonomy `core
 `baseline.json` stores a sha256 for every fingerprint member at the parent commit. `test_fingerprint_delta_is_the_changed_members` hashes the current members and keeps the paths whose digests differ. That set is `application/mapping_pipeline.py`, `application/project.py`, and `domain/semantics.py`. `application/learning.py` and the Builder load are not members of the fingerprint, so they are not in that set. `PACKAGE_SOURCES` was not edited to recover the parent key.
 
 `catalog_version` stays `e5e47aa50edf3a3e`. `catalog_version_for` hashes indicator records. This baseline does not change those records.
+
+## Baseline at `1aaf193` with a working copy
+
+This section is one run of `uv run fas eval mapping --write-baseline`. It replaces the hand-edited `catalog_version` in `eval/mapping/baseline.json`. The previous file on `1aaf193` still names catalog `1f2815087ee149ae`, run commit `2ad63796b27dc4ec2b7a5a2f1db50167a302f9c5`, and `evaluated_tree` `clean`.
+
+`evaluated_tree` for this run is `working_copy`. HEAD is `1aaf19325c0bb8401bb8c9458fde2de38d6c2c9b` (`origin/main`, merge of #161). The checkout has uncommitted edits, including the stock-sum unit rule in `domain/financial_catalog.py`. There is no local commit, so `merge-base HEAD origin/main` is `1aaf193` and the parent pin points at the baseline already stored on that commit.
+
+### Command
+
+```bash
+export FAS_REDIS_URL=redis://127.0.0.1:6395/1
+export FAS_DATA_DIR=/tmp/fas-159-mapping-data
+export FAS_FIXTURE_DIR=$PWD/tests/fixtures/builder
+export FAS_EVAL_DIR=$PWD/eval
+# fresh Redis 8.6.8, database 1, empty directory; no S3; model servers unset
+# glossary bootstrap, then FixtureBuilder perform_load for Packt and RVI
+uv run fas eval mapping --write-baseline
+```
+
+Redis `8.6.8` listened on `127.0.0.1:6395`. Storage was `/tmp/fas-159-mapping-data` (local store, S3 off). Builder identity: `FixtureBuilder`. Books loaded before the command: Packt `2eca70a9acd0c7b1812adcb2e1a4aacc84092f52726d001a93b9564950e5dd5e`, RVI `2f180b3eec3b8557908beafa659af75dd7c2e93dab02b176f3cab1d625ee7bac`. `missing_books` was `[]`. The command exited 0 and did not set `baseline_error`. It wrote `eval/mapping/baseline.json`.
+
+### Snapshot
+
+| Pin | Value |
+|---|---|
+| commit | `1aaf19325c0bb8401bb8c9458fde2de38d6c2c9b` |
+| evaluated_tree | `working_copy` |
+| command | `uv run fas eval mapping` |
+| catalog_version | `23083259ed2f42cd` |
+| glossary | `g-0001:622e69dfd420` |
+| taxonomy | `core-1` |
+| calibrator | `none` |
+| models | `off` |
+| derive_key | `6cfa45b6e2d2d35f` |
+| fas_derive_version | `9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429` |
+| changed_members | empty |
+| comparable_to_previous | `false` |
+
+`catalog_version` is `load_financial_catalog().version` on this working copy. The parent baseline on `1aaf193` has `1f2815087ee149ae`. That pin differs, so the run is not comparable to the previous baseline. `derive_key`, `fas_derive_version`, glossary, command, calibrator, models, and taxonomy match that previous file. `changed_members` is empty: `domain/financial_catalog.py` is not a fingerprint member.
+
+### Fact-row counts
+
+Ambiguous / bound / not_applicable / unknown. Same counts as the baseline file that was on `1aaf193`.
+
+| Book | `job_id` | This run |
+|---|---|---|
+| Packt | `2eca70a9acd0c7b1812adcb2e1a4aacc84092f52726d001a93b9564950e5dd5e` | 2 / 13 / 4 / 78 |
+| RVI | `2f180b3eec3b8557908beafa659af75dd7c2e93dab02b176f3cab1d625ee7bac` | 10 / 13 / 9 / 206 |
+
+Both books share `derive_key` `6cfa45b6e2d2d35f`.
+
+### Labeled metrics
+
+| Metric | Packt | RVI |
+|---|---|---|
+| top-1 `cfads` | 1/1 | 1/1 |
+| top-1 `debt_service` | 1/1 | 1/1 |
+| top-1 `interest` | 3/3 | 0/3 |
+
+Aggregate: books 2, accepted binds 7, top-1 `cfads` 1.0, `debt_service` 1.0, `interest` 0.5, false binding rate 0.0, NIL recall 1.0, NIL recall critical 1.0, NIL precision 0.785714, ECE null, Brier null, `targets.passed` false (`rvi interest 0/3`, ECE not measured). These labeled figures match the previous baseline. The status counts above did not move.
