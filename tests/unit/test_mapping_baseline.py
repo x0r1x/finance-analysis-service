@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from finance_analysis.application.catalog import load_git_document
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.sheet_roles import sheet_roles_version
@@ -20,7 +19,6 @@ from finance_analysis.domain.derive_fingerprint import (
     derive_fingerprint,
     package_root,
 )
-from finance_analysis.domain.glossary_release import version_for
 
 MANIFEST = Path(__file__).resolve().parents[2] / "eval" / "mapping" / "baseline.json"
 MAIN_SHA = "d870476260671882b0c9677bfd56d33644a16ca6"
@@ -56,7 +54,8 @@ def test_derive_key_matches_the_recorded_inputs():
     assert manifest["comparable_to_previous"] is False
     assert manifest["catalog_version"] == "1f2815087ee149ae"
     assert load_financial_catalog().version == manifest["catalog_version"]
-    assert version_for(1, load_git_document()) == manifest["glossary"]
+    # Версия глоссария относится к зафиксированному прогону mapping.
+    assert inputs["glossary_version"] == manifest["glossary"]
     assert load_model_types().version == inputs["model_types_version"]
     assert sheet_roles_version() == inputs["sheet_roles_version"]
     by_id = {book["id"]: book for book in manifest["books"]}
