@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -36,15 +37,35 @@ from finance_analysis.domain.errors import (
     DeadlineExceeded,
     DependencyUnavailable,
     FasError,
+    InternalError,
     NotAcceptable,
 )
 from finance_analysis.settings import Settings
+
+LOG = logging.getLogger(__name__)
 
 REQUESTS = Counter("fas_http_requests_total", "HTTP-запросы", ["method", "path", "status"])
 LATENCY = Histogram("fas_http_request_seconds", "Длительность HTTP", ["path"])
 LOOP_LAG = Gauge("fas_event_loop_lag_seconds", "Задержка event loop")
 
 _SYNC_SKIP = ("/health/", "/metrics", "/v1/operations", "/v1/capabilities")
+
+
+def _internal_error(request: Request, exc: Exception) -> JSONResponse:
+    request_id = (
+        getattr(request.state, "request_id", None)
+        or request.headers.get("x-request-id")
+        or uuid.uuid4().hex
+    )
+    template = getattr(request.scope.get("route"), "path", "<unmatched>")
+    LOG.exception(
+        "Unexpected HTTP error request_id=%s method=%s route=%s",
+        request_id,
+        request.method,
+        template,
+        exc_info=exc,
+    )
+    return problem_response(InternalError("внутренняя ошибка"), request_id)
 
 
 def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
@@ -72,7 +93,17 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         stop.set()
         task.cancel()
 
-    app = FastAPI(title="finance-analysis-service", version=FAS_VERSION, lifespan=_lifespan)
+    app = FastAPI(
+        title="finance-analysis-service",
+        version=FAS_VERSION,
+        lifespan=_lifespan,
+        responses={
+            500: {
+                "description": "internal_error — внутренняя ошибка, retryable: false",
+                "content": {"application/problem+json": {}},
+            },
+        },
+    )
     app.state.settings = settings
     app.state.service = service
     app.state.support = support
@@ -121,8 +152,8 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         except asyncio.CancelledError:
             handler.cancel()
             raise
-        except Exception as exc:  # noqa: BLE001 — неизвестное исключение становится 503, не 500
-            response = problem_response(DependencyUnavailable(str(exc)), request_id)
+        except Exception as exc:  # noqa: BLE001 — граница HTTP
+            response = _internal_error(request, exc)
         response.headers["X-Request-Id"] = request_id
         template = route_template(request)
         REQUESTS.labels(request.method, template, str(response.status_code)).inc()
@@ -137,10 +168,9 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
     async def _unexpected(request: Request, exc: Exception):
         if isinstance(exc, FasError):
             return problem_response(exc, getattr(request.state, "request_id", "unknown"))
-        return problem_response(
-            DependencyUnavailable("внутренняя ошибка"),
-            getattr(request.state, "request_id", "unknown"),
-        )
+        response = _internal_error(request, exc)
+        request.scope["fas.fallback_error"] = exc
+        return response
 
     def _svc():
         current = app.state.service
@@ -224,8 +254,19 @@ class CancelOnDisconnect:
         async def inner_receive():
             return await queue.get()
 
+        fallback_error = None
+        response_complete = False
+
+        async def forward(message):
+            nonlocal fallback_error, response_complete
+            await send(message)
+            if message["type"] == "http.response.start":
+                fallback_error = scope.get("fas.fallback_error")
+            elif message["type"] == "http.response.body" and not message.get("more_body", False):
+                response_complete = True
+
         feeder = asyncio.create_task(feed())
-        handler = asyncio.create_task(self.app(scope, inner_receive, send))
+        handler = asyncio.create_task(self.app(scope, inner_receive, forward))
 
         async def watch() -> None:
             while not handler.done():
@@ -239,6 +280,10 @@ class CancelOnDisconnect:
             await handler
         except asyncio.CancelledError:
             return
+        except Exception as exc:
+            # Starlette повторно поднимает исключение после ответа резервного обработчика.
+            if not response_complete or exc is not fallback_error:
+                raise
         finally:
             watcher.cancel()
             feeder.cancel()

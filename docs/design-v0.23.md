@@ -341,6 +341,7 @@ Builder для FAS всегда один — один `BUILDER_BASE_URL`, ско
 | `idempotency_key_reused`, `validation_failed`, `glossary_regression` | 422 | нет | §4.13.2.1, §5.9.1, §5.10.6 |
 | `precondition_required` | 428 | нет | запись без `If-Match` |
 | `rate_limited`, `book_busy`, `too_many_inflight` | 429 | да (`Retry-After`) | §4.13.3–4.13.4 |
+| `internal_error` | 500 | нет | неожиданное исключение, общий `detail`, без `Retry-After` |
 | `overloaded`, `dependency_unavailable` | 503 | да (`Retry-After`) | сброс нагрузки, Redis/хранилище |
 | `deadline_exceeded` | 504 | да | синхронные маршруты (§4.13.2) |
 
