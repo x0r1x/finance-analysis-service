@@ -1,4 +1,8 @@
-"""Пары валовой прибыли и выручки с полными входами за расчётный период."""
+"""Пары прибыли и выручки с полными входами за расчётный период.
+
+Один и тот же отбор служит валовой, операционной и чистой марже: сначала
+полная сопоставимая пара периода, затем приоритет основной строки.
+"""
 
 from __future__ import annotations
 
@@ -59,12 +63,17 @@ class GrossMarginPeriod:
     numerator: _Operand | None = None
     denominator: _Operand | None = None
     reason: str | None = None
+    ytd_gap: bool = False
 
 
 def _perimeter(row: dict) -> tuple:
     parts = str(row.get("row_key") or "").split("|")
     parent = tuple(part.strip() for part in str(row.get("label_path_text") or "").split("›") if part.strip())[:-1]
-    return parts[0], parts[-1] if len(parts) >= 3 else "", parent
+    # Ключ без листа и блока не называется периметром: иначе имя понятия
+    # разводит единственную пару числителя и выручки.
+    if len(parts) < 3:
+        return "", "", parent
+    return parts[0], parts[-1], parent
 
 
 def _scenario(row: dict) -> str:
@@ -112,7 +121,7 @@ def _period_key(period: dict) -> tuple:
     return period["axis_id"], period["period_id"]
 
 
-def _operands(row: dict, periods: list[dict], observations: dict) -> dict:
+def _operands(row: dict, periods: list[dict], observations: dict) -> tuple[dict, dict]:
     values = {
         key: sum((_figure_taken(fact)[0] for fact in items), Decimal(0))
         for key, items in observations.items()
@@ -121,10 +130,26 @@ def _operands(row: dict, periods: list[dict], observations: dict) -> dict:
     # Физические ключи сохраняют ось и ячейки, включая предыдущий накопительный вход.
     restated = restate_series(values, row, periods, {}, journal=notes)
     previous = {note["key"]: note["previous_key"] for note in notes}
-    return {
+    operands = {
         key: _Operand(observations[key], observations.get(previous.get(key), []))
         for key in restated
     }
+    return operands, {note["key"]: note for note in notes}
+
+
+def _ytd_gap(numerator: _Operand | None, denominator: _Operand | None, profit_note: dict | None, revenue_note: dict | None) -> bool:
+    """Оба входа есть, но вычитание накопительного итога не из чего сделать."""
+
+    def ready(value: _Operand | None, note: dict | None) -> bool:
+        if value is not None:
+            return True
+        return bool(note) and note.get("reason") == "previous_ytd_missing"
+
+    if numerator is not None and denominator is not None:
+        return False
+    if not ready(numerator, profit_note) or not ready(denominator, revenue_note):
+        return False
+    return any(note is not None and note.get("reason") == "previous_ytd_missing" for note in (profit_note, revenue_note))
 
 
 def _comparability(pair: _Pair, numerator: _Operand, denominator: _Operand) -> str | None:
@@ -168,9 +193,11 @@ def select_gross_margin_pairs(
     periods: list[dict],
     absent: frozenset[str],
     marker_class: str | None,
+    *,
+    numerator: str = "gross_profit",
 ) -> tuple[list[GrossMarginPeriod], str | None]:
     """Применить книжные закрепления, затем выбрать полную пару для каждого периода."""
-    profits = _eligible(bindings, "gross_profit", absent)
+    profits = _eligible(bindings, numerator, absent)
     revenues = _eligible(bindings, "revenue", absent)
     pinned_profits = [row for row in profits if row.get("source") in HUMAN_SOURCES]
     pinned_revenues = [row for row in revenues if row.get("source") in HUMAN_SOURCES]
@@ -222,23 +249,32 @@ def select_gross_margin_pairs(
     results = []
     for slots in by_period.values():
         complete = []
+        gaps = []
         reasons = set()
         for period in slots:
             axis = period["axis_id"]
             key = (axis, period["period_id"])
             for pair in pairs_by_axis[axis]:
-                numerator = operands[pair.profit["row_key"], axis].get(key)
-                denominator = operands[pair.revenue["row_key"], axis].get(key)
-                if numerator is None or denominator is None:
+                profit_values, profit_notes = operands[pair.profit["row_key"], axis]
+                revenue_values, revenue_notes = operands[pair.revenue["row_key"], axis]
+                profit = profit_values.get(key)
+                revenue = revenue_values.get(key)
+                if profit is None or revenue is None:
+                    if _ytd_gap(profit, revenue, profit_notes.get(key), revenue_notes.get(key)):
+                        gaps.append((period, pair))
                     continue
-                problem = _comparability(pair, numerator, denominator)
+                problem = _comparability(pair, profit, revenue)
                 if problem:
                     reasons.add(problem)
                 else:
-                    complete.append(GrossMarginPeriod(period, pair, numerator, denominator))
+                    complete.append(GrossMarginPeriod(period, pair, profit, revenue))
         preferred = _preferred(complete, pinned=bool(pinned_profits or pinned_revenues))
         if len(preferred) == 1:
             results.append(preferred[0])
+            continue
+        if not preferred and not reasons and len(gaps) == 1:
+            period, pair = gaps[0]
+            results.append(GrossMarginPeriod(period, pair=pair, reason="no_binding", ytd_gap=True))
             continue
         reason = "ambiguous_pair" if preferred else next(
             (item for item in ("unit_mismatch", "scale_unconfirmed") if item in reasons), "no_binding"
