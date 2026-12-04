@@ -23,7 +23,7 @@ from finance_analysis.domain.derive_fingerprint import (
 from finance_analysis.domain.glossary_release import version_for
 
 MANIFEST = Path(__file__).resolve().parents[2] / "eval" / "mapping" / "baseline.json"
-MAIN_SHA = "1aaf19325c0bb8401bb8c9458fde2de38d6c2c9b"
+MAIN_SHA = "ba65878fe29d175d758cdc5b91b54ece51bceae1"
 
 
 def _manifest() -> dict:
@@ -51,7 +51,7 @@ def test_derive_key_matches_the_recorded_inputs():
     assert parent["commit"] == MAIN_SHA
     assert parent["derive_key"] == "6cfa45b6e2d2d35f"
     assert parent["fas_derive_version"] == "9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429"
-    assert manifest["commit"] == "1aaf19325c0bb8401bb8c9458fde2de38d6c2c9b"
+    assert manifest["commit"] == "b2d44add77205f1b53afe68b89a9de7efc00d36b"
     assert manifest["command"] == "uv run fas eval mapping"
     assert manifest["comparable_to_previous"] is False
     assert manifest["catalog_version"] == "23083259ed2f42cd"

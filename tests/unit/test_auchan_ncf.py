@@ -1,10 +1,11 @@
-"""Ашан: три потока есть, общего интервала нет. Цитата NCF не вход."""
+"""Адресная проверка привязок и интервального NCF АШАНа."""
 
 from __future__ import annotations
 
 import os
 import re
 import zipfile
+from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -87,19 +88,19 @@ _BOUND = (
         "Денежные потоки",
         52,
         "ИТОГО - Инвестиционный денежный поток",
-        None,
-        False,
-        "unknown",
+        "investing_cash_flow",
+        True,
+        "bound",
     ),
     (
         "Денежные потоки",
         68,
         "ИТОГО - Финансовый денежный поток",
-        None,
-        False,
-        "unknown",
+        "financing_cash_flow",
+        True,
+        "bound",
     ),
-    ("Денежные потоки", 112, "ИТОГО - Чистый денежный поток", None, False, "unknown"),
+    ("Денежные потоки", 112, "ИТОГО - Чистый денежный поток", "ncf", False, "ambiguous"),
     (
         "Денежные потоки",
         113,
@@ -124,9 +125,9 @@ _BOUND = (
         "Денежные потоки",
         128,
         "ИТОГО - Чистый денежный поток за кв.",
-        None,
+        "ncf",
         False,
-        "unknown",
+        "ambiguous",
     ),
     (
         "Денежные потоки",
@@ -157,7 +158,7 @@ _BOUND = (
         12,
         "Денежный поток от инвестиционной деятельности (CFI)",
         "investing_cash_flow",
-        True,
+        False,
         "bound",
     ),
     (
@@ -165,12 +166,12 @@ _BOUND = (
         13,
         "Денежный поток от финансовой деятельности (CFF)",
         "financing_cash_flow",
-        True,
+        False,
         "bound",
     ),
     ("Outputs", 22, "Обслуживание долга (Debt Service)", "debt_service", True, "bound"),
     ("Outputs", 24, _INTEREST, "interest", False, "bound"),
-    ("Outputs", 35, "Чистый денежный поток за период (NCF)", "ncf", False, "ambiguous"),
+    ("Outputs", 35, "Чистый денежный поток за период (NCF)", "ncf", False, "bound"),
     (
         "Outputs",
         36,
@@ -187,7 +188,7 @@ _BOUND = (
         False,
         "bound",
     ),
-    ("Outputs", 49, "Чистый денежный поток (NCF)", "ncf", False, "ambiguous"),
+    ("Outputs", 49, "Чистый денежный поток (NCF)", "ncf", False, "bound"),
     (
         "Outputs",
         50,
@@ -234,7 +235,7 @@ _BOUND = (
 )
 
 
-def test_auchan_workbook_ncf_has_no_shared_interval():
+def test_auchan_workbook_ncf_uses_three_cash_flow_totals():
     if not _BOOK.is_file():
         pytest.skip(f"нет книги {_BOOK}")
     roles = load_sheet_roles()
@@ -248,7 +249,64 @@ def test_auchan_workbook_ncf_has_no_shared_interval():
         assert "line_code" not in assigned[row["binding_key"]].evidence
     assert not any(row["label"] == "Денежные средства и их эквиваленты" for row in rows)
     bindings = [_binding(row, assigned[row["binding_key"]]) for row in rows]
-    got = select_ratio(
+    got = _ncf(bindings, facts, periods, sheets)
+    assert got["status"] == "succeeded"
+    assert got["needs_input"] == []
+    assert got["warnings"] == []
+    assert len(got["rows"]) == 84
+    assert {row["axis_id"] for row in got["rows"]} == {"Денежные потоки"}
+    missing = [row for row in got["rows"] if row["status"] != "computed"]
+    assert {row["period_id"] for row in missing} == {"4 кв. 2015", "1 кв. 2016", "2 кв. 2016", "3 кв. 2016"}
+    assert all(row["value"] is None and row["reason"] == "missing_input" for row in missing)
+
+    [quarter] = [row for row in got["rows"] if row["period_id"] == "1 кв.2017"]
+    assert quarter["status"] == "computed"
+    assert quarter["value"] == Decimal("-5683149.233420")
+    expected_cells = {
+        "operating_cash_flow": "Денежные потоки!J46",
+        "investing_cash_flow": "Денежные потоки!J52",
+        "financing_cash_flow": "Денежные потоки!J68",
+    }
+    assert quarter["inputs"] == list(expected_cells)
+    primary = {
+        item["row_key"]: item["effective_concept"]
+        for item in bindings
+        if item["is_primary"] and item["effective_concept"] in expected_cells
+    }
+    assert {
+        primary[fact["row_key"]]: fact["cell_id"]
+        for fact in facts
+        if fact["row_key"] in primary and fact["period_id"] == quarter["period_id"]
+        and fact["axis_id"] == quarter["axis_id"]
+    } == expected_cells
+
+
+def test_ncf_leaves_intervals_without_comparable_inputs_empty():
+    roles = ("operating_cash_flow", "investing_cash_flow", "financing_cash_flow")
+    bindings = [
+        {"row_key": role, "effective_concept": role, "is_primary": True, "status": "bound"}
+        for role in roles
+    ]
+    periods = [
+        {"axis_id": axis, "period_id": "2025", "timeline_id": axis, "period_index": 1, "grain": "year"}
+        for axis in ("statement", "forecast")
+    ]
+    facts = [
+        {"row_key": role, "axis_id": axis, "period_id": "2025", "normalized_value": value}
+        for role, axis, value in zip(roles, ("statement", "forecast", "forecast"), ("100", "-30", "5"), strict=True)
+    ]
+    got = _ncf(bindings, facts, periods, frozenset())
+    assert got["status"] == "not_computed"
+    assert got["needs_input"] == got["warnings"] == []
+    assert {row["axis_id"] for row in got["rows"]} == {"statement", "forecast"}
+    assert all(
+        row["status"] == "not_computed" and row["value"] is None and row["reason"] == "missing_input"
+        for row in got["rows"]
+    )
+
+
+def _ncf(bindings, facts, periods, sheets):
+    return select_ratio(
         "ncf",
         None,
         {
@@ -263,36 +321,6 @@ def test_auchan_workbook_ncf_has_no_shared_interval():
         concepts=frozenset(),
         money=frozenset(),
         statement_sheets=sheets,
-    )
-    assert got["status"] == "not_computed"
-    assert got["needs_input"] == []
-    assert got["warnings"] == []
-    assert len(got["rows"]) == 90
-    assert sum(row["axis_id"] == "Денежные потоки" for row in got["rows"]) == 84
-    assert sum(row["axis_id"] == "Outputs" for row in got["rows"]) == 6
-    for row in got["rows"]:
-        assert row["value"] is None
-        assert row["status"] == "not_computed"
-        assert row["reason"] == "missing_input"
-    quarter = next(row for row in got["rows"] if row["period_id"] == "4 кв. 2015")
-    year = next(
-        row
-        for row in got["rows"]
-        if row["axis_id"] == "Outputs" and row["period_id"] == "2015"
-    )
-    assert quarter["axis_id"] == "Денежные потоки"
-    assert year["value"] is None
-    assert any(
-        fact["cell_id"] == "Денежные потоки!E46" and fact["normalized_value"] == "11260814.5"
-        for fact in facts
-    )
-    assert any(
-        fact["cell_id"] == "Outputs!U12" and fact["normalized_value"] == "-8953834"
-        for fact in facts
-    )
-    assert any(
-        fact["cell_id"] == "Outputs!U13" and fact["normalized_value"] == "7375427"
-        for fact in facts
     )
 
 

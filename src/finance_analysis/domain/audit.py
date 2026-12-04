@@ -15,6 +15,7 @@ from functools import cached_property
 
 from finance_analysis.domain.book import SEP
 from finance_analysis.domain.calculation_evidence import CalculationEvidence
+from finance_analysis.domain.glossary import GlossaryPackage
 from finance_analysis.domain.periods import split_period_key
 
 SEVERITIES = ("info", "low", "medium", "high", "critical")
@@ -197,6 +198,14 @@ class AuditInput:
     graph_links_available: bool = True
     # Один план на метрику. Правила читают его и не выбирают строку заново.
     plans: dict | None = None
+    # Точные метки явно названных строк отчёта без числового ряда.
+    glossary: GlossaryPackage | None = None
+
+    @cached_property
+    def cash_section_checks(self):
+        from finance_analysis.domain.cash_section_identity import check_sections
+
+        return check_sections(self)
 
     @cached_property
     def rows_by_key(self) -> dict[str, dict]:
