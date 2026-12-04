@@ -16,7 +16,7 @@ from finance_analysis.domain.candidates import Candidate, RowEvidence
 from finance_analysis.domain.glossary import LabelHit, label_keys
 from finance_analysis.domain.mapping import SheetRoles, assign_rows
 
-CATALOG_VERSION = "1f2815087ee149ae"
+CATALOG_VERSION = "23083259ed2f42cd"
 _CLIENT = ("ашан", "auchan", "предпосылки", "inputs25012017")
 # Стандартные имена и коды форм. Не подписи Packt, RVI или одной клиентской книги.
 _PHRASES = {

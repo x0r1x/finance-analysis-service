@@ -223,3 +223,17 @@ def test_metric_is_a_money_sum_optional_only_for_corporate():
     )
     assert got["status"] == "succeeded"
     assert got["rows"][0]["value"] == "32"
+
+
+def test_stock_sum_takes_the_input_dimension_and_irr_stays_ratio():
+    catalog = load_financial_catalog()
+    total_debt = catalog.get("total_debt")
+    debt_incl = catalog.get("debt_incl_off_balance")
+    debt_to_equity = catalog.get("debt_to_equity")
+    irr = catalog.get("irr")
+    assert total_debt is not None and debt_incl is not None
+    assert debt_to_equity is not None and irr is not None
+    assert total_debt.unit == "money"
+    assert debt_incl.unit == "money"
+    assert debt_to_equity.unit == "ratio"
+    assert irr.unit == "ratio"

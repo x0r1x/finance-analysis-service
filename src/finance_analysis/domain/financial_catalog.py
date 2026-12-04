@@ -19,6 +19,7 @@ from jsonschema import Draft202012Validator
 from finance_analysis.domain.book import canonical_json
 from finance_analysis.domain.dimensions import DimensionCatalog
 from finance_analysis.domain.model_type import (
+    Composed,
     MetricExpression,
     MetricInputs,
     ModelTypeCatalog,
@@ -214,7 +215,14 @@ def build_financial_catalog(
     indicators: dict[str, Indicator] = {}
     for metric_id, inputs in sorted(model_types.metric_inputs.items()):
         expr = model_types.metric_expressions.get(metric_id) or MetricExpression()
-        unit = result_unit(metric_id, expr, model_types.metric_expressions, concept_dimensions, dimensions)
+        unit = result_unit(
+            metric_id,
+            expr,
+            model_types.metric_expressions,
+            concept_dimensions,
+            dimensions,
+            model_types.composed,
+        )
         variant_specs = model_types.variant_inputs.get(metric_id) or {}
         variants: dict[str, IndicatorVariant] = {}
         for variant_id, variant_inputs in sorted(variant_specs.items()):
@@ -224,7 +232,12 @@ def build_financial_catalog(
                 id=variant_id,
                 inputs=_structured_inputs(variant_inputs),
                 unit=result_unit(
-                    key, variant_expr, model_types.metric_expressions, concept_dimensions, dimensions
+                    key,
+                    variant_expr,
+                    model_types.metric_expressions,
+                    concept_dimensions,
+                    dimensions,
+                    model_types.composed,
                 ),
                 formula=formula_from_expression(variant_expr),
                 window=windows.get(key),
@@ -286,6 +299,7 @@ def result_unit(
     expressions: Mapping[str, MetricExpression],
     concept_dimensions: Mapping[str, str],
     dimensions: DimensionCatalog,
+    composed: Mapping[str, Composed] | None = None,
 ) -> str:
     """Единица/размерность результата показателя (не входов)."""
 
@@ -298,7 +312,7 @@ def result_unit(
     if resolved.rate and num and not den:
         # NPV-подобные: результат в размерности числителя (обычно money).
         return _dim(name, num[0], concept_dimensions)
-    if resolved.aggregate == "sum" and num and not den:
+    if _sum_without_denominator(name, resolved, composed) and num and not den:
         return _dim(name, num[0], concept_dimensions)
     if name == "ncf" and num and not den:
         # Сумма трёх потоков. Ставку не вешаем: ветка IRR остаётся отношением.
@@ -313,6 +327,26 @@ def result_unit(
     if resolved.rate and not num and not den:
         return "ratio"
     return "ratio"
+
+
+def _sum_without_denominator(
+    name: str,
+    resolved: MetricExpression,
+    composed: Mapping[str, Composed] | None,
+) -> bool:
+    """Сумма без знаменателя.
+
+    `aggregate: sum` записан на выражении. `aggregation: stock` загрузчик туда не кладёт:
+    такую сумму остатков собирает `_composed`, и у собранной формулы пустой знаменатель.
+    Один денежный поток без этой суммы (IRR) сюда не попадает.
+    """
+
+    if resolved.aggregate == "sum":
+        return True
+    formula = None if composed is None else composed.get(name)
+    if formula is None:
+        return False
+    return not formula.denominator.plus and not formula.denominator.minus
 
 
 def _resolve(
