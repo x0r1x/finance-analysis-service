@@ -145,6 +145,12 @@ class TooManyInflight(FasError):
     title = "Слишком много одновременных запросов"
 
 
+class InternalError(FasError):
+    code = "internal_error"
+    status = 500
+    title = "Внутренняя ошибка"
+
+
 class Overloaded(FasError):
     code = "overloaded"
     status = 503

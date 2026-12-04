@@ -3585,6 +3585,7 @@ PROBLEM_CATALOG = [
     {"code": "too_many_inflight", "http": 429, "retryable": True},
     {"code": "overloaded", "http": 503, "retryable": True},
     {"code": "interrupted", "http": 503, "retryable": True},
+    {"code": "internal_error", "http": 500, "retryable": False},
     {"code": "dependency_unavailable", "http": 503, "retryable": True},
     {"code": "deadline_exceeded", "http": 504, "retryable": True},
 ]

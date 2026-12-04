@@ -365,8 +365,9 @@ def problem_bindings(sources: dict[str, str]) -> tuple[ProblemBinding, ...]:
         method, path = key.split(" ", 1)
         endpoint = sources[key]
         blob = _evidence(endpoint)
-        # shortcut: 503 на каждом маршруте — middleware DependencyUnavailable, не raise в обработчике
-        statuses = {503}
+        statuses = {500}
+        if "limited(request" in blob or "svc()" in blob or "503" in endpoint:
+            statuses.add(503)
         if not any(path.startswith(prefix) for prefix in _SYNC_SKIP) and ":load" not in path:
             statuses.add(504)
         if "InvalidArgument" in blob or "InvalidId" in blob:
@@ -587,7 +588,7 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
         (item.method, item.path, item.http_status, item.content_type, item.schema_path) for item in bindings
     }
     assert len(problem_keys) == len(bindings)
-    assert {item.http_status for item in bindings} <= {400, 404, 409, 422, 503, 504}
+    assert {item.http_status for item in bindings} <= {400, 404, 409, 422, 500, 503, 504}
     assert all(item.content_type == _PROBLEM_TYPE and item.schema_path == "" for item in bindings)
     for item in bindings:
         probe = ResponseRecord(
@@ -598,7 +599,9 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
             wanted=item.wanted,
         )
         assert exception_errors(probe) == ()
-    assert ("GET", "/health/live", 503, _PROBLEM_TYPE, "") in problem_keys
+    assert ("GET", "/health/live", 500, _PROBLEM_TYPE, "") in problem_keys
+    assert ("GET", "/health/live", 503, _PROBLEM_TYPE, "") not in problem_keys
+    assert ("GET", "/health/ready", 503, _PROBLEM_TYPE, "") in problem_keys
     assert ("GET", "/v1/metrics/{metric_id}", 404, _PROBLEM_TYPE, "") in problem_keys
     assert ("POST", "/v1/books/{job_id}/analyses", 422, _PROBLEM_TYPE, "") in problem_keys
     assert ("POST", "/v1/books/{job_id}/analyses", 409, _PROBLEM_TYPE, "") in problem_keys
@@ -613,7 +616,8 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     assert ("GET", "/v1/operations", 504, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/v1/capabilities", 504, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/v1/books/{job_id}/analyses/{analysis_id}", 404, _PROBLEM_TYPE, "") not in problem_keys
-    assert ("GET", "/docs", 503, _PROBLEM_TYPE, "") in problem_keys
+    assert ("GET", "/docs", 500, _PROBLEM_TYPE, "") in problem_keys
+    assert ("GET", "/docs", 503, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/docs", 400, _PROBLEM_TYPE, "") not in problem_keys
 
     response_schemas = {entry.schema_path for entry in REGISTRY if entry.role == "response" and entry.schema_path}
