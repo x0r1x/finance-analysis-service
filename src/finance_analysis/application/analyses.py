@@ -1472,7 +1472,7 @@ class Analyses:
             )
             plan = plans.get("dscr") if route in {"reduced", "adscr"} else plans.get(metric)
             metric_inputs = common
-            if metric == "gross_margin":
+            if metric in {"gross_margin", "net_margin", "operating_margin"}:
                 units = {
                     row["row_key"]: {"unit": row.get("unit"), "currency": row.get("currency")}
                     for row in dim_rows if row.get("row_key")
