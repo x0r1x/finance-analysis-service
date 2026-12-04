@@ -54,6 +54,8 @@ PHASE2 = {
     "sign_convention_mixed",
     "cross_sheet_inconsistency",
     "formula_class_mismatch",
+    "cash_section_identity_break",
+    "cash_section_identity_unchecked",
 }
 PHASE3 = {"sculpting_deviation", "period_grain_mismatch", "missing_total_row"}
 
@@ -66,7 +68,7 @@ def test_registry_covers_phase1_table():
     for rule in registry.values():
         assert rule.severity in {"info", "low", "medium", "high", "critical"}
         assert rule.error_class in {"mechanical", "logic", "omission", "quantitative", "qualitative"}
-        assert rule.requires <= {"rows", "periods", "facts", "links", "counters", "semantics"}
+        assert rule.requires <= {"rows", "periods", "facts", "links", "counters", "semantics", "glossary"}
         kind = rule.resolved_kind()
         assert kind in FINDING_KINDS
         if rule.finding_kind is None:

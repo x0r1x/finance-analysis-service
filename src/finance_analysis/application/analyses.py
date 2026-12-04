@@ -1151,6 +1151,10 @@ class Analyses:
             dscr_variant=_dscr_variant(self.service.model_types, verdict, profile),
             statement_sheets=frozenset(load_sheet_roles().statement),
             actuals_end=await self._actuals_end(job_id, target),
+            glossary=(
+                await self.service._package_for(target.head.versions.get("glossary"))
+                if "glossary" in needed else None
+            ),
         )
 
     async def _actuals_end(self, job_id: str, target: Target) -> str | None:
