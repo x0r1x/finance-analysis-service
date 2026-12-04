@@ -1203,13 +1203,15 @@ def _trace_period_margin(book, metric, numerator_name, traced, facts, periods, f
             continue
         num_terms: list = []
         den_terms: list = []
+        # Сюда попадаем только если каждый вход уже сворачивается суммой.
+        sum_default = "sum"
         numerator, num_problem, num_used = _fold_side(
-            keys, series, formula.numerator, aggregations=aggregations, default="sum", pay_plus=False,
+            keys, series, formula.numerator, aggregations=aggregations, default=sum_default, pay_plus=False,
             pay_names=frozenset(), pay_terms=formula.payment_terms, convention=sign_convention, basis=basis,
             period=period, periods=periods, aligned=aligned, terms=num_terms,
         )
         denominator, den_problem, den_used = _fold_side(
-            keys, series, formula.denominator, aggregations=aggregations, default="sum", pay_plus=False,
+            keys, series, formula.denominator, aggregations=aggregations, default=sum_default, pay_plus=False,
             pay_names=frozenset(), pay_terms=formula.payment_terms, convention=sign_convention, basis=basis,
             period=period, periods=periods, aligned=aligned, terms=den_terms,
         )
