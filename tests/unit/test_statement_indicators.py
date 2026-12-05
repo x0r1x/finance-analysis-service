@@ -404,6 +404,138 @@ def test_financing_total_replaces_primary_parts():
     assert all(item.concept == "financing_inflows" and item.status == "bound" for item in got.values())
     assert [key for key, item in got.items() if item.is_primary] == ["total"]
 
+def _forecast_quarters() -> list[dict]:
+    bounds = (
+        (1, date(2024, 1, 1), date(2024, 3, 31)),
+        (2, date(2024, 4, 1), date(2024, 6, 30)),
+        (3, date(2024, 7, 1), date(2024, 9, 30)),
+        (4, date(2024, 10, 1), date(2024, 12, 31)),
+    )
+    return [
+        {
+            "axis_id": "forecast",
+            "period_id": f"F{index}",
+            "period_index": index,
+            "grain": "quarter",
+            "timeline_id": "forecast",
+            "period_start": start,
+            "period_end": end,
+        }
+        for index, start, end in bounds
+    ]
+
+
+def _opening_period(**extra) -> dict:
+    period = {
+        "axis_id": "history",
+        "period_id": "H0",
+        "period_index": 0,
+        "grain": "quarter",
+        "timeline_id": "history",
+        "period_start": date(2023, 10, 1),
+        "period_end": date(2023, 12, 31),
+    }
+    period.update(extra)
+    return period
+
+
+@pytest.mark.parametrize(
+    ("metric", "flow", "stock"),
+    [
+        ("asset_turnover", "revenue", "total_assets"),
+        ("inventory_turnover", "cogs", "inventory"),
+        ("receivables_turnover", "revenue", "receivables"),
+        ("payables_turnover", "cogs", "trade_payables"),
+        ("working_capital_turnover", "revenue", "working_capital"),
+    ],
+)
+def test_first_forecast_turnover_borrows_the_opening_stock(metric, flow, stock):
+    """История и прогноз на разных осях: начальный остаток берётся с исторической оси."""
+
+    periods = [_opening_period(), *_forecast_quarters()]
+    primary = _bind(stock, "forecast-stock") | {"binding_key": "forecast-stock"}
+    historical = _bind(stock, "history-stock") | {
+        "binding_key": "history-stock", "is_primary": False, "evidence": {"scenario": "base"},
+    }
+    bindings = [primary, _bind(flow, "forecast-flow") | {"binding_key": "forecast-flow", "evidence": {"scenario": "base"}}, historical]
+    facts = [_fact("forecast-flow", f"F{index}", "10") | {"axis_id": "forecast"} for index in range(1, 5)]
+    facts.append(_fact("forecast-stock", "F4", "50") | {"axis_id": "forecast"})
+    facts.append(_fact("history-stock", "H0", "30") | {"axis_id": "history"})
+    models = load_model_types()
+    definition = _composed_definitions(models, load_financial_catalog())[metric]
+    plan = resolve_metric_plan(metric, bindings, models.metric_expressions, definition=definition)
+    evidence = []
+    result = composed_ratio(
+        metric, models.composed[metric],
+        facts=facts, bindings=bindings, periods=periods,
+        aggregations={flow: "sum", stock: "last"},
+        plan=plan, definition=definition, slots=slots_for(definition, plan), collect=evidence,
+    )
+    row = next(item for item in result["rows"] if (item["axis_id"], item["period_id"]) == ("forecast", "F4"))
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["denominator"] == ["history-stock!H0", "forecast-stock!F4"]
+    assert row["components"]["numerator"] == [f"forecast-flow!F{index}" for index in range(1, 5)]
+    trace, = evidence
+    assert {use.cell_id for use in trace.fact_uses if use.operand == "denominator"} == {
+        "history-stock!H0", "forecast-stock!F4",
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["scenario", "neighbor", "perimeter", "company", "forecast_version", "component", "duplicate", "manual"],
+)
+def test_rejected_opening_stock_keeps_the_boundary_gap(change):
+    periods = [_opening_period(), *_forecast_quarters()]
+    if change == "neighbor":
+        periods[0] = _opening_period(period_end=date(2024, 3, 31), period_start=date(2024, 1, 1))
+    evidence = {"scenario": "stress"} if change == "scenario" else {"scenario": "base"}
+    if change == "perimeter":
+        evidence["perimeter"] = "subsidiary"
+    if change == "company":
+        evidence["company"] = "other"
+    if change == "forecast_version":
+        evidence["forecast_version"] = "case-2"
+    if change == "component":
+        evidence["role"] = "component"
+        evidence["component_of"] = "forecast-stock"
+    historical = _bind("receivables", "history-stock") | {
+        "binding_key": "history-stock", "is_primary": False, "evidence": evidence,
+    }
+    bindings = [
+        _bind("receivables", "forecast-stock") | {
+            "binding_key": "forecast-stock",
+            "source": "confirmed" if change == "manual" else "inferred",
+            "evidence": {"scenario": "base"},
+        },
+        _bind("revenue", "forecast-flow") | {"binding_key": "forecast-flow", "evidence": {"scenario": "base"}},
+        historical,
+    ]
+    if change == "duplicate":
+        bindings.append(
+            _bind("receivables", "history-other") | {
+                "binding_key": "history-other", "is_primary": False, "evidence": {"scenario": "base"},
+            }
+        )
+    facts = [_fact("forecast-flow", f"F{index}", "10") | {"axis_id": "forecast"} for index in range(1, 5)]
+    facts += [
+        _fact("forecast-stock", "F4", "50") | {"axis_id": "forecast"},
+        _fact("history-stock", "H0", "30") | {"axis_id": "history"},
+    ]
+    if change == "duplicate":
+        facts.append(_fact("history-other", "H0", "30") | {"axis_id": "history"})
+    formula = load_model_types().composed["receivables_turnover"]
+    result = composed_ratio(
+        "receivables_turnover", formula,
+        facts=facts, bindings=bindings, periods=periods,
+        aggregations={"revenue": "sum", "receivables": "last"},
+    )
+    row = next(item for item in result["rows"] if (item["axis_id"], item["period_id"]) == ("forecast", "F4"))
+    assert row["value"] is None
+    assert row["reason"] == "stock_boundaries_absent"
+
+
 @pytest.mark.parametrize(
     ("mode", "expected"),
     [

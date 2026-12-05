@@ -80,7 +80,10 @@ from finance_analysis.domain.net_cash_flow import net_cash_flow
 from finance_analysis.domain.period_basis import _as_date, basis_of
 from finance_analysis.domain.resolved_plan import ResolvedInput, recover_row
 from finance_analysis.domain.returns import fcf_identity, project_return
-from finance_analysis.domain.semantic_input import inventory_window_inputs
+from finance_analysis.domain.semantic_input import (
+    AVERAGE_STOCK_METRICS,
+    inventory_window_inputs,
+)
 
 DEFAULT_DEFINITION_TEXT = "определение по умолчанию, не из договора"
 _WINDOWS = frozenset({"LTM", "period"})
@@ -848,20 +851,46 @@ def composed_ratio(
     rows = []
     home_axes = _axes_of(facts, primaries[home_name])
     earlier = None
-    if turnover and metric == "inventory_turnover" and num_names == ("cogs",) and den_names == ("inventory",):
-        earlier = _earlier_inventory(facts, periods, bindings, primaries, home_axes, absent, plan, sheet)
+    borrowed_stock = None
+    borrowed_owners: dict = {}
+    single_average = (
+        turnover
+        and not formula.numerator.minus
+        and not formula.denominator.minus
+        and len(num_names) == 1
+        and den_names == (home_name,)
+    )
+    if single_average:
+        flow_name = num_names[0]
+        opening_rows = _opening_rows(
+            metric, bindings, primaries, absent, plan, home_name, flow_name,
+        )
+        earlier = _earlier_inventory(
+            facts, periods, opening_rows, primaries, home_axes, sheet, home_name, flow_name,
+        )
+        prepared = _usable_openings(
+            facts, opening_rows, primaries[flow_name], periods, aligned, sheet, book, home_name,
+        )
+        borrowed_stock, borrowed_owners = _borrowed_openings(series.get(home_name) or {}, prepared)
     for axis in sorted(home_axes | ({earlier[0]} if earlier else set())):
         ordered = _ordered(periods, axis)
         axis_series = series
-        stock_binding_key = primaries["inventory"].get("binding_key") if earlier is not None else None
+        stock_binding_key = _binding_id(primaries[home_name]) if earlier is not None else None
+        opening_owners: dict = {}
         before_primary = None
         if earlier is not None and axis == earlier[0]:
             _, before_primary, stock, stock_facts = earlier
             axis_series = {
                 **series,
-                "inventory": _sums(stock_facts, stock, aligned, ordered, sheet=sheet, book=book, concept="inventory"),
+                home_name: _sums(
+                    stock_facts, stock, aligned, ordered, sheet=sheet, book=book, concept=home_name,
+                ),
             }
-            stock_binding_key = stock.get("binding_key")
+            stock_binding_key = _binding_id(stock)
+        elif borrowed_owners:
+            axis_series = {**series, home_name: borrowed_stock}
+            opening_owners = borrowed_owners
+            stock_binding_key = _binding_id(primaries[home_name])
         axis_keys = [aligned.get((axis, item["period_id"]), (axis, item["period_id"])) for item in ordered]
         dated = numerator_stock and any(
             _stock_choice(item, periods, aligned, series.get(name) or {})[0] is not None
@@ -975,7 +1004,8 @@ def composed_ratio(
             _step(steps, "numerator_assembly", num_refs, numerator, terms=num_terms)
             numerator_step = steps[-1].step_id
             den_refs = _assembly_refs(
-                steps, book, period, aligned, den_used, "denominator", binding_key=stock_binding_key,
+                steps, book, period, aligned, den_used, "denominator",
+                binding_key=stock_binding_key, binding_by_key=opening_owners,
             )
             _step(steps, "denominator_assembly", den_refs, denominator, terms=den_terms)
             if denominator == 0:
@@ -1240,34 +1270,41 @@ def _trace_period_margin(book, metric, numerator_name, traced, facts, periods, f
     return folded
 
 
-def _earlier_inventory(facts, periods, bindings, primaries, home_axes, absent, plan, sheet):
-    """Единственный остаток на оси себестоимости до начала основного ряда."""
+def _opening_rows(metric, bindings, primaries, absent, plan, stock, flow):
+    """Строки знаменателя, которые план уже допустил как более ранний остаток."""
 
     if plan is None:
         inputs = [
             ResolvedInput(name, "all_of", "", row.get("binding_key"), row["row_key"])
             for name, row in primaries.items()
         ]
-        controls = inventory_window_inputs("inventory_turnover", bindings, inputs, absent)
+        controls = inventory_window_inputs(
+            metric, bindings, inputs, absent, numerator=(flow,), denominator=(stock,),
+        )
     else:
         controls = plan.execution_control
-    candidates = [
+    return [
         row
-        for item in controls if item.concept == "inventory" and item.role == "earlier_stock"
+        for item in controls if item.concept == stock and item.role == "earlier_stock"
         if (row := recover_row(bindings, item)) is not None
     ]
+
+
+def _earlier_inventory(facts, periods, candidates, primaries, home_axes, sheet, stock, flow):
+    """Единственный остаток на оси потока до начала основного ряда."""
+
     if not candidates:
         return None
-    cogs = primaries["cogs"]
-    cogs_axes = _axes_of(facts, cogs)
-    if len(cogs_axes) != 1 or cogs_axes & home_axes:
+    flow_row = primaries[flow]
+    flow_axes = _axes_of(facts, flow_row)
+    if len(flow_axes) != 1 or flow_axes & home_axes:
         return None
-    axis = next(iter(cogs_axes))
+    axis = next(iter(flow_axes))
     calendar = {(period["axis_id"], period["period_id"]): _as_date(period.get("period_end")) for period in periods}
     first = min(
         (
             end for fact in facts
-            if fact["row_key"] == primaries["inventory"]["row_key"]
+            if fact["row_key"] == primaries[stock]["row_key"]
             and (end := calendar.get((fact["axis_id"], fact["period_id"]))) is not None
             and _figure_taken(fact, sheet=sheet)[0] is not None
         ),
@@ -1283,21 +1320,61 @@ def _earlier_inventory(facts, periods, bindings, primaries, home_axes, absent, p
     ]
     if len(eligible) != 1:
         return None
-    stock = eligible[0]
-    pair = [cogs, stock]
+    chosen = eligible[0]
+    pair = [flow_row, chosen]
     if unconfirmed_scale(facts, pair) or _assume_sheet_units(facts, pair, []) != sheet:
         return None
-    stock_facts = [fact for fact in on_axis if fact["row_key"] == stock["row_key"]]
+    stock_facts = [fact for fact in on_axis if fact["row_key"] == chosen["row_key"]]
     numeric = [fact["period_id"] for fact in stock_facts if _figure_taken(fact, sheet=sheet)[0] is not None]
     if len(numeric) != len(set(numeric)):
         return None
-    return axis, first, stock, stock_facts
+    return axis, first, chosen, stock_facts
+
+
+def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock):
+    """Остатки с подтверждённым масштабом. Дата проверяется уже при выборе границы."""
+
+    usable = []
+    for row in rows:
+        pair = [flow_row, row]
+        if unconfirmed_scale(facts, pair) or _assume_sheet_units(facts, pair, []) != sheet:
+            continue
+        values = _sums(facts, row, aligned, periods, sheet=sheet, book=book, concept=stock)
+        if values:
+            usable.append((row, values))
+    return usable
+
+
+def _borrowed_openings(primary: dict, candidates: list) -> tuple[dict, dict]:
+    """Ключ, которого нет у основного ряда и который есть ровно у одного кандидата.
+
+    Соседняя дата и второй такой же источник ключ не занимают.
+    """
+
+    merged = dict(primary)
+    owners: dict = {}
+    keys = set()
+    for _row, values in candidates:
+        keys.update(values)
+    for key in keys:
+        if key in primary:
+            continue
+        found = [(row, values[key]) for row, values in candidates if key in values]
+        if len(found) != 1:
+            continue
+        row, value = found[0]
+        merged[key] = value
+        owners[key] = _binding_id(row)
+    return merged, owners
+
+
+def _binding_id(row: dict) -> str | None:
+    raw = row.get("binding_key")
+    return raw if isinstance(raw, str) else None
 
 
 _KNOWN_FOLDS = frozenset({"sum", "last", "average", "none"})
-_AVERAGE_STOCK_METRICS = frozenset({
-    "asset_turnover", "inventory_turnover", "receivables_turnover", "payables_turnover", "working_capital_turnover",
-})
+_AVERAGE_STOCK_METRICS = AVERAGE_STOCK_METRICS
 STATEMENT_TRACE_METRICS = frozenset({"net_margin", "operating_margin", "quick_ratio"})
 _POSITIVE_DENOMINATOR_METRICS = frozenset({
     "debt_to_equity", "gross_margin", "operating_margin", "net_margin", "cfo_margin", "working_capital_turnover",
@@ -3443,12 +3520,15 @@ def _missing_ytd_steps(book, keys, concepts, basis, aggregations) -> list[Transf
 
 def _assembly_refs(
     steps: list[TransformationStep], book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...],
-    operand: str, *, binding_key: str | None = None,
+    operand: str, *, binding_key: str | None = None, binding_by_key: dict | None = None,
 ) -> tuple[str, ...]:
     if book is None:
         return ()
     if book.metric not in STATEMENT_TRACE_METRICS:
-        _cite_used(book, period, aligned, used, operand, binding_key=binding_key)
+        _cite_used(
+            book, period, aligned, used, operand,
+            binding_key=binding_key, binding_by_key=binding_by_key,
+        )
         return _operand_refs(book, period, operand)
 
     refs = []
@@ -3464,13 +3544,16 @@ def _assembly_refs(
         previous_refs = _origin_refs(book, concept, previous)
         _restate_step(steps, note, (*current_refs, *previous_refs))
         refs.append(f"step:{steps[-1].step_id}")
-    _cite_used(book, period, aligned, tuple(sources), operand, binding_key=binding_key)
+        _cite_used(
+            book, period, aligned, tuple(sources), operand,
+            binding_key=binding_key, binding_by_key=binding_by_key,
+        )
     return tuple(dict.fromkeys(refs))
 
 
 def _cite_used(
     book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...], operand: str,
-    *, binding_key: str | None = None,
+    *, binding_key: str | None = None, binding_by_key: dict | None = None,
 ) -> None:
     if book is None:
         return
@@ -3478,8 +3561,9 @@ def _cite_used(
     result_period = period.get("period_id")
     taken = set()
     for concept, key in used:
+        owner = binding_by_key[key] if binding_by_key is not None and key in binding_by_key else binding_key
         for obs in book.observations or []:
-            if obs.concept != concept or (binding_key is not None and obs.binding_key != binding_key):
+            if obs.concept != concept or (owner is not None and obs.binding_key != owner):
                 continue
             own = (obs.axis_id, obs.period_id)
             if aligned.get(own, own) != key:
