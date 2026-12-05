@@ -1,0 +1,365 @@
+"""Состав долга на дату, когда основная строка книги эту дату не покрывает.
+
+Глобальная основная привязка не переносится. На пустую дату берутся
+сопоставимые строки, в том числе с другого листа, если сумма одна.
+"""
+
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from finance_analysis.application.analyses import _ratio_rows
+from finance_analysis.domain.resolved_plan import ResolvedInput
+from finance_analysis.domain.total_debt import total_debt_result
+
+END_OLD = "2015-12-31"
+END_NEW = "2016-12-31"
+
+
+def _bind(concept, row, label, **extra):
+    item = {
+        "effective_concept": concept,
+        "concept": concept,
+        "row_key": row,
+        "is_primary": extra.pop("is_primary", False),
+        "status": "bound",
+        "source": extra.pop("source", "inferred"),
+        "label": label,
+        "label_path_text": extra.pop("label_path_text", label),
+        "unit": "money",
+    }
+    item.update(extra)
+    return item
+
+
+def _fact(row, period, value, cell, axis, **extra):
+    item = {
+        "row_key": row,
+        "axis_id": axis,
+        "period_id": period,
+        "normalized_value": value,
+        "cell_id": cell,
+    }
+    item.update(extra)
+    return item
+
+
+def _period(axis, period, end, index=1):
+    return {
+        "axis_id": axis,
+        "period_id": period,
+        "period_index": index,
+        "grain": "quarter",
+        "timeline_id": axis,
+        "period_end": end,
+    }
+
+
+def _plan(rows):
+    return SimpleNamespace(
+        inputs=tuple(
+            ResolvedInput(
+                row["effective_concept"],
+                "input",
+                row.get("source") or "inferred",
+                None,
+                row["row_key"],
+                confirmed=row.get("source") in {"confirmed", "profile"},
+            )
+            for row in rows
+            if row.get("is_primary")
+        ),
+        diagnostic=(),
+        rejected=(),
+        execution_control=(),
+    )
+
+
+def _debt(bindings, facts, periods, *, planned=True, profile=None):
+    return total_debt_result(
+        facts=facts,
+        bindings=bindings,
+        periods=periods,
+        profile=profile,
+        plan=_plan(bindings) if planned else None,
+    )
+
+
+def _published(row, bindings, facts, periods):
+    rows, citations = _ratio_rows(
+        {
+            "facts": facts,
+            "bindings": bindings,
+            "periods": periods,
+            "period_phase": {},
+            "explicit_phases": False,
+            "sign_convention": "outflow_negative",
+            "marker_class": None,
+            "absent": frozenset(),
+            "rows": [row],
+        }
+    )
+    return rows[0], [item["cell_id"] for item in citations]
+
+
+def _book(prefix, *, later_alias=None, alt=False, blank_short=False, dash_short=False, explicit_short=False):
+    """Основной ряд без истории и два листа с одной суммой на старую дату."""
+
+    model, ledger, notes, cash = (f"{prefix}-{name}" for name in ("model", "ledger", "notes", "cash"))
+    bindings = [
+        _bind("borrowings_lt", f"{model}-lt", "Займы и кредиты", is_primary=True, sheet=model),
+        _bind("borrowings_st", f"{model}-st", "Займы и кредиты", is_primary=True, sheet=model),
+        _bind("lease_liability", f"{cash}-lease", "Аренда", is_primary=True, sheet=cash, currency="RUB"),
+        _bind("borrowings_lt", f"{ledger}-lt", "Займы и кредиты", sheet=ledger, evidence={"scenario": "base", "period_basis": "period", "line_code": "510"}),
+        _bind("borrowings_st", f"{ledger}-st", "Займы и кредиты", sheet=ledger, evidence={"scenario": "base", "period_basis": "period", "line_code": "610"}),
+        _bind("borrowings_lt", f"{notes}-lt", "Займы и кредиты", sheet=notes, evidence={"scenario": "base", "period_basis": "period"}),
+        _bind("borrowings_st", f"{notes}-st", "Займы и кредиты", sheet=notes, evidence={"scenario": "base", "period_basis": "period"}),
+    ]
+    if alt:
+        bindings.extend([
+            _bind("borrowings_lt", f"{prefix}-alt-lt", "Займы и кредиты", sheet=prefix, evidence={"scenario": "alt", "period_basis": "period"}),
+            _bind("borrowings_st", f"{prefix}-alt-st", "Займы и кредиты", sheet=prefix, evidence={"scenario": "alt", "period_basis": "period"}),
+        ])
+    short_old = "0" if explicit_short else None
+    facts = [
+        _fact(f"{model}-lt", "2016Q4", "10", f"{model}!D34", model),
+        _fact(f"{model}-st", "2016Q4", "5", f"{model}!D40", model),
+        _fact(f"{cash}-lease", "2016Q4", "1", f"{cash}!I118", cash),
+        _fact(f"{cash}-lease", "2015Q4", "0", f"{cash}!E118", cash, value_status="zero_explicit"),
+        _fact(f"{ledger}-lt", "2015Q4", "6000000", f"{ledger}!K92", ledger),
+        _fact(f"{notes}-lt", "2015Q4", "6000000", f"{notes}!C580", notes),
+        _fact(f"{ledger}-st", "2015Q4", short_old if not dash_short else None, f"{ledger}!K97", ledger, display="—" if dash_short else None, value_status="zero_explicit" if explicit_short else None),
+        _fact(f"{notes}-st", "2015Q4", short_old if not dash_short else None, f"{notes}!C586", notes, value_status="zero_explicit" if explicit_short else None),
+    ]
+    if not blank_short and not dash_short and not explicit_short:
+        facts = [item for item in facts if item["cell_id"] not in {f"{ledger}!K97", f"{notes}!C586"}]
+        facts.extend([
+            _fact(f"{ledger}-st", "2015Q4", "16472794", f"{ledger}!K97", ledger),
+            _fact(f"{notes}-st", "2015Q4", "16472794", f"{notes}!C586", notes),
+        ])
+    if later_alias:
+        facts.extend([
+            _fact(f"{ledger}-lt", "2016Q4", later_alias, f"{ledger}!Z92", ledger),
+            _fact(f"{ledger}-st", "2016Q4", later_alias, f"{ledger}!Z97", ledger),
+        ])
+    if alt:
+        facts.extend([
+            _fact(f"{prefix}-alt-lt", "2015Q4", "1", f"{prefix}!A1", prefix),
+            _fact(f"{prefix}-alt-st", "2015Q4", "2", f"{prefix}!A2", prefix),
+        ])
+    periods = [
+        _period(model, "2016Q4", END_NEW, 2),
+        _period(ledger, "2015Q4", END_OLD, 1),
+        _period(ledger, "2016Q4", END_NEW, 2),
+        _period(notes, "2015Q4", END_OLD, 1),
+        _period(cash, "2015Q4", END_OLD, 1),
+        _period(cash, "2016Q4", END_NEW, 2),
+        _period(prefix, "2015Q4", END_OLD, 1),
+    ]
+    return bindings, facts, periods
+
+
+def _row(result, period):
+    return next(item for item in result["rows"] if item["period_id"] == period and item["axis_id"].endswith("ledger"))
+
+
+def test_historical_date_uses_matching_rows_from_other_sheets():
+    bindings, facts, periods = _book("ledger")
+    primaries = [row["row_key"] for row in bindings if row["is_primary"]]
+    result = _debt(bindings, facts, periods)
+    old = _row(result, "2015Q4")
+    new = next(item for item in result["rows"] if item["period_id"] == "2016Q4" and item["axis_id"] == "ledger-model")
+
+    assert old["status"] == "computed"
+    assert old["value"] == Decimal(22472794)
+    assert {item["role"] for item in old["components"]} == {"borrowings_lt", "borrowings_st", "lease_liability"}
+    by_role = {item["role"]: item for item in old["components"]}
+    assert by_role["borrowings_lt"]["value"] == "6000000"
+    assert sorted(by_role["borrowings_lt"]["cells"]) == ["ledger-ledger!K92", "ledger-notes!C580"]
+    assert by_role["borrowings_st"]["value"] == "16472794"
+    assert sorted(by_role["borrowings_st"]["cells"]) == ["ledger-ledger!K97", "ledger-notes!C586"]
+    assert by_role["lease_liability"]["value"] == "0"
+    assert by_role["lease_liability"]["cells"] == ["ledger-cash!E118"]
+    published, citations = _published(old, bindings, facts, periods)
+    assert published["cell_ids"] == citations == [
+        "ledger-cash!E118",
+        "ledger-ledger!K92",
+        "ledger-ledger!K97",
+        "ledger-notes!C580",
+        "ledger-notes!C586",
+    ]
+    assert new["value"] == Decimal(16)
+    published_new, _citations = _published(new, bindings, facts, periods)
+    assert published_new["cell_ids"] == ["ledger-cash!I118", "ledger-model!D34", "ledger-model!D40"]
+    assert [row["row_key"] for row in bindings if row["is_primary"]] == primaries
+
+
+def test_primary_date_ignores_another_complete_set():
+    bindings, facts, periods = _book("keep", later_alias="100")
+    result = _debt(bindings, facts, periods)
+    later = next(item for item in result["rows"] if item["axis_id"] == "keep-model")
+    published, _citations = _published(later, bindings, facts, periods)
+    assert later["value"] == Decimal(16)
+    assert published["cell_ids"] == ["keep-cash!I118", "keep-model!D34", "keep-model!D40"]
+
+
+def test_sheet_names_and_row_order_do_not_change_the_date():
+    first = _debt(*_book("alpha"))
+    bindings, facts, periods = _book("omega")
+    second = _debt(list(reversed(bindings)), list(reversed(facts)), list(reversed(periods)))
+    assert _row(first, "2015Q4")["value"] == _row(second, "2015Q4")["value"] == Decimal(22472794)
+    assert {item["role"] for item in _row(second, "2015Q4")["components"]} == {
+        "borrowings_lt", "borrowings_st", "lease_liability",
+    }
+
+
+def test_alt_scenario_does_not_enter_the_base_debt():
+    bindings, facts, periods = _book("base", alt=True)
+    result = _debt(bindings, facts, periods)
+    old = _row(result, "2015Q4")
+    published, _citations = _published(old, bindings, facts, periods)
+    assert old["value"] == Decimal(22472794)
+    assert "base!A1" not in published["cell_ids"]
+    assert "base!A2" not in published["cell_ids"]
+
+
+def test_component_parts_are_not_added_to_the_total_line():
+    bindings = [
+        _bind("borrowings_lt", "model-lt", "Займы", is_primary=True, sheet="Model"),
+        _bind("borrowings_st", "model-st", "Займы", is_primary=True, sheet="Model"),
+        _bind("lease_liability", "lease", "Аренда", is_primary=True, sheet="Cash"),
+        _bind("borrowings_lt", "line", "Займы и кредиты", sheet="Form", evidence={"role": "total", "scenario": "base", "period_basis": "period"}),
+        _bind("borrowings_lt", "part-a", "Кредит А", sheet="Form", evidence={"role": "component", "scenario": "base", "period_basis": "period", "component_of": "line"}),
+        _bind("borrowings_lt", "part-b", "Кредит Б", sheet="Form", evidence={"role": "component", "scenario": "base", "period_basis": "period", "component_of": "line"}),
+        _bind("borrowings_st", "short", "Краткосрочные", sheet="Form"),
+        _bind("borrowings_total", "sum", "Итого заемные средства", sheet="Form"),
+    ]
+    facts = [
+        _fact("lease", "2015Q4", "0", "Cash!E1", "cash", value_status="zero_explicit"),
+        _fact("line", "2015Q4", "100", "Form!A1", "form"),
+        _fact("part-a", "2015Q4", "60", "Form!A2", "form"),
+        _fact("part-b", "2015Q4", "40", "Form!A3", "form"),
+        _fact("short", "2015Q4", "5", "Form!A4", "form"),
+        _fact("sum", "2015Q4", "999", "Form!A5", "form"),
+    ]
+    periods = [_period("form", "2015Q4", END_OLD), _period("cash", "2015Q4", END_OLD)]
+    result = _debt(bindings, facts, periods)
+    row = next(item for item in result["rows"] if item["axis_id"] == "form")
+    published, citations = _published(row, bindings, facts, periods)
+    assert row["value"] == Decimal(105)
+    assert published["cell_ids"] == citations == ["Cash!E1", "Form!A1", "Form!A4"]
+    assert "borrowings_total" not in {item["role"] for item in row["components"]}
+
+
+def test_missing_value_is_not_zero_and_a_dash_is_not_a_borrowing():
+    missing_bindings, missing_facts, periods = _book("gap", blank_short=True)
+    missing = _debt(missing_bindings, missing_facts, periods)
+    gap = _row(missing, "2015Q4")
+    assert gap["value"] is None
+    assert gap["status"] == "not_computed"
+    assert gap["reason"] == "missing_component"
+    assert "borrowings_st" in gap["missing_inputs"]
+
+    dash_bindings, dash_facts, dash_periods = _book("dash", dash_short=True)
+    dash = _row(_debt(dash_bindings, dash_facts, dash_periods), "2015Q4")
+    assert dash["value"] is None
+    assert dash["reason"] == "missing_component"
+
+    zero_bindings, zero_facts, zero_periods = _book("zero", explicit_short=True)
+    zero = _row(_debt(zero_bindings, zero_facts, zero_periods), "2015Q4")
+    assert zero["status"] == "computed"
+    assert zero["value"] == Decimal(6000000)
+
+
+def test_two_equivalent_sets_are_refused_in_either_order():
+    def build(left, right):
+        bindings = [
+            _bind("borrowings_lt", "model-lt", "Займы", is_primary=True, sheet="Model"),
+            _bind("borrowings_st", "model-st", "Займы", is_primary=True, sheet="Model"),
+            _bind("lease_liability", "lease", "Аренда", is_primary=True, sheet="Cash", currency="RUB"),
+            _bind("borrowings_lt", f"{left}-lt", "Займы", sheet=left, label_path_text=f"{left} › блок"),
+            _bind("borrowings_st", f"{left}-st", "Займы", sheet=left, label_path_text=f"{left} › блок"),
+            _bind("borrowings_lt", f"{right}-lt", "Займы", sheet=right, label_path_text=f"{right} › другой"),
+            _bind("borrowings_st", f"{right}-st", "Займы", sheet=right, label_path_text=f"{right} › другой"),
+        ]
+        facts = [
+            _fact("lease", "2015Q4", "0", "Cash!E1", "cash", value_status="zero_explicit"),
+            _fact(f"{left}-lt", "2015Q4", "100", f"{left}!A1", left),
+            _fact(f"{left}-st", "2015Q4", "40", f"{left}!A2", left),
+            _fact(f"{right}-lt", "2015Q4", "70", f"{right}!B1", right),
+            _fact(f"{right}-st", "2015Q4", "30", f"{right}!B2", right),
+        ]
+        periods = [
+            _period(left, "2015Q4", END_OLD),
+            _period(right, "2015Q4", END_OLD),
+            _period("cash", "2015Q4", END_OLD),
+        ]
+        return bindings, facts, periods
+
+    for names in (("east", "west"), ("west", "east"), ("north", "south")):
+        bindings, facts, periods = build(*names)
+        result = _debt(list(reversed(bindings)), list(reversed(facts)), list(reversed(periods)))
+        row = next(item for item in result["rows"] if item["axis_id"] == names[0])
+        assert row["value"] is None
+        assert row["status"] == "not_computed"
+        assert row["reason"] == "ambiguous_composition"
+        assert "равноцен" in row["message"]
+
+
+def test_other_currency_does_not_join_a_confirmed_calculation():
+    bindings = [
+        _bind("borrowings_lt", "model-lt", "Займы", is_primary=True, sheet="Model"),
+        _bind("borrowings_st", "model-st", "Займы", is_primary=True, sheet="Model"),
+        _bind("lease_liability", "lease", "Аренда", is_primary=True, sheet="Cash", currency="RUB"),
+        _bind("borrowings_lt", "rub-lt", "Займы", sheet="Rub", currency="RUB"),
+        _bind("borrowings_st", "rub-st", "Займы", sheet="Rub", currency="RUB"),
+        _bind("borrowings_lt", "usd-lt", "Займы", sheet="Usd", currency="USD"),
+        _bind("borrowings_st", "usd-st", "Займы", sheet="Usd", currency="USD"),
+    ]
+    facts = [
+        _fact("lease", "2015Q4", "0", "Cash!E1", "cash", value_status="zero_explicit"),
+        _fact("rub-lt", "2015Q4", "100", "Rub!A1", "rub"),
+        _fact("rub-st", "2015Q4", "40", "Rub!A2", "rub"),
+        _fact("usd-lt", "2015Q4", "1", "Usd!A1", "usd"),
+        _fact("usd-st", "2015Q4", "2", "Usd!A2", "usd"),
+    ]
+    periods = [_period("rub", "2015Q4", END_OLD), _period("cash", "2015Q4", END_OLD), _period("usd", "2015Q4", END_OLD)]
+    result = _debt(bindings, facts, periods)
+    row = next(item for item in result["rows"] if item["axis_id"] == "rub")
+    published, _citations = _published(row, bindings, facts, periods)
+    assert row["value"] == Decimal(140)
+    assert published["cell_ids"] == ["Cash!E1", "Rub!A1", "Rub!A2"]
+
+
+def test_only_a_foreign_currency_is_refused():
+    bindings = [
+        _bind("borrowings_lt", "model-lt", "Займы", is_primary=True, sheet="Model", currency="RUB"),
+        _bind("borrowings_st", "model-st", "Займы", is_primary=True, sheet="Model", currency="RUB"),
+        _bind("lease_liability", "lease", "Аренда", is_primary=True, sheet="Cash", currency="RUB"),
+        _bind("borrowings_lt", "usd-lt", "Займы", sheet="Usd", currency="USD"),
+        _bind("borrowings_st", "usd-st", "Займы", sheet="Usd", currency="USD"),
+    ]
+    facts = [
+        _fact("lease", "2015Q4", "0", "Cash!E1", "cash", value_status="zero_explicit"),
+        _fact("usd-lt", "2015Q4", "1", "Usd!A1", "usd"),
+        _fact("usd-st", "2015Q4", "2", "Usd!A2", "usd"),
+    ]
+    periods = [_period("usd", "2015Q4", END_OLD), _period("cash", "2015Q4", END_OLD)]
+    result = _debt(bindings, facts, periods)
+    row = result["rows"][0]
+    assert row["value"] is None
+    assert row["reason"] == "unit_unknown"
+
+
+@pytest.mark.parametrize("source", ["confirmed", "profile"])
+def test_confirmed_primary_is_not_replaced_when_the_date_is_empty(source):
+    bindings, facts, periods = _book("pin")
+    for row in bindings:
+        if row["is_primary"] and row["effective_concept"].startswith("borrowings"):
+            row["source"] = source
+    result = _debt(bindings, facts, periods)
+    old = _row(result, "2015Q4")
+    assert old["value"] is None
+    assert old["reason"] == "missing_component"
+    assert all(row["is_primary"] for row in bindings if row["row_key"].startswith("pin-model"))

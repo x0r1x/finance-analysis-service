@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import defaultdict
 from decimal import Decimal
 
 from finance_analysis.domain.binding_resolution import declared_concept
@@ -16,7 +17,7 @@ from finance_analysis.domain.metric_contract import (
     DynamicInputs,
     implements,
 )
-from finance_analysis.domain.metrics import _figure
+from finance_analysis.domain.metrics import HUMAN_SOURCES, _figure, _figure_taken
 
 _STANDARDS = frozenset({"ras", "ifrs", "gaap"})
 _METHODOLOGY = {
@@ -29,6 +30,18 @@ _BOUND = frozenset({"bound", "bound_with_warning"})
 # Гипотеза 1С требует все четыре субсчёта. Отсутствующий не заменяется нулём: .2 и .9 тоже обязательны.
 _REQUIRED_SUBACCOUNTS = ("1", "2", "5", "9")
 _DASH = frozenset({"-", "—", "–", "−"})
+# Запас на дату. Нарастающий итог и чужая размерность в этот состав не входят.
+_DATED_CONCEPTS = frozenset({
+    "borrowings_lt",
+    "borrowings_st",
+    "borrowings_total",
+    "lease_liability",
+    "finance_lease_liability",
+    "operating_lease_liability",
+})
+_LEASE_CONCEPTS = frozenset({"lease_liability", "finance_lease_liability", "operating_lease_liability"})
+_NON_MONEY = frozenset({"rate", "ratio", "percent", "price", "count", "date", "%", "x"})
+_CONFLICT = object()
 
 
 def debt_standard_error(value) -> str | None:
@@ -97,10 +110,16 @@ def total_debt_result(
 ) -> dict:
     standard = debt_standard(profile)
     flag = include_operating_lease(profile)
+    selected = bindings
+    owned: frozenset[str] = frozenset()
     if plan is not None:
         from finance_analysis.domain.resolved_plan import bindings_for_plan
 
-        bindings = list(bindings_for_plan(bindings, plan))
+        # План хранит основные привязки книги. На дату, где у них нет значения,
+        # состав добирается из других строк того же понятия.
+        selected = list(bindings_for_plan(bindings, plan))
+        owned = _owned_concepts(plan)
+    pool = None if plan is None else _dated_pool(facts, bindings, periods, owned)
     if standard == "invalid" or flag is None:
         return _blocked("debt_standard: ras, ifrs или gaap; include_operating_lease_liability: true или false")
     rows = []
@@ -108,7 +127,11 @@ def total_debt_result(
         marker = period.get("marker_class")
         if marker_class and marker and marker != marker_class:
             continue
-        rows.append(_one_period(period, periods, facts, bindings, standard, flag))
+        dated = selected if pool is None else _bindings_for_date(period, selected, pool)
+        if isinstance(dated, str):
+            rows.append(_row(period, None, "not_computed", dated, [], standard, flag, [], [], False, {}))
+        else:
+            rows.append(_one_period(period, periods, facts, dated, standard, flag))
     if not rows:
         return {"metric": "total_debt", "rows": [], "needs_input": [], "warnings": [], "status": "missing_input"}
     if any(row["status"] == "computed" for row in rows):
@@ -210,11 +233,195 @@ def _row(period, value, status, reason, missing, standard, flag, components, inf
 def _message(status: str, reason: str | None, missing: list[str]) -> str:
     if reason == "source_conflict":
         return "На одну дату квартал и год дают разные числа. Долг не выпущен."
+    if reason == "ambiguous_composition":
+        return "На одну дату есть несколько равноценных составов долга. Долг не рассчитан."
+    if reason == "unit_unknown":
+        return "Компоненты долга указаны в несопоставимых единицах."
     if reason == "missing_subaccount":
         return "Нет субсчетов гипотезы 1С: " + ", ".join(missing) + ". Отсутствие в книге не считается нулём."
     if missing:
         return "Не хватает компонента: " + ", ".join(missing)
     return status
+
+
+def _owned_concepts(plan) -> frozenset[str]:
+    controls = tuple(
+        item
+        for item in (getattr(plan, "execution_control", ()) or ())
+        if getattr(item, "binding_key", None) or getattr(item, "row_key", None)
+    )
+    items = (
+        *tuple(getattr(plan, "inputs", ()) or ()),
+        *tuple(getattr(plan, "diagnostic", ()) or ()),
+        *tuple(getattr(plan, "rejected", ()) or ()),
+        *controls,
+    )
+    return frozenset(item.concept for item in items)
+
+
+def _scenario(row: dict) -> str:
+    """Сценарий из evidence. Пустое значение — базовый, как у выбора маржи."""
+
+    return str(_evidence(row).get("scenario") or "base")
+
+
+def _basis(row: dict) -> str:
+    return str(_evidence(row).get("period_basis") or "period")
+
+
+def _currencies(rows: list[dict]) -> set[str]:
+    found = set()
+    for row in rows:
+        currency = str(row.get("currency") or _evidence(row).get("currency") or "").strip().casefold()
+        if currency:
+            found.add(currency)
+    return found
+
+
+def _units(rows: list[dict]) -> set[str]:
+    found = set()
+    for row in rows:
+        raw = row.get("unit")
+        if raw in (None, ""):
+            continue
+        found.add(str(raw).strip().casefold())
+    return found
+
+
+def _same_calculation(anchor: list[dict], row: dict) -> bool:
+    """Строка входит в уже подтверждённый расчёт даты.
+
+    Общие признаки — сценарий, база периода, валюта и размерность.
+    Имя листа и заголовок периметра сумму не выбирают: равные значения
+    разных листов подтверждают одну величину.
+    """
+
+    currencies = _currencies([*anchor, row])
+    if len(currencies) > 1:
+        return False
+    units = _units([*anchor, row])
+    foreign = units & _NON_MONEY
+    return not (foreign and (units - _NON_MONEY or len(foreign) > 1))
+
+
+def _dated_pool(facts, bindings, periods, owned: frozenset[str]):
+    """Факты строки и кандидаты понятий плана. На каждую дату список не перечитывается."""
+
+    by_row = defaultdict(list)
+    for fact in facts:
+        by_row[fact.get("row_key")].append(fact)
+    ends = {
+        (item.get("axis_id"), item.get("period_id")): item.get("period_end")
+        for item in periods
+    }
+    pools = {}
+    for concept in owned & _DATED_CONCEPTS:
+        pools[concept] = [
+            row for row in bindings
+            if declared_concept(row) == concept
+            and row.get("status") in _BOUND
+            and not row.get("stale")
+            and not (
+                _evidence(row).get("role") == "component" and row.get("source") not in HUMAN_SOURCES
+            )
+        ]
+    return by_row, ends, pools
+
+
+def _on_date(fact: dict, period: dict, ends: dict) -> bool:
+    end = period.get("period_end")
+    if end is None:
+        return fact.get("axis_id") == period.get("axis_id") and fact.get("period_id") == period.get("period_id")
+    return ends.get((fact.get("axis_id"), fact.get("period_id"))) == end
+
+
+def _dated_amount(row: dict, period: dict, by_row, ends: dict):
+    """Число строки на дату. Прочерк — ноль только у аренды. Пустая ячейка — не ноль.
+
+    Чтение не отмечает ячейку: в расчёт попадёт только выбранный состав.
+    """
+
+    found = []
+    scale = _unit_scale(row)
+    own = by_row.get(row.get("row_key"), ())
+    for fact in own:
+        if not _on_date(fact, period, ends):
+            continue
+        number = _figure_taken(fact)[0]
+        if number is None:
+            continue
+        found.append(number if scale is None else number * scale)
+    if len(set(found)) > 1:
+        return _CONFLICT
+    if found:
+        return found[0]
+    if declared_concept(row) not in _LEASE_CONCEPTS:
+        return None
+    for fact in own:
+        if not _on_date(fact, period, ends):
+            continue
+        if str(fact.get("display") or "").strip() in _DASH:
+            return Decimal(0)
+    return None
+
+
+def _covered(rows: list[dict], period: dict, by_row, ends: dict) -> bool:
+    return any(_dated_amount(row, period, by_row, ends) is not None for row in rows)
+
+
+def _bindings_for_date(period, planned, pool):
+    """Состав долга на одну дату.
+
+    Основная строка плана с числом на эту дату остаётся. Явное закрепление
+    человека другой строкой не заменяется. Иначе берётся единственная сумма
+    сопоставимых строк, в том числе с другого листа. Две разные суммы или
+    неполный состав дальше дают отказ, а не выбор первой строки.
+    """
+
+    by_row, ends, pools = pool
+    chosen = list(planned)
+    taken = {row.get("row_key") for row in chosen}
+    anchor = [
+        row for row in chosen
+        if (amount := _dated_amount(row, period, by_row, ends)) is not None and amount is not _CONFLICT
+    ]
+    unit_blocked = False
+    for concept in sorted(pools):
+        current = [row for row in planned if declared_concept(row) == concept]
+        if any(row.get("source") in HUMAN_SOURCES for row in current) or _covered(current, period, by_row, ends):
+            continue
+        scenario = _scenario(current[0]) if current else "base"
+        basis = _basis(current[0]) if current else "period"
+        present = []
+        for row in pools[concept]:
+            if row.get("row_key") in taken or _scenario(row) != scenario or _basis(row) != basis:
+                continue
+            amount = _dated_amount(row, period, by_row, ends)
+            if amount is None:
+                continue
+            present.append((row, amount))
+        if not present:
+            continue
+        fitting = [(row, amount) for row, amount in present if _same_calculation(anchor, row)]
+        if not fitting:
+            unit_blocked = True
+            continue
+        conflicts = [row for row, amount in fitting if amount is _CONFLICT]
+        clean: dict = {}
+        for row, amount in fitting:
+            if amount is _CONFLICT:
+                continue
+            clean.setdefault(amount, []).append(row)
+        if (conflicts and clean) or len(clean) > 1:
+            return "ambiguous_composition"
+        extra = conflicts or next(iter(clean.values()))
+        extra = sorted(extra, key=lambda row: str(row.get("row_key") or ""))
+        chosen.extend(extra)
+        taken.update(row.get("row_key") for row in extra)
+        anchor.extend(row for row in extra if _dated_amount(row, period, by_row, ends) is not _CONFLICT)
+    if unit_blocked:
+        return "unit_unknown"
+    return chosen
 
 
 def _borrowings(period, periods, facts, bindings):
