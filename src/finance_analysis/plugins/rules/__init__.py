@@ -35,6 +35,10 @@ from finance_analysis.plugins.rules.formulas import (
     PRIOR_COLUMN,
     ZERO_ADDEND,
 )
+from finance_analysis.plugins.rules.gross_profit_identity import (
+    GROSS_PROFIT_IDENTITY_BREAK,
+    GROSS_PROFIT_IDENTITY_UNCHECKED,
+)
 from finance_analysis.plugins.rules.noi import NOI_COVERAGE, NOI_METHOD, NOI_MISMATCH
 from finance_analysis.plugins.rules.ratios import (
     ICR_REFERENCE,
@@ -123,6 +127,8 @@ RULES = (
     CASH_STATEMENT_TIE,
     CASH_SECTION_IDENTITY_BREAK,
     CASH_SECTION_IDENTITY_UNCHECKED,
+    GROSS_PROFIT_IDENTITY_BREAK,
+    GROSS_PROFIT_IDENTITY_UNCHECKED,
 )
 
 __all__ = ["RULES"]

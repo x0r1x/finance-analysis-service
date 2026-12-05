@@ -1,0 +1,352 @@
+"""Сверка валовой прибыли: маршрут аудита, знак расхода и пропуски."""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from finance_analysis.application.rule_engine import (
+    execute_rules,
+    load_rules,
+    select_rules,
+)
+from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.covenant import composed_ratio
+from finance_analysis.domain.cover_metrics import ratio_cells
+from finance_analysis.domain.model_type import Composed, Side
+from tests.unit.rule_inputs import fact, link, row
+
+BREAK = "gross_profit_identity_break"
+UNCHECKED = "gross_profit_identity_unchecked"
+AXIS = "S!r2"
+PERIOD = "2015Q3"
+STATEMENT = "Фин отчетность РСБУ"
+STATEMENT_AXIS = f"{STATEMENT}!r24"
+QUARTER_BLOCK = f"{STATEMENT}!r127"
+QUARTER_PATH = f"{STATEMENT} › Изменения OПиУ за кв."
+OUTPUTS = "Outputs"
+OUTPUTS_AXIS = f"{OUTPUTS}!r67"
+
+
+def _input(values=("100", "65", "35")) -> AuditInput:
+    data = AuditInput(periods=[{"axis_id": AXIS, "period_id": PERIOD, "grain": "quarter"}])
+    for number, (concept, value) in enumerate(zip(("revenue", "cogs", "gross_profit"), values, strict=True), start=3):
+        _append(data, concept, value, number)
+    return data
+
+
+def _append(
+    data, concept, value, number, *, axis=AXIS, block=AXIS, parent="Statement",
+    sheet="S", period=PERIOD, cell=None, evidence=None, **extra,
+):
+    key = f"{sheet}|{number}|{block}"
+    data.rows.append(row(
+        key, label=concept, block_id=block, label_path_text=f"{parent} › {concept}",
+        currency="RUB", scale_factor=1000, unit="money", has_formula=False, formula=None,
+    ))
+    data.bindings.append({
+        "row_key": key, "binding_key": data.rows[-1]["binding_key"],
+        "effective_concept": concept, "is_primary": True, "status": "bound", "source": "inferred",
+        "evidence": evidence or {},
+        **extra,
+    })
+    data.facts.append(fact(
+        key, cell or f"{sheet}!B{number}", period, value, "empty" if value is None else "cached", axis,
+    ))
+    return key
+
+
+def _run(data, codes=(BREAK, UNCHECKED)):
+    selected = None if codes is None else list(codes)
+    return execute_rules(select_rules(load_rules(), selected), data)
+
+
+def _unchecked(data, role, reason):
+    result = _run(data)
+    [finding] = [item for item in result.findings if item.code == UNCHECKED]
+    assert finding.finding_kind == "warning"
+    assert finding.params["periods"] == [PERIOD]
+    assert {"role": role, "reason": reason} in finding.params["issues"]
+    assert result.calculation_evidence == ()
+    assert not any(item.code == BREAK for item in result.findings)
+
+
+def test_break_comes_through_the_audit_route_with_delta_and_three_addresses():
+    """100 − 65 при опубликованных 40: дельта расчёт минус публикация равна −5."""
+
+    data = _input(("100", "65", "40"))
+    result = _run(data, None)
+    findings = [item for item in result.findings if item.code == BREAK]
+    [finding] = findings
+    assert finding.params["expected"] == "35"
+    assert finding.params["published"] == "40"
+    assert finding.params["delta"] == "-5"
+    assert finding.params["periods"] == [PERIOD]
+    assert finding.params["inputs"] == {
+        "revenue": "S!B3", "cogs": "S!B4", "gross_profit": "S!B5",
+    }
+    assert {item.cell_id for item in finding.locations} == {"S!B3", "S!B4", "S!B5"}
+    [evidence] = [item for item in result.calculation_evidence if item.metric == "gross_profit_identity"]
+    assert evidence.period_results[0].value == Decimal(-5)
+    assert {item.cell_id for item in evidence.fact_uses} == {"S!B3", "S!B4", "S!B5"}
+
+
+def test_positive_expense_is_subtracted_and_negative_expense_is_added():
+    positive = _run(_input(("100", "65", "35")))
+    assert not any(item.code == BREAK for item in positive.findings)
+    assert positive.calculation_evidence[0].period_results[0].steps[0].parameters["cogs_sign"] == "subtract"
+    assert positive.calculation_evidence[0].period_results[0].value == 0
+    negative = _run(_input(("103957", "-60000", "43957")))
+    assert not any(item.code == BREAK for item in negative.findings)
+    step = negative.calculation_evidence[0].period_results[0].steps[0]
+    assert step.parameters["cogs_sign"] == "add"
+    assert step.parameters["formula"] == "revenue + cogs"
+    assert step.output_value == 0
+
+
+def test_sign_is_not_chosen_by_the_smaller_residual():
+    """Плюс в формуле и положительный расход не превращаются в вычитание, даже если оно сходится."""
+
+    for published in ("35", "165"):
+        data = _input(("100", "65", published))
+        data.links.extend(link("S!B5", "=B3+B4", data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4")))
+        _unchecked(data, "cogs", "sign_evidence_conflict")
+
+
+def test_an_inflow_label_on_the_cost_row_is_not_resolved_arithmetically():
+    data = _input()
+    data.semantics.append({"row_key": data.rows[1]["row_key"], "sign": "inflow"})
+    _unchecked(data, "cogs", "sign_evidence_conflict")
+
+
+@pytest.mark.parametrize(
+    ("published", "broken"),
+    [("34.995", False), ("35.005", False), ("34.9949", True), ("35.0051", True)],
+)
+def test_tolerance_is_half_a_hundredth_in_the_published_scale(published, broken):
+    result = _run(_input(("100", "65", published)))
+    assert [item.code for item in result.findings] == ([BREAK] if broken else [])
+    assert result.calculation_evidence[0].period_results[0].steps[0].parameters["tolerance"] == "0.005"
+
+
+def test_scale_is_converted_to_the_published_profit_before_the_subtraction():
+    data = _input(("100", "0.065", "35"))
+    data.rows[1]["scale_factor"] = 1_000_000
+    result = _run(data)
+    assert not result.findings
+    cogs = result.calculation_evidence[0].fact_uses[1]
+    assert cogs.raw_value == Decimal("0.065")
+    assert cogs.effective_value == Decimal(65)
+    assert cogs.scale_applied
+
+
+@pytest.mark.parametrize(("field", "value", "reason"), [
+    ("currency", "USD", "currency_mismatch"),
+    ("scale_factor", None, "scale_unknown"),
+    ("unit", "rate", "unit_mismatch"),
+])
+def test_incompatible_measure_is_a_skip(field, value, reason):
+    data = _input()
+    data.rows[1][field] = value
+    _unchecked(data, "cogs", reason)
+
+
+def test_missing_cost_neighbouring_scenario_and_ytd_are_skips():
+    missing = _input()
+    missing.bindings.pop(1)
+    missing.rows.pop(1)
+    missing.facts.pop(1)
+    _unchecked(missing, "cogs", "missing_row")
+
+    scenario = _input()
+    scenario.bindings[1]["evidence"] = {"scenario": "alt"}
+    _unchecked(scenario, "cogs", "scenario_mismatch")
+
+    ytd = _input(("100", "65", "35"))
+    ytd.bindings[1]["evidence"] = {"period_basis": "ytd", "period_basis_source": "header"}
+    _unchecked(ytd, "cogs", "period_basis_mismatch")
+
+
+def test_a_component_line_does_not_replace_the_cost_total():
+    data = _input(("100", "65", "35"))
+    _append(data, "cogs", "60", 9, evidence={"role": "component"})
+    result = _run(data)
+    assert not any(item.code == BREAK for item in result.findings)
+    assert {item.cell_id for item in result.calculation_evidence[0].fact_uses} == {"S!B3", "S!B4", "S!B5"}
+
+
+def _other_sheet(*, grain="quarter", dates=None, formula=False) -> AuditInput:
+    data = _input(("100", "65", "35"))
+    data.rows[1]["row_key"] = "Other|4|Other!r8"
+    data.rows[1]["label_path_text"] = "Other statement › cogs"
+    data.bindings[1]["row_key"] = data.rows[1]["row_key"]
+    data.facts[1]["row_key"] = data.rows[1]["row_key"]
+    data.facts[1]["cell_id"] = "Other!B4"
+    data.facts[1]["axis_id"] = "Other!r8"
+    data.periods.append({"axis_id": "Other!r8", "period_id": PERIOD, "grain": grain, **(dates or {})})
+    if formula:
+        data.links.extend(link(
+            "S!B5", "=B3-Other!B4", data.rows[2]["row_key"], PERIOD, ("S!B3", "Other!B4"),
+        ))
+    return data
+
+
+def test_another_sheet_needs_a_formula_link_and_the_same_window():
+    _unchecked(_other_sheet(), "cogs", "report_scope_mismatch")
+    _unchecked(_other_sheet(grain="year", formula=True), "cogs", "report_scope_mismatch")
+    quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30)}
+    data = _other_sheet(dates=quarter, formula=True)
+    data.periods[0].update(quarter)
+    result = _run(data)
+    assert not result.findings
+    assert {item.cell_id for item in result.calculation_evidence[0].fact_uses} == {"S!B3", "Other!B4", "S!B5"}
+    assert result.calculation_evidence[0].period_results[0].steps[0].parameters["composition"] == "formula"
+
+
+def test_other_confirmed_components_mark_the_simplified_formula_boundary():
+    data = _input(("100", "65", "35"))
+    key = _append(data, "selling_expenses", "5", 8)
+    data.links.extend(link(
+        "S!B5", "=B3-B4-B8", data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4", "S!B8"),
+    ))
+    result = _run(data)
+    [finding] = result.findings
+    assert finding.code == UNCHECKED
+    issue = next(item for item in finding.params["issues"] if item["reason"] == "simplified_formula_boundary")
+    assert issue["components"] == ["selling_expenses"]
+    assert finding.params["applicability"] == "simplified_formula_does_not_apply"
+    assert result.calculation_evidence == ()
+    assert key
+
+
+def test_catalog_composition_also_limits_the_simplified_formula():
+    data = _input(("100", "65", "35"))
+    data.composed_of = {"gross_profit": ("revenue", "cogs", "other_expense")}
+    result = _run(data)
+    [finding] = result.findings
+    assert finding.params["issues"][0]["components"] == ["other_expense"]
+    assert result.calculation_evidence == ()
+
+
+def _margin(numerator="gross_profit"):
+    return Composed(Side((numerator,), ()), Side(("revenue",), ()), "period")
+
+
+def _bound(concept, sheet, number, block, path, label, *, primary=False, basis="period"):
+    key = f"{sheet}|{number}|{block}"
+    return {
+        "effective_concept": concept,
+        "row_key": key,
+        "binding_key": key,
+        "is_primary": primary,
+        "status": "bound",
+        "source": "inferred",
+        "sheet": sheet,
+        "label": label,
+        "label_path_text": f"{path} › {label}",
+        "currency": "RUB",
+        "scale_factor": 1000,
+        "unit": "money",
+        "has_formula": False,
+        "formula": None,
+        "check_row": False,
+        "evidence": {"period_basis": basis, "period_basis_source": "header", "scenario": "base"},
+    }
+
+
+def _published(binding, axis, period, value, cell):
+    return {
+        "row_key": binding["row_key"],
+        "axis_id": axis,
+        "period_id": period,
+        "cell_id": cell,
+        "value_raw": value,
+        "value_dec": Decimal(value),
+        "normalized_value": Decimal(value),
+        "value_status": "cached",
+    }
+
+
+def _identity_delta(bindings, facts, periods, period_id):
+    result = _run(AuditInput(rows=list(bindings), bindings=list(bindings), facts=list(facts), periods=list(periods)))
+    computed = [
+        item for item in result.calculation_evidence
+        for period in item.period_results
+        if period.period_id == period_id and period.value == 0
+    ]
+    return result, computed
+
+
+def test_auchan_2015q3_matches_and_gross_margin_keeps_its_inputs():
+    quarter = {
+        "axis_id": STATEMENT_AXIS, "period_id": "2015Q3", "period_index": 3, "grain": "quarter",
+        "timeline_id": STATEMENT_AXIS, "period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30),
+    }
+    forecast = {
+        "axis_id": "Денежные потоки!r31", "period_id": "2017Q1", "period_index": 1, "grain": "quarter",
+        "timeline_id": "Денежные потоки!r31", "period_start": date(2017, 1, 1), "period_end": date(2017, 3, 31),
+    }
+    gross = _bound("gross_profit", STATEMENT, 130, QUARTER_BLOCK, QUARTER_PATH, "Валовая прибыль", primary=True)
+    revenue = _bound("revenue", STATEMENT, 128, QUARTER_BLOCK, QUARTER_PATH, "Выручка")
+    cost = _bound("cogs", STATEMENT, 129, QUARTER_BLOCK, QUARTER_PATH, "Себестоимость")
+    forecast_revenue = _bound(
+        "revenue", "Денежные потоки", 32, "Денежные потоки!r31", "Денежные потоки", "Выручка", primary=True,
+    )
+    bindings = [gross, revenue, cost, forecast_revenue]
+    facts = [
+        _published(gross, STATEMENT_AXIS, "2015Q3", "19300030", f"{STATEMENT}!J130"),
+        _published(revenue, STATEMENT_AXIS, "2015Q3", "81579323", f"{STATEMENT}!J128"),
+        _published(cost, STATEMENT_AXIS, "2015Q3", "62279293", f"{STATEMENT}!J129"),
+        _published(forecast_revenue, "Денежные потоки!r31", "2017Q1", "1000", "Денежные потоки!J32"),
+    ]
+    periods = [quarter, forecast]
+    margin = composed_ratio("gross_margin", _margin(), facts=facts, bindings=bindings, periods=periods)
+    row, = [item for item in margin["rows"] if item["status"] == "computed"]
+    assert row["value"] == Decimal("0.2365799236")
+    assert {item["cell_id"] for item in ratio_cells(row, facts, bindings, periods, frozenset())} == {
+        f"{STATEMENT}!J130", f"{STATEMENT}!J128",
+    }
+    result, computed = _identity_delta(bindings, facts, periods, "2015Q3")
+    assert computed
+    [use_cells] = [{item.cell_id for item in evidence.fact_uses} for evidence in result.calculation_evidence]
+    assert use_cells == {f"{STATEMENT}!J128", f"{STATEMENT}!J129", f"{STATEMENT}!J130"}
+    assert not any(item.code == BREAK for item in result.findings)
+
+
+def test_veb_2019_adds_the_negative_cost_and_keeps_gross_margin():
+    year = {
+        "axis_id": OUTPUTS_AXIS, "period_id": "2019", "period_index": 1, "grain": "year",
+        "timeline_id": OUTPUTS_AXIS, "period_start": date(2019, 1, 1), "period_end": date(2019, 12, 31),
+    }
+    other_axis = "BS_PL_DCF!r2"
+    gross = _bound("gross_profit", OUTPUTS, 73, OUTPUTS_AXIS, OUTPUTS, "Валовая прибыль", primary=True)
+    revenue = _bound("revenue", OUTPUTS, 70, OUTPUTS_AXIS, OUTPUTS, "Выручка", primary=True)
+    cost = _bound("cogs", OUTPUTS, 72, OUTPUTS_AXIS, OUTPUTS, "Себестоимость", primary=True)
+    other_gross = _bound("gross_profit", "BS_PL_DCF", 31, "BS_PL_DCF!r28", "Отчет о прибылях и убытках", "Валовая прибыль")
+    other_revenue = _bound("revenue", "BS_PL_DCF", 29, "BS_PL_DCF!r28", "Отчет о прибылях и убытках", "Выручка")
+    bindings = [gross, revenue, cost, other_gross, other_revenue]
+    facts = [
+        _published(gross, OUTPUTS_AXIS, "2019", "43957", f"{OUTPUTS}!J73"),
+        _published(revenue, OUTPUTS_AXIS, "2019", "103957", f"{OUTPUTS}!J70"),
+        _published(cost, OUTPUTS_AXIS, "2019", "-60000", f"{OUTPUTS}!J72"),
+        _published(other_gross, other_axis, "2019", "1", "BS_PL_DCF!G31"),
+        _published(other_revenue, other_axis, "2019", "1", "BS_PL_DCF!G29"),
+    ]
+    periods = [year, {**year, "axis_id": other_axis, "timeline_id": other_axis}]
+    margin = composed_ratio("gross_margin", _margin(), facts=facts, bindings=bindings, periods=periods)
+    row, = [item for item in margin["rows"] if item["status"] == "computed"]
+    assert row["value"] == Decimal("0.4228382889")
+    assert {item["cell_id"] for item in ratio_cells(row, facts, bindings, [year], frozenset())} == {
+        f"{OUTPUTS}!J73", f"{OUTPUTS}!J70",
+    }
+    result, computed = _identity_delta(bindings, facts, periods, "2019")
+    assert computed
+    outputs = next(
+        evidence for evidence in result.calculation_evidence
+        if {item.cell_id for item in evidence.fact_uses} == {f"{OUTPUTS}!J70", f"{OUTPUTS}!J72", f"{OUTPUTS}!J73"}
+    )
+    assert outputs.period_results[0].steps[0].parameters["cogs_sign"] == "add"
+    assert outputs.period_results[0].value == 0
+    [skip] = [item for item in result.findings if item.code == UNCHECKED]
+    assert {"role": "cogs", "reason": "report_scope_mismatch"} in skip.params["issues"]
+    assert skip.params["periods"] == ["2019"]
