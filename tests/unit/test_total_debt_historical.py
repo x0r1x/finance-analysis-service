@@ -9,7 +9,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from finance_analysis.application.analyses import _ratio_rows
+from finance_analysis.application.analyses import Analyses, Target, _ratio_rows
+from finance_analysis.application.catalog import load_catalog
+from finance_analysis.application.model_types import load_model_types
+from finance_analysis.domain.book import Head
+from finance_analysis.domain.model_type import Effective
 from finance_analysis.domain.resolved_plan import ResolvedInput
 from finance_analysis.domain.total_debt import total_debt_result
 
@@ -600,8 +604,11 @@ def test_review_report_headings_keep_incomplete_perimeters_apart(group_heading, 
     assert result["reason"] == "ambiguous_composition"
 
 
-@pytest.mark.parametrize("caption", ["консолидированный баланс", "Consolidated accounts"])
-def test_review_row_caption_does_not_override_the_report_header(caption):
+@pytest.mark.parametrize("caption", [
+    "консолидированный баланс", "Consolidated accounts", "Consolidated accounts › Borrowings",
+])
+@pytest.mark.parametrize("structured", [False, True])
+def test_review_row_caption_does_not_override_the_report_header(caption, structured):
     bindings, facts, periods = _book("review")
     bindings = [row for row in bindings if row["row_key"] not in {"review-notes-st", "review-notes-lt"}]
     for row in bindings:
@@ -609,6 +616,8 @@ def test_review_row_caption_does_not_override_the_report_header(caption):
             row.update(label=caption, label_path_text=f"Отдельная финансовая отчётность › {caption}")
         if row["row_key"] == "review-ledger-st":
             row["label_path_text"] = "Отдельная финансовая отчётность › Займы и кредиты"
+        if structured and row["row_key"] in {"review-ledger-lt", "review-ledger-st"}:
+            row["label_path_json"] = '["Standalone financial statements"]'
 
     result = _row(_debt(bindings, facts, periods), "2015Q4")
     assert result["value"] == Decimal(22472794)
@@ -660,13 +669,15 @@ def test_review_only_a_real_comparable_value_can_replace_a_planned_lease_dash(
     source, alt_value, alt_currency, alt_perimeter, expected,
 ):
     bindings, facts, periods = _book("review")
+    for row in bindings:
+        row["unit"] = "руб."
     primary = next(row for row in bindings if row["row_key"] == "review-cash-lease")
     primary.update(label="Обязательства по аренде", source=source, evidence={"perimeter": "group"})
     for fact in facts:
         if fact["cell_id"] == "review-cash!E118":
             fact.update(normalized_value=None, display="—", value_status="empty")
     bindings.append(_bind("lease_liability", "disclosure", "Обязательства по аренде", sheet="review-ledger",
-                          currency=alt_currency, evidence={"perimeter": alt_perimeter}))
+                          unit="руб.", currency=alt_currency, evidence={"perimeter": alt_perimeter}))
     facts.append(_fact("disclosure", "2015Q4", alt_value, "review-ledger!K118", "review-ledger"))
 
     result = _row(_debt(bindings, facts, periods), "2015Q4")
@@ -677,3 +688,93 @@ def test_review_only_a_real_comparable_value_can_replace_a_planned_lease_dash(
         assert result["value"] == Decimal(22472794 + expected)
         lease = next(item for item in result["components"] if item["role"] == "lease_liability")
         assert lease["cells"] == ["review-ledger!K118"]
+
+
+@pytest.mark.parametrize(("scope", "currency", "unit"), [
+    ("", "", "money"),
+    ("", "RUB", "руб."),
+    ("consolidated", "", "руб."),
+    ("consolidated", "RUB", "money"),
+])
+def test_review_cross_sheet_lease_dash_requires_positive_comparability(scope, currency, unit):
+    bindings, facts, periods = _book("review")
+    for row in bindings:
+        row["unit"] = unit
+    primary = next(row for row in bindings if row["row_key"] == "review-cash-lease")
+    primary.update(label="Обязательства по аренде", currency=currency, evidence={"perimeter": scope})
+    for fact in facts:
+        if fact["cell_id"] == "review-cash!E118":
+            fact.update(normalized_value=None, display="—", value_status="empty")
+    bindings.append(_bind("lease_liability", "disclosure", "Обязательства по аренде", sheet="review-ledger",
+                          unit=unit, currency=currency, evidence={"perimeter": scope}))
+    facts.append(_fact("disclosure", "2015Q4", "8", "review-ledger!K118", "review-ledger"))
+
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert result["value"] is None
+    assert result["reason"] == "missing_component"
+
+
+def test_review_same_sheet_lease_dash_keeps_local_numeric_disclosure():
+    bindings, facts, periods = _book("review")
+    primary = next(row for row in bindings if row["row_key"] == "review-cash-lease")
+    primary.update(currency="")
+    for fact in facts:
+        if fact["cell_id"] == "review-cash!E118":
+            fact.update(normalized_value=None, display="—", value_status="empty")
+    bindings.append(_bind("lease_liability", "disclosure", "Обязательства по аренде", sheet="review-cash"))
+    facts.append(_fact("disclosure", "2015Q4", "8", "review-cash!E119", "review-cash"))
+
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert result["value"] == Decimal(22472802)
+    _, citations = _published(result, bindings, facts, periods)
+    assert "review-cash!E119" in citations
+    assert "review-cash!E118" not in citations
+
+
+async def test_review_ratios_get_authoritative_reporting_path_from_dim_row():
+    bindings, facts, periods = _book("review")
+    bindings = [row for row in bindings if row["row_key"] not in {"review-notes-st", "review-notes-lt"}]
+    dimensional = []
+    for row in bindings:
+        sheet, label = row.pop("sheet"), row.pop("label")
+        if row["row_key"] in {"review-ledger-st", "review-ledger-lt"}:
+            headline = "Standalone financial statements"
+            if row["row_key"] == "review-ledger-lt":
+                label = "Consolidated accounts › Borrowings"
+            row["label_path_text"] = f"{headline} › {label}"
+        else:
+            headline = None
+        dimensional.append({
+            "row_key": row["row_key"], "sheet": sheet, "label": label,
+            "label_path_json": '["Standalone financial statements"]' if headline else '[]',
+        })
+        row.pop("unit", None)
+        row.pop("currency", None)
+
+    class EmptyGuard:
+        async def read_all(self, _job_id):
+            return []
+
+    class Service:
+        model_types = load_model_types()
+        catalog = load_catalog()
+        financial_catalog = None
+        guard = EmptyGuard()
+
+        async def _dataset_rows(self, _job, _head, dataset):
+            return {
+                "bindings": bindings, "fact_observation": facts, "dim_period": periods,
+                "dim_row": dimensional, "period_semantics": [], "graph_links": [],
+            }[dataset]
+
+        async def resolve_model_type(self, _job, _head):
+            return Effective(("corporate",), "corporate", "confirmed", None, 1, None, 1.0, {"corporate": 1.0}, ())
+
+    head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
+    got = await Analyses(Service()).compute_metrics(
+        "job", Target(head=head, build="build", manifest={}, fresh=True), ["total_debt"],
+    )
+    result = _row(got, "2015Q4")
+    assert result["value"] == Decimal(22472794)
+    assert result["status"] == "computed"
+    assert all("debt_row_metadata" not in row for row in got["bindings"])

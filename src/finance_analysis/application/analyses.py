@@ -1481,6 +1481,17 @@ class Analyses:
                     **common,
                     "bindings": [{**row, **units.get(row.get("row_key"), {})} for row in bindings],
                 }
+            elif metric == "total_debt":
+                # Bindings не хранят иерархию и меры строки проекции. Передаём
+                # их отдельно: единицы расчёта уже учтены в фактах.
+                debt_rows = {row["row_key"]: row for row in dim_rows if row.get("row_key")}
+                metric_inputs = {
+                    **common,
+                    "bindings": [
+                        {**row, "debt_row_metadata": debt_rows.get(row.get("row_key"))}
+                        for row in bindings
+                    ],
+                }
             outcome = run_calculation(
                 route,
                 CalculationRequest(

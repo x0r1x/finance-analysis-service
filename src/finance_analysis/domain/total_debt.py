@@ -12,6 +12,7 @@ from decimal import Decimal
 from itertools import product
 
 from finance_analysis.domain.binding_resolution import declared_concept
+from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.metric_contract import (
     ConceptDependency,
     ConceptGroup,
@@ -398,6 +399,28 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bo
     return None
 
 
+def _report_headings(row: dict) -> tuple[str, ...]:
+    raw = row.get("label_path")
+    if isinstance(raw, (list, tuple)) and all(isinstance(part, str) for part in raw):
+        return tuple(raw)
+    structured = row.get("label_path_json")
+    if isinstance(structured, str):
+        try:
+            raw = json.loads(structured)
+        except json.JSONDecodeError:
+            raw = None
+        if isinstance(raw, list) and all(isinstance(part, str) for part in raw):
+            return tuple(raw)
+    # В плоской проекции подпись может сама содержать разделитель.
+    # Сначала удалить её целиком, и только потом делить путь предков.
+    path = str(row.get("label_path_text") or "").rstrip()
+    label = str(row.get("label") or "").rstrip()
+    if not label or not path.endswith(label):
+        return ()
+    prefix = path[:-len(label)].rstrip()
+    return tuple(prefix[:-1].split("›")) if prefix.endswith("›") else ()
+
+
 def _reporting_scope(row: dict) -> tuple[str, str]:
     """Явный охват отчётности; произвольное имя листа не является периметром."""
 
@@ -406,10 +429,10 @@ def _reporting_scope(row: dict) -> tuple[str, str]:
     company = str(row.get("company") or evidence.get("company") or "").strip().casefold()
     if perimeter:
         return _PERIMETER_ALIASES.get(perimeter, perimeter), company
-    # Проекция дописывает подпись строки к пути, но она не задаёт охват отчёта.
-    path = str(row.get("label_path_text") or "").casefold().replace("ё", "е")
-    for heading in reversed(path.split("›")[:-1]):
-        heading = heading.strip()
+    metadata = row.get("debt_row_metadata")
+    hierarchy = {**row, **metadata} if metadata else row
+    for heading in reversed(_report_headings(hierarchy)):
+        heading = heading.strip().casefold().replace("ё", "е")
         # Дефис в «non-consolidated» — не граница самостоятельного positive-тега.
         group = bool(_GROUP_REPORT.search(_NEGATED_GROUP.sub(" ", heading)))
         separate = bool(_SEPARATE_REPORT.search(heading))
@@ -478,7 +501,7 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         for row in pools[concept]:
             if row.get("row_key") in taken or _scenario(row) != scenario or _basis(row) != basis:
                 continue
-            if replacing_dash and not all(_same_lease_disclosure(old, row) for old, _ in measured):
+            if replacing_dash and not all(_may_replace_lease_dash(old, row) for old, _ in measured):
                 continue
             amount = _dated_amount(row, period, by_row, ends, lease_dash=not replacing_dash)
             if amount is not None:
@@ -519,7 +542,6 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
     return results[0]
 
 
-
 def _same_lease_disclosure(left: dict, right: dict) -> bool:
     """Сверяем источники только при сопоставимом охвате, валюте и масштабе."""
 
@@ -528,6 +550,36 @@ def _same_lease_disclosure(left: dict, right: dict) -> bool:
         and _currencies([left]) == _currencies([right])
         and _compatible_units([left, right])
         and (_unit_scale(left) is None) == (_unit_scale(right) is None)
+    )
+
+
+def _disclosure_currency(row: dict) -> set[str]:
+    return _currencies([row]) or _currencies([row.get("debt_row_metadata") or {}])
+
+
+def _has_explicit_lease_scale(row: dict) -> bool:
+    metadata = row.get("debt_row_metadata") or row
+    factor = metadata_factor(metadata)
+    # Масштаб dim_row переносится на факт до расчёта. Конкретная единица
+    # привязки масштабируется при чтении; unit=money сам по себе не масштаб.
+    return _unit_scale(row) is not None or (
+        factor is not None and factor.is_finite() and factor > 0
+    )
+
+
+def _may_replace_lease_dash(left: dict, right: dict) -> bool:
+    if not _same_lease_disclosure(left, right) or _disclosure_currency(left) != _disclosure_currency(right):
+        return False
+    left_sheet = (left.get("debt_row_metadata") or left).get("sheet")
+    right_sheet = (right.get("debt_row_metadata") or right).get("sheet")
+    if left_sheet and left_sheet == right_sheet:
+        return True
+    return (
+        bool(left_sheet and right_sheet)
+        and any(_reporting_scope(left))
+        and bool(_disclosure_currency(left))
+        and _has_explicit_lease_scale(left)
+        and _has_explicit_lease_scale(right)
     )
 
 
@@ -555,6 +607,7 @@ def _conflicting_planned_lease_total(measured, pool, period, by_row, ends) -> bo
         ):
             return True
     return False
+
 
 def _bindings_for_date(planned, candidates, original_anchor, scope, *, require_lease_maturities=False):
     """Основная строка с числом и явное закрепление имеют приоритет."""
