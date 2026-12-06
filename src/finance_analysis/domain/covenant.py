@@ -853,6 +853,7 @@ def composed_ratio(
     earlier = None
     borrowed_stock: dict[tuple, Decimal] = {}
     borrowed_owners: dict = {}
+    borrowed_calendar: list[dict] = []
     single_average = (
         turnover
         and not formula.numerator.minus
@@ -871,7 +872,12 @@ def composed_ratio(
         prepared, ambiguous = _usable_openings(
             facts, opening_rows, primaries[flow_name], periods, aligned, sheet, book, home_name,
         )
-        borrowed_stock, borrowed_owners = _borrowed_openings(series.get(home_name) or {}, prepared, ambiguous)
+        borrowed_stock, borrowed_owners, borrowed_slots = _borrowed_openings(
+            series.get(home_name) or {}, prepared, ambiguous,
+        )
+        borrowed_calendar = [
+            item for item in periods if (item["axis_id"], item["period_id"]) in borrowed_slots
+        ]
     for axis in sorted(home_axes | ({earlier[0]} if earlier else set())):
         ordered = _ordered(periods, axis)
         axis_series = series
@@ -889,7 +895,7 @@ def composed_ratio(
             }
             stock_binding_key = _binding_id(stock)
         elif borrowed_owners:
-            opening_values = borrowed_stock
+            opening_values = (borrowed_stock, borrowed_calendar)
             opening_owners = borrowed_owners
             stock_binding_key = _binding_id(primaries[home_name])
         axis_keys = [aligned.get((axis, item["period_id"]), (axis, item["period_id"])) for item in ordered]
@@ -901,7 +907,10 @@ def composed_ratio(
         on_axis = any(key in (series.get(name) or {}) for name in num_names for key in axis_keys)
         debt_on_axis = not (numerator_stock and window_name == "LTM") or on_axis or dated
         for period in ordered:
-            if before_primary is not None and (not period.get("period_end") or period["period_end"] >= before_primary):
+            marker = period.get("marker_class")
+            if before_primary is not None and (
+                marker in {"plan", "estimate"} or not period.get("period_end") or period["period_end"] >= before_primary
+            ):
                 continue
             if unbound:
                 rows.append(
@@ -917,7 +926,6 @@ def composed_ratio(
                     )
                 )
                 continue
-            marker = period.get("marker_class")
             if marker_class and marker and marker != marker_class:
                 continue
             opening_end = None
@@ -1359,28 +1367,33 @@ def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock
             row, aligned, periods, sheet=sheet, book=book, concept=stock,
         )
         if values:
-            usable.append((row, values))
+            slots = {
+                key: (fact["axis_id"], fact["period_id"]) for key, fact in single.items() if key in values
+            }
+            usable.append((row, values, slots))
     return usable, ambiguous
 
 
-def _borrowed_openings(primary: dict, candidates: list, ambiguous: set[tuple]) -> tuple[dict, dict]:
+def _borrowed_openings(primary: dict, candidates: list, ambiguous: set[tuple]) -> tuple[dict, dict, set[tuple]]:
     """Резервные остатки: ключ отсутствует в основном ряду и имеет единственный источник."""
 
     borrowed: dict = {}
     owners: dict = {}
+    slots: set[tuple] = set()
     keys = set()
-    for _row, values in candidates:
+    for _row, values, _slots in candidates:
         keys.update(values)
     for key in keys - ambiguous:
         if key in primary:
             continue
-        found = [(row, values[key]) for row, values in candidates if key in values]
+        found = [(row, values[key], raw_slots[key]) for row, values, raw_slots in candidates if key in values]
         if len(found) != 1:
             continue
-        row, value = found[0]
+        row, value, slot = found[0]
         borrowed[key] = value
         owners[key] = _binding_id(row)
-    return borrowed, owners
+        slots.add(slot)
+    return borrowed, owners, slots
 
 
 def _binding_id(row: dict) -> str | None:
@@ -1437,7 +1450,7 @@ def _fold_side(
     periods: list[dict],
     aligned: dict,
     opening_end: date | None = None,
-    opening_values: dict[tuple, Decimal] | None = None,
+    opening_values: tuple[dict[tuple, Decimal], list[dict]] | None = None,
     terms: list[dict[str, str | int | Decimal]] | None = None,
 ) -> tuple[Decimal | None, str | None, tuple[tuple[str, tuple], ...]]:
     """Остаток берётся на дату или на обе границы оборота. Поток собирается за окно."""
@@ -1461,8 +1474,9 @@ def _fold_side(
                 if problem:
                     return None, problem, ()
                 if before is None and value is not None and opening_values:
+                    fallback_values, fallback_periods = opening_values
                     before, problem, opening_key = _stock_choice(
-                        period, periods, aligned, opening_values, as_of=opening_end,
+                        period, fallback_periods, aligned, fallback_values, as_of=opening_end,
                     )
                     if problem:
                         return None, problem, ()

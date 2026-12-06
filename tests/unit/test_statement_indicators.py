@@ -486,13 +486,17 @@ def test_first_forecast_turnover_borrows_the_opening_stock(metric, flow, stock):
     "change",
     [
         "scenario", "neighbor", "perimeter", "company", "forecast_version", "component",
-        "duplicate", "duplicate_cell", "missing_closing", "manual",
+        "duplicate", "duplicate_cell", "missing_closing", "aliased_date", "manual",
     ],
 )
 def test_rejected_opening_stock_keeps_the_boundary_gap(change):
     periods = [_opening_period(), *_forecast_quarters()]
     if change == "neighbor":
         periods[0] = _opening_period(period_end=date(2024, 3, 31), period_start=date(2024, 1, 1))
+    if change == "aliased_date":
+        periods.append(_opening_period(
+            axis_id="alias", period_id="A0", period_start=date(2024, 1, 1), period_end=date(2024, 3, 31),
+        ))
     if change == "missing_closing":
         periods.append(_opening_period(
             period_id="H4", period_index=4, period_start=date(2024, 10, 1), period_end=date(2024, 12, 31),
@@ -528,7 +532,10 @@ def test_rejected_opening_stock_keeps_the_boundary_gap(change):
     facts = [_fact("forecast-flow", f"F{index}", "10") | {"axis_id": "forecast"} for index in range(1, 5)]
     facts += [
         _fact("forecast-stock", "F4", "50") | {"axis_id": "forecast"},
-        _fact("history-stock", "H0", "30") | {"axis_id": "history"},
+        (
+            _fact("history-stock", "A0", "30") | {"axis_id": "alias"}
+            if change == "aliased_date" else _fact("history-stock", "H0", "30") | {"axis_id": "history"}
+        ),
     ]
     if change == "duplicate":
         facts.append(_fact("history-other", "H0", "30") | {"axis_id": "history"})
@@ -556,6 +563,9 @@ def test_rejected_opening_stock_keeps_the_boundary_gap(change):
     [
         ("complete", 1),
         ("planned", 1),
+        ("actual_marker", 1),
+        ("plan_marker", None),
+        ("estimate_marker", None),
         ("missing_opening", None),
         ("split", None),
         ("different_scenario", None),
@@ -570,6 +580,8 @@ def test_inventory_turnover_uses_a_coherent_earlier_reporting_axis(mode, expecte
         _quarter(3, date(2024, 7, 1), date(2024, 9, 30)),
         _quarter(4, date(2024, 10, 1), date(2024, 12, 31)),
     ]
+    if mode.endswith("_marker"):
+        historical[-1]["marker_class"] = mode.removesuffix("_marker")
     projected = [
         dict(historical[0], axis_id="forecast", timeline_id="forecast", period_end=date(2025, 12, 31),
              period_start=date(2025, 10, 1)),
@@ -610,6 +622,8 @@ def test_inventory_turnover_uses_a_coherent_earlier_reporting_axis(mode, expecte
     )
     calculated = {(row["axis_id"], row["period_id"]): row["value"] for row in result["rows"]}
     assert calculated.get(("a", "Q4")) == expected
+    if mode in {"plan_marker", "estimate_marker"}:
+        assert ("a", "Q4") not in calculated
     if mode == "missing_opening":
         target = next(row for row in result["rows"] if (row["axis_id"], row["period_id"]) == ("a", "Q4"))
         assert target["reason"] == "stock_boundaries_absent"
