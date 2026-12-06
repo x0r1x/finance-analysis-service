@@ -586,6 +586,12 @@ def test_arbitrary_row_labels_do_not_create_reporting_perimeters():
 
 @pytest.mark.parametrize(("group_heading", "separate_heading"), [
     ("Consolidated unaudited financial statements", "Standalone financial statements"),
+    ("Консолидированная неаудированная финансовая отчётность", "Отдельная финансовая отчётность"),
+    ("Консолидированная аудированная финансовая отчётность", "Отдельная финансовая отчётность"),
+    ("Консолидированная (неаудированная) финансовая отчётность", "Отдельная финансовая отчётность"),
+    ("Консолидированная промежуточная (аудированная) финансовая отчётность",
+     "Отдельная финансовая отчётность"),
+    ("Консолидированный бухгалтерский баланс", "Не-консолидированная неаудированная отчётность"),
     ("Consolidated financial statements", "Не-консолидированная финансовая отчётность"),
     ("Consolidated condensed unaudited interim financial statements", "Separate accounts"),
     ("Consolidated financial statements", "Не ‑ консолидированная финансовая отчётность"),
