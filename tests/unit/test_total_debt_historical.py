@@ -507,6 +507,13 @@ def test_historical_lease_total_must_agree_with_complete_maturity_breakdown(tota
 @pytest.mark.parametrize(("group_heading", "separate_heading"), [
     ("Консолидированная финансовая отчётность", "Отдельная финансовая отчётность"),
     ("Consolidated financial statements", "Standalone financial statements"),
+    ("Consolidated financial statements", "Non-consolidated financial statements"),
+    ("Consolidated financial statements", "Non‑consolidated financial statements (audited)"),
+    ("Consolidated financial statements", "Non – consolidated financial statements"),
+    ("Consolidated financial statements", "Unconsolidated financial statements"),
+    ("Consolidated financial statements", "Separate financial statements"),
+    ("Консолидированная финансовая отчётность", "Отдельная бухгалтерская (финансовая) отчётность"),
+    ("Консолидированная финансовая отчётность", "Неконсолидированная финансовая отчётность"),
 ])
 def test_known_perimeter_headings_are_not_treated_as_unnamed_scope(group_heading, separate_heading):
     bindings, facts, periods = _book("scope")
@@ -549,3 +556,18 @@ def test_primary_lease_maturity_is_not_the_whole_debt_without_a_manual_choice(so
         assert set(lease["cells"]) == (
             {"lease-cash!E118", "lease-ledger!E118"} if source == "inferred" else {"lease-cash!E118"}
         )
+
+
+def test_arbitrary_row_labels_do_not_create_reporting_perimeters():
+    bindings, facts, periods = _book("scope")
+    for row in bindings:
+        if row["row_key"] == "scope-ledger-lt":
+            row["label_path_text"] = "Loans › Non-consolidated collateral"
+        if row["row_key"] == "scope-ledger-st":
+            row["label_path_text"] = "Loans › Consolidated financing facility"
+
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert old["value"] == Decimal(22472794)
+    published, citations = _published(old, bindings, facts, periods)
+    assert published["cell_ids"] == citations
+    assert {"scope-ledger!K92", "scope-ledger!K97"} <= set(citations)

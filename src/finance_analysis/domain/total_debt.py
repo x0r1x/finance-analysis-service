@@ -49,11 +49,18 @@ _PERIMETER_ALIASES = {
     "group": "consolidated", "consolidated": "consolidated",
     "separate": "standalone", "individual": "standalone", "standalone": "standalone",
 }
-_GROUP_REPORT = re.compile(r"\b(?:consolidated|консолидированн\w*)\b")
+_EN_REPORT = r"\s+(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b"
+_RU_REPORT = r"(?:\s+\(?(?:бухгалтерск|финансов)\w+\)?){0,2}\s+(?:отчетност|баланс)\w*\b"
+_EN_NEGATED_GROUP = r"(?:non(?:\s*[-‐‑‒–—−]\s*|\s*)consolidated|unconsolidated)"
+_RU_NEGATED_GROUP = r"не\s*консолидированн\w*"
+_NEGATED_GROUP = re.compile(rf"\b(?:{_EN_NEGATED_GROUP}|{_RU_NEGATED_GROUP})\b")
+_GROUP_REPORT = re.compile(
+    rf"(?:^consolidated$|\bconsolidated{_EN_REPORT}|\bконсолидированн\w*{_RU_REPORT})"
+)
 _SEPARATE_REPORT = re.compile(
-    r"\b(?:standalone|неконсолидированн\w*|"
-    r"(?:separate|individual) financial statements?|"
-    r"отдельн\w+ (?:финансов\w+ )?отчетност\w*)\b"
+    rf"(?:^(?:standalone|separate|{_EN_NEGATED_GROUP}|{_RU_NEGATED_GROUP})$"
+    rf"|\b(?:standalone|separate|individual|{_EN_NEGATED_GROUP}){_EN_REPORT}"
+    rf"|\b(?:отдельн\w+|{_RU_NEGATED_GROUP}){_RU_REPORT})"
 )
 
 
@@ -394,7 +401,9 @@ def _reporting_scope(row: dict) -> tuple[str, str]:
         return _PERIMETER_ALIASES.get(perimeter, perimeter), company
     # Сохранённый путь строки может прямо называть вид отчёта даже без тега.
     for heading in reversed(str(row.get("label_path_text") or "").casefold().replace("ё", "е").split("›")):
-        group = bool(_GROUP_REPORT.search(heading))
+        heading = heading.strip()
+        # Дефис в «non-consolidated» — не граница самостоятельного positive-тега.
+        group = bool(_GROUP_REPORT.search(_NEGATED_GROUP.sub(" ", heading)))
         separate = bool(_SEPARATE_REPORT.search(heading))
         if group != separate:
             return ("consolidated" if group else "standalone"), company
