@@ -484,12 +484,19 @@ def test_first_forecast_turnover_borrows_the_opening_stock(metric, flow, stock):
 
 @pytest.mark.parametrize(
     "change",
-    ["scenario", "neighbor", "perimeter", "company", "forecast_version", "component", "duplicate", "manual"],
+    [
+        "scenario", "neighbor", "perimeter", "company", "forecast_version", "component",
+        "duplicate", "duplicate_cell", "missing_closing", "manual",
+    ],
 )
 def test_rejected_opening_stock_keeps_the_boundary_gap(change):
     periods = [_opening_period(), *_forecast_quarters()]
     if change == "neighbor":
         periods[0] = _opening_period(period_end=date(2024, 3, 31), period_start=date(2024, 1, 1))
+    if change == "missing_closing":
+        periods.append(_opening_period(
+            period_id="H4", period_index=4, period_start=date(2024, 10, 1), period_end=date(2024, 12, 31),
+        ))
     evidence = {"scenario": "stress"} if change == "scenario" else {"scenario": "base"}
     if change == "perimeter":
         evidence["perimeter"] = "subsidiary"
@@ -525,6 +532,14 @@ def test_rejected_opening_stock_keeps_the_boundary_gap(change):
     ]
     if change == "duplicate":
         facts.append(_fact("history-other", "H0", "30") | {"axis_id": "history"})
+    if change == "duplicate_cell":
+        facts.append(_fact("history-stock", "H0", "30") | {"axis_id": "history", "cell_id": "other!H0"})
+    if change == "missing_closing":
+        facts = [fact for fact in facts if fact["row_key"] != "forecast-stock"]
+        facts.extend([
+            _fact("forecast-stock", "F3", "45") | {"axis_id": "forecast"},
+            _fact("history-stock", "H4", "50") | {"axis_id": "history"},
+        ])
     formula = load_model_types().composed["receivables_turnover"]
     result = composed_ratio(
         "receivables_turnover", formula,

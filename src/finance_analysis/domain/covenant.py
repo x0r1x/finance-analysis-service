@@ -851,7 +851,7 @@ def composed_ratio(
     rows = []
     home_axes = _axes_of(facts, primaries[home_name])
     earlier = None
-    borrowed_stock = None
+    borrowed_stock: dict[tuple, Decimal] = {}
     borrowed_owners: dict = {}
     single_average = (
         turnover
@@ -868,15 +868,16 @@ def composed_ratio(
         earlier = _earlier_inventory(
             facts, periods, opening_rows, primaries, home_axes, sheet, home_name, flow_name,
         )
-        prepared = _usable_openings(
+        prepared, ambiguous = _usable_openings(
             facts, opening_rows, primaries[flow_name], periods, aligned, sheet, book, home_name,
         )
-        borrowed_stock, borrowed_owners = _borrowed_openings(series.get(home_name) or {}, prepared)
+        borrowed_stock, borrowed_owners = _borrowed_openings(series.get(home_name) or {}, prepared, ambiguous)
     for axis in sorted(home_axes | ({earlier[0]} if earlier else set())):
         ordered = _ordered(periods, axis)
         axis_series = series
         stock_binding_key = _binding_id(primaries[home_name]) if earlier is not None else None
         opening_owners: dict = {}
+        opening_values = None
         before_primary = None
         if earlier is not None and axis == earlier[0]:
             _, before_primary, stock, stock_facts = earlier
@@ -888,7 +889,7 @@ def composed_ratio(
             }
             stock_binding_key = _binding_id(stock)
         elif borrowed_owners:
-            axis_series = {**series, home_name: borrowed_stock}
+            opening_values = borrowed_stock
             opening_owners = borrowed_owners
             stock_binding_key = _binding_id(primaries[home_name])
         axis_keys = [aligned.get((axis, item["period_id"]), (axis, item["period_id"])) for item in ordered]
@@ -971,6 +972,7 @@ def composed_ratio(
                 periods=ordered if before_primary is not None else periods,
                 aligned=aligned,
                 opening_end=opening_end,
+                opening_values=opening_values,
                 terms=den_terms,
             )
             fold_problem = num_fold or den_fold
@@ -1332,40 +1334,53 @@ def _earlier_inventory(facts, periods, candidates, primaries, home_axes, sheet, 
 
 
 def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock):
-    """Остатки с подтверждённым масштабом. Дата проверяется уже при выборе границы."""
+    """Подтверждённый масштаб и не более одного числа на ключ остатка."""
 
     usable = []
+    ambiguous: set[tuple] = set()
     for row in rows:
         pair = [flow_row, row]
         if unconfirmed_scale(facts, pair) or _assume_sheet_units(facts, pair, []) != sheet:
             continue
-        values = _sums(facts, row, aligned, periods, sheet=sheet, book=book, concept=stock)
+        single: dict[tuple, dict] = {}
+        duplicates: set[tuple] = set()
+        for fact in facts:
+            if fact.get("row_key") != row["row_key"] or _figure_taken(fact, sheet=sheet)[0] is None:
+                continue
+            own = (fact["axis_id"], fact["period_id"])
+            key = aligned.get(own, own)
+            if key in single:
+                duplicates.add(key)
+            else:
+                single[key] = fact
+        ambiguous.update(duplicates)
+        values = _sums(
+            [fact for key, fact in single.items() if key not in duplicates],
+            row, aligned, periods, sheet=sheet, book=book, concept=stock,
+        )
         if values:
             usable.append((row, values))
-    return usable
+    return usable, ambiguous
 
 
-def _borrowed_openings(primary: dict, candidates: list) -> tuple[dict, dict]:
-    """Ключ, которого нет у основного ряда и который есть ровно у одного кандидата.
+def _borrowed_openings(primary: dict, candidates: list, ambiguous: set[tuple]) -> tuple[dict, dict]:
+    """Резервные остатки: ключ отсутствует в основном ряду и имеет единственный источник."""
 
-    Соседняя дата и второй такой же источник ключ не занимают.
-    """
-
-    merged = dict(primary)
+    borrowed: dict = {}
     owners: dict = {}
     keys = set()
     for _row, values in candidates:
         keys.update(values)
-    for key in keys:
+    for key in keys - ambiguous:
         if key in primary:
             continue
         found = [(row, values[key]) for row, values in candidates if key in values]
         if len(found) != 1:
             continue
         row, value = found[0]
-        merged[key] = value
+        borrowed[key] = value
         owners[key] = _binding_id(row)
-    return merged, owners
+    return borrowed, owners
 
 
 def _binding_id(row: dict) -> str | None:
@@ -1422,6 +1437,7 @@ def _fold_side(
     periods: list[dict],
     aligned: dict,
     opening_end: date | None = None,
+    opening_values: dict[tuple, Decimal] | None = None,
     terms: list[dict[str, str | int | Decimal]] | None = None,
 ) -> tuple[Decimal | None, str | None, tuple[tuple[str, tuple], ...]]:
     """Остаток берётся на дату или на обе границы оборота. Поток собирается за окно."""
@@ -1444,6 +1460,12 @@ def _fold_side(
                 before, problem, opening_key = _stock_choice(period, periods, aligned, values, as_of=opening_end)
                 if problem:
                     return None, problem, ()
+                if before is None and value is not None and opening_values:
+                    before, problem, opening_key = _stock_choice(
+                        period, periods, aligned, opening_values, as_of=opening_end,
+                    )
+                    if problem:
+                        return None, problem, ()
                 if before is None or value is None or opening_key is None:
                     return None, "stock_boundaries_absent", ()
                 value = (before + value) / 2
@@ -3544,10 +3566,10 @@ def _assembly_refs(
         previous_refs = _origin_refs(book, concept, previous)
         _restate_step(steps, note, (*current_refs, *previous_refs))
         refs.append(f"step:{steps[-1].step_id}")
-        _cite_used(
-            book, period, aligned, tuple(sources), operand,
-            binding_key=binding_key, binding_by_key=binding_by_key,
-        )
+    _cite_used(
+        book, period, aligned, tuple(sources), operand,
+        binding_key=binding_key, binding_by_key=binding_by_key,
+    )
     return tuple(dict.fromkeys(refs))
 
 
