@@ -442,3 +442,110 @@ def test_gaap_excluded_historical_operating_lease_does_not_choose_currency(inclu
         assert old["value"] == Decimal(22472794)
         operating = next(item for item in old["components"] if item["role"] == "operating_lease_liability")
         assert (operating["included"], operating["value"], operating["cells"]) == (False, "10", ["gaap-ledger!K99"])
+
+
+@pytest.mark.parametrize(("currency", "unit", "evidence"), [
+    ("RUB", "money", {"perimeter": "standalone"}),
+    ("USD", "money", {}),
+    ("RUB", "rate", {}),
+])
+def test_optional_total_does_not_override_complete_split_debt(currency, unit, evidence):
+    bindings, facts, periods = _book("scope")
+    for row in bindings:
+        if row["effective_concept"].startswith("borrowings") and not row["is_primary"]:
+            row["evidence"]["perimeter"] = "group"
+            row["currency"] = "RUB"
+    bindings.append(_bind("borrowings_total", "standalone-total", "Заемные средства",
+                          sheet="scope-notes", is_primary=True, currency=currency,
+                          unit=unit, evidence=evidence))
+    facts.append(_fact("standalone-total", "2015Q4", "100", "scope-notes!A1", "scope-notes"))
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert old["value"] == Decimal(22472794)
+    published, citations = _published(old, bindings, facts, periods)
+    assert published["cell_ids"] == citations
+    assert "scope-notes!A1" not in citations
+
+
+def test_total_remains_fallback_when_no_split_value_exists():
+    bindings, facts, periods = _book("fallback", blank_short=True)
+    facts = [row for row in facts if row["row_key"] not in {"fallback-ledger-lt", "fallback-notes-lt"}]
+    bindings.append(_bind("borrowings_total", "sum", "Заемные средства",
+                          sheet="fallback-ledger", is_primary=True, currency="RUB",
+                          evidence={"perimeter": "group"}))
+    facts.append(_fact("sum", "2015Q4", "100", "fallback-ledger!A1", "fallback-ledger"))
+
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert old["value"] == Decimal(100)
+    assert {item["role"] for item in old["components"]} == {"borrowings_total", "lease_liability"}
+
+
+@pytest.mark.parametrize(("total", "short", "expected"), [("11", "3", None), ("10", "3", 10), ("11", None, 11)])
+def test_historical_lease_total_must_agree_with_complete_maturity_breakdown(total, short, expected):
+    bindings, facts, periods = _book("lease")
+    facts = [row for row in facts if row["cell_id"] != "lease-cash!E118"]
+    for key, label, value in (
+        ("total", "Обязательства по аренде", total),
+        ("long", "Долгосрочные обязательства по аренде", "7"),
+        ("short", "Краткосрочные обязательства по аренде", short),
+    ):
+        if value is None:
+            continue
+        bindings.append(_bind("lease_liability", key, label, sheet="lease-ledger", currency="RUB",
+                              evidence={"perimeter": "group"}))
+        facts.append(_fact(key, "2015Q4", value, f"lease-ledger!{key}", "lease-ledger"))
+
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    if expected is None:
+        assert old["value"] is None
+        assert old["reason"] == "ambiguous_composition"
+    else:
+        assert old["value"] == Decimal(22472794 + expected)
+        lease = next(item for item in old["components"] if item["role"] == "lease_liability")
+        assert lease["value"] == str(expected)
+
+
+@pytest.mark.parametrize(("group_heading", "separate_heading"), [
+    ("Консолидированная финансовая отчётность", "Отдельная финансовая отчётность"),
+    ("Consolidated financial statements", "Standalone financial statements"),
+])
+def test_known_perimeter_headings_are_not_treated_as_unnamed_scope(group_heading, separate_heading):
+    bindings, facts, periods = _book("scope")
+    bindings = [row for row in bindings if row["row_key"] not in {"scope-ledger-st", "scope-notes-lt"}]
+    for row in bindings:
+        if row["row_key"] == "scope-ledger-lt":
+            row["label_path_text"] = f"{group_heading} › Займы и кредиты"
+        if row["row_key"] == "scope-notes-st":
+            row["label_path_text"] = f"{separate_heading} › Займы и кредиты"
+
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert old["value"] is None
+    assert old["reason"] == "ambiguous_composition"
+
+
+@pytest.mark.parametrize(("source", "short", "expected"), [
+    ("inferred", "3", 10),
+    ("inferred", None, None),
+    ("confirmed", "3", 7),
+])
+def test_primary_lease_maturity_is_not_the_whole_debt_without_a_manual_choice(source, short, expected):
+    bindings, facts, periods = _book("lease")
+    primary = next(row for row in bindings if row["row_key"] == "lease-cash-lease")
+    primary.update(label="Долгосрочные обязательства по аренде", source=source)
+    for row in facts:
+        if row["cell_id"] == "lease-cash!E118":
+            row.update(normalized_value="7", value_status="cached")
+    if short is not None:
+        bindings.append(_bind("lease_liability", "short", "Краткосрочные обязательства по аренде",
+                              sheet="lease-ledger", currency="RUB"))
+        facts.append(_fact("short", "2015Q4", short, "lease-ledger!E118", "lease-ledger"))
+
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    if expected is None:
+        assert old["value"] is None
+        assert old["reason"] == "ambiguous_composition"
+    else:
+        assert old["value"] == Decimal(22472794 + expected)
+        lease = next(item for item in old["components"] if item["role"] == "lease_liability")
+        assert set(lease["cells"]) == (
+            {"lease-cash!E118", "lease-ledger!E118"} if source == "inferred" else {"lease-cash!E118"}
+        )

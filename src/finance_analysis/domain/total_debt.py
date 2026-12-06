@@ -43,6 +43,18 @@ _DATED_CONCEPTS = frozenset({
 _LEASE_CONCEPTS = frozenset({"lease_liability", "finance_lease_liability", "operating_lease_liability"})
 _NON_MONEY = frozenset({"rate", "ratio", "percent", "price", "count", "date", "%", "x"})
 _CONFLICT = object()
+_BORROWING_SPLIT = frozenset({"borrowings_lt", "borrowings_st"})
+_LEASE_MATURITIES = ("long", "short")
+_PERIMETER_ALIASES = {
+    "group": "consolidated", "consolidated": "consolidated",
+    "separate": "standalone", "individual": "standalone", "standalone": "standalone",
+}
+_GROUP_REPORT = re.compile(r"\b(?:consolidated|консолидированн\w*)\b")
+_SEPARATE_REPORT = re.compile(
+    r"\b(?:standalone|неконсолидированн\w*|"
+    r"(?:separate|individual) financial statements?|"
+    r"отдельн\w+ (?:финансов\w+ )?отчетност\w*)\b"
+)
 
 
 def debt_standard_error(value) -> str | None:
@@ -372,18 +384,21 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict):
     return None
 
 
-def _covered(rows: list[dict], period: dict, by_row, ends: dict) -> bool:
-    return any(_dated_amount(row, period, by_row, ends) is not None for row in rows)
-
-
 def _reporting_scope(row: dict) -> tuple[str, str]:
-    """Явные признаки отчётности, не название листа или блока."""
+    """Явный охват отчётности; произвольное имя листа не является периметром."""
 
     evidence = _evidence(row)
-    return tuple(
-        str(row.get(key) or evidence.get(key) or "").strip().casefold()
-        for key in ("perimeter", "company")
-    )
+    perimeter = str(row.get("perimeter") or evidence.get("perimeter") or "").strip().casefold()
+    company = str(row.get("company") or evidence.get("company") or "").strip().casefold()
+    if perimeter:
+        return _PERIMETER_ALIASES.get(perimeter, perimeter), company
+    # Сохранённый путь строки может прямо называть вид отчёта даже без тега.
+    for heading in reversed(str(row.get("label_path_text") or "").casefold().replace("ё", "е").split("›")):
+        group = bool(_GROUP_REPORT.search(heading))
+        separate = bool(_SEPARATE_REPORT.search(heading))
+        if group != separate:
+            return ("consolidated" if group else "standalone"), company
+    return "", company
 
 
 def _scope_matches(row: dict, scope: tuple[str, str]) -> bool:
@@ -392,6 +407,19 @@ def _scope_matches(row: dict, scope: tuple[str, str]) -> bool:
 
 
 def _planned_period(period, periods, facts, planned, pool, active, standard, flag):
+    """Общий итог заимствований проверяется только в ветке его использования."""
+
+    by_row, ends, pools = pool
+    if "borrowings_total" in pools or any(declared_concept(row) == "borrowings_total" for row in planned):
+        split_pool = by_row, ends, {concept: rows for concept, rows in pools.items() if concept != "borrowings_total"}
+        split_rows = [row for row in planned if declared_concept(row) != "borrowings_total"]
+        split = _evaluate_compositions(period, periods, facts, split_rows, split_pool, active, standard, flag)
+        if split["reason"] not in {"missing_component", "no_binding"} or not _BORROWING_SPLIT.issubset(split["missing_inputs"]):
+            return split
+    return _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag)
+
+
+def _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag):
     """На дату добирается один полный состав, не смесь разных отчётностей."""
 
     def refused(reason):
@@ -408,13 +436,22 @@ def _planned_period(period, periods, facts, planned, pool, active, standard, fla
             anchor.append(row)
 
     candidates = {}
+    require_lease_maturities = False
     for concept in sorted(pools):
         current = [row for row in planned if declared_concept(row) == concept]
-        if any(row.get("source") in HUMAN_SOURCES for row in current) or _covered(current, period, by_row, ends):
+        if any(row.get("source") in HUMAN_SOURCES for row in current):
             continue
+        measured = [(row, amount) for row in current if (amount := _dated_amount(row, period, by_row, ends)) is not None]
+        is_auto_maturity = concept == "lease_liability" and measured and all(
+            _historical_lease_kind(row) in _LEASE_MATURITIES for row, _ in measured
+        )
+        if measured and not is_auto_maturity:
+            continue
+        if is_auto_maturity:
+            require_lease_maturities = True
         scenario = _scenario(current[0]) if current else "base"
         basis = _basis(current[0]) if current else "period"
-        present = []
+        present = list(measured)
         for row in pools[concept]:
             if row.get("row_key") in taken or _scenario(row) != scenario or _basis(row) != basis:
                 continue
@@ -438,7 +475,7 @@ def _planned_period(period, periods, facts, planned, pool, active, standard, fla
     results = []
     computed = []
     for scope in product(*scope_values):
-        dated = _bindings_for_date(planned, candidates, anchor, scope)
+        dated = _bindings_for_date(planned, candidates, anchor, scope, require_lease_maturities=require_lease_maturities)
         if isinstance(dated, str):
             results.append(refused(dated))
             continue
@@ -457,7 +494,7 @@ def _planned_period(period, periods, facts, planned, pool, active, standard, fla
     return results[0]
 
 
-def _bindings_for_date(planned, candidates, original_anchor, scope):
+def _bindings_for_date(planned, candidates, original_anchor, scope, *, require_lease_maturities=False):
     """Основная строка с числом и явное закрепление имеют приоритет."""
 
     chosen = list(planned)
@@ -466,8 +503,9 @@ def _bindings_for_date(planned, candidates, original_anchor, scope):
     unit_blocked = False
     historical_lease = False
     for concept, present in candidates.items():
+        complete_lease = concept == "lease_liability" and require_lease_maturities
         scoped = [(row, amount) for row, amount in present
-                  if row.get("row_key") not in taken and _scope_matches(row, scope)]
+                  if (complete_lease or row.get("row_key") not in taken) and _scope_matches(row, scope)]
         if not scoped:
             continue
         fitting = [(row, amount) for row, amount in scoped if _compatible_units([*anchor, row])]
@@ -475,7 +513,7 @@ def _bindings_for_date(planned, candidates, original_anchor, scope):
             unit_blocked = True
             continue
         if concept == "lease_liability":
-            extra = _historical_lease_rows(fitting)
+            extra = _historical_lease_rows(fitting, require_maturities=complete_lease)
             if extra is None:
                 return "ambiguous_composition"
             # Пустой общий итог не должен заслонять заполненную разбивку.
@@ -502,20 +540,34 @@ def _equal_disclosures(present):
     return [row for row, _ in present]
 
 
-def _historical_lease_rows(present):
+def _historical_lease_rows(present, *, require_maturities=False):
     """Не складывать две публикации одной строки; разные сроки — разные части."""
 
     grouped = defaultdict(list)
     for row, amount in present:
         grouped[_historical_lease_kind(row)].append((row, amount))
-    if any(key in grouped for key in _REQUIRED_SUBACCOUNTS):
+    complete_maturities = all(key in grouped for key in _LEASE_MATURITIES)
+    if require_maturities and not complete_maturities:
+        return None
+    if "total" in grouped and complete_maturities:
+        disclosure = [*grouped["total"], *(item for key in _LEASE_MATURITIES for item in grouped[key])]
+        if _compatible_units([row for row, _ in disclosure]):
+            amounts = [{amount for _, amount in grouped[key]} for key in ("total", *_LEASE_MATURITIES)]
+            if any(len(values) != 1 or _CONFLICT in values for values in amounts):
+                return None
+            total, long, short = (next(iter(values)) for values in amounts)
+            if total != long + short:
+                return None
+    if require_maturities:
+        keys = _LEASE_MATURITIES
+    elif any(key in grouped for key in _REQUIRED_SUBACCOUNTS):
         keys = _REQUIRED_SUBACCOUNTS
     elif "total" in grouped:
         keys = ("total",)
+    elif complete_maturities:
+        keys = _LEASE_MATURITIES
     else:
-        keys = ("long", "short")
-        if any(key not in grouped for key in keys):
-            return None
+        return None
     chosen = []
     for key in keys:
         if not grouped.get(key):
