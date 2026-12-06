@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 
 import anyio
 from ulid import ULID
@@ -146,6 +147,13 @@ _YEAR_ONLY = re.compile(r"^(\d{4})$")
 class Accepted:
     operation: dict
     retry_after: int = 1
+
+
+def _decisions_apply_stage(result: dict) -> dict:
+    return {
+        "stage": "decisions.apply",
+        "recorded_state_seq": max(record["seq"] for record in result["records"]),
+    }
 
 
 def _operation_problem(exc: BaseException) -> dict:
@@ -386,16 +394,17 @@ class FasService:
         self.learning.recal_gate = self._calibrator_ok
         self.learning.on_release = self.begin_remap
 
-    def spawn(self, coro) -> asyncio.Task:
+    def spawn(self, coro, *, inherit_deadline: bool = False, log_failure: bool = True) -> asyncio.Task:
         # Фоновая работа не наследует дедлайн запроса, который её запустил.
         context = contextvars.copy_context()
-        context.run(bind_request_deadline, None)
+        if not inherit_deadline:
+            context.run(bind_request_deadline, None)
         task = asyncio.create_task(coro, context=context)
         self._tasks.add(task)
-        task.add_done_callback(self._finish_background)
+        task.add_done_callback(partial(self._finish_background, log_failure=log_failure))
         return task
 
-    def _finish_background(self, task: asyncio.Task) -> None:
+    def _finish_background(self, task: asyncio.Task, *, log_failure: bool) -> None:
         """Держит ссылку до конца и забирает исключение, чтобы цикл его не терял.
 
         https://docs.python.org/3/library/asyncio-task.html#creating-tasks
@@ -405,7 +414,7 @@ class FasService:
         if task.cancelled():
             return
         exc = task.exception()
-        if exc is not None:
+        if exc is not None and log_failure:
             LOG.error("фоновая задача завершилась с ошибкой", exc_info=exc)
 
     async def _read_head(self, job_id: str) -> tuple[Head | None, str | None]:
@@ -1477,6 +1486,30 @@ class FasService:
         ensured = await self.ensure(job_id, actor, wait_sec=min(wait_sec, self.settings.load_sync_sec))
         if isinstance(ensured, Accepted):
             return ensured
+        # Ошибку записи обработает HTTP или операция, в зависимости от дедлайна.
+        write = self.spawn(self._write_decisions(job_id, body, actor, if_match), log_failure=False)
+        done, _ = await asyncio.wait({write}, timeout=sync_wait(wait_sec))
+        if not done:
+            op = await self.create_op("book.decisions", job_id, actor, {"stage": "decisions.write"})
+            self.spawn(self._finish_decisions_op(op["id"], job_id, write))
+            return Accepted(op)
+
+        head, result = write.result()
+        if not result["records"]:
+            return {**result, "pending_state_seq": head.state_seq}
+
+        fold = self.spawn(self._publish_decisions(job_id, head, result))
+        done, _ = await asyncio.wait({fold}, timeout=sync_wait(wait_sec))
+        if done and not fold.cancelled() and fold.exception() is None:
+            return {**result, "pending_state_seq": fold.result().state_seq}
+
+        op = await self.create_op("book.decisions", job_id, actor, _decisions_apply_stage(result))
+        self.spawn(self._finish_decisions_op(op["id"], job_id, write, fold=fold))
+        return Accepted(op)
+
+    async def _write_decisions(
+        self, job_id: str, body: dict, actor: Actor, if_match: str | None,
+    ) -> tuple[Head, dict]:
         async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms):
             head, _token = await self._read_head(job_id)
             if head is None:
@@ -1488,13 +1521,41 @@ class FasService:
                         "If-Match не совпал",
                         extra={"state_seq": head.state_seq, "etag": f"s-{head.state_seq}"},
                     )
-            result = await self._apply_decisions(job_id, head, body, actor)
-            pending = bool(result["records"])
-        if pending:
-            self.spawn(self._record_decisions(job_id, head, list(result["records"])))
-            head = await self._fold_coalesced(job_id)
-        result["pending_state_seq"] = head.state_seq
-        return result
+            return head, await self._apply_decisions(job_id, head, body, actor)
+
+    async def _publish_decisions(self, job_id: str, head: Head, result: dict) -> Head:
+        self.spawn(self._record_decisions(job_id, head, list(result["records"])))
+        return await self._fold_coalesced(job_id)
+
+    async def _finish_decisions_op(
+        self, op_id: str, job_id: str, write: asyncio.Task, *, fold: asyncio.Task | None = None,
+    ) -> None:
+        try:
+            head, result = await write
+            if fold is not None:
+                published = await fold
+            elif result["records"]:
+                payload = _decisions_apply_stage(result)
+                await append_event(self.store, op_id, {"type": "progress", "payload": payload})
+                await self.support.publish(f"fas:op:{op_id}", payload["stage"])
+                published = await self._publish_decisions(job_id, head, result)
+            else:
+                published = head
+        except Exception as exc:
+            if fold is None and not isinstance(exc, FasError):
+                LOG.exception("ошибка операции решения %s", op_id)
+            await self.finish_op(op_id, "failed", error=_operation_problem(exc))
+        else:
+            await self.finish_op(
+                op_id,
+                "succeeded",
+                result={
+                    **result,
+                    "pending_state_seq": published.state_seq,
+                    "build_key": published.build_key,
+                    "derive_key": published.derive_key,
+                },
+            )
 
     async def _record_decisions(self, job_id: str, head: Head, records: list[dict]) -> None:
         """Решения людей → сигналы S и examples/ по привязкам той сборки, на которой решали (§4.5)."""
@@ -1891,7 +1952,8 @@ class FasService:
         """
 
         current = await self.get_op(op_id)
-        if current["status"] in {"succeeded", "failed", "cancelled"}:
+        # Операция решения появляется после запуска записи, которая может уже быть в журнале.
+        if current["kind"] == "book.decisions" or current["status"] in {"succeeded", "failed", "cancelled"}:
             return current
         if await claim_outcome(self.store, op_id, "cancel") != "cancel":
             return await self.get_op(op_id)

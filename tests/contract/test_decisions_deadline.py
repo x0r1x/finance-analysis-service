@@ -1,0 +1,397 @@
+"""Decision deadlines at the two book-lock acquisitions, over TCP and Redis."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import socket
+from contextlib import asynccontextmanager
+
+import pytest
+import uvicorn
+from httpx import AsyncClient
+
+from finance_analysis.adapters.api.app import create_app
+from finance_analysis.domain.book import Actor
+from finance_analysis.domain.errors import DependencyUnavailable
+from tests.conftest import JOB
+
+BOOK = f"/v1/books/{JOB}"
+URL = f"{BOOK}/decisions"
+LOCK = f"book:{JOB}"
+HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk", "Idempotency-Key": "decision"}
+SHORT = {**HEADERS, "X-FAS-Deadline-Ms": "1500"}
+
+
+@pytest.fixture
+async def http(settings, local_service, redis_runtime):
+    app = create_app(settings, service=local_service, support=redis_runtime)
+    config = uvicorn.Config(app, lifespan="off", log_level="error", loop="asyncio")
+    server = uvicorn.Server(config)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            async with asyncio.timeout(10):
+                while not server.started:
+                    await asyncio.sleep(0.01)
+            async with AsyncClient(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}", timeout=20) as client:
+                yield client
+        finally:
+            server.should_exit = True
+            await task
+            await local_service.settle()
+
+
+@pytest.fixture
+async def loaded(local_service):
+    head = await local_service.ensure(JOB, Actor(), wait_sec=60)
+    rows = await local_service._dataset_rows(JOB, head, "dim_row")
+    debt = next(row["binding_key"] for row in rows if row["label"] == "Debt service" and row["kind"] == "fact")
+    return head, debt
+
+
+def decision(target, *, kind="sign.set", value="outflow"):
+    return {"decisions": [{"kind": kind, "target": target, "value": value, "expected_seq": None}]}
+
+
+async def journal(http):
+    response = await http.get(URL, headers=HEADERS)
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
+
+
+async def operation(http, response, *, wait_ms=0):
+    op_id = response.json()["id"]
+    location = response.headers["operation-location"]
+    assert location == f"/v1/operations/{op_id}"
+    polled = await http.get(location, params={"wait_ms": wait_ms}, headers=HEADERS)
+    assert polled.status_code == 200, polled.text
+    assert polled.json()["id"] == op_id
+    return polled.json()
+
+
+async def inspect_stage(http, service, response):
+    items = await journal(http)
+    head, _ = await service._read_head(JOB)
+    ops = await http.get("/v1/operations", params={"job_id": JOB}, headers=HEADERS)
+    assert ops.status_code == 200, ops.text
+    snapshot = {
+        "http": response.status_code,
+        "elapsed_ms": round(response.elapsed.total_seconds() * 1000),
+        "response": {k: response.json().get(k) for k in ("code", "id", "kind", "status", "payload")},
+        "operations": [
+            {k: op.get(k) for k in ("id", "kind", "status", "payload")}
+            for op in ops.json()["operations"]
+        ],
+        "journal": [(item["seq"], item["type"]) for item in items],
+        "book": {"build_key": head.build_key, "derive_key": head.derive_key, "state_seq": head.state_seq},
+    }
+    print(snapshot)
+    return items, head
+
+
+@pytest.mark.parametrize("blocked_stage", ["write", "apply"])
+async def test_decision_lock_deadline(
+    http, loaded, local_service, redis_runtime, settings, monkeypatch, blocked_stage,
+):
+    before, target = loaded
+    data = decision(target)
+    original_lock = redis_runtime.lock
+    original_fold = local_service._fold_coalesced
+    entered_lock = asyncio.Event()
+    entered_fold = asyncio.Event()
+    resume_fold = asyncio.Event()
+
+    @asynccontextmanager
+    async def watched_lock(name, ttl_ms):
+        if name == LOCK:
+            entered_lock.set()
+        async with original_lock(name, ttl_ms) as held:
+            yield held
+
+    async def paused_fold(job_id):
+        entered_fold.set()
+        await resume_fold.wait()
+        return await original_fold(job_id)
+
+    monkeypatch.setattr(redis_runtime, "lock", watched_lock)
+    monkeypatch.setattr(local_service, "_fold_coalesced", paused_fold)
+    posted = None
+    try:
+        if blocked_stage == "apply":
+            posted = asyncio.create_task(http.post(URL, headers=SHORT, json=data))
+            await asyncio.wait_for(entered_fold.wait(), 5)
+            assert len(await journal(http)) == 1
+            entered_lock.clear()
+
+        async with original_lock(LOCK, settings.lock_ttl_ms):
+            locked_at = asyncio.get_running_loop().time()
+            if posted is None:
+                posted = asyncio.create_task(http.post(URL, headers=SHORT, json=data))
+            else:
+                resume_fold.set()
+            await asyncio.wait_for(entered_lock.wait(), 5)
+            in_progress = await http.post(URL, headers=SHORT, json=data)
+            assert in_progress.status_code == 409, in_progress.text
+            assert in_progress.json()["code"] == "request_in_progress"
+            accepted = await posted
+            items, head = await inspect_stage(http, local_service, accepted)
+            assert len(items) == (blocked_stage == "apply")
+            assert head.state_seq == before.state_seq
+            assert head.derive_key == before.derive_key
+            assert accepted.status_code == 202, accepted.text
+            running = await operation(http, accepted)
+            assert running["kind"] == "book.decisions"
+            assert running["status"] == "running"
+            assert running["payload"]["stage"] == f"decisions.{blocked_stage}"
+            assert running["payload"].get("recorded_state_seq") == (items[0]["seq"] if items else None)
+            cancel = await http.post(f"{accepted.headers['operation-location']}:cancel", headers=HEADERS)
+            assert cancel.status_code == 200, cancel.text
+            assert cancel.json()["status"] == "running"
+            replay = await http.post(URL, headers=SHORT, json=data)
+            assert replay.status_code == 202, replay.text
+            assert replay.headers["operation-location"] == accepted.headers["operation-location"]
+            assert replay.json()["id"] == running["id"]
+            assert await journal(http) == items
+            different = await http.post(URL, headers=SHORT, json=decision(target, value="inflow"))
+            assert different.status_code == 422, different.text
+            assert different.json()["code"] == "idempotency_key_reused"
+            # Keep the external lock through the full 1.5 s HTTP budget.
+            await asyncio.sleep(max(0, locked_at + 1.6 - asyncio.get_running_loop().time()))
+            assert await journal(http) == items
+
+        if blocked_stage == "write":
+            await asyncio.wait_for(entered_fold.wait(), 5)
+            applying = await operation(http, accepted)
+            items, head = await inspect_stage(http, local_service, accepted)
+            assert applying["payload"]["stage"] == "decisions.apply"
+            assert applying["payload"]["recorded_state_seq"] == items[0]["seq"]
+            assert head.derive_key == before.derive_key
+            replay = await http.post(URL, headers=SHORT, json=data)
+            assert replay.json()["id"] == running["id"]
+            resume_fold.set()
+
+        finished = await operation(http, accepted, wait_ms=10000)
+        assert finished["status"] == "succeeded", finished
+        replay = await http.post(URL, headers=SHORT, json=data)
+        assert replay.status_code == 202, replay.text
+        assert replay.headers["operation-location"] == accepted.headers["operation-location"]
+        assert (await operation(http, replay))["status"] == "succeeded"
+        items, head = await inspect_stage(http, local_service, replay)
+        assert len(items) == 1
+        assert finished["result"]["pending_state_seq"] == items[0]["seq"] == head.state_seq
+        assert finished["result"]["derive_key"] == head.derive_key != before.derive_key
+        assert finished["result"]["build_key"] == head.build_key == before.build_key
+        refreshed = await http.get(BOOK, params={"min_state_seq": head.state_seq}, headers=HEADERS)
+        assert refreshed.status_code == 200, refreshed.text
+        assert refreshed.json()["derive_key"] == head.derive_key
+        assert not await redis_runtime.held(LOCK)
+    finally:
+        resume_fold.set()
+        if posted is not None:
+            await asyncio.gather(posted, return_exceptions=True)
+
+
+async def test_decision_apply_failure_keeps_record(http, loaded, local_service, redis_runtime, monkeypatch):
+    before, target = loaded
+    original_fold = local_service._fold_derived
+
+    async def fail_fold(*_args):
+        raise RuntimeError("test fold failed before publication")
+
+    monkeypatch.setattr(local_service, "_fold_derived", fail_fold)
+    data = decision(target)
+    accepted = await http.post(URL, headers=HEADERS, json=data)
+    assert accepted.status_code == 202, accepted.text
+    failed = await operation(http, accepted, wait_ms=10000)
+    assert failed["status"] == "failed", failed
+    assert failed["payload"] == {"stage": "decisions.apply", "recorded_state_seq": 1}
+    assert failed["error"] == {"code": "failed", "detail": "test fold failed before publication"}
+    replay = await http.post(URL, headers=HEADERS, json=data)
+    assert replay.status_code == 202, replay.text
+    assert await operation(http, replay) == failed
+    items, head = await inspect_stage(http, local_service, replay)
+    assert len(items) == 1
+    assert head.state_seq == before.state_seq
+    assert head.derive_key == before.derive_key
+    assert not await redis_runtime.held(LOCK)
+
+    previous = await http.get(f"{BOOK}/builds/{before.build_key}", headers=HEADERS)
+    assert previous.status_code == 200, previous.text
+    assert {"derive_key": before.derive_key, "state_seq": before.state_seq} in previous.json()["derived"]
+    print({"previous_build_http": previous.status_code, "state_seq": before.state_seq,
+           "derive_key": before.derive_key})
+
+    monkeypatch.setattr(local_service, "_fold_derived", original_fold)
+    recovered = await http.get(BOOK, params={"min_state_seq": items[0]["seq"]}, headers=HEADERS)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["derive_key"] != before.derive_key
+    assert await journal(http) == items
+
+
+async def test_fast_decision_preserves_preconditions_and_binding_conflicts(http, loaded, local_service):
+    before, target = loaded
+    data = decision(target)
+    headers = {**HEADERS, "If-Match": f'"s-{before.state_seq}"'}
+    posted = await http.post(URL, headers=headers, json=data)
+    assert posted.status_code == 200, posted.text
+    assert "operation-location" not in posted.headers
+    body = posted.json()
+    assert body["results"][0]["status"] == "accepted"
+    assert body["pending_state_seq"] == body["results"][0]["record_seq"] == 1
+    replay = await http.post(URL, headers=headers, json=data)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == body
+
+    stale = await http.post(URL, headers={**headers, "Idempotency-Key": "stale"}, json=data)
+    assert stale.status_code == 412, stale.text
+    assert stale.json()["etag"] == "s-1"
+    conflict = await http.post(
+        URL, headers={**HEADERS, "Idempotency-Key": "conflict"}, json=decision(target, value="inflow"),
+    )
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["code"] == "binding_conflict"
+    print({"if_match": (stale.status_code, stale.json()["etag"]), "conflict": conflict.status_code})
+    assert len(await journal(http)) == 1
+    items, head = await inspect_stage(http, local_service, posted)
+    assert len(items) == head.state_seq == 1
+    assert head.derive_key != before.derive_key
+
+
+async def test_deferred_if_match_is_checked_under_the_lock(http, loaded, redis_runtime, settings):
+    before, target = loaded
+    earlier = await http.post(
+        URL, headers={**HEADERS, "Idempotency-Key": "advance-version"}, json=decision(target),
+    )
+    assert earlier.status_code == 200, earlier.text
+    advanced_seq = earlier.json()["pending_state_seq"]
+    assert advanced_seq > before.state_seq
+    records = await journal(http)
+    async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
+        response = await http.post(
+            URL, headers={**SHORT, "If-Match": f'"s-{before.state_seq}"'}, json=decision(target, value="inflow"),
+        )
+        assert response.status_code == 202, response.text
+        running = await operation(http, response)
+        assert running["payload"] == {"stage": "decisions.write"}
+
+    failed = await operation(http, response, wait_ms=10000)
+    assert failed["status"] == "failed", failed
+    assert failed["error"]["code"] == "precondition_failed"
+    assert failed["error"]["status"] == 412
+    assert failed["error"]["etag"] == f"s-{advanced_seq}"
+    assert await journal(http) == records
+    print({"http": response.status_code, "outcome": failed["status"],
+           "error_status": failed["error"]["status"], "etag": failed["error"]["etag"],
+           "journal": [(item["seq"], item["type"]) for item in records]})
+
+
+async def test_load_is_a_distinct_operation(http, local_service, redis_runtime, settings):
+    data = decision("book", kind="concept.absent", value="debt_service")
+    async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
+        accepted = await http.post(URL, headers=SHORT, json=data)
+        assert accepted.status_code == 202, accepted.text
+        loading = await operation(http, accepted)
+        assert loading["kind"] == "book.load"
+        assert loading["status"] == "running"
+        assert await journal(http) == []
+        assert (await local_service._read_head(JOB))[0] is None
+        print({"http": accepted.status_code, "operation": loading["kind"], "status": loading["status"],
+               "journal": [], "book": None})
+
+    done = await operation(http, accepted, wait_ms=10000)
+    assert done["status"] == "succeeded", done
+    assert await journal(http) == []
+    replay = await http.post(URL, headers=HEADERS, json=data)
+    assert replay.status_code == 202, replay.text
+    assert await operation(http, replay) == done
+    posted = await http.post(URL, headers={**HEADERS, "Idempotency-Key": "after-load"}, json=data)
+    assert posted.status_code == 200, posted.text
+    assert posted.json()["results"][0]["status"] == "accepted"
+    items, head = await inspect_stage(http, local_service, posted)
+    assert len(items) == head.state_seq == 1
+
+
+async def test_disconnect_does_not_release_pending_key(http, loaded, local_service, redis_runtime, settings, monkeypatch):
+    _, target = loaded
+    data = decision(target)
+    entered = asyncio.Event()
+    original_write = local_service._write_decisions
+
+    async def watched_write(*args):
+        entered.set()
+        return await original_write(*args)
+
+    monkeypatch.setattr(local_service, "_write_decisions", watched_write)
+    async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
+        sent = asyncio.create_task(http.post(URL, headers=SHORT, json=data))
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+        finally:
+            sent.cancel()
+            await asyncio.gather(sent, return_exceptions=True)
+        async with asyncio.timeout(5):
+            while True:
+                replay = await http.post(URL, headers=SHORT, json=data)
+                if replay.status_code == 202:
+                    break
+                assert replay.status_code == 409, replay.text
+                assert replay.json()["code"] == "request_in_progress"
+                await asyncio.sleep(0.05)
+        assert await journal(http) == []
+        assert (await operation(http, replay))["payload"]["stage"] == "decisions.write"
+
+    assert (await operation(http, replay, wait_ms=10000))["status"] == "succeeded"
+    assert len(await journal(http)) == 1
+    assert not await redis_runtime.held(LOCK)
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "retry_after"),
+    [(503, "dependency_unavailable", "3"), (504, "deadline_exceeded", "1"), (500, "internal_error", None)],
+)
+async def test_decisions_keep_http_problem_contract(
+    http, loaded, local_service, redis_runtime, monkeypatch, caplog, status, code, retry_after,
+):
+    _, target = loaded
+    request_id = f"decisions-problem-{status}"
+    headers = {**HEADERS, "X-Request-Id": request_id}
+    private_detail = "synthetic decision write exception"
+
+    async def fail_write(*_args):
+        if status == 503:
+            raise DependencyUnavailable("decision store unavailable", extra={"retry_after": 3})
+        raise RuntimeError(private_detail)
+
+    async def slow_rate_limit(*_args):
+        await asyncio.Event().wait()
+
+    if status == 504:
+        monkeypatch.setattr(redis_runtime, "rate_limit", slow_rate_limit)
+        headers["X-FAS-Deadline-Ms"] = "100"
+    else:
+        monkeypatch.setattr(local_service, "_apply_decisions", fail_write)
+
+    with caplog.at_level(logging.ERROR):
+        response = await http.post(URL, headers=headers, json=decision(target))
+    assert response.status_code == status, response.text
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.headers.get("retry-after") == retry_after
+    body = response.json()
+    assert body["code"] == code
+    assert body["retryable"] is (status != 500)
+    assert body["instance"] == response.headers["x-request-id"] == request_id
+    assert private_detail not in response.text
+    failures = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    if status == 500:
+        [record] = failures
+        assert request_id in record.getMessage()
+        assert "/v1/books/{job_id}/decisions" in record.getMessage()
+        assert record.exc_info is not None and str(record.exc_info[1]) == private_detail
+    else:
+        assert failures == []
+    print({"http": status, "code": code, "retryable": body["retryable"],
+           "retry_after": retry_after, "error_logs": len(failures)})
+    assert await local_service.list_decisions(JOB) == {"items": [], "next_page_token": None}

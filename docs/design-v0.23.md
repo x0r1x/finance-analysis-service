@@ -263,7 +263,7 @@ Builder для FAS всегда один — один `BUILDER_BASE_URL`, ско
 | | `POST /v1/books/{job_id}/mapping:infer` | 202 | перезапустить конвейер привязки (всей книги или `concepts[]`), например после правки профиля | `Operation(mapping.infer)` |
 | | `GET /v1/books/{job_id}/semantics` | синхронно | семантика строк и периодов: фаза (только из `phase.set`), знак, единица, маркеры, исключения; флаги временной оси — как есть, без толкования (§4.4) | `Semantics` |
 | | `GET /v1/books/{job_id}/questions?status=open\|answered\|all&kind=` | синхронно | **пакет вопросов книги** (§5.10.5): все открытые вопросы FAS по `job_id` с кандидатами `candidates[]` только из этой книги. Вопросы вычисляются при свёртке (`derived/{derive_key}/questions.parquet`, §4.4) | `QuestionSet{job_id, build_key, state_seq, derive_key, questions[]}` |
-| | `POST /v1/books/{job_id}/decisions` | синхронно | **единственная запись пользователя по книге**, в том числе ответ на пакет вопросов (нового маршрута записи нет): пакет решений `{kind: concept.confirm\|concept.set\|concept.absent\|concept.reject\|concept.ignore\|phase.set\|sign.set\|unit.set\|profile.set, target: binding_key \| cell_ref \| axis_id+period_key_base \| book, value, expected_seq, question_id?, supersedes?, confirm?, warnings_ack[]?}` → проверка `SemanticWriteGuard` (§5.12) → записи журнала §4.5. `cell_ref` FAS сводит к `row_key`/`binding_key` этой сборки. `concept.absent` (`target: book`, `value: <concept>`) — «в книге такой строки нет» (§5.10.5). `concept.set` с `supersedes` — переопределение действующей привязки (§5.10.5). Ключ `expected_seq` для понятий — понятие книги `concept:<id>`. При чужой правке `409 binding_conflict`; опционально `If-Match: "s-<state_seq>"` | `{results[] (по элементу: accepted\|rejected\|needs_confirm, errors[], warnings[]), records[], pending_state_seq}` (формат §5.12) |
+| | `POST /v1/books/{job_id}/decisions` | 200/202 | **единственная запись пользователя по книге**, в том числе ответ на пакет вопросов (нового маршрута записи нет): пакет решений `{kind: concept.confirm\|concept.set\|concept.absent\|concept.reject\|concept.ignore\|phase.set\|sign.set\|unit.set\|profile.set, target: binding_key \| cell_ref \| axis_id+period_key_base \| book, value, expected_seq, question_id?, supersedes?, confirm?, warnings_ack[]?}` → проверка `SemanticWriteGuard` (§5.12) → записи журнала §4.5. `cell_ref` FAS сводит к `row_key`/`binding_key` этой сборки. `concept.absent` (`target: book`, `value: <concept>`) — «в книге такой строки нет» (§5.10.5). `concept.set` с `supersedes` — переопределение действующей привязки (§5.10.5). Ключ `expected_seq` для понятий — понятие книги `concept:<id>`. При чужой правке `409 binding_conflict`; опционально `If-Match: "s-<state_seq>"` | `{results[] (по элементу: accepted\|rejected\|needs_confirm, errors[], warnings[]), records[], pending_state_seq}` (формат §5.12) |
 | | `GET /v1/books/{job_id}/decisions?kind=&target=&actor=` | синхронно | журнал решений по книге: кто, что, когда (аудит) | `Page[Decision]` |
 | **Покрытие** | `GET /v1/books/{job_id}/coverage` | синхронно | отчёт покрытия: статусы строк по важности, критический путь, какие метрики блокированы; сами строки — ссылкой на `mapping?status=unknown` (§5.10.3) | `Coverage` |
 | **Данные** | `POST /v1/books/{job_id}/series` | синхронно | значения строк по периодам: `{row_keys[] \| concepts[] \| binding_keys[], periods?, axis_id?, marker?}` | `AnalysisResult` (series) |
@@ -296,6 +296,29 @@ Builder для FAS всегда один — один `BUILDER_BASE_URL`, ско
 **Перенос и проверка `storage sync`** — команда CLI `fas storage sync`, а не HTTP (§4.7). **О новой сборке** FAS узнаёт сам: при каждом вызове по книге — `GET /summary` с `If-None-Match` у builder (§4.3). Входящего webhook от builder нет.
 
 `scope` = `{sheets[], axis_id, period_from, period_to, markers[], concepts[], row_keys[]}`.
+
+##### Дедлайн записи решения
+
+Быстрый `POST …/decisions` возвращает `200` с `results`, `records` и `pending_state_seq`.
+При исчерпании синхронного бюджета маршрут возвращает `202` и `Operation-Location`.
+Клиент читает текущий статус по этому адресу.
+
+| `kind` | `payload.stage` | Что делать клиенту |
+|---|---|---|
+| `book.load` | — | Дождаться загрузки или обновления и отправить решение с новым `Idempotency-Key`. |
+| `book.decisions` | `decisions.write` | Дождаться исхода принятой отправки. |
+| `book.decisions` | `decisions.apply` | По `payload.recorded_state_seq` найти последнюю запись пакета в журнале и дождаться публикации. |
+
+Успешная операция `book.decisions` возвращает в `result` те же результаты по элементам,
+что синхронный ответ, и `build_key` / `derive_key` опубликованной версии.
+`GET /v1/books/{job_id}?min_state_seq=<recorded_state_seq>` позволяет прочитать книгу
+с учётом записанного пакета. При сбое пересчёта операция получает `failed` и сохраняет
+`recorded_state_seq`. Запись остаётся в журнале. Если проверка `If-Match` или
+`expected_seq` не проходит в фоне, код и HTTP-статус ошибки доступны в `error` операции.
+Отмена `book.decisions` возвращает её текущее состояние: запись могла уже произойти.
+
+Повтор с прежним ключом сохраняет первоначальный HTTP-ответ. После `202` повтор
+возвращает тот же адрес операции, а её актуальный статус доступен через опрос.
 
 ##### Сценарии → маршруты
 

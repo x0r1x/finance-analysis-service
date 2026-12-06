@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+from contextlib import suppress
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -31,7 +33,7 @@ from finance_analysis.adapters.api.route import (
     profiles,
 )
 from finance_analysis.application.service import Accepted
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.errors import FasError, InvalidArgument
 from finance_analysis.domain.ids import job_id as check_job
 
 
@@ -110,7 +112,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
         finally:
             app.state.inflight -= 1
 
-    async def calc(job_id: str, request: Request, method, *, prefer_async: bool = False):
+    async def calc(job_id: str, request: Request, method, *, prefer_async: bool = False, mutating: bool = False):
         checked = check_job(job_id)
         who = actor(request)
         runtime = await limited(request, who)
@@ -121,26 +123,51 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
             raw = await request.body()
             cached = await idem_begin(runtime, who, "POST", route, request, raw)
             if cached is not None:
-                return idem_response(cached)
+                return idem_response(cached, operation_headers=mutating)
             pending = idem_key(request) is not None
             body = _json_object(raw)
             if prefer_async and header_async(request):
                 body = {**body, "async": True}
-            digest = hashlib.sha256(raw or b"{}").hexdigest()
-            flight = f"{checked}:{route}:{digest}:{body.get('async') is True}"
 
             async def _run():
                 async with runtime.user_inflight(who):
                     return await method(checked, body, who, wait_sec=settings.sync_deadline_ms / 1000)
 
-            result = await runtime.singleflight(flight, _run)
-            if isinstance(result, Accepted):
-                await idem_finish(runtime, who, "POST", route, request, raw, result.operation, 202)
+            async def respond():
+                try:
+                    if mutating:
+                        result = await _run()
+                    else:
+                        digest = hashlib.sha256(raw or b"{}").hexdigest()
+                        flight = f"{checked}:{route}:{digest}:{body.get('async') is True}"
+                        result = await runtime.singleflight(flight, _run)
+                    if isinstance(result, Accepted):
+                        await idem_finish(runtime, who, "POST", route, request, raw, result.operation, 202)
+                        return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
+                    await idem_finish(runtime, who, "POST", route, request, raw, result, 200)
+                    return result
+                except BaseException:
+                    await idem_abort(runtime, who, "POST", route, request, raw)
+                    raise
+
+            if not mutating:
                 pending = False
-                return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
-            await idem_finish(runtime, who, "POST", route, request, raw, result, 200)
+                return await respond()
+            # Решение может записаться после обрыва HTTP. Резервом ключа владеет
+            # задача, которая сохраняет 200/202, даже если клиент уже отключился.
+            service = svc()
+            task = service.spawn(respond(), inherit_deadline=True, log_failure=False)
             pending = False
-            return result
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                async def observe_after_disconnect():
+                    # После закрытия HTTP некому записать неожиданную ошибку задачи.
+                    with suppress(FasError):
+                        await task
+
+                service.spawn(observe_after_disconnect())
+                raise
         except BaseException:
             if pending:
                 await idem_abort(runtime, who, "POST", route, request, raw)
