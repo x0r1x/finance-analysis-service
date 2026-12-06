@@ -28,6 +28,7 @@ from finance_analysis.domain.gross_margin_pair import (
 )
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.period_basis import basis_of
+from finance_analysis.domain.periods import marker_class
 
 TOLERANCE = Decimal("0.005")
 _ROLES = ("revenue", "cogs", "gross_profit")
@@ -124,7 +125,14 @@ def _calendar_window(data: AuditInput, axis: str | None, period: str | None) -> 
         if item.get("axis_id") == axis and item.get("period_id") == period:
             key = _period_key(item)
             # Ключ без календарных границ идентифицирует только физический период.
-            return key if key != (axis, period) else None
+            if key == (axis, period):
+                return None
+            raw_marker = (item.get("period_marker") or "").strip() or None
+            category = item.get("marker_class") or marker_class(raw_marker)
+            if category == "other":
+                # «other» — отсутствие классификации, а не доказательство совпадения.
+                return (*key[:3], ("other", raw_marker)) if raw_marker else None
+            return (*key[:3], category)
     return None
 
 
@@ -252,16 +260,9 @@ def _extra_components(data: AuditInput, profit_fact: dict, used: set[str]) -> li
     link = data.link_cells.get(profit_fact["cell_id"]) if data.graph_links_available else None
     if link is None or link.truncated:
         return sorted(found)
-    window = _calendar_window(data, profit_fact["axis_id"], profit_fact["period_id"])
+    # Явная ссылка входит в формулу прибыли независимо от окна источника.
     for ref in link.refs:
         if ref in used:
-            continue
-        fact = data.facts_by_cell.get(ref)
-        if fact is None:
-            continue
-        source = _calendar_window(data, fact.get("axis_id"), fact.get("period_id"))
-        # Не исключаем дополнительное слагаемое, если окно не установлено.
-        if source is not None and window is not None and source != window:
             continue
         concept = _concept_at(data, ref)
         if concept and concept not in _SIMPLE:

@@ -274,6 +274,28 @@ def test_link_does_not_match_conflicting_markers_on_same_dates():
     _unchecked(data, "cogs", "report_scope_mismatch")
 
 
+@pytest.mark.parametrize(
+    ("category", "target_marker", "source_marker", "matches"),
+    [
+        ("other", "Base", "Downside", False),
+        ("other", None, None, False),
+        ("other", "Base", "Base", True),
+        ("actual", "Факт", "Actual", True),
+    ],
+)
+def test_link_uses_raw_identity_only_for_unclassified_markers(category, target_marker, source_marker, matches):
+    quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30), "marker_class": category}
+    data = _other_sheet(dates=quarter | {"period_marker": source_marker}, formula=True, period="other-quarter")
+    data.periods[0].update(quarter | {"period_marker": target_marker})
+    if not matches:
+        _unchecked(data, "cogs", "report_scope_mismatch")
+        return
+    result = _run(data)
+    assert not result.findings
+    evidence, = result.calculation_evidence
+    assert evidence.period_results[0].value == 0
+
+
 def test_link_matches_same_physical_period_without_dates():
     data = _other_sheet(formula=True)
     data.facts[1]["axis_id"] = AXIS
@@ -300,8 +322,15 @@ def test_other_confirmed_components_mark_the_simplified_formula_boundary():
     assert key
 
 
-def test_linked_extra_component_with_unknown_window_keeps_formula_unchecked():
-    data = _input()
+@pytest.mark.parametrize("markers", [False, True])
+def test_linked_extra_component_outside_confirmed_window_keeps_formula_unchecked(markers):
+    data = _input(("100", "65", "30"))
+    if markers:
+        quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30), "grain": "quarter"}
+        data.periods[0].update(quarter | {"period_marker": "Факт", "marker_class": "actual"})
+        data.periods.append(quarter | {
+            "axis_id": "Other!r8", "period_id": "unknown", "period_marker": "План", "marker_class": "plan",
+        })
     _append(
         data, "selling_expenses", "5", 8, sheet="Other", axis="Other!r8", period="unknown", block="Other!r8",
     )
