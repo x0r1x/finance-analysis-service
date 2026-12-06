@@ -10,7 +10,8 @@
 коэффициент для ненулевого расхода, результат не публикуется. Для нуля
 можно принять оба знака: это не меняет расчёт. Для формульной строки
 неполный граф не заменяется структурной сверкой: состав формулы неизвестен.
-Структурная сверка опубликованных рядов не выдаётся за проверку формулы.
+Формульный итог сверяется только по доказанным двум слагаемым. Структурная
+сверка оставлена для строки с подтверждённым отсутствием формулы.
 """
 
 from __future__ import annotations
@@ -308,24 +309,19 @@ def _formula_operands(
     if link is None:
         return None, "report_structure", None
     selected = {revenue_cell, cogs_cell}
-    direct = selected.intersection(link.refs)
-    # Ссылки условия IF не являются слагаемыми. Но если оба выбранных
-    # операнда объявлены графом, проверяем и прочие ссылки, включая непривязанные.
-    signed = signed_refs(link.formula, profit_cell, set(link.refs) if direct == selected else direct)
-    if signed is not None:
-        if len(signed) != len({cell for cell, _ in signed}):
-            return None, "report_structure", "repeated_formula_operand"
-        signs = dict(signed)
-        if direct == selected:
-            if set(signs) != selected:
-                return None, "report_structure", "formula_operands_unconfirmed"
-            if signs[revenue_cell] != 1:
-                return None, "report_structure", "formula_operand_mismatch"
-            return signs[cogs_cell], "formula", None
-        return signs.get(cogs_cell), "report_structure", None
-    if direct == selected:
+    if len(selected) != 2 or not selected.issubset(link.refs):
         return None, "report_structure", "formula_operands_unconfirmed"
-    return None, "report_structure", None
+    # Проверяем числовую часть исходной формулы, а не только известные ссылки
+    # графа: пропущенная ссылка или константа тоже могут менять её состав.
+    signed = signed_refs(link.formula, profit_cell, selected, complete=True)
+    if signed is None or {cell for cell, _ in signed} != selected:
+        return None, "report_structure", "formula_operands_unconfirmed"
+    if len(signed) != len(selected):
+        return None, "report_structure", "repeated_formula_operand"
+    signs = dict(signed)
+    if signs[revenue_cell] != 1:
+        return None, "report_structure", "formula_operand_mismatch"
+    return signs[cogs_cell], "formula", None
 
 
 def _currency(row: dict) -> str | None:

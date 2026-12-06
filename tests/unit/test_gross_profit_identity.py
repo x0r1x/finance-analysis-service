@@ -425,13 +425,21 @@ def test_one_compatible_formula_operand_cannot_hide_a_second_incompatible_one():
     _unchecked(data, "cogs", "formula_operand_mismatch")
 
 
-def test_unidentified_role_can_still_use_structural_alignment():
+@pytest.mark.parametrize(
+    ("formula", "refs"),
+    [
+        ("=B3-65", ("S!B3",)),
+        ("=B3-Costs!D7", ("S!B3", "Costs!D7")),
+        ("=B3-B4+5", ("S!B3", "S!B4")),
+        ("=B3-B4-Costs!D7", ("S!B3", "S!B4")),
+        ("=B3-SUM(B4:B6)", ("S!B3", "S!B4")),
+        ('=IF(B7>0,B3-B4+5,"")', ("S!B3", "S!B4", "S!B7")),
+    ],
+)
+def test_partial_proof_cannot_replace_the_rest_of_a_formula_with_local_rows(formula, refs):
     data = _input()
-    data.links.extend(link("S!B5", "=B3-65", data.rows[2]["row_key"], PERIOD, ("S!B3",)))
-    result = _run(data)
-    assert not result.findings
-    evidence, = result.calculation_evidence
-    assert evidence.period_results[0].steps[0].parameters["composition"] == "report_structure"
+    data.links[:] = link("S!B5", formula, data.rows[2]["row_key"], PERIOD, refs)
+    _unchecked(data, "gross_profit", "formula_operands_unconfirmed")
 
 
 def test_link_matches_same_physical_period_without_dates():
