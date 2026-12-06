@@ -511,9 +511,16 @@ def test_historical_lease_total_must_agree_with_complete_maturity_breakdown(tota
     ("Consolidated financial statements", "Non‑consolidated financial statements (audited)"),
     ("Consolidated financial statements", "Non – consolidated financial statements"),
     ("Consolidated financial statements", "Unconsolidated financial statements"),
+    ("Consolidated interim financial statements", "Standalone financial statements"),
+    ("Condensed Consolidated Interim Financial Statements", "Standalone financial statements"),
+    ("Consolidated condensed interim financial statements", "Non-consolidated interim financial statements"),
+    ("Consolidated financial statements", "Standalone condensed interim financial statements"),
     ("Consolidated financial statements", "Separate financial statements"),
     ("Консолидированная финансовая отчётность", "Отдельная бухгалтерская (финансовая) отчётность"),
     ("Консолидированная финансовая отчётность", "Неконсолидированная финансовая отчётность"),
+    ("Консолидированная промежуточная финансовая отчётность", "Отдельная финансовая отчётность"),
+    ("Сокращённая консолидированная промежуточная финансовая отчётность",
+     "Отдельная сокращённая финансовая отчётность"),
 ])
 def test_known_perimeter_headings_are_not_treated_as_unnamed_scope(group_heading, separate_heading):
     bindings, facts, periods = _book("scope")

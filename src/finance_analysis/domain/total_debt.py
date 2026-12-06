@@ -49,8 +49,11 @@ _PERIMETER_ALIASES = {
     "group": "consolidated", "consolidated": "consolidated",
     "separate": "standalone", "individual": "standalone", "standalone": "standalone",
 }
-_EN_REPORT = r"\s+(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b"
-_RU_REPORT = r"(?:\s+\(?(?:бухгалтерск|финансов)\w+\)?){0,2}\s+(?:отчетност|баланс)\w*\b"
+_EN_REPORT = r"\s+(?:(?:interim|condensed)\s+){0,2}(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b"
+_RU_REPORT = (
+    r"(?:\s+\(?(?:бухгалтерск|финансов|промежуточн|сокращенн)\w+\)?){0,4}"
+    r"\s+(?:отчетност|баланс)\w*\b"
+)
 _EN_NEGATED_GROUP = r"(?:non(?:\s*[-‐‑‒–—−]\s*|\s*)consolidated|unconsolidated)"
 _RU_NEGATED_GROUP = r"не\s*консолидированн\w*"
 _NEGATED_GROUP = re.compile(rf"\b(?:{_EN_NEGATED_GROUP}|{_RU_NEGATED_GROUP})\b")
