@@ -7,7 +7,8 @@
 
 Знак себестоимости следует из роли расхода. Положительная сумма вычитается,
 отрицательная прибавляется к выручке. Если формула прибыли явно задаёт другой
-коэффициент, свидетельства расходятся и числовой результат не публикуется.
+коэффициент для ненулевого расхода, результат не публикуется. Для нуля
+можно принять оба знака: это не меняет расчёт.
 """
 
 from __future__ import annotations
@@ -19,7 +20,12 @@ from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.cash_formula import signed_refs
-from finance_analysis.domain.gross_margin_pair import _eligible, _perimeter, _scenario
+from finance_analysis.domain.gross_margin_pair import (
+    _eligible,
+    _perimeter,
+    _period_key,
+    _scenario,
+)
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.period_basis import basis_of
 
@@ -113,14 +119,13 @@ def _basis(line: _Line) -> str:
     return basis_of(line.binding)[0]
 
 
-def _window(data: AuditInput, axis: str, period: str) -> tuple:
+def _calendar_window(data: AuditInput, axis: str | None, period: str | None) -> tuple | None:
     for item in data.periods:
         if item.get("axis_id") == axis and item.get("period_id") == period:
-            start, end, grain = item.get("period_start"), item.get("period_end"), item.get("grain")
-            if start or end or grain:
-                return (str(start), str(end), str(grain or ""))
-            break
-    return (period,)
+            key = _period_key(item)
+            # Ключ без календарных границ идентифицирует только физический период.
+            return key if key != (axis, period) else None
+    return None
 
 
 def _raw_value(fact: dict) -> Decimal | None:
@@ -151,12 +156,13 @@ def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line) -> dict | Non
     link = data.link_cells.get(profit_fact["cell_id"])
     if link is None or link.truncated:
         return None
-    window = _window(data, profit_fact["axis_id"], profit_fact["period_id"])
+    target = profit_fact["axis_id"], profit_fact["period_id"]
+    window = _calendar_window(data, *target)
     hits = [
         fact
         for axis, periods in line.facts.items()
         for period_id, facts in periods.items()
-        if _window(data, axis, period_id) == window
+        if (axis, period_id) == target or (window is not None and _calendar_window(data, axis, period_id) == window)
         for fact in facts
         if fact.get("cell_id") in link.refs and _raw_value(fact) is not None
     ]
@@ -246,12 +252,16 @@ def _extra_components(data: AuditInput, profit_fact: dict, used: set[str]) -> li
     link = data.link_cells.get(profit_fact["cell_id"]) if data.graph_links_available else None
     if link is None or link.truncated:
         return sorted(found)
-    window = _window(data, profit_fact["axis_id"], profit_fact["period_id"])
+    window = _calendar_window(data, profit_fact["axis_id"], profit_fact["period_id"])
     for ref in link.refs:
         if ref in used:
             continue
         fact = data.facts_by_cell.get(ref)
-        if fact is None or _window(data, fact.get("axis_id"), fact.get("period_id")) != window:
+        if fact is None:
+            continue
+        source = _calendar_window(data, fact.get("axis_id"), fact.get("period_id"))
+        # Не исключаем дополнительное слагаемое, если окно не установлено.
+        if source is not None and window is not None and source != window:
             continue
         concept = _concept_at(data, ref)
         if concept and concept not in _SIMPLE:
@@ -359,13 +369,16 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
             check.inputs.clear()
             return check
         by_role = {item.role: item for item in check.inputs}
-        role_sign = 1 if by_role[_COGS].value < 0 else -1
+        cost = by_role[_COGS].value
+        role_sign = 1 if cost < 0 else -1
         formula_sign = _formula_cogs_sign(data, profit_fact["cell_id"], by_role[_COGS].fact["cell_id"])
+        if cost == 0 and formula_sign is not None:
+            role_sign = formula_sign
         if formula_sign is not None and formula_sign != role_sign:
             check.inputs.clear()
             check.issues.append({"role": _COGS, "reason": "sign_evidence_conflict"})
             return check
-        check.expected = by_role["revenue"].value + by_role[_COGS].value * role_sign
+        check.expected = by_role["revenue"].value + cost * role_sign
         check.published = by_role[_PROFIT].value
         check.delta = check.expected - check.published
         check.cogs_sign = "add" if role_sign > 0 else "subtract"

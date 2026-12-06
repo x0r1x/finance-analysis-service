@@ -2,18 +2,24 @@
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
+from finance_analysis.application.analyses import Analyses, Target
+from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.rule_engine import (
     execute_rules,
     load_rules,
+    requirements,
     select_rules,
 )
 from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.book import Head
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.model_type import Composed, Side
+from finance_analysis.domain.model_type import Composed, Effective, Side
 from tests.unit.rule_inputs import fact, link, row
 
 BREAK = "gross_profit_identity_break"
@@ -119,6 +125,50 @@ def test_an_inflow_label_on_the_cost_row_is_not_resolved_arithmetically():
     _unchecked(data, "cogs", "sign_evidence_conflict")
 
 
+@pytest.mark.parametrize("operator", ["+", "-"])
+def test_zero_cost_accepts_either_proven_formula_sign(operator):
+    data = _input(("100", "0", "100"))
+    data.links.extend(link(
+        "S!B5", f"=B3{operator}B4", data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4"),
+    ))
+    result = _run(data)
+    assert not result.findings
+    evidence, = result.calculation_evidence
+    step, = evidence.period_results[0].steps
+    assert step.parameters["formula"] == f"revenue {operator} cogs"
+    assert step.output_value == 0
+
+
+@pytest.mark.parametrize("codes", [(BREAK,), (UNCHECKED,), (BREAK, UNCHECKED)])
+async def test_filtered_audit_loads_sign_semantics(codes):
+    data = _input(("100", "65", "40"))
+    row_semantics = [{"row_key": data.rows[1]["row_key"], "sign": "inflow"}]
+    tables = {"dim_row": data.rows, "dim_period": data.periods, "fact_observation": data.facts}
+    derived = {"bindings": data.bindings, "period_semantics": [], "row_semantics": row_semantics}
+    service = SimpleNamespace(
+        store=SimpleNamespace(get=AsyncMock(side_effect=lambda key: key)),
+        parquet=SimpleNamespace(read=AsyncMock(side_effect=lambda key: tables[key.rsplit("/", 1)[-1][:-8]])),
+        glossary=SimpleNamespace(
+            concept_price_facts=AsyncMock(return_value=({}, {})),
+            composed_of=AsyncMock(return_value={}),
+            concept_dimensions=AsyncMock(return_value={}),
+        ),
+        guard=SimpleNamespace(read_all=AsyncMock(return_value=[])),
+        model_types=load_model_types(),
+        _dataset_rows=AsyncMock(side_effect=lambda _job, _head, name: derived[name]),
+        resolve_model_type=AsyncMock(return_value=Effective((), None, "unresolved", None, None, None, None, {}, ())),
+    )
+    analyses = Analyses(service)
+    rules = select_rules(analyses.rules, list(codes))
+    head = Head(build_key="build", state_seq=1, derive_key="derived", versions={})
+    target = Target(head, "build", {"files": [f"projection/{table}.parquet" for table in tables]}, False)
+    loaded = await analyses._input("job", target, requirements(rules) | {"links"})
+    assert loaded.semantics == row_semantics
+    result = execute_rules(rules, loaded)
+    assert [finding.code for finding in result.findings] == ([UNCHECKED] if UNCHECKED in codes else [])
+    assert not result.calculation_evidence
+
+
 @pytest.mark.parametrize(
     ("published", "broken"),
     [("34.995", False), ("35.005", False), ("34.9949", True), ("35.0051", True)],
@@ -175,7 +225,7 @@ def test_a_component_line_does_not_replace_the_cost_total():
     assert {item.cell_id for item in result.calculation_evidence[0].fact_uses} == {"S!B3", "S!B4", "S!B5"}
 
 
-def _other_sheet(*, grain="quarter", dates=None, formula=False) -> AuditInput:
+def _other_sheet(*, grain="quarter", dates=None, formula=False, period=PERIOD) -> AuditInput:
     data = _input(("100", "65", "35"))
     data.rows[1]["row_key"] = "Other|4|Other!r8"
     data.rows[1]["label_path_text"] = "Other statement › cogs"
@@ -183,7 +233,8 @@ def _other_sheet(*, grain="quarter", dates=None, formula=False) -> AuditInput:
     data.facts[1]["row_key"] = data.rows[1]["row_key"]
     data.facts[1]["cell_id"] = "Other!B4"
     data.facts[1]["axis_id"] = "Other!r8"
-    data.periods.append({"axis_id": "Other!r8", "period_id": PERIOD, "grain": grain, **(dates or {})})
+    data.facts[1]["period_id"] = period
+    data.periods.append({"axis_id": "Other!r8", "period_id": period, "grain": grain, **(dates or {})})
     if formula:
         data.links.extend(link(
             "S!B5", "=B3-Other!B4", data.rows[2]["row_key"], PERIOD, ("S!B3", "Other!B4"),
@@ -195,12 +246,42 @@ def test_another_sheet_needs_a_formula_link_and_the_same_window():
     _unchecked(_other_sheet(), "cogs", "report_scope_mismatch")
     _unchecked(_other_sheet(grain="year", formula=True), "cogs", "report_scope_mismatch")
     quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30)}
-    data = _other_sheet(dates=quarter, formula=True)
+    data = _other_sheet(dates=quarter, formula=True, period="other-quarter")
     data.periods[0].update(quarter)
     result = _run(data)
     assert not result.findings
     assert {item.cell_id for item in result.calculation_evidence[0].fact_uses} == {"S!B3", "Other!B4", "S!B5"}
+    cogs, = (item for item in result.calculation_evidence[0].fact_uses if item.operand == "cogs")
+    assert (cogs.axis_id, cogs.period_id) == ("Other!r8", "other-quarter")
+    assert (cogs.result_axis_id, cogs.result_period_id) == (AXIS, PERIOD)
     assert result.calculation_evidence[0].period_results[0].steps[0].parameters["composition"] == "formula"
+
+
+@pytest.mark.parametrize("boundary", [None, "period_start", "period_end"])
+def test_link_does_not_match_distinct_physical_periods_without_both_dates(boundary):
+    quarter = {boundary: date(2015, 9, 30)} if boundary else {}
+    for other_period in ("2015Q4", PERIOD):
+        data = _other_sheet(dates=quarter, formula=True, period=other_period)
+        data.periods[0].update(quarter)
+        data.facts[1]["value_raw"] = "60"
+        _unchecked(data, "cogs", "report_scope_mismatch")
+
+
+def test_link_does_not_match_conflicting_markers_on_same_dates():
+    quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30)}
+    data = _other_sheet(dates=quarter | {"period_marker": "forecast"}, formula=True)
+    data.periods[0].update(quarter | {"period_marker": "actual"})
+    _unchecked(data, "cogs", "report_scope_mismatch")
+
+
+def test_link_matches_same_physical_period_without_dates():
+    data = _other_sheet(formula=True)
+    data.facts[1]["axis_id"] = AXIS
+    data.periods.pop()
+    result = _run(data)
+    assert not result.findings
+    evidence, = result.calculation_evidence
+    assert evidence.period_results[0].value == 0
 
 
 def test_other_confirmed_components_mark_the_simplified_formula_boundary():
@@ -217,6 +298,21 @@ def test_other_confirmed_components_mark_the_simplified_formula_boundary():
     assert finding.params["applicability"] == "simplified_formula_does_not_apply"
     assert result.calculation_evidence == ()
     assert key
+
+
+def test_linked_extra_component_with_unknown_window_keeps_formula_unchecked():
+    data = _input()
+    _append(
+        data, "selling_expenses", "5", 8, sheet="Other", axis="Other!r8", period="unknown", block="Other!r8",
+    )
+    data.links.extend(link(
+        "S!B5", "=B3-B4-Other!B8", data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4", "Other!B8"),
+    ))
+    result = _run(data)
+    finding, = result.findings
+    assert finding.code == UNCHECKED
+    assert finding.params["issues"][0]["components"] == ["selling_expenses"]
+    assert not result.calculation_evidence
 
 
 def test_catalog_composition_also_limits_the_simplified_formula():

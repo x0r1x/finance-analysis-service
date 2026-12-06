@@ -82,8 +82,8 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[ProfitCheck]):
             book.fact_uses.append(FactUse(
                 concept=entry.concept,
                 cell_id=fact["cell_id"],
-                axis_id=item.axis_id,
-                period_id=item.period_id,
+                axis_id=fact["axis_id"],
+                period_id=fact["period_id"],
                 timeline_id=None,
                 period_index=None,
                 field="value_raw" if fact.get("value_raw") is not None else "value_dec",
@@ -122,10 +122,10 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[ProfitCheck]):
 GROSS_PROFIT_IDENTITY_BREAK = GrossProfitIdentity(
     "gross_profit_identity_break", "1", "quantitative", "high", (),
     "Опубликованная валовая прибыль расходится с выручкой и себестоимостью",
-    ROWS_LINKS, 2, finding_kind="error",
+    ROWS_LINKS | {"semantics"}, 2, finding_kind="error",
 )
 GROSS_PROFIT_IDENTITY_UNCHECKED = GrossProfitIdentity(
     "gross_profit_identity_unchecked", "1", "omission", "medium", (),
     "Сверка валовой прибыли с выручкой и себестоимостью не выполнена",
-    ROWS_LINKS, 2, finding_kind="warning", unchecked=True,
+    ROWS_LINKS | {"semantics"}, 2, finding_kind="warning", unchecked=True,
 )
