@@ -302,6 +302,109 @@ def test_incompatible_formula_operand_cannot_be_replaced_by_local_row():
     _unchecked(data, "cogs", "formula_operand_mismatch")
 
 
+@pytest.mark.parametrize("codes", [None, (BREAK, UNCHECKED), (BREAK,), (UNCHECKED,)])
+@pytest.mark.parametrize("case", ["truncated", "graph_unavailable", "missing_link", "blank_formula"])
+@pytest.mark.parametrize("operand", ["cogs", "selling_expenses"])
+def test_incomplete_formula_evidence_cannot_publish_a_structural_pass(codes, case, operand):
+    data = _input()
+    _append(data, operand, "5", 7, sheet="Costs", block="Costs!r8", axis="Costs!r8", period="2015Q4")
+    data.rows[2].update(has_formula=True, formula="=RC[-2]-Costs!R7C2")
+    if case != "missing_link":
+        data.links[:] = link(
+            "S!B5", None if case == "blank_formula" else "=B3-Costs!B7",
+            data.rows[2]["row_key"], PERIOD, ("S!B3",),
+        )
+    if case == "truncated":
+        data.links[0]["truncated"] = True
+    if case == "graph_unavailable":
+        data.graph_links_available = False
+    result = _run(data, codes)
+    assert not any(item.metric == "gross_profit_identity" for item in result.calculation_evidence)
+    assert not any(item.code == BREAK for item in result.findings)
+    findings = [item for item in result.findings if item.code == UNCHECKED]
+    if codes is None or UNCHECKED in codes:
+        [finding] = findings
+        assert {"role": "gross_profit", "reason": "formula_evidence_unavailable"} in finding.params["issues"]
+        assert "delta" not in finding.params
+    else:
+        assert not findings
+
+
+@pytest.mark.parametrize("metadata", [
+    {"has_formula": None},
+    {"has_formula": False, "formula_exceptions": ["S!B5"]},
+    {"has_formula": False, "formula_exceptions_truncated": True},
+])
+def test_absent_link_does_not_make_unknown_origin_a_published_literal(metadata):
+    data = _input()
+    data.rows[2].update(metadata)
+    _unchecked(data, "gross_profit", "formula_evidence_unavailable")
+
+
+@pytest.mark.parametrize("graph_available", [False, True])
+def test_evidenced_nonformula_can_be_checked_without_a_graph(graph_available):
+    data = _input()
+    data.graph_links_available = graph_available
+    result = _run(data)
+    evidence, = result.calculation_evidence
+    assert evidence.period_results[0].value == 0
+    assert evidence.period_results[0].steps[0].parameters["composition"] == "report_structure"
+
+
+def test_row_metadata_from_one_series_does_not_prove_a_second_series_literal():
+    data = _input()
+    data.facts.extend(fact(it["row_key"], f"S!C{n}", PERIOD, it["value_raw"], axis="S!r8")
+                      for n, it in enumerate(data.facts[:3], start=3))
+    result = _run(data)
+    assert not result.calculation_evidence
+    assert [f.params["issues"] for f in result.findings] == [
+        [{"role": "gross_profit", "reason": "formula_evidence_unavailable"}],
+        [{"role": "gross_profit", "reason": "formula_evidence_unavailable"}],
+    ]
+
+
+@pytest.mark.parametrize("formula", ["=B3-B4-B4", "=B3+B3-B4", "=B3-SUM(B4,B4)"])
+def test_repeated_exact_operand_cannot_pass_a_two_operand_identity(formula):
+    data = _input()
+    data.links[:] = link("S!B5", formula, data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4"))
+    _unchecked(data, "gross_profit", "repeated_formula_operand")
+
+
+@pytest.mark.parametrize("formula", ["=IF(B4>0,B3-65,\"missing\")", "=B3-B4*2"])
+def test_direct_formula_claim_requires_both_additive_operands(formula):
+    data = _input()
+    data.links[:] = link("S!B5", formula, data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4"))
+    _unchecked(data, "gross_profit", "formula_operands_unconfirmed")
+
+
+def test_unbound_third_addend_cannot_be_reported_as_a_formula_match():
+    data = _input()
+    data.links[:] = link(
+        "S!B5", "=B3-B4-B7", data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4", "S!B7"),
+    )
+    _unchecked(data, "gross_profit", "formula_operands_unconfirmed")
+
+
+def test_condition_only_cell_is_not_an_addend_in_a_complete_graph():
+    data = _input()
+    data.links[:] = link(
+        "S!B5", '=IF(B7>0,B3-B4,"")', data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4", "S!B7"),
+    )
+    result = _run(data)
+    evidence, = result.calculation_evidence
+    assert evidence.period_results[0].value == 0
+    assert evidence.period_results[0].steps[0].parameters["composition"] == "formula"
+
+
+@pytest.mark.parametrize(("attribution", "wrong"), [("period_id", "2015Q4"), ("row_key", "S|2|S!r2")])
+def test_formula_link_attributed_to_a_different_fact_is_not_evidence(attribution, wrong):
+    data = _input()
+    data.links[:] = link("S!B5", "=B3-B4", data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4"))
+    for edge in data.links:
+        edge[attribution] = wrong
+    _unchecked(data, "gross_profit", "formula_evidence_unavailable")
+
+
 def test_formula_operand_is_used_even_with_an_unlinked_local_row():
     quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30)}
     data = _other_sheet(dates=quarter, formula=True, period="other-quarter")

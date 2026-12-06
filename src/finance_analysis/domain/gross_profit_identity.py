@@ -8,7 +8,9 @@
 Знак себестоимости следует из роли расхода. Положительная сумма вычитается,
 отрицательная прибавляется к выручке. Если формула прибыли явно задаёт другой
 коэффициент для ненулевого расхода, результат не публикуется. Для нуля
-можно принять оба знака: это не меняет расчёт.
+можно принять оба знака: это не меняет расчёт. Для формульной строки
+неполный граф не заменяется структурной сверкой: состав формулы неизвестен.
+Структурная сверка опубликованных рядов не выдаётся за проверку формулы.
 """
 
 from __future__ import annotations
@@ -158,6 +160,26 @@ def _cite(line: _Line, axis: str, period: str) -> dict | None:
     return None
 
 
+def _formula_available(data: AuditInput, profit: _Line, fact: dict) -> bool:
+    """Отсутствие связи само по себе не доказывает отсутствие формулы."""
+
+    link = data.link_cells.get(fact["cell_id"]) if data.graph_links_available else None
+    if link is not None:
+        return bool(
+            not link.truncated and link.formula and link.formula.strip()
+            and link.row_key in (None, profit.key) and link.period_id in (None, fact["period_id"])
+        )
+    # has_formula отражает шаблон первой серии, а не всех осей и не произвольную
+    # ячейку. Нужна односерийная строка с явным признаком и без исключений.
+    row = profit.row
+    return (
+        row.get("has_formula") is False and not row.get("formula")
+        and all(item.get("axis_id") == fact["axis_id"] for item in data.facts_by_row[profit.key])
+        and not row.get("formula_exceptions") and not row.get("formula_exceptions_truncated")
+        and row.get("formula_exceptions_json") in (None, "", "[]")
+    )
+
+
 def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line) -> dict | None:
     if not data.graph_links_available:
         return None
@@ -279,26 +301,31 @@ def _extra_components(data: AuditInput, profit_fact: dict, used: set[str]) -> li
     return sorted(found)
 
 
-def _formula_cogs_sign(data: AuditInput, profit_cell: str, cogs_cell: str) -> int | None:
-    if not data.graph_links_available:
-        return None
-    link = data.link_cells.get(profit_cell)
-    if link is None or link.truncated or not link.formula:
-        return None
-    signed = signed_refs(link.formula, profit_cell, {cogs_cell})
-    if not signed:
-        return None
-    signs = {sign for cell, sign in signed if cell == cogs_cell}
-    if len(signs) != 1:
-        return None
-    return signs.pop()
-
-
-def _composition(data: AuditInput, profit_cell: str, revenue_cell: str, cogs_cell: str) -> str:
+def _formula_operands(
+    data: AuditInput, profit_cell: str, revenue_cell: str, cogs_cell: str,
+) -> tuple[int | None, str, str | None]:
     link = data.link_cells.get(profit_cell) if data.graph_links_available else None
-    if link is not None and not link.truncated and revenue_cell in link.refs and cogs_cell in link.refs:
-        return "formula"
-    return "report_structure"
+    if link is None:
+        return None, "report_structure", None
+    selected = {revenue_cell, cogs_cell}
+    direct = selected.intersection(link.refs)
+    # Ссылки условия IF не являются слагаемыми. Но если оба выбранных
+    # операнда объявлены графом, проверяем и прочие ссылки, включая непривязанные.
+    signed = signed_refs(link.formula, profit_cell, set(link.refs) if direct == selected else direct)
+    if signed is not None:
+        if len(signed) != len({cell for cell, _ in signed}):
+            return None, "report_structure", "repeated_formula_operand"
+        signs = dict(signed)
+        if direct == selected:
+            if set(signs) != selected:
+                return None, "report_structure", "formula_operands_unconfirmed"
+            if signs[revenue_cell] != 1:
+                return None, "report_structure", "formula_operand_mismatch"
+            return signs[cogs_cell], "formula", None
+        return signs.get(cogs_cell), "report_structure", None
+    if direct == selected:
+        return None, "report_structure", "formula_operands_unconfirmed"
+    return None, "report_structure", None
 
 
 def _currency(row: dict) -> str | None:
@@ -333,6 +360,9 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
         return check
     profit_fact = valued[0]
     _locate(check, profit_fact, profit.key)
+    if not _formula_available(data, profit, profit_fact):
+        check.issues.append({"role": _PROFIT, "reason": "formula_evidence_unavailable"})
+        return check
     selected: dict[str, tuple[_Line, dict]] = {}
     for role in ("revenue", _COGS):
         matched, reason, peer = _select(data, profit, profit_fact, role, axis, period, lines)
@@ -353,6 +383,12 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
         check.issues.append({
             "role": _PROFIT, "reason": "simplified_formula_boundary", "components": extras,
         })
+        return check
+    formula_sign, composition, reason = _formula_operands(
+        data, profit_fact["cell_id"], revenue[1]["cell_id"], cogs[1]["cell_id"],
+    )
+    if reason:
+        check.issues.append({"role": _PROFIT, "reason": reason})
         return check
     if _sign_conflict(data, cogs[0]):
         check.issues.append({"role": _COGS, "reason": "sign_evidence_conflict"})
@@ -381,7 +417,6 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
         by_role = {item.role: item for item in check.inputs}
         cost = by_role[_COGS].value
         role_sign = 1 if cost < 0 else -1
-        formula_sign = _formula_cogs_sign(data, profit_fact["cell_id"], by_role[_COGS].fact["cell_id"])
         if cost == 0 and formula_sign is not None:
             role_sign = formula_sign
         if formula_sign is not None and formula_sign != role_sign:
@@ -392,8 +427,6 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
         check.published = by_role[_PROFIT].value
         check.delta = check.expected - check.published
         check.cogs_sign = "add" if role_sign > 0 else "subtract"
-        check.composition = _composition(
-            data, profit_fact["cell_id"], by_role["revenue"].fact["cell_id"], by_role[_COGS].fact["cell_id"],
-        )
+        check.composition = composition
         check.applicability = "revenue_and_cogs_only"
     return check
