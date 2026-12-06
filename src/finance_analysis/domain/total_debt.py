@@ -311,7 +311,10 @@ def _basis(row: dict) -> str:
 def _currencies(rows: list[dict]) -> set[str]:
     found = set()
     for row in rows:
-        currency = str(row.get("currency") or _evidence(row).get("currency") or "").strip().casefold()
+        metadata = row.get("debt_row_metadata") or {}
+        currency = str(
+            row.get("currency") or metadata.get("currency") or _evidence(row).get("currency") or ""
+        ).strip().casefold()
         if currency:
             found.add(currency)
     return found
@@ -474,6 +477,8 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         amount = _dated_amount(row, period, by_row, ends)
         if amount is not None and amount is not _CONFLICT:
             anchor.append(row)
+    if not _compatible_units(anchor):
+        return refused("unit_unknown")
 
     candidates = {}
     require_lease_maturities = False
@@ -545,16 +550,19 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
 def _same_lease_disclosure(left: dict, right: dict) -> bool:
     """Сверяем источники только при сопоставимом охвате, валюте и масштабе."""
 
+    measures = [_disclosure_units(row) for row in (left, right)]
     return (
         _reporting_scope(left) == _reporting_scope(right)
         and _currencies([left]) == _currencies([right])
-        and _compatible_units([left, right])
-        and (_unit_scale(left) is None) == (_unit_scale(right) is None)
+        and _compatible_units(measures)
+        and not any(row.get("unit_per") for row in measures)
+        and _has_explicit_lease_scale(left) == _has_explicit_lease_scale(right)
     )
 
 
-def _disclosure_currency(row: dict) -> set[str]:
-    return _currencies([row]) or _currencies([row.get("debt_row_metadata") or {}])
+def _disclosure_units(row: dict) -> dict:
+    metadata = row.get("debt_row_metadata") or {}
+    return {key: row.get(key) or metadata.get(key) for key in ("unit", "unit_per")}
 
 
 def _has_explicit_lease_scale(row: dict) -> bool:
@@ -568,7 +576,7 @@ def _has_explicit_lease_scale(row: dict) -> bool:
 
 
 def _may_replace_lease_dash(left: dict, right: dict) -> bool:
-    if not _same_lease_disclosure(left, right) or _disclosure_currency(left) != _disclosure_currency(right):
+    if not _same_lease_disclosure(left, right):
         return False
     left_sheet = (left.get("debt_row_metadata") or left).get("sheet")
     right_sheet = (right.get("debt_row_metadata") or right).get("sheet")
@@ -577,7 +585,7 @@ def _may_replace_lease_dash(left: dict, right: dict) -> bool:
     return (
         bool(left_sheet and right_sheet)
         and any(_reporting_scope(left))
-        and bool(_disclosure_currency(left))
+        and bool(_currencies([left]))
         and _has_explicit_lease_scale(left)
         and _has_explicit_lease_scale(right)
     )

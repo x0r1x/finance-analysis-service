@@ -631,7 +631,10 @@ def test_review_row_caption_does_not_override_the_report_header(caption, structu
     ("11", "RUB", "standalone", "inferred", 11),
     ("11", "RUB", "group", "confirmed", 11),
 ])
-def test_review_planned_total_lease_checks_only_comparable_breakdowns(amount, currency, perimeter, source, expected):
+@pytest.mark.parametrize("projected", [False, True])
+def test_review_planned_total_lease_checks_only_comparable_breakdowns(
+    amount, currency, perimeter, source, expected, projected,
+):
     bindings, facts, periods = _book("review")
     primary = next(row for row in bindings if row["row_key"] == "review-cash-lease")
     primary.update(label="Обязательства по аренде", source=source, evidence={"perimeter": "group"})
@@ -645,6 +648,12 @@ def test_review_planned_total_lease_checks_only_comparable_breakdowns(amount, cu
         bindings.append(_bind("lease_liability", key, label, sheet="review-ledger",
                               currency=currency, evidence={"perimeter": perimeter}))
         facts.append(_fact(key, "2015Q4", value, f"review-ledger!{key}", "review-ledger"))
+    if projected:
+        for row in (primary, *bindings[-2:]):
+            row["debt_row_metadata"] = {
+                "currency": row.pop("currency"), "unit": row.pop("unit"), "scale_factor": 1,
+                "sheet": row["sheet"],
+            }
 
     result = _row(_debt(bindings, facts, periods), "2015Q4")
     if expected is None:
@@ -778,3 +787,28 @@ async def test_review_ratios_get_authoritative_reporting_path_from_dim_row():
     assert result["value"] == Decimal(22472794)
     assert result["status"] == "computed"
     assert all("debt_row_metadata" not in row for row in got["bindings"])
+
+
+def test_review_projected_foreign_lease_cannot_be_added_to_local_borrowings():
+    bindings, facts, periods = _book("review")
+    primary = next(row for row in bindings if row["row_key"] == "review-cash-lease")
+    primary["evidence"] = {"perimeter": "group"}
+    for fact in facts:
+        if fact["cell_id"] == "review-cash!E118":
+            fact.update(normalized_value=None, display="—", value_status="empty")
+    disclosure = _bind(
+        "lease_liability", "disclosure", "Обязательства по аренде", sheet="review-ledger",
+        evidence={"perimeter": "group"},
+    )
+    bindings.append(disclosure)
+    facts.append(_fact("disclosure", "2015Q4", "8", "review-ledger!K118", "review-ledger"))
+    for row in bindings:
+        row.pop("currency", None)
+        row["debt_row_metadata"] = {
+            "currency": "USD" if row in (primary, disclosure) else "RUB",
+            "unit": "money", "scale_factor": 1, "sheet": row["sheet"],
+        }
+
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert result["value"] is None
+    assert result["reason"] == "unit_unknown"
