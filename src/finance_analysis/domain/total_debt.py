@@ -49,13 +49,17 @@ _PERIMETER_ALIASES = {
     "group": "consolidated", "consolidated": "consolidated",
     "separate": "standalone", "individual": "standalone", "standalone": "standalone",
 }
-_EN_REPORT = r"\s+(?:(?:interim|condensed)\s+){0,2}(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b"
+_EN_REPORT = (
+    r"\s+(?:(?:interim|condensed|unaudited|audited)\s+){0,4}"
+    r"(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b"
+)
 _RU_REPORT = (
     r"(?:\s+\(?(?:бухгалтерск|финансов|промежуточн|сокращенн)\w+\)?){0,4}"
     r"\s+(?:отчетност|баланс)\w*\b"
 )
-_EN_NEGATED_GROUP = r"(?:non(?:\s*[-‐‑‒–—−]\s*|\s*)consolidated|unconsolidated)"
-_RU_NEGATED_GROUP = r"не\s*консолидированн\w*"
+_NEGATION_JOIN = r"\s*(?:[-‐‑‒–—−]\s*)?"
+_EN_NEGATED_GROUP = rf"(?:non{_NEGATION_JOIN}consolidated|unconsolidated)"
+_RU_NEGATED_GROUP = rf"не{_NEGATION_JOIN}консолидированн\w*"
 _NEGATED_GROUP = re.compile(rf"\b(?:{_EN_NEGATED_GROUP}|{_RU_NEGATED_GROUP})\b")
 _GROUP_REPORT = re.compile(
     rf"(?:^consolidated$|\bconsolidated{_EN_REPORT}|\bконсолидированн\w*{_RU_REPORT})"
@@ -364,7 +368,7 @@ def _on_date(fact: dict, period: dict, ends: dict) -> bool:
     return ends.get((fact.get("axis_id"), fact.get("period_id"))) == end
 
 
-def _dated_amount(row: dict, period: dict, by_row, ends: dict):
+def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bool = True):
     """Число строки на дату. Прочерк — ноль только у аренды. Пустая ячейка — не ноль.
 
     Чтение не отмечает ячейку: в расчёт попадёт только выбранный состав.
@@ -384,7 +388,7 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict):
         return _CONFLICT
     if found:
         return found[0]
-    if declared_concept(row) not in _LEASE_CONCEPTS:
+    if not lease_dash or declared_concept(row) not in _LEASE_CONCEPTS:
         return None
     for fact in own:
         if not _on_date(fact, period, ends):
@@ -402,8 +406,9 @@ def _reporting_scope(row: dict) -> tuple[str, str]:
     company = str(row.get("company") or evidence.get("company") or "").strip().casefold()
     if perimeter:
         return _PERIMETER_ALIASES.get(perimeter, perimeter), company
-    # Сохранённый путь строки может прямо называть вид отчёта даже без тега.
-    for heading in reversed(str(row.get("label_path_text") or "").casefold().replace("ё", "е").split("›")):
+    # Проекция дописывает подпись строки к пути, но она не задаёт охват отчёта.
+    path = str(row.get("label_path_text") or "").casefold().replace("ё", "е")
+    for heading in reversed(path.split("›")[:-1]):
         heading = heading.strip()
         # Дефис в «non-consolidated» — не граница самостоятельного positive-тега.
         group = bool(_GROUP_REPORT.search(_NEGATED_GROUP.sub(" ", heading)))
@@ -454,20 +459,28 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         if any(row.get("source") in HUMAN_SOURCES for row in current):
             continue
         measured = [(row, amount) for row in current if (amount := _dated_amount(row, period, by_row, ends)) is not None]
-        is_auto_maturity = concept == "lease_liability" and measured and all(
+        lease = concept == "lease_liability"
+        replacing_dash = lease and measured and all(
+            _dated_amount(row, period, by_row, ends, lease_dash=False) is None for row, _ in measured
+        )
+        is_auto_maturity = lease and measured and all(
             _historical_lease_kind(row) in _LEASE_MATURITIES for row, _ in measured
         )
-        if measured and not is_auto_maturity:
+        if measured and not is_auto_maturity and not replacing_dash:
+            if lease and _conflicting_planned_lease_total(measured, pools[concept], period, by_row, ends):
+                return refused("ambiguous_composition")
             continue
         if is_auto_maturity:
             require_lease_maturities = True
         scenario = _scenario(current[0]) if current else "base"
         basis = _basis(current[0]) if current else "period"
-        present = list(measured)
+        present = [] if replacing_dash else list(measured)
         for row in pools[concept]:
             if row.get("row_key") in taken or _scenario(row) != scenario or _basis(row) != basis:
                 continue
-            amount = _dated_amount(row, period, by_row, ends)
+            if replacing_dash and not all(_same_lease_disclosure(old, row) for old, _ in measured):
+                continue
+            amount = _dated_amount(row, period, by_row, ends, lease_dash=not replacing_dash)
             if amount is not None:
                 present.append((row, amount))
         if present:
@@ -505,6 +518,43 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         return refused("ambiguous_composition")
     return results[0]
 
+
+
+def _same_lease_disclosure(left: dict, right: dict) -> bool:
+    """Сверяем источники только при сопоставимом охвате, валюте и масштабе."""
+
+    return (
+        _reporting_scope(left) == _reporting_scope(right)
+        and _currencies([left]) == _currencies([right])
+        and _compatible_units([left, right])
+        and (_unit_scale(left) is None) == (_unit_scale(right) is None)
+    )
+
+
+def _conflicting_planned_lease_total(measured, pool, period, by_row, ends) -> bool:
+    """Правильный итог плана не заменяется: полная сравнимая разбивка его проверяет."""
+
+    for primary, amount in measured:
+        if amount is _CONFLICT or _historical_lease_kind(primary) != "total":
+            continue
+        maturity = []
+        for row in pool:
+            if (
+                _historical_lease_kind(row) not in _LEASE_MATURITIES
+                or _scenario(row) != _scenario(primary)
+                or _basis(row) != _basis(primary)
+                or not _same_lease_disclosure(primary, row)
+            ):
+                continue
+            value = _dated_amount(row, period, by_row, ends, lease_dash=False)
+            if value is not None:
+                maturity.append((row, value))
+        if (
+            {_historical_lease_kind(row) for row, _ in maturity} == set(_LEASE_MATURITIES)
+            and _historical_lease_rows([(primary, amount), *maturity]) is None
+        ):
+            return True
+    return False
 
 def _bindings_for_date(planned, candidates, original_anchor, scope, *, require_lease_maturities=False):
     """Основная строка с числом и явное закрепление имеют приоритет."""
