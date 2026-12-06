@@ -244,7 +244,7 @@ def _other_sheet(*, grain="quarter", dates=None, formula=False, period=PERIOD) -
 
 def test_another_sheet_needs_a_formula_link_and_the_same_window():
     _unchecked(_other_sheet(), "cogs", "report_scope_mismatch")
-    _unchecked(_other_sheet(grain="year", formula=True), "cogs", "report_scope_mismatch")
+    _unchecked(_other_sheet(grain="year", formula=True), "cogs", "formula_operand_mismatch")
     quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30)}
     data = _other_sheet(dates=quarter, formula=True, period="other-quarter")
     data.periods[0].update(quarter)
@@ -264,14 +264,14 @@ def test_link_does_not_match_distinct_physical_periods_without_both_dates(bounda
         data = _other_sheet(dates=quarter, formula=True, period=other_period)
         data.periods[0].update(quarter)
         data.facts[1]["value_raw"] = "60"
-        _unchecked(data, "cogs", "report_scope_mismatch")
+        _unchecked(data, "cogs", "formula_operand_mismatch")
 
 
 def test_link_does_not_match_conflicting_markers_on_same_dates():
     quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30)}
     data = _other_sheet(dates=quarter | {"period_marker": "forecast"}, formula=True)
     data.periods[0].update(quarter | {"period_marker": "actual"})
-    _unchecked(data, "cogs", "report_scope_mismatch")
+    _unchecked(data, "cogs", "formula_operand_mismatch")
 
 
 @pytest.mark.parametrize(
@@ -288,12 +288,47 @@ def test_link_uses_raw_identity_only_for_unclassified_markers(category, target_m
     data = _other_sheet(dates=quarter | {"period_marker": source_marker}, formula=True, period="other-quarter")
     data.periods[0].update(quarter | {"period_marker": target_marker})
     if not matches:
-        _unchecked(data, "cogs", "report_scope_mismatch")
+        _unchecked(data, "cogs", "formula_operand_mismatch")
         return
     result = _run(data)
     assert not result.findings
     evidence, = result.calculation_evidence
     assert evidence.period_results[0].value == 0
+
+
+def test_incompatible_formula_operand_cannot_be_replaced_by_local_row():
+    data = _other_sheet(formula=True, period="2015Q4")
+    _append(data, "cogs", "60", 9)
+    _unchecked(data, "cogs", "formula_operand_mismatch")
+
+
+def test_formula_operand_is_used_even_with_an_unlinked_local_row():
+    quarter = {"period_start": date(2015, 7, 1), "period_end": date(2015, 9, 30)}
+    data = _other_sheet(dates=quarter, formula=True, period="other-quarter")
+    data.periods[0].update(quarter)
+    _append(data, "cogs", "60", 9)
+    result = _run(data)
+    assert not result.findings
+    evidence, = result.calculation_evidence
+    assert {item.cell_id for item in evidence.fact_uses} == {"S!B3", "Other!B4", "S!B5"}
+
+
+def test_one_compatible_formula_operand_cannot_hide_a_second_incompatible_one():
+    data = _other_sheet(formula=True, period="2015Q4")
+    _append(data, "cogs", "60", 9)
+    data.links[:] = link(
+        "S!B5", "=B3-B9-Other!B4", data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B9", "Other!B4"),
+    )
+    _unchecked(data, "cogs", "formula_operand_mismatch")
+
+
+def test_unidentified_role_can_still_use_structural_alignment():
+    data = _input()
+    data.links.extend(link("S!B5", "=B3-65", data.rows[2]["row_key"], PERIOD, ("S!B3",)))
+    result = _run(data)
+    assert not result.findings
+    evidence, = result.calculation_evidence
+    assert evidence.period_results[0].steps[0].parameters["composition"] == "report_structure"
 
 
 def test_link_matches_same_physical_period_without_dates():

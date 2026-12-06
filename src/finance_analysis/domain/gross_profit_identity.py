@@ -183,6 +183,8 @@ def _select(
     data: AuditInput, profit: _Line, profit_fact: dict, role: str, axis: str, period: str, lines: list[_Line],
 ) -> tuple[tuple[_Line, dict] | None, str | None, dict | None]:
     peers = [line for line in lines if line.role == role]
+    link = data.link_cells.get(profit_fact["cell_id"]) if data.graph_links_available else None
+    explicit = {ref for ref in link.refs if _concept_at(data, ref) == role} if link and not link.truncated else set()
     aligned = [
         line for line in peers
         if _same_report(profit, line) and _scenario(line.binding) == _scenario(profit.binding) and _basis(line) == _basis(profit)
@@ -190,7 +192,10 @@ def _select(
     chosen: list[tuple[_Line, dict]] = []
     ambiguous_value = False
     for line in aligned:
-        valued = [fact for fact in line.facts.get(axis, {}).get(period, ()) if _raw_value(fact) is not None]
+        valued = [
+            fact for fact in line.facts.get(axis, {}).get(period, ())
+            if (not explicit or fact.get("cell_id") in explicit) and _raw_value(fact) is not None
+        ]
         if len(valued) > 1:
             ambiguous_value = True
         elif len(valued) == 1:
@@ -199,8 +204,12 @@ def _select(
         if _same_report(profit, line) or _scenario(line.binding) != _scenario(profit.binding) or _basis(line) != _basis(profit):
             continue
         linked = _linked_fact(data, profit_fact, line)
-        if linked is not None:
+        if linked is not None and (not explicit or linked.get("cell_id") in explicit):
             chosen.append((line, linked))
+    # Нельзя заменить явно указанный источник другой строкой отчёта.
+    unmatched = explicit - {fact["cell_id"] for _line, fact in chosen}
+    if unmatched:
+        return None, "formula_operand_mismatch", data.facts_by_cell[min(unmatched)]
     unique = dict.fromkeys(line.key for line, _fact in chosen)
     if len(chosen) == 1 and not ambiguous_value:
         return chosen[0], None, None
