@@ -363,3 +363,82 @@ def test_confirmed_primary_is_not_replaced_when_the_date_is_empty(source):
     assert old["value"] is None
     assert old["reason"] == "missing_component"
     assert all(row["is_primary"] for row in bindings if row["row_key"].startswith("pin-model"))
+
+
+@pytest.mark.parametrize(("disclosures", "amount"), [
+    ((("Обязательства по аренде", "10"), ("Обязательства по аренде", "10")), 10),
+    ((("Долгосрочные обязательства по аренде", "7"), ("Краткосрочные обязательства по аренде", "3")), 10),
+    ((("Долгосрочные обязательства по аренде", "5"), ("Краткосрочные обязательства по аренде", "5")), 10),
+    ((("Long-term lease liabilities", "5"), ("Short-term lease liabilities", "5")), 10),
+])
+def test_historical_lease_counts_one_disclosure_or_distinct_maturities(disclosures, amount):
+    bindings, facts, periods = _book("lease")
+    facts = [row for row in facts if row["cell_id"] != "lease-cash!E118"]
+    leases = []
+    for source, (label, value) in zip(("lease-ledger", "lease-notes"), disclosures, strict=True):
+        row_key = f"{source}-lease"
+        cell = f"{source}!E118"
+        bindings.append(_bind("lease_liability", row_key, label, sheet=source, currency="RUB"))
+        facts.append(_fact(row_key, "2015Q4", value, cell, source))
+        leases.append(cell)
+
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert old["value"] == Decimal(22472794 + amount)
+    lease = next(item for item in old["components"] if item["role"] == "lease_liability")
+    assert lease["value"] == str(amount)
+    assert sorted(lease["cells"]) == leases
+    published, citations = _published(old, bindings, facts, periods)
+    assert set(leases) <= set(published["cell_ids"]) == set(citations)
+
+
+@pytest.mark.parametrize("field", ["perimeter", "company"])
+def test_historical_debt_does_not_mix_explicit_reporting_scopes(field):
+    bindings, facts, periods = _book("scope")
+    bindings = [row for row in bindings if row["row_key"] not in {"scope-ledger-st", "scope-notes-lt"}]
+    for row in bindings:
+        if row["row_key"] == "scope-ledger-lt":
+            row["evidence"][field] = "group"
+        if row["row_key"] == "scope-notes-st":
+            row["evidence"][field] = "standalone"
+
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert old["value"] is None
+    assert old["reason"] == "ambiguous_composition"
+
+
+def test_one_complete_historical_reporting_scope_wins_over_a_partial_one():
+    bindings, facts, periods = _book("scope")
+    bindings = [row for row in bindings if row["row_key"] != "scope-notes-st"]
+    for row in bindings:
+        if row["sheet"] in {"scope-ledger", "scope-notes"}:
+            row["evidence"]["perimeter"] = "group" if row["sheet"] == "scope-ledger" else "standalone"
+    for fact in facts:
+        if fact["row_key"] == "scope-notes-lt":
+            fact["normalized_value"] = "100"
+
+    old = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert old["value"] == Decimal(22472794)
+    published, citations = _published(old, bindings, facts, periods)
+    assert published["cell_ids"] == citations == ["scope-cash!E118", "scope-ledger!K92", "scope-ledger!K97"]
+
+
+@pytest.mark.parametrize("include", [False, True])
+def test_gaap_excluded_historical_operating_lease_does_not_choose_currency(include):
+    bindings, facts, periods = _book("gaap")
+    for row in bindings:
+        row["currency"] = "USD"
+        if row["effective_concept"] == "lease_liability":
+            row.update(effective_concept="finance_lease_liability", concept="finance_lease_liability")
+    bindings.append(_bind("operating_lease_liability", "op", "Operating lease liability",
+                          sheet="gaap-ledger", is_primary=True, currency="EUR"))
+    facts.append(_fact("op", "2015Q4", "10", "gaap-ledger!K99", "gaap-ledger"))
+    profile = {"debt_standard": "gaap", "include_operating_lease_liability": include}
+
+    old = _row(_debt(bindings, facts, periods, profile=profile), "2015Q4")
+    if include:
+        assert old["value"] is None
+        assert old["reason"] == "unit_unknown"
+    else:
+        assert old["value"] == Decimal(22472794)
+        operating = next(item for item in old["components"] if item["role"] == "operating_lease_liability")
+        assert (operating["included"], operating["value"], operating["cells"]) == (False, "10", ["gaap-ledger!K99"])

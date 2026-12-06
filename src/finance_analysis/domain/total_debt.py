@@ -9,6 +9,7 @@ import json
 import re
 from collections import defaultdict
 from decimal import Decimal
+from itertools import product
 
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.metric_contract import (
@@ -119,7 +120,14 @@ def total_debt_result(
         # состав добирается из других строк того же понятия.
         selected = list(bindings_for_plan(bindings, plan))
         owned = _owned_concepts(plan)
-    pool = None if plan is None else _dated_pool(facts, bindings, periods, owned)
+    active = _DATED_CONCEPTS - _LEASE_CONCEPTS
+    if standard == "gaap":
+        active |= {"finance_lease_liability"}
+        if flag:
+            active |= {"operating_lease_liability"}
+    else:
+        active |= {"lease_liability"}
+    pool = None if plan is None else _dated_pool(facts, bindings, periods, owned & active)
     if standard == "invalid" or flag is None:
         return _blocked("debt_standard: ras, ifrs или gaap; include_operating_lease_liability: true или false")
     rows = []
@@ -127,11 +135,10 @@ def total_debt_result(
         marker = period.get("marker_class")
         if marker_class and marker and marker != marker_class:
             continue
-        dated = selected if pool is None else _bindings_for_date(period, selected, pool)
-        if isinstance(dated, str):
-            rows.append(_row(period, None, "not_computed", dated, [], standard, flag, [], [], False, {}))
+        if pool is None:
+            rows.append(_one_period(period, periods, facts, selected, standard, flag))
         else:
-            rows.append(_one_period(period, periods, facts, dated, standard, flag))
+            rows.append(_planned_period(period, periods, facts, selected, pool, active, standard, flag))
     if not rows:
         return {"metric": "total_debt", "rows": [], "needs_input": [], "warnings": [], "status": "missing_input"}
     if any(row["status"] == "computed" for row in rows):
@@ -157,7 +164,10 @@ def _blocked(message: str) -> dict:
     }
 
 
-def _one_period(period: dict, periods: list[dict], facts: list[dict], bindings: list[dict], standard: str, flag: bool) -> dict:
+def _one_period(
+    period: dict, periods: list[dict], facts: list[dict], bindings: list[dict],
+    standard: str, flag: bool, *, historical_lease: bool = False,
+) -> dict:
     form = _form_seen(bindings)
     missing: list[str] = []
     inferred: list[str] = []
@@ -177,7 +187,9 @@ def _one_period(period: dict, periods: list[dict], facts: list[dict], bindings: 
     if borrowings is not None:
         total += borrowings
 
-    lease, lease_missing, lease_anomaly, lease_part = _lease(period, periods, facts, bindings, standard, flag)
+    lease, lease_missing, lease_anomaly, lease_part = _lease(
+        period, periods, facts, bindings, standard, flag, historical=historical_lease,
+    )
     missing.extend(lease_missing)
     anomaly = anomaly or lease_anomaly
     if lease_part.get("conflict"):
@@ -288,18 +300,13 @@ def _units(rows: list[dict]) -> set[str]:
     return found
 
 
-def _same_calculation(anchor: list[dict], row: dict) -> bool:
-    """Строка входит в уже подтверждённый расчёт даты.
+def _compatible_units(rows: list[dict]) -> bool:
+    """Совместимые валюта и размерность внутри выбранного периметра."""
 
-    Общие признаки — сценарий, база периода, валюта и размерность.
-    Имя листа и заголовок периметра сумму не выбирают: равные значения
-    разных листов подтверждают одну величину.
-    """
-
-    currencies = _currencies([*anchor, row])
+    currencies = _currencies(rows)
     if len(currencies) > 1:
         return False
-    units = _units([*anchor, row])
+    units = _units(rows)
     foreign = units & _NON_MONEY
     return not (foreign and (units - _NON_MONEY or len(foreign) > 1))
 
@@ -369,23 +376,38 @@ def _covered(rows: list[dict], period: dict, by_row, ends: dict) -> bool:
     return any(_dated_amount(row, period, by_row, ends) is not None for row in rows)
 
 
-def _bindings_for_date(period, planned, pool):
-    """Состав долга на одну дату.
+def _reporting_scope(row: dict) -> tuple[str, str]:
+    """Явные признаки отчётности, не название листа или блока."""
 
-    Основная строка плана с числом на эту дату остаётся. Явное закрепление
-    человека другой строкой не заменяется. Иначе берётся единственная сумма
-    сопоставимых строк, в том числе с другого листа. Две разные суммы или
-    неполный состав дальше дают отказ, а не выбор первой строки.
-    """
+    evidence = _evidence(row)
+    return tuple(
+        str(row.get(key) or evidence.get(key) or "").strip().casefold()
+        for key in ("perimeter", "company")
+    )
+
+
+def _scope_matches(row: dict, scope: tuple[str, str]) -> bool:
+    return all(not (value and expected) or value == expected
+               for value, expected in zip(_reporting_scope(row), scope, strict=True))
+
+
+def _planned_period(period, periods, facts, planned, pool, active, standard, flag):
+    """На дату добирается один полный состав, не смесь разных отчётностей."""
+
+    def refused(reason):
+        return _row(period, None, "not_computed", reason, [], standard, flag, [], [], False, {})
 
     by_row, ends, pools = pool
-    chosen = list(planned)
-    taken = {row.get("row_key") for row in chosen}
-    anchor = [
-        row for row in chosen
-        if (amount := _dated_amount(row, period, by_row, ends)) is not None and amount is not _CONFLICT
-    ]
-    unit_blocked = False
+    taken = {row.get("row_key") for row in planned}
+    anchor = []
+    for row in planned:
+        if declared_concept(row) not in active:
+            continue
+        amount = _dated_amount(row, period, by_row, ends)
+        if amount is not None and amount is not _CONFLICT:
+            anchor.append(row)
+
+    candidates = {}
     for concept in sorted(pools):
         current = [row for row in planned if declared_concept(row) == concept]
         if any(row.get("source") in HUMAN_SOURCES for row in current) or _covered(current, period, by_row, ends):
@@ -397,31 +419,126 @@ def _bindings_for_date(period, planned, pool):
             if row.get("row_key") in taken or _scenario(row) != scenario or _basis(row) != basis:
                 continue
             amount = _dated_amount(row, period, by_row, ends)
-            if amount is None:
-                continue
-            present.append((row, amount))
-        if not present:
+            if amount is not None:
+                present.append((row, amount))
+        if present:
+            candidates[concept] = present
+
+    scope_values = []
+    for index in range(2):
+        pinned = {scope[index] for row in anchor if (scope := _reporting_scope(row))[index]}
+        if len(pinned) > 1:
+            return refused("ambiguous_composition")
+        available = {
+            scope[index] for present in candidates.values() for row, _ in present
+            if (scope := _reporting_scope(row))[index]
+        }
+        scope_values.append(sorted(pinned or available or {""}))
+
+    results = []
+    computed = []
+    for scope in product(*scope_values):
+        dated = _bindings_for_date(planned, candidates, anchor, scope)
+        if isinstance(dated, str):
+            results.append(refused(dated))
             continue
-        fitting = [(row, amount) for row, amount in present if _same_calculation(anchor, row)]
+        selected, historical_lease = dated
+        result = _one_period(
+            period, periods, facts, selected, standard, flag, historical_lease=historical_lease,
+        )
+        results.append(result)
+        if result["status"] == "computed" and result not in computed:
+            computed.append(result)
+
+    if len(computed) == 1:
+        return computed[0]
+    if len(computed) > 1 or (len(results) > 1 and any(item != results[0] for item in results[1:])):
+        return refused("ambiguous_composition")
+    return results[0]
+
+
+def _bindings_for_date(planned, candidates, original_anchor, scope):
+    """Основная строка с числом и явное закрепление имеют приоритет."""
+
+    chosen = list(planned)
+    taken = {row.get("row_key") for row in chosen}
+    anchor = list(original_anchor)
+    unit_blocked = False
+    historical_lease = False
+    for concept, present in candidates.items():
+        scoped = [(row, amount) for row, amount in present
+                  if row.get("row_key") not in taken and _scope_matches(row, scope)]
+        if not scoped:
+            continue
+        fitting = [(row, amount) for row, amount in scoped if _compatible_units([*anchor, row])]
         if not fitting:
             unit_blocked = True
             continue
-        conflicts = [row for row, amount in fitting if amount is _CONFLICT]
-        clean: dict = {}
-        for row, amount in fitting:
-            if amount is _CONFLICT:
-                continue
-            clean.setdefault(amount, []).append(row)
-        if (conflicts and clean) or len(clean) > 1:
-            return "ambiguous_composition"
-        extra = conflicts or next(iter(clean.values()))
+        if concept == "lease_liability":
+            extra = _historical_lease_rows(fitting)
+            if extra is None:
+                return "ambiguous_composition"
+            # Пустой общий итог не должен заслонять заполненную разбивку.
+            chosen = [row for row in chosen if declared_concept(row) != concept]
+            historical_lease = True
+        else:
+            extra = _equal_disclosures(fitting)
+            if extra is None:
+                return "ambiguous_composition"
         extra = sorted(extra, key=lambda row: str(row.get("row_key") or ""))
+        if not _compatible_units([*anchor, *extra]):
+            return "unit_unknown"
         chosen.extend(extra)
         taken.update(row.get("row_key") for row in extra)
-        anchor.extend(row for row in extra if _dated_amount(row, period, by_row, ends) is not _CONFLICT)
+        anchor.extend(row for row, amount in fitting if row in extra and amount is not _CONFLICT)
     if unit_blocked:
         return "unit_unknown"
+    return chosen, historical_lease
+
+
+def _equal_disclosures(present):
+    if len({amount for _, amount in present}) > 1:
+        return None
+    return [row for row, _ in present]
+
+
+def _historical_lease_rows(present):
+    """Не складывать две публикации одной строки; разные сроки — разные части."""
+
+    grouped = defaultdict(list)
+    for row, amount in present:
+        grouped[_historical_lease_kind(row)].append((row, amount))
+    if any(key in grouped for key in _REQUIRED_SUBACCOUNTS):
+        keys = _REQUIRED_SUBACCOUNTS
+    elif "total" in grouped:
+        keys = ("total",)
+    else:
+        keys = ("long", "short")
+        if any(key not in grouped for key in keys):
+            return None
+    chosen = []
+    for key in keys:
+        if not grouped.get(key):
+            continue
+        matches = _equal_disclosures(grouped[key])
+        if matches is None:
+            return None
+        chosen.extend(matches)
     return chosen
+
+
+def _historical_lease_kind(row: dict) -> str:
+    key = _lease_kind(row)
+    if key in _REQUIRED_SUBACCOUNTS:
+        return key
+    label = _label(row)
+    long = "долгосроч" in label or re.search(r"\blong[- ]term\b", label)
+    short = "краткосроч" in label or re.search(r"\bshort[- ]term\b", label)
+    if long and short:
+        return "ambiguous"
+    if long:
+        return "long"
+    return "short" if short else "total"
 
 
 def _borrowings(period, periods, facts, bindings):
@@ -499,7 +616,7 @@ def _inferred_zero(period, periods, facts, bindings, concept: str):
     return None
 
 
-def _lease(period, periods, facts, bindings, standard: str, flag: bool):
+def _lease(period, periods, facts, bindings, standard: str, flag: bool, *, historical: bool = False):
     if standard == "gaap":
         return _gaap_lease(period, periods, facts, bindings, flag)
     rows = _bound(bindings, "lease_liability")
@@ -508,7 +625,7 @@ def _lease(period, periods, facts, bindings, standard: str, flag: bool):
             part = {"role": "lease_liability", "value": "0", "source": "confirmed_zero", "measurement": None, "cells": [], "scaled": False}
             return Decimal(0), [], False, part
         return None, ["lease_liability"], False, {}
-    value, measurement, source, anomaly, conflict, cells, missing_subs = _lease_amount(period, periods, facts, rows)
+    value, measurement, source, anomaly, conflict, cells, missing_subs = _lease_amount(period, periods, facts, rows, historical=historical)
     if missing_subs:
         return None, missing_subs, anomaly, {
             "role": "lease_liability",
@@ -586,14 +703,25 @@ def _gaap_lease(period, periods, facts, bindings, flag: bool):
     return amount, missing, anomaly, part
 
 
-def _lease_amount(period, periods, facts, rows):
-    grouped = {"1": [], "2": [], "5": [], "9": [], "part": [], "total": []}
+def _lease_amount(period, periods, facts, rows, *, historical: bool = False):
+    grouped = defaultdict(list)
     for row in rows:
-        grouped[_lease_kind(row)].append(row)
+        key = _historical_lease_kind(row) if historical else _lease_kind(row)
+        grouped[key].append(row)
     anomaly = False
 
     def take(bucket: str):
-        nonlocal anomaly
+        if historical:
+            value, problem, flagged, cells = _stock(period, periods, facts, grouped[bucket])
+            if value in (None, Decimal(0)) and problem is None:
+                dashes = [
+                    dash for row in grouped[bucket]
+                    if (dash := _dash_zero([row], period, periods, facts)) is not None
+                ]
+                if dashes:
+                    cells.extend(dash["cell_id"] for dash in dashes if dash.get("cell_id"))
+                    return Decimal(0), flagged, cells, False
+            return value, flagged, cells, problem == "conflict"
         values = []
         cells = []
         flagged = False
@@ -644,6 +772,11 @@ def _lease_amount(period, periods, facts, rows):
             return None, "pv_hypothesis", "76", anomaly, True, cells, []
         amount = pieces["1"] + pieces["2"] - abs(pieces["5"]) - abs(pieces["9"])
         return amount, "pv_hypothesis", "76", anomaly, False, cells, []
+    if historical and not grouped["total"]:
+        long, long_flag, long_cells, long_conflict = take("long")
+        short, short_flag, short_cells, short_conflict = take("short")
+        value = None if long is None or short is None else long + short
+        return value, "as_reported", _lease_source(rows), long_flag or short_flag, long_conflict or short_conflict, long_cells + short_cells, []
     if grouped["total"] and grouped["part"]:
         value, flagged, cells, row_conflict = take("total")
         return value, "as_reported", _lease_source(rows), anomaly or flagged, row_conflict, cells, []
