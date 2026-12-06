@@ -17,6 +17,7 @@ from finance_analysis.application.rule_engine import (
 )
 from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.book import Head
+from finance_analysis.domain.cash_formula import signed_refs
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.cover_metrics import ratio_cells
 from finance_analysis.domain.model_type import Composed, Effective, Side
@@ -394,6 +395,38 @@ def test_condition_only_cell_is_not_an_addend_in_a_complete_graph():
     evidence, = result.calculation_evidence
     assert evidence.period_results[0].value == 0
     assert evidence.period_results[0].steps[0].parameters["composition"] == "formula"
+
+
+@pytest.mark.parametrize("wrapper", ["IF(FALSE,B3-B4,{fallback})", "IFERROR(B3-B4,{fallback})"])
+@pytest.mark.parametrize("fallback", ['"35"', '" 35,0 "', '"3.5E1"', '"3 5"'])
+def test_numeric_text_branch_can_explain_the_cache_without_the_operands(wrapper, fallback):
+    data = _input()
+    data.facts[2]["value_raw"] = fallback[1:-1]
+    data.links[:] = link(
+        "S!B5", "=" + wrapper.format(fallback=fallback),
+        data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4"),
+    )
+    _unchecked(data, "gross_profit", "formula_operands_unconfirmed")
+
+
+@pytest.mark.parametrize("wrapper", ["IF(TRUE,B3-B4,{fallback})", "IFERROR(B3-B4,{fallback})"])
+@pytest.mark.parametrize("fallback", ['""', '"не применимо"'])
+def test_nonnumeric_text_guard_cannot_explain_a_numeric_cache(wrapper, fallback):
+    data = _input()
+    data.links[:] = link(
+        "S!B5", "=" + wrapper.format(fallback=fallback),
+        data.rows[2]["row_key"], PERIOD, ("S!B3", "S!B4"),
+    )
+    result = _run(data)
+    assert not result.findings
+    evidence, = result.calculation_evidence
+    assert evidence.period_results[0].value == 0
+
+
+def test_nonstrict_signed_refs_keeps_its_previous_text_guard_behavior():
+    assert signed_refs('=IF(FALSE,B3-B4,"35")', "S!B5", {"S!B3", "S!B4"}) == (
+        ("S!B3", 1), ("S!B4", -1),
+    )
 
 
 @pytest.mark.parametrize(("attribution", "wrong"), [("period_id", "2015Q4"), ("row_key", "S|2|S!r2")])

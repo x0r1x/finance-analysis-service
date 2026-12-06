@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.references import _cell_address, _column_number
 
 _A1 = r"\$?[A-Za-z]{1,3}\$?[1-9]\d*(?![\w.(])"
@@ -23,6 +24,7 @@ def signed_refs(
     None означает, что участие хотя бы одной ссылки подтвердить не удалось.
     Текстовая ветка IF и IFERROR не может объяснить числовой кэш.
     complete=True требует перечислить все числовые слагаемые, кроме условий IF.
+    Текст, который FAS читает как число, в этом режиме не считается пустой веткой.
     """
 
     if not targets:
@@ -143,17 +145,22 @@ def _function(
             terms.extend(signed)
         return tuple(terms)
     if name == "IF" and len(args) == 3:
-        branches = [arg for arg in args[1:] if not _text_literal(arg[0])]
+        branches = [arg for arg in args[1:] if not _text_literal(arg[0], complete=complete)]
         alternatives = [_signed(*arg, complete=complete, sheet=sheet) for arg in branches]
         if alternatives and all(value == alternatives[0] for value in alternatives):
             return alternatives[0]
-    if name == "IFERROR" and len(args) == 2 and _text_literal(args[1][0]):
+    if name == "IFERROR" and len(args) == 2 and _text_literal(args[1][0], complete=complete):
         return _signed(*args[0], complete=complete, sheet=sheet)
     return None
 
 
-def _text_literal(tokens: list[str]) -> bool:
-    return len(tokens) == 1 and tokens[0].startswith('"')
+def _text_literal(tokens: list[str], *, complete: bool) -> bool:
+    if len(tokens) != 1 or not tokens[0].startswith('"'):
+        return False
+    if not complete:
+        return True
+    token = tokens[0]
+    return len(token) >= 2 and token.endswith('"') and parse_decimal_text(token[1:-1].replace('""', '"')) is None
 
 
 def _range_size(token: str, sheet: str) -> int | None:
