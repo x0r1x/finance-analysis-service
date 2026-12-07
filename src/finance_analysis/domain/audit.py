@@ -208,6 +208,11 @@ class AuditInput:
         return check_sections(self)
 
     @cached_property
+    def cfo_bridges(self):
+        from finance_analysis.domain.cfo_bridge import check_bridges
+
+        return check_bridges(self)
+    @cached_property
     def gross_profit_checks(self):
         from finance_analysis.domain.gross_profit_identity import check_gross_profit
 
