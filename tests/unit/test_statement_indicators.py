@@ -640,7 +640,7 @@ def test_inventory_turnover_uses_a_coherent_earlier_reporting_axis(mode, expecte
     ("receivables_turnover", "revenue", "receivables", True),
 ])
 @pytest.mark.parametrize("mode", [
-    "rub", "usd_fact", "usd_row", "usd_flow", "usd_closing", "scales",
+    "rub", "rub_fact", "unknown_opening", "usd_fact", "usd_row", "usd_flow", "usd_closing", "scales",
     "first_missing", "late_own", "opening_plan", "unrelated_usd",
 ])
 def test_forecast_turnover_opening_is_comparable_and_for_first_window_only(
@@ -668,7 +668,7 @@ def test_forecast_turnover_opening_is_comparable_and_for_first_window_only(
         _bind(flow, "flow") | {"binding_key": "flow", "currency": "RUB", "evidence": {"scenario": "base"}},
         _bind(stock, "opening") | {
             "binding_key": "opening", "is_primary": False, "evidence": {"scenario": "base"},
-            "currency": "USD" if mode == "usd_row" else "RUB",
+            "currency": {"usd_row": "USD", "unknown_opening": None, "rub_fact": "  "}.get(mode, "RUB"),
         },
     ]
     facts = [
@@ -688,8 +688,8 @@ def test_forecast_turnover_opening_is_comparable_and_for_first_window_only(
     ]
     if mode == "late_own":
         facts.append(_fact("close", "2025-4", "30") | {"axis_id": home, "cell_id": f"{home}!{col}52"})
-    if mode == "usd_fact":
-        facts[-4]["currency"] = "USD"
+    if mode in {"usd_fact", "rub_fact"}:
+        facts[-4]["currency"] = "USD" if mode == "usd_fact" else "RUB"
     if mode == "usd_closing":
         facts[-2]["currency"] = "USD"
     if mode == "unrelated_usd":
@@ -714,7 +714,11 @@ def test_forecast_turnover_opening_is_comparable_and_for_first_window_only(
     )
     selected = {item["period_id"]: item for item in result["rows"] if item["axis_id"] == home}
     first = selected["2024-4"]
-    if mode.startswith("usd"):
+    if mode == "unknown_opening":
+        assert (first["status"], first["value"], first["reason"]) == ("not_computed", None, "unit_unknown")
+        assert not first.get("components")
+        assert not first.get("cell_ids")
+    elif mode.startswith("usd"):
         assert (first["value"], first["reason"]) == (None, "unit_mismatch")
     elif mode in {"first_missing", "opening_plan"}:
         assert first["value"] is None

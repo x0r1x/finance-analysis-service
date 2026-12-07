@@ -1020,8 +1020,8 @@ def composed_ratio(
                     (borrowed_rows[opening_key], opening_key),
                     *((primaries[concept], key) for concept, key in (*den_used[1:], *num_used)),
                 ]
-                if _turnover_currency_mismatch(picks, selected_facts):
-                    rows.append(_line(metric, period, None, "not_computed", "unit_mismatch", inputs, window))
+                if reason := _turnover_currency_issue(picks[0], picks[1:], selected_facts):
+                    rows.append(_line(metric, period, None, "not_computed", reason, inputs, window))
                     continue
             steps: list = []
             num_refs = _assembly_refs(steps, book, period, aligned, num_used, "numerator")
@@ -1439,14 +1439,24 @@ def _turnover_selected_facts(facts, aligned, sheet):
     return selected
 
 
-def _turnover_currency_mismatch(picks, selected_facts) -> bool:
-    currencies = {
-        raw.strip().casefold()
-        for row, key in picks
-        for source in (row, *selected_facts.get((row["row_key"], key), ()))
-        if isinstance(raw := source.get("currency"), str) and raw.strip()
-    }
-    return len(currencies) > 1
+def _turnover_currency_issue(opening, others, selected_facts) -> str | None:
+    def currencies(pick) -> set[str]:
+        row, key = pick
+        return {
+            raw.strip().casefold()
+            for source in (row, *selected_facts.get((row["row_key"], key), ()))
+            if isinstance(raw := source.get("currency"), str) and raw.strip()
+        }
+
+    opening_codes = currencies(opening)
+    known = opening_codes.union(*(currencies(pick) for pick in others))
+    if len(known) > 1:
+        return "unit_mismatch"
+    # Don't implicitly assign the known currency of the window to the borrowed
+    # opening. Preserve the existing convention when the whole window is unlabelled.
+    if known and not opening_codes:
+        return "unit_unknown"
+    return None
 
 
 def _binding_id(row: dict) -> str | None:
