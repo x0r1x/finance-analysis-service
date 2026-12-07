@@ -129,3 +129,62 @@ def test_truncated_graph_does_not_prove_a_bridge():
     data.links[-1]["truncated"] = True
     [finding] = _run(data).findings
     assert finding.params["issues"]["formula"] == "no_complete_total_formula"
+
+
+def test_blank_published_cfo_with_real_inputs_is_unchecked_but_no_empty_period_noise():
+    data = _input(values=("100", "20", "-5", None))
+    data.facts.append(fact("S|6|S!r2", "S!C6", "2026", None, "empty"))
+    result = _run(data)
+    [finding] = result.findings
+    assert finding.params["issues"]["operating_cash_flow"] == "missing_value"
+    assert {item.cell_id for item in finding.locations} == {"S!B3", "S!B4", "S!B5", "S!B6"}
+    assert not result.calculation_evidence
+
+
+@pytest.mark.parametrize("opposite", ["operating_cash_flow", "nwc_change"])
+def test_ambiguous_total_binding_is_reported_instead_of_disappearing(opposite):
+    data = _input()
+    binding = data.bindings[-1]
+    data.bindings.extend([{**binding, "effective_concept": opposite, "status": "bound"}])
+    result = _run(data)
+    [finding] = result.findings
+    assert finding.params["issues"]["operating_cash_flow"] == "ambiguous_total_binding"
+    assert not result.calculation_evidence
+
+
+def test_declared_absent_cfo_cannot_publish_positive_evidence():
+    data = _input()
+    data.absent = frozenset({"operating_cash_flow"})
+    result = _run(data)
+    [finding] = result.findings
+    assert finding.params["issues"]["operating_cash_flow"] == "declared_absent"
+    assert not result.calculation_evidence
+
+
+def test_duplicate_binding_cannot_trigger_exact_label_fallback():
+    data = _input()
+    data.rows[1]["label"] = "Амортизация за кв."
+    data.bindings[1].update(effective_concept=None, status="unknown")
+    data.bindings.append(dict(data.bindings[1]))
+    result = _run(data)
+    assert [finding.code for finding in result.findings] == [UNCHECKED]
+    assert not result.calculation_evidence
+
+
+def test_duplicate_total_facts_produce_only_one_anchored_finding():
+    data = _input()
+    data.facts.append(fact("S|6|S!r2", "S!C6", "2025", "115"))
+    result = _run(data)
+    [finding] = result.findings
+    assert finding.params["issues"]["operating_cash_flow"] == "ambiguous_total"
+    assert {item.cell_id for item in finding.locations} == {"S!B6", "S!C6"}
+    assert not result.calculation_evidence
+
+
+def test_stale_total_binding_is_not_silently_omitted():
+    data = _input()
+    data.bindings[-1]["stale"] = True
+    result = _run(data)
+    [finding] = result.findings
+    assert finding.params["issues"]["operating_cash_flow"] == "unavailable_total_binding"
+    assert not result.calculation_evidence
