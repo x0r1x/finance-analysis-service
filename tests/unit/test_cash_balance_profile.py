@@ -200,3 +200,11 @@ def test_calendar_hole_cannot_be_called_full_window_even_with_adjacent_indexes()
              _fact("close", 10, "2030Q3", 3, "4")]
     out = _run([CLOSE], facts, periods=(P1, {**P3, "period_index": 2}))
     assert out["reason"] == "incomparable_window"
+
+
+def test_parent_scope_is_authoritative_even_when_block_and_rendered_path_match():
+    rows = [{**CLOSE, "parent_label": "Base"},
+            {**AFTER, "parent_label": "Stress Case"}]
+    facts = [_fact("close", 10, "2030Q1", 1, "-4"), _fact("funded", 21, "2030Q1", 1, "0")]
+    out = _run(rows, facts, before_row_key="close", after_row_key="funded")
+    assert out["reason"] == "incomparable_scope"

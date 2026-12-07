@@ -13,6 +13,7 @@ from typing import Any
 
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.cash_formula import signed_refs
+from finance_analysis.domain.components import scenario_of
 from finance_analysis.domain.glossary import normalize_label
 
 _Row = dict[str, Any]
@@ -210,8 +211,10 @@ def _comparable_window(window: list[_Row]) -> bool:
 
 
 def _scope(row: _Row) -> set[str]:
-    text = f'{row.get("sheet", "")} {row.get("label_path_text", "")}'.casefold().replace("ё", "е")
-    return {key for key, pattern in _SCOPE_WORDS.items() if re.search(pattern, text)}
+    text = " ".join(
+        str(row.get(field) or "") for field in ("sheet", "label_path_text", "parent_label")
+    ).casefold().replace("ё", "е")
+    return {scenario_of(row), *(key for key, pattern in _SCOPE_WORDS.items() if re.search(pattern, text))}
 
 
 def _same_scope(
@@ -223,7 +226,9 @@ def _same_scope(
             or _scope(before) != _scope(after)):
         return False
     paths = [str(row.get("label_path_text") or "").rpartition(" › ")[0] for row in selected]
-    if before.get("block_id") and before["block_id"] == after.get("block_id") and paths[0] == paths[1]:
+    parents = [normalize_label(str(row.get("parent_label") or "")) for row in selected]
+    if (before.get("block_id") and before["block_id"] == after.get("block_id")
+            and paths[0] == paths[1] and parents[0] == parents[1]):
         return True
 
     # Explicitly selected rows in separate blocks still need structural evidence.
