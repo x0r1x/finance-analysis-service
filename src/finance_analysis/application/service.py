@@ -80,6 +80,10 @@ from finance_analysis.domain.book import (
     with_links,
 )
 from finance_analysis.domain.calibration import Calibrator
+from finance_analysis.domain.cash_balance_profile import (
+    CashProfileQuery,
+    cash_balance_profile,
+)
 from finance_analysis.domain.deadline import bind_request_deadline, effective, sync_wait
 from finance_analysis.domain.errors import (
     AlreadyExists,
@@ -2023,6 +2027,29 @@ class FasService:
                 }
                 for row in periods
             ],
+        }
+
+    async def cash_balance_profile_view(
+        self, job_id: str, actor: Actor, *, wait_sec: float, query: CashProfileQuery,
+    ) -> dict | Accepted:
+        head = await self._head_ready(job_id, actor, wait_sec)
+        if isinstance(head, Accepted):
+            return head
+        try:
+            rows = await self._dataset_rows(job_id, head, "dim_row")
+            periods = await self._dataset_rows(job_id, head, "dim_period")
+            facts = await self._dataset_rows(job_id, head, "fact_observation")
+        except (NotFound, StopIteration) as exc:
+            raise PreconditionFailed("Нет опубликованной проекции для профиля остатков") from exc
+        links = []
+        if query.before_row_key and query.after_row_key:
+            try:
+                links = await self._dataset_rows(job_id, head, "graph_links")
+            except (NotFound, StopIteration):
+                pass  # Межблочная пара без подтверждения не сопоставляется.
+        return {
+            "build_key": head.build_key,
+            **cash_balance_profile(rows, facts, periods, links, query),
         }
 
     async def mapping_view(self, job_id: str, actor: Actor, *, wait_sec: float, query: dict | None = None) -> dict | Accepted:

@@ -38,6 +38,15 @@
 
 Контракт этого ответа — `meta_layer_graphs@2.0`, файл `src/finance_analysis/domain/contracts/meta_layer_graphs.json`. Это MAJOR к закрытой схеме 1.0. [SemVer](https://semver.org/) поднимает мажор, когда публичный контракт меняется несовместимо. У `metricTrace` стоит `additionalProperties: false`: [JSON Schema](https://json-schema.org/understanding-json-schema/reference/object) таким ключом отвергает имя, которого нет в `properties`. Схема 1.0 поэтому не принимает тело с `graph_available` и `graph_truncation_free`. Сервер эти поля шлёт. В `required` их нет: свойство вне `required` можно опустить, и схема 2.0 принимает тело без них. Клиент со схемой этого релиза читает и старый, и новый ответ. Клиент со своей копией схемы 1.0 новый ответ отвергнет. Отдельного журнала изменений API в репозитории нет: эта запись и есть журнал. Потребители схемы в репозитории — `validate_metric_trace_document` в том же процессе, что собирает ответ, маршрут trace и тесты. CLI эту схему не читает. `formula_origin` ею не описан.
 
+### Профиль остатков денежных средств
+
+`GET /v1/books/{job_id}/cash-balance-profile` возвращает минимальный опубликованный остаток,
+глубину кассового провала и цитаты ячеек. Схема ответа `200`:
+[`cash_balance_profile@1.0`](../../src/finance_analysis/domain/contracts/cash_balance_profile.json).
+`partial` означает, что есть пропуски в окне; `insufficient_data` означает отсутствие
+подтверждённого расчёта; `selection_required` возвращает ряды, из которых нужно выбрать.
+Денежные значения передаются десятичными строками в масштабе книги.
+
 ## Анализы
 
 - `POST /v1/books/{job_id}/analyses` — `type` равен `audit`, `ratios`, `impact` или `full`. См. [анализы](analyses.md): три формы запроса `full` и правило источника находок — в подразделе «Три формы запроса full».
