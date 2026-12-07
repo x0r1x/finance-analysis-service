@@ -188,3 +188,42 @@ def test_stale_total_binding_is_not_silently_omitted():
     [finding] = result.findings
     assert finding.params["issues"]["operating_cash_flow"] == "unavailable_total_binding"
     assert not result.calculation_evidence
+
+
+def _bridge(formula, *, expected_value, operands=("100", "20", "-5")):
+    result = execute_rules(list(load_rules().values()), _input(formula, values=(*operands, expected_value)))
+    return (
+        [f for f in result.findings if f.code in {BREAK, UNCHECKED}],
+        [e for e in result.calculation_evidence if e.metric == "operating_cash_flow_bridge"],
+    )
+
+
+@pytest.mark.parametrize(
+    "formula",
+    ['=IF(0,B3+B4+B5,"999")', '=IFERROR(B3+B4+B5," 999,0 ")'],
+)
+def test_numeric_text_fallback_cannot_prove_cfo(formula):
+    findings, evidence = _bridge(formula, expected_value="999")
+    assert [f.code for f in findings] == [UNCHECKED], [
+        (f.code, f.params, [p.cell_id for p in f.locations]) for f in findings
+    ]
+    [finding] = findings
+    assert finding.params["issues"]["formula"] == "unsupported_or_repeated_operand"
+    assert "residual" not in finding.params and "inputs" not in finding.params
+    assert {p.cell_id for p in finding.locations} == {"S!B6"}
+    assert not evidence
+
+
+@pytest.mark.parametrize(
+    "formula",
+    ['=IF(1,B3+B4-B5,"")', '=IFERROR(B3+B4-B5,"не применимо")'],
+)
+def test_nonnumeric_text_keeps_signed_cfo_and_cites_real_break(formula):
+    findings, evidence = _bridge(formula, expected_value="114", operands=("100", "20", "5"))
+    [finding] = findings
+    assert finding.code == BREAK
+    assert finding.params["residual"] == "1"
+    assert {p.cell_id for p in finding.locations} == {"S!B3", "S!B4", "S!B5", "S!B6"}
+    [period] = evidence[0].period_results
+    assert period.steps[0].output_value == Decimal(115)
+    assert period.steps[0].parameters["coefficients"]["nwc_change"] == -1

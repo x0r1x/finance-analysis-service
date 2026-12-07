@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.references import _cell_address, _column_number
 
 _A1 = r"\$?[A-Za-z]{1,3}\$?[1-9]\d*(?![\w.(])"
@@ -23,6 +24,7 @@ def signed_refs(
     None означает, что участие хотя бы одной ссылки подтвердить не удалось.
     Текстовая ветка IF и IFERROR не может объяснить числовой кэш.
     complete=True требует перечислить все числовые слагаемые, кроме условий IF.
+    Текст, который FAS читает как число, в этом режиме не считается пустой веткой.
     """
 
     if not targets:
@@ -37,6 +39,40 @@ def signed_refs(
     if set().union(*hits) != targets:
         return None
     return _signed(tokens, hits, complete=complete, sheet=sheet)
+
+
+def condition_only_refs(formula: str | None, source: str, targets: set[str]) -> set[str]:
+    """Graph targets seen in IF predicates but never in any value expression."""
+    tokens = _TOKEN.findall((formula or "").lstrip().removeprefix("="))
+    if not any(token.upper() == "IF" for token in tokens):
+        return set()
+    # Record complete IF predicate spans before classifying references. An inner
+    # value branch is still a predicate if its enclosing expression is one.
+    frames: list[tuple[bool, list[int]]] = []
+    boundaries = [0] * (len(tokens) + 1)
+    for index, token in enumerate(tokens):
+        if token == "(":
+            frames.append((index > 0 and tokens[index - 1].upper() == "IF", [index]))
+        elif token in {",", ";"} and frames and frames[-1][0]:
+            frames[-1][1].append(index)
+        elif token == ")":
+            if not frames:
+                return set()
+            is_if, points = frames.pop()
+            if is_if and len(points) == 3 and points[1] > points[0] + 1:
+                boundaries[points[0] + 1] += 1
+                boundaries[points[1]] -= 1
+    if frames:
+        return set()
+    sheet = source.rsplit("!", 1)[0]
+    addresses = {cell: _address(cell, sheet) for cell in targets}
+    condition = set()
+    value = set()
+    nesting = 0
+    for token, delta in zip(tokens, boundaries[:-1], strict=True):
+        nesting += delta
+        (condition if nesting else value).update(_matches(token, sheet, addresses))
+    return condition - value
 
 
 def _address(cell: str, sheet: str) -> tuple[str, int, int] | None:
@@ -143,17 +179,22 @@ def _function(
             terms.extend(signed)
         return tuple(terms)
     if name == "IF" and len(args) == 3:
-        branches = [arg for arg in args[1:] if not _text_literal(arg[0])]
+        branches = [arg for arg in args[1:] if not _text_literal(arg[0], complete=complete)]
         alternatives = [_signed(*arg, complete=complete, sheet=sheet) for arg in branches]
         if alternatives and all(value == alternatives[0] for value in alternatives):
             return alternatives[0]
-    if name == "IFERROR" and len(args) == 2 and _text_literal(args[1][0]):
+    if name == "IFERROR" and len(args) == 2 and _text_literal(args[1][0], complete=complete):
         return _signed(*args[0], complete=complete, sheet=sheet)
     return None
 
 
-def _text_literal(tokens: list[str]) -> bool:
-    return len(tokens) == 1 and tokens[0].startswith('"')
+def _text_literal(tokens: list[str], *, complete: bool) -> bool:
+    if len(tokens) != 1 or not tokens[0].startswith('"'):
+        return False
+    if not complete:
+        return True
+    token = tokens[0]
+    return len(token) >= 2 and token.endswith('"') and parse_decimal_text(token[1:-1].replace('""', '"')) is None
 
 
 def _range_size(token: str, sheet: str) -> int | None:
