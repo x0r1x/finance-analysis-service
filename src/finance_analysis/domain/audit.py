@@ -208,6 +208,12 @@ class AuditInput:
         return check_sections(self)
 
     @cached_property
+    def gross_profit_checks(self):
+        from finance_analysis.domain.gross_profit_identity import check_gross_profit
+
+        return check_gross_profit(self)
+
+    @cached_property
     def rows_by_key(self) -> dict[str, dict]:
         return {row["row_key"]: row for row in self.rows}
 
