@@ -112,6 +112,13 @@ REGISTRY: tuple[ResponseRecord, ...] = (
         routes=("GET /v1/metrics",),
     ),
     ResponseRecord(
+        name="cashBalanceProfile",
+        status="documented",
+        schema_path="src/finance_analysis/domain/contracts/cash_balance_profile.json",
+        version="1.0",
+        routes=("GET /v1/books/{job_id}/cash-balance-profile",),
+    ),
+    ResponseRecord(
         name="book_rows",
         status="documented",
         role="component",

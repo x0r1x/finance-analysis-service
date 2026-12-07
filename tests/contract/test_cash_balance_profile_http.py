@@ -1,7 +1,10 @@
+import json
 from datetime import date
+from importlib.resources import files
 from types import SimpleNamespace
 
 from httpx import ASGITransport, AsyncClient
+from jsonschema import Draft202012Validator
 
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.application.service import FasService
@@ -29,6 +32,12 @@ async def test_read_cash_profile_uses_published_projection_and_returns_exact_cit
             "cell_id": "Model!Q45", "value_raw": "-8.125", "value_status": "cached",
         }],
     }
+    schema = json.loads(
+        files("finance_analysis.domain.contracts").joinpath("cash_balance_profile.json")
+        .read_text(encoding="utf-8")
+    )
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
     selected = SimpleNamespace(build_key="b0")
     calls = []
 
@@ -51,9 +60,22 @@ async def test_read_cash_profile_uses_published_projection_and_returns_exact_cit
             params={"start_period": "2028Q3", "axis_id": "axis"},
             headers={"X-User-Id": "reviewer"},
         )
+        unavailable = await client.get(
+            f"/v1/books/{JOB}/cash-balance-profile",
+            params={"row_key": "unknown-row"}, headers={"X-User-Id": "reviewer"},
+        )
     assert response.status_code == 200, response.text
-    assert calls == ["dim_row", "dim_period", "fact_observation"]
+    assert unavailable.status_code == 200, unavailable.text
+    validator.validate(unavailable.json())
+    assert unavailable.json() == {
+        "build_key": "b0", "status": "insufficient_data",
+        "profiles": [], "reason": "closing_cash_row_not_found",
+    }
+    assert calls == ["dim_row", "dim_period", "fact_observation"] * 2
     result = response.json()
+    validator.validate(result)
+    assert not validator.is_valid({**result, "profiles": [{"role": "reported"}]})
+    assert not validator.is_valid({**result, "unexpected": True})
     assert result["build_key"] == "b0"
     assert result["status"] == "computed"
     assert result["currency"] == "RUB"
