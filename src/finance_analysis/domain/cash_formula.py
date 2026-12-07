@@ -16,16 +16,17 @@ _TOKEN = re.compile(
 
 
 def signed_refs(
-    formula: str | None, source: str, targets: set[str],
+    formula: str | None, source: str, targets: set[str], *, complete: bool = False,
 ) -> tuple[tuple[str, int], ...] | None:
     """Знаки и повторения целевых ссылок в числовой части формулы.
 
     None означает, что участие хотя бы одной ссылки подтвердить не удалось.
     Текстовая ветка IF и IFERROR не может объяснить числовой кэш.
+    complete=True требует перечислить все числовые слагаемые, кроме условий IF.
     """
 
     if not targets:
-        return ()
+        return None if complete else ()
     sheet = source.rsplit("!", 1)[0]
     tokens = _TOKEN.findall((formula or "").lstrip().removeprefix("="))
     addresses = {}
@@ -35,7 +36,7 @@ def signed_refs(
     hits = [_matches(token, sheet, addresses) for token in tokens]
     if set().union(*hits) != targets:
         return None
-    return _signed(tokens, hits)
+    return _signed(tokens, hits, complete=complete, sheet=sheet)
 
 
 def _address(cell: str, sheet: str) -> tuple[str, int, int] | None:
@@ -86,62 +87,83 @@ def _split(tokens: list[str], separators: set[str]) -> list[tuple[str, slice]] |
     return None if depth else [*parts, (operator, slice(start, len(tokens)))]
 
 
-def _signed(tokens: list[str], hits: list[set[str]]) -> tuple[tuple[str, int], ...] | None:
-    if not any(hits):
+def _signed(
+    tokens: list[str], hits: list[set[str]], *, complete: bool = False, sheet: str = "",
+) -> tuple[tuple[str, int], ...] | None:
+    if not any(hits) and not complete:
         return ()
+    if not tokens:
+        return None
     parts = _split(tokens, {"+", "-", "=", "<", ">", "&"})
     if not parts or any(operator not in {"+", "-"} for operator, _ in parts):
         return None
     if len(parts) > 1:
         result = []
         for operator, part in parts:
-            signed = _signed(tokens[part], hits[part])
+            signed = _signed(tokens[part], hits[part], complete=complete, sheet=sheet)
             if signed is None:
                 return None
             result.extend((cell, -sign if operator == "-" else sign) for cell, sign in signed)
         return tuple(result)
     head, *tail = tokens
     if not tail:
-        return tuple((cell, 1) for cell in sorted(hits[0])) if ":" not in head else None
+        return tuple((cell, 1) for cell in sorted(hits[0])) if ":" not in head and (hits[0] or not complete) else None
     if head in {"+", "-"}:
-        signed = _signed(tail, hits[1:])
+        signed = _signed(tail, hits[1:], complete=complete, sheet=sheet)
         if signed is None:
             return None
         return tuple((cell, -sign if head == "-" else sign) for cell, sign in signed)
     if head == "(" and tokens[-1] == ")" and _split(tokens[1:-1], set()):
-        return _signed(tokens[1:-1], hits[1:-1])
+        return _signed(tokens[1:-1], hits[1:-1], complete=complete, sheet=sheet)
     if tail[0] != "(" or tail[-1] != ")":
         return None
     args = _split(tokens[2:-1], {",", ";"})
     if args is None:
         return None
-    return _function(head.upper(), [(tokens[2:-1][part], hits[2:-1][part]) for _, part in args])
+    return _function(
+        head.upper(), [(tokens[2:-1][part], hits[2:-1][part]) for _, part in args],
+        complete=complete, sheet=sheet,
+    )
 
 
 def _function(
-    name: str, args: list[tuple[list[str], list[set[str]]]],
+    name: str, args: list[tuple[list[str], list[set[str]]]], *, complete: bool, sheet: str,
 ) -> tuple[tuple[str, int], ...] | None:
     if name == "SUM":
         terms = []
         for tokens, hits in args:
-            signed = (
-                tuple((cell, 1) for cell in sorted(hits[0]))
-                if len(tokens) == 1 and _REF.fullmatch(tokens[0])
-                else _signed(tokens, hits)
-            )
+            if len(tokens) == 1 and _REF.fullmatch(tokens[0]):
+                if complete and _range_size(tokens[0], sheet) != len(hits[0]):
+                    return None
+                signed = tuple((cell, 1) for cell in sorted(hits[0]))
+            else:
+                signed = _signed(tokens, hits, complete=complete, sheet=sheet)
             if signed is None:
                 return None
             terms.extend(signed)
         return tuple(terms)
     if name == "IF" and len(args) == 3:
         branches = [arg for arg in args[1:] if not _text_literal(arg[0])]
-        alternatives = [_signed(*arg) for arg in branches]
+        alternatives = [_signed(*arg, complete=complete, sheet=sheet) for arg in branches]
         if alternatives and all(value == alternatives[0] for value in alternatives):
             return alternatives[0]
     if name == "IFERROR" and len(args) == 2 and _text_literal(args[1][0]):
-        return _signed(*args[0])
+        return _signed(*args[0], complete=complete, sheet=sheet)
     return None
 
 
 def _text_literal(tokens: list[str]) -> bool:
     return len(tokens) == 1 and tokens[0].startswith('"')
+
+
+def _range_size(token: str, sheet: str) -> int | None:
+    endpoints = re.split(r":(?=(?:[^']*'[^']*')*[^']*$)", token, maxsplit=1)
+    if len(endpoints) == 1:
+        return 1
+    start = _address(endpoints[0], sheet)
+    if not start:
+        return None
+    end = _address(endpoints[1], start[0])
+    if not end or end[0] != start[0]:
+        return None
+    return (abs(start[1] - end[1]) + 1) * (abs(start[2] - end[2]) + 1)

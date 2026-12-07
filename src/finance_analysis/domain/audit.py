@@ -208,6 +208,12 @@ class AuditInput:
         return check_sections(self)
 
     @cached_property
+    def cfo_bridges(self):
+        from finance_analysis.domain.cfo_bridge import check_bridges
+
+        return check_bridges(self)
+
+    @cached_property
     def rows_by_key(self) -> dict[str, dict]:
         return {row["row_key"]: row for row in self.rows}
 

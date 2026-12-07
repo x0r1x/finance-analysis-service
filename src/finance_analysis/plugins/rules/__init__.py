@@ -10,6 +10,10 @@ from finance_analysis.plugins.rules.cash_section_identity import (
     CASH_SECTION_IDENTITY_BREAK,
     CASH_SECTION_IDENTITY_UNCHECKED,
 )
+from finance_analysis.plugins.rules.cfo_bridge import (
+    CFO_BRIDGE_BREAK,
+    CFO_BRIDGE_UNCHECKED,
+)
 from finance_analysis.plugins.rules.checks import CHECK_FAILURE, NO_MASTER_CHECK
 from finance_analysis.plugins.rules.coverage import (
     MISSING_TOTAL_ROW,
@@ -123,6 +127,8 @@ RULES = (
     CASH_STATEMENT_TIE,
     CASH_SECTION_IDENTITY_BREAK,
     CASH_SECTION_IDENTITY_UNCHECKED,
+    CFO_BRIDGE_BREAK,
+    CFO_BRIDGE_UNCHECKED,
 )
 
 __all__ = ["RULES"]
