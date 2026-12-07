@@ -1481,6 +1481,18 @@ class Analyses:
                     **common,
                     "bindings": [{**row, **units.get(row.get("row_key"), {})} for row in bindings],
                 }
+            if metric in _AVERAGE_STOCK_METRICS:
+                currencies = {
+                    row["row_key"]: row["currency"] for row in dim_rows
+                    if row.get("row_key") and row.get("currency")
+                }
+                metric_inputs = {
+                    **common,
+                    "bindings": [
+                        {**row, "currency": row.get("currency") or currencies.get(row.get("row_key"))}
+                        for row in bindings
+                    ],
+                }
             outcome = run_calculation(
                 route,
                 CalculationRequest(
