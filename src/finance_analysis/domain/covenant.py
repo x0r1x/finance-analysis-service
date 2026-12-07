@@ -852,7 +852,7 @@ def composed_ratio(
     home_axes = _axes_of(facts, primaries[home_name])
     earlier = None
     borrowed_stock: dict[tuple, Decimal] = {}
-    borrowed_owners: dict = {}
+    borrowed_rows: dict = {}
     borrowed_calendar: list[dict] = []
     single_average = (
         turnover
@@ -872,12 +872,13 @@ def composed_ratio(
         prepared, ambiguous = _usable_openings(
             facts, opening_rows, primaries[flow_name], periods, aligned, sheet, book, home_name,
         )
-        borrowed_stock, borrowed_owners, borrowed_slots = _borrowed_openings(
+        borrowed_stock, borrowed_rows, borrowed_slots = _borrowed_openings(
             series.get(home_name) or {}, prepared, ambiguous,
         )
         borrowed_calendar = [
             item for item in periods if (item["axis_id"], item["period_id"]) in borrowed_slots
         ]
+    selected_facts = _turnover_selected_facts(facts, aligned, sheet) if borrowed_rows else {}
     for axis in sorted(home_axes | ({earlier[0]} if earlier else set())):
         ordered = _ordered(periods, axis)
         axis_series = series
@@ -885,6 +886,7 @@ def composed_ratio(
         opening_owners: dict = {}
         opening_values = None
         before_primary = None
+        first_forecast = _first_forecast_start(ordered) if borrowed_rows else None
         if earlier is not None and axis == earlier[0]:
             _, before_primary, stock, stock_facts = earlier
             axis_series = {
@@ -894,9 +896,9 @@ def composed_ratio(
                 ),
             }
             stock_binding_key = _binding_id(stock)
-        elif borrowed_owners:
+        elif borrowed_rows:
             opening_values = (borrowed_stock, borrowed_calendar)
-            opening_owners = borrowed_owners
+            opening_owners = {key: _binding_id(row) for key, row in borrowed_rows.items()}
             stock_binding_key = _binding_id(primaries[home_name])
         axis_keys = [aligned.get((axis, item["period_id"]), (axis, item["period_id"])) for item in ordered]
         dated = numerator_stock and any(
@@ -980,7 +982,10 @@ def composed_ratio(
                 periods=ordered if before_primary is not None else periods,
                 aligned=aligned,
                 opening_end=opening_end,
-                opening_values=opening_values,
+                opening_values=opening_values if (
+                    first_forecast is not None and opening_end == first_forecast - timedelta(days=1)
+                    and marker not in {"actual", "estimate"}
+                ) else None,
                 terms=den_terms,
             )
             fold_problem = num_fold or den_fold
@@ -1009,6 +1014,15 @@ def composed_ratio(
                         _record_period(book, period, "missing_input", "no_binding", None, None, None, steps, window)
                 rows.append(_line(metric, period, None, "missing_input", "no_binding", inputs, window))
                 continue
+            if den_used and den_used[0][1] in opening_owners:
+                opening_key = den_used[0][1]
+                picks = [
+                    (borrowed_rows[opening_key], opening_key),
+                    *((primaries[concept], key) for concept, key in (*den_used[1:], *num_used)),
+                ]
+                if _turnover_currency_mismatch(picks, selected_facts):
+                    rows.append(_line(metric, period, None, "not_computed", "unit_mismatch", inputs, window))
+                    continue
             steps: list = []
             num_refs = _assembly_refs(steps, book, period, aligned, num_used, "numerator")
             _step(steps, "numerator_assembly", num_refs, numerator, terms=num_terms)
@@ -1345,6 +1359,10 @@ def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock
     """Подтверждённый масштаб и не более одного числа на ключ остатка."""
 
     usable = []
+    forecast_slots = {
+        (period["axis_id"], period["period_id"])
+        for period in periods if period.get("marker_class") in {"plan", "estimate"}
+    }
     ambiguous: set[tuple] = set()
     for row in rows:
         pair = [flow_row, row]
@@ -1356,6 +1374,8 @@ def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock
             if fact.get("row_key") != row["row_key"] or _figure_taken(fact, sheet=sheet)[0] is None:
                 continue
             own = (fact["axis_id"], fact["period_id"])
+            if own in forecast_slots:
+                continue
             key = aligned.get(own, own)
             if key in single:
                 duplicates.add(key)
@@ -1391,9 +1411,42 @@ def _borrowed_openings(primary: dict, candidates: list, ambiguous: set[tuple]) -
             continue
         row, value, slot = found[0]
         borrowed[key] = value
-        owners[key] = _binding_id(row)
+        owners[key] = row
         slots.add(slot)
     return borrowed, owners, slots
+
+
+def _first_forecast_start(ordered: list[dict]) -> date | None:
+    """Начало видно из календаря, не из полноты первого расчёта."""
+
+    planned = [item for item in ordered if item.get("marker_class") == "plan"]
+    if planned:
+        candidates = planned
+    elif any(item.get("marker_class") for item in ordered):
+        return None
+    else:
+        # Ось без отметок: первый период считается началом отдельного прогноза.
+        candidates = ordered
+    return min((start for item in candidates if (start := item.get("period_start")) is not None), default=None)
+
+
+def _turnover_selected_facts(facts, aligned, sheet):
+    selected: dict[tuple, list[dict]] = {}
+    for fact in facts:
+        if _figure_taken(fact, sheet=sheet)[0] is not None:
+            own = (fact["axis_id"], fact["period_id"])
+            selected.setdefault((fact["row_key"], aligned.get(own, own)), []).append(fact)
+    return selected
+
+
+def _turnover_currency_mismatch(picks, selected_facts) -> bool:
+    currencies = {
+        raw.strip().casefold()
+        for row, key in picks
+        for source in (row, *selected_facts.get((row["row_key"], key), ()))
+        if isinstance(raw := source.get("currency"), str) and raw.strip()
+    }
+    return len(currencies) > 1
 
 
 def _binding_id(row: dict) -> str | None:

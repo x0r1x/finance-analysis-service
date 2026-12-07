@@ -633,3 +633,100 @@ def test_inventory_turnover_uses_a_coherent_earlier_reporting_axis(mode, expecte
         assert {use.cell_id for use in trace.fact_uses if use.operand == "denominator"} == {
             "historical!Q0", "historical!Q4",
         }
+
+
+@pytest.mark.parametrize(("metric", "flow", "stock", "reverse"), [
+    ("inventory_turnover", "cogs", "inventory", False),
+    ("receivables_turnover", "revenue", "receivables", True),
+])
+@pytest.mark.parametrize("mode", [
+    "rub", "usd_fact", "usd_row", "usd_flow", "usd_closing", "scales",
+    "first_missing", "late_own", "opening_plan", "unrelated_usd",
+])
+def test_forecast_turnover_opening_is_comparable_and_for_first_window_only(
+    metric, flow, stock, reverse, mode,
+):
+    home = "Сводка" if reverse else "Forecast"
+    history = "Отчёт" if reverse else "History"
+    col = "L" if reverse else "D"
+    periods = [
+        _opening_period(axis_id=history, timeline_id=history, period_index=year - 2023, period_id=f"S{year}",
+                        period_end=date(year, 12, 31),
+                        period_start=date(year, 10, 1),
+                        marker_class="plan" if mode == "opening_plan" and year == 2023 else "actual")
+        for year in (2023, 2025)
+    ]
+    for year in (2024, 2025, 2026):
+        periods.extend(
+            p | {"axis_id": home, "timeline_id": home, "period_id": f"{year}-{i}", "period_index": (year - 2024) * 4 + i,
+                 "period_start": p["period_start"].replace(year=year),
+                 "period_end": p["period_end"].replace(year=year), "marker_class": "plan"}
+            for i, p in enumerate(_forecast_quarters(), 1)
+        )
+    bindings = [
+        _bind(stock, "close") | {"binding_key": "close", "currency": "RUB"},
+        _bind(flow, "flow") | {"binding_key": "flow", "currency": "RUB", "evidence": {"scenario": "base"}},
+        _bind(stock, "opening") | {
+            "binding_key": "opening", "is_primary": False, "evidence": {"scenario": "base"},
+            "currency": "USD" if mode == "usd_row" else "RUB",
+        },
+    ]
+    facts = [
+        _fact("flow", f"{year}-{q}", "10") | {
+            "axis_id": home, "cell_id": f"{home}!{col}{year - 2024 + 10 + q * 10}",
+            **({"currency": "USD"} if mode == "usd_flow" and (year, q) == (2024, 2) else {}),
+        }
+        for year in (2024, 2025, 2026)
+        for q in range(1, 5)
+        if not (mode == "first_missing" and (year, q) == (2024, 2))
+    ]
+    facts += [
+        _fact("opening", "S2023", "30") | {"axis_id": history, "cell_id": f"{history}!{col}9"},
+        _fact("opening", "S2025", "30") | {"axis_id": history, "cell_id": f"{history}!{col}18"},
+        _fact("close", "2024-4", "50") | {"axis_id": home, "cell_id": f"{home}!{col}51"},
+        _fact("close", "2026-4", "50") | {"axis_id": home, "cell_id": f"{home}!{col}53"},
+    ]
+    if mode == "late_own":
+        facts.append(_fact("close", "2025-4", "30") | {"axis_id": home, "cell_id": f"{home}!{col}52"})
+    if mode == "usd_fact":
+        facts[-4]["currency"] = "USD"
+    if mode == "usd_closing":
+        facts[-2]["currency"] = "USD"
+    if mode == "unrelated_usd":
+        facts[-3]["currency"] = "USD"
+    if mode == "scales":
+        for fact in facts:
+            if fact["row_key"] == "opening":
+                fact.update(value_dec="0.03", scale_factor=1000)
+            else:
+                fact.update(value_dec=fact["normalized_value"], scale_factor=1)
+    if reverse:
+        facts.reverse()
+        bindings.reverse()
+        periods.reverse()
+    models = load_model_types()
+    definition = _composed_definitions(models, load_financial_catalog())[metric]
+    plan = resolve_metric_plan(metric, bindings, models.metric_expressions, definition=definition)
+    result = composed_ratio(
+        metric, models.composed[metric], facts=facts, bindings=bindings, periods=periods,
+        aggregations={flow: "sum", stock: "last"}, plan=plan, definition=definition,
+        slots=slots_for(definition, plan), collect=[],
+    )
+    selected = {item["period_id"]: item for item in result["rows"] if item["axis_id"] == home}
+    first = selected["2024-4"]
+    if mode.startswith("usd"):
+        assert (first["value"], first["reason"]) == (None, "unit_mismatch")
+    elif mode in {"first_missing", "opening_plan"}:
+        assert first["value"] is None
+    else:
+        assert first["value"] == Decimal("1.0000000000")
+        assert first["components"] == {
+            "denominator": [f"{history}!{col}9", f"{home}!{col}51"],
+            "numerator": [f"{home}!{col}{10 + q * 10}" for q in range(1, 5)],
+        }
+    late = selected["2026-4"]
+    if mode == "late_own":
+        assert late["value"] == Decimal("1.0000000000")
+        assert late["components"]["denominator"] == [f"{home}!{col}52", f"{home}!{col}53"]
+    else:
+        assert (late["value"], late["reason"]) == (None, "stock_boundaries_absent")
