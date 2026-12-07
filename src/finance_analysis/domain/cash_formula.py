@@ -41,6 +41,40 @@ def signed_refs(
     return _signed(tokens, hits, complete=complete, sheet=sheet)
 
 
+def condition_only_refs(formula: str | None, source: str, targets: set[str]) -> set[str]:
+    """Graph targets seen in IF predicates but never in any value expression."""
+    tokens = _TOKEN.findall((formula or "").lstrip().removeprefix("="))
+    if not any(token.upper() == "IF" for token in tokens):
+        return set()
+    # Record complete IF predicate spans before classifying references. An inner
+    # value branch is still a predicate if its enclosing expression is one.
+    frames: list[tuple[bool, list[int]]] = []
+    boundaries = [0] * (len(tokens) + 1)
+    for index, token in enumerate(tokens):
+        if token == "(":
+            frames.append((index > 0 and tokens[index - 1].upper() == "IF", [index]))
+        elif token in {",", ";"} and frames and frames[-1][0]:
+            frames[-1][1].append(index)
+        elif token == ")":
+            if not frames:
+                return set()
+            is_if, points = frames.pop()
+            if is_if and len(points) == 3 and points[1] > points[0] + 1:
+                boundaries[points[0] + 1] += 1
+                boundaries[points[1]] -= 1
+    if frames:
+        return set()
+    sheet = source.rsplit("!", 1)[0]
+    addresses = {cell: _address(cell, sheet) for cell in targets}
+    condition = set()
+    value = set()
+    nesting = 0
+    for token, delta in zip(tokens, boundaries[:-1], strict=True):
+        nesting += delta
+        (condition if nesting else value).update(_matches(token, sheet, addresses))
+    return condition - value
+
+
 def _address(cell: str, sheet: str) -> tuple[str, int, int] | None:
     parsed = _cell_address(cell, sheet)
     if parsed is None:

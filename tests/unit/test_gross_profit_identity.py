@@ -654,3 +654,52 @@ def test_veb_2019_adds_the_negative_cost_and_keeps_gross_margin():
     [skip] = [item for item in result.findings if item.code == UNCHECKED]
     assert {"role": "cogs", "reason": "report_scope_mismatch"} in skip.params["issues"]
     assert skip.params["periods"] == ["2019"]
+
+
+@pytest.mark.parametrize("reversed_order", [False, True])
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("expense_addend", [False, True])
+def test_bound_condition_is_not_an_arithmetic_component(reversed_order, nested, expense_addend):
+    data = _input(("100", "65", "34"))
+    _append(data, "selling_expenses", "7", 7)
+    condition = "B7>0"
+    calc = "B3-B4-B7" if expense_addend else "B3-B4"
+    formula = f'=IF({condition},{calc},"")'
+    if nested:
+        formula = f'=IF(B4>0,{formula[1:]},"")'
+    refs = ("S!B3", "S!B4", "S!B7")
+    if reversed_order:
+        for item, address in zip(data.facts, ("Отчёт!K31", "Отчёт!K42", "Отчёт!K70", "Отчёт!K99"), strict=True):
+            item["cell_id"] = address
+        for old, new in (("B3", "K31"), ("B4", "K42"), ("B7", "K99")):
+            formula = formula.replace(old, new)
+        refs = ("Отчёт!K99", "Отчёт!K42", "Отчёт!K31")
+        data.rows.reverse()
+        data.bindings.reverse()
+        data.facts.reverse()
+    profit = next(item for item in data.facts if item["value_raw"] == "34")
+    data.links[:] = link(profit["cell_id"], formula, profit["row_key"], PERIOD, refs)
+    result = _run(data, None)
+    if expense_addend:
+        [finding] = [item for item in result.findings if item.code == UNCHECKED]
+        assert {"role": "gross_profit", "reason": "simplified_formula_boundary",
+                "components": ["selling_expenses"]} in finding.params["issues"]
+        assert not any(item.metric == "gross_profit_identity" for item in result.calculation_evidence)
+    else:
+        [finding] = [item for item in result.findings if item.code == BREAK]
+        assert (finding.params["expected"], finding.params["delta"]) == ("35", "1")
+        [evidence] = [item for item in result.calculation_evidence if item.metric == "gross_profit_identity"]
+        expense_cell = refs[0] if reversed_order else refs[-1]
+        assert {item.cell_id for item in evidence.fact_uses} == {profit["cell_id"], *refs} - {expense_cell}
+
+
+@pytest.mark.parametrize("role", ["revenue", "cogs"])
+def test_second_bound_operand_in_condition_does_not_compete_with_value_operand(role):
+    data = _input(("100", "65", "34"))
+    _append(data, role, "1", 7)
+    data.links[:] = link(
+        "S!B5", '=IF(B7>0,B3-B4,"")', data.rows[2]["row_key"], PERIOD, ("S!B7", "S!B3", "S!B4"),
+    )
+    result = _run(data, None)
+    [finding] = [item for item in result.findings if item.code == BREAK]
+    assert finding.params["inputs"] == {"revenue": "S!B3", "cogs": "S!B4", "gross_profit": "S!B5"}

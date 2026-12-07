@@ -22,7 +22,7 @@ from decimal import Decimal, localcontext
 from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.cash_formula import signed_refs
+from finance_analysis.domain.cash_formula import condition_only_refs, signed_refs
 from finance_analysis.domain.gross_margin_pair import (
     _eligible,
     _perimeter,
@@ -181,11 +181,8 @@ def _formula_available(data: AuditInput, profit: _Line, fact: dict) -> bool:
     )
 
 
-def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line) -> dict | None:
-    if not data.graph_links_available:
-        return None
-    link = data.link_cells.get(profit_fact["cell_id"])
-    if link is None or link.truncated:
+def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line, value_refs: set[str]) -> dict | None:
+    if not value_refs:
         return None
     target = profit_fact["axis_id"], profit_fact["period_id"]
     window = _calendar_window(data, *target)
@@ -195,7 +192,7 @@ def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line) -> dict | Non
         for period_id, facts in periods.items()
         if (axis, period_id) == target or (window is not None and _calendar_window(data, axis, period_id) == window)
         for fact in facts
-        if fact.get("cell_id") in link.refs and _raw_value(fact) is not None
+        if fact.get("cell_id") in value_refs and _raw_value(fact) is not None
     ]
     if len(hits) != 1:
         return None
@@ -203,11 +200,11 @@ def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line) -> dict | Non
 
 
 def _select(
-    data: AuditInput, profit: _Line, profit_fact: dict, role: str, axis: str, period: str, lines: list[_Line],
+    data: AuditInput, profit: _Line, profit_fact: dict, role: str, axis: str, period: str,
+    lines: list[_Line], value_refs: set[str],
 ) -> tuple[tuple[_Line, dict] | None, str | None, dict | None]:
     peers = [line for line in lines if line.role == role]
-    link = data.link_cells.get(profit_fact["cell_id"]) if data.graph_links_available else None
-    explicit = {ref for ref in link.refs if _concept_at(data, ref) == role} if link and not link.truncated else set()
+    explicit = {ref for ref in value_refs if _concept_at(data, ref) == role}
     aligned = [
         line for line in peers
         if _same_report(profit, line) and _scenario(line.binding) == _scenario(profit.binding) and _basis(line) == _basis(profit)
@@ -226,7 +223,7 @@ def _select(
     for line in peers:
         if _same_report(profit, line) or _scenario(line.binding) != _scenario(profit.binding) or _basis(line) != _basis(profit):
             continue
-        linked = _linked_fact(data, profit_fact, line)
+        linked = _linked_fact(data, profit_fact, line, value_refs)
         if linked is not None and (not explicit or linked.get("cell_id") in explicit):
             chosen.append((line, linked))
     # Нельзя заменить явно указанный источник другой строкой отчёта.
@@ -284,18 +281,21 @@ def _concept_at(data: AuditInput, cell: str) -> str | None:
     return None
 
 
-def _extra_components(data: AuditInput, profit_fact: dict, used: set[str]) -> list[str]:
+def _value_refs(data: AuditInput, profit_cell: str) -> set[str]:
+    link = data.link_cells.get(profit_cell) if data.graph_links_available else None
+    if link is None or link.truncated:
+        return set()
+    targets = set(link.refs)
+    return targets - condition_only_refs(link.formula, profit_cell, targets)
+
+
+def _extra_components(data: AuditInput, value_refs: set[str], used: set[str]) -> list[str]:
     found = {
         name for name in data.composed_of.get(_PROFIT, ())
         if name not in _SIMPLE
     }
-    link = data.link_cells.get(profit_fact["cell_id"]) if data.graph_links_available else None
-    if link is None or link.truncated:
-        return sorted(found)
-    # Явная ссылка входит в формулу прибыли независимо от окна источника.
-    for ref in link.refs:
-        if ref in used:
-            continue
+    # Ссылки в вычисляемой части важны независимо от окна источника.
+    for ref in value_refs - used:
         concept = _concept_at(data, ref)
         if concept and concept not in _SIMPLE:
             found.add(concept)
@@ -359,9 +359,10 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
     if not _formula_available(data, profit, profit_fact):
         check.issues.append({"role": _PROFIT, "reason": "formula_evidence_unavailable"})
         return check
+    value_refs = _value_refs(data, profit_fact["cell_id"])
     selected: dict[str, tuple[_Line, dict]] = {}
     for role in ("revenue", _COGS):
-        matched, reason, peer = _select(data, profit, profit_fact, role, axis, period, lines)
+        matched, reason, peer = _select(data, profit, profit_fact, role, axis, period, lines, value_refs)
         if reason:
             check.issues.append({"role": role, "reason": reason})
             if peer is not None:
@@ -373,7 +374,7 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
         return check
     revenue, cogs = selected["revenue"], selected[_COGS]
     used = {profit_fact["cell_id"], revenue[1]["cell_id"], cogs[1]["cell_id"]}
-    extras = _extra_components(data, profit_fact, used)
+    extras = _extra_components(data, value_refs, used)
     if extras:
         check.applicability = "simplified_formula_does_not_apply"
         check.issues.append({
