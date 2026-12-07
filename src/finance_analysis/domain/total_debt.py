@@ -42,7 +42,12 @@ _DATED_CONCEPTS = frozenset({
     "operating_lease_liability",
 })
 _LEASE_CONCEPTS = frozenset({"lease_liability", "finance_lease_liability", "operating_lease_liability"})
-_NON_MONEY = frozenset({"rate", "ratio", "percent", "price", "count", "date", "%", "x"})
+_CURRENCIES = frozenset({"rub", "usd", "eur", "gbp", "cny", "jpy", "chf", "kzt", "byn", "uah"})
+_RUB_SCALES = {
+    "руб": 1, "₽": 1, "ruble": 1, "rur": 1,
+    "384": 1_000, "тысруб": 1_000, "thousand_rub": 1_000,
+    "385": 1_000_000, "млнруб": 1_000_000, "million_rub": 1_000_000,
+}
 _CONFLICT = object()
 _BORROWING_SPLIT = frozenset({"borrowings_lt", "borrowings_st"})
 _LEASE_MATURITIES = ("long", "short")
@@ -154,7 +159,7 @@ def total_debt_result(
             active |= {"operating_lease_liability"}
     else:
         active |= {"lease_liability"}
-    pool = None if plan is None else _dated_pool(facts, bindings, periods, owned & active)
+    pool = _dated_pool(facts, bindings, periods, owned & active)
     if standard == "invalid" or flag is None:
         return _blocked("debt_standard: ras, ifrs или gaap; include_operating_lease_liability: true или false")
     rows = []
@@ -162,8 +167,16 @@ def total_debt_result(
         marker = period.get("marker_class")
         if marker_class and marker and marker != marker_class:
             continue
-        if pool is None:
-            rows.append(_one_period(period, periods, facts, selected, standard, flag))
+        if plan is None:
+            by_row, ends, _ = pool
+            present = [
+                row for row in selected if declared_concept(row) in active
+                and row.get("status") in _BOUND and _dated_amount(row, period, by_row, ends) is not None
+            ]
+            if not _compatible_units(present):
+                rows.append(_row(period, None, "not_computed", "unit_unknown", [], standard, flag, [], [], False, {}))
+            else:
+                rows.append(_one_period(period, periods, facts, selected, standard, flag))
         else:
             rows.append(_planned_period(period, periods, facts, selected, pool, active, standard, flag))
     if not rows:
@@ -308,37 +321,49 @@ def _basis(row: dict) -> str:
     return str(_evidence(row).get("period_basis") or "period")
 
 
-def _currencies(rows: list[dict]) -> set[str]:
-    found = set()
-    for row in rows:
-        metadata = row.get("debt_row_metadata") or {}
-        currency = str(
-            row.get("currency") or metadata.get("currency") or _evidence(row).get("currency") or ""
-        ).strip().casefold()
+def _row_measure(row: dict) -> tuple[set[str], set[Decimal], bool]:
+    """Explicit units must agree; missing metadata is not evidence against money."""
+
+    currencies: set[str] = set()
+    scales: set[Decimal] = set()
+    valid = True
+    for source in (row, row.get("debt_row_metadata") or {}, _evidence(row)):
+        currency = str(source.get("currency") or "").strip().casefold()
         if currency:
-            found.add(currency)
-    return found
+            currencies.add("rub" if currency == "rur" else currency)
+        if source.get("unit_per"):
+            valid = False
+        unit = re.sub(r"[.\s]+", "", str(source.get("unit") or "").casefold())
+        if unit in _CURRENCIES:
+            currencies.add(unit)
+            scales.add(Decimal(1))
+        elif unit in _RUB_SCALES:
+            currencies.add("rub")
+            scales.add(Decimal(_RUB_SCALES[unit]))
+        elif unit not in {"", "money"}:
+            valid = False
+        scale = metadata_factor(source)
+        if scale is not None and scale.is_finite() and scale > 0:
+            scales.add(scale)
+        elif source.get("scale_factor") not in (None, ""):
+            valid = False
+    return currencies, scales, valid and len(currencies) < 2 and len(scales) < 2
 
 
-def _units(rows: list[dict]) -> set[str]:
-    found = set()
-    for row in rows:
-        raw = row.get("unit")
-        if raw in (None, ""):
-            continue
-        found.add(str(raw).strip().casefold())
-    return found
+def _currencies(rows: list[dict]) -> set[str]:
+    return {currency for row in rows for currency in _row_measure(row)[0]}
 
 
 def _compatible_units(rows: list[dict]) -> bool:
-    """Совместимые валюта и размерность внутри выбранного периметра."""
+    """Сумма только из денежных остатков одной валюты, включая единицы из dim_row."""
 
-    currencies = _currencies(rows)
-    if len(currencies) > 1:
-        return False
-    units = _units(rows)
-    foreign = units & _NON_MONEY
-    return not (foreign and (units - _NON_MONEY or len(foreign) > 1))
+    currencies: set[str] = set()
+    for row in rows:
+        known, _, valid = _row_measure(row)
+        currencies.update(known)
+        if not valid or len(currencies) > 1:
+            return False
+    return True
 
 
 def _dated_pool(facts, bindings, periods, owned: frozenset[str]):
@@ -384,10 +409,9 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bo
     for fact in own:
         if not _on_date(fact, period, ends):
             continue
-        number = _figure_taken(fact)[0]
-        if number is None:
-            continue
-        found.append(number if scale is None else number * scale)
+        number = _figure_taken(_measurement_fact(fact, scale))[0]
+        if number is not None:
+            found.append(number)
     if len(set(found)) > 1:
         return _CONFLICT
     if found:
@@ -471,11 +495,17 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
     by_row, ends, pools = pool
     taken = {row.get("row_key") for row in planned}
     anchor = []
+    invalid = set()
     for row in planned:
         if declared_concept(row) not in active:
             continue
         amount = _dated_amount(row, period, by_row, ends)
-        if amount is not None and amount is not _CONFLICT:
+        if not _compatible_units([row]):
+            if amount is not None and row.get("source") in HUMAN_SOURCES:
+                return refused("unit_unknown")
+            if amount is not None:
+                invalid.add(row.get("row_key"))
+        elif amount is not None and amount is not _CONFLICT:
             anchor.append(row)
     if not _compatible_units(anchor):
         return refused("unit_unknown")
@@ -486,7 +516,11 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         current = [row for row in planned if declared_concept(row) == concept]
         if any(row.get("source") in HUMAN_SOURCES for row in current):
             continue
-        measured = [(row, amount) for row in current if (amount := _dated_amount(row, period, by_row, ends)) is not None]
+        measured = [
+            (row, amount) for row in current
+            if row.get("row_key") not in invalid
+            and (amount := _dated_amount(row, period, by_row, ends)) is not None
+        ]
         lease = concept == "lease_liability"
         replacing_dash = lease and measured and all(
             _dated_amount(row, period, by_row, ends, lease_dash=False) is None for row, _ in measured
@@ -525,10 +559,14 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         }
         scope_values.append(sorted(pinned or available or {""}))
 
+    selected_plan = [row for row in planned if row.get("row_key") not in invalid]
+    invalid_concepts = {declared_concept(row) for row in planned if row.get("row_key") in invalid}
     results = []
     computed = []
     for scope in product(*scope_values):
-        dated = _bindings_for_date(planned, candidates, anchor, scope, require_lease_maturities=require_lease_maturities)
+        dated = _bindings_for_date(
+            selected_plan, candidates, anchor, scope, require_lease_maturities=require_lease_maturities,
+        )
         if isinstance(dated, str):
             results.append(refused(dated))
             continue
@@ -536,6 +574,8 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         result = _one_period(
             period, periods, facts, selected, standard, flag, historical_lease=historical_lease,
         )
+        if invalid_concepts.intersection(result["missing_inputs"]):
+            result = refused("unit_unknown")
         results.append(result)
         if result["status"] == "computed" and result not in computed:
             computed.append(result)
@@ -550,29 +590,16 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
 def _same_lease_disclosure(left: dict, right: dict) -> bool:
     """Сверяем источники только при сопоставимом охвате, валюте и масштабе."""
 
-    measures = [_disclosure_units(row) for row in (left, right)]
     return (
         _reporting_scope(left) == _reporting_scope(right)
         and _currencies([left]) == _currencies([right])
-        and _compatible_units(measures)
-        and not any(row.get("unit_per") for row in measures)
+        and _compatible_units([left, right])
         and _has_explicit_lease_scale(left) == _has_explicit_lease_scale(right)
     )
 
 
-def _disclosure_units(row: dict) -> dict:
-    metadata = row.get("debt_row_metadata") or {}
-    return {key: row.get(key) or metadata.get(key) for key in ("unit", "unit_per")}
-
-
 def _has_explicit_lease_scale(row: dict) -> bool:
-    metadata = row.get("debt_row_metadata") or row
-    factor = metadata_factor(metadata)
-    # Масштаб dim_row переносится на факт до расчёта. Конкретная единица
-    # привязки масштабируется при чтении; unit=money сам по себе не масштаб.
-    return _unit_scale(row) is not None or (
-        factor is not None and factor.is_finite() and factor > 0
-    )
+    return _unit_scale(row) is not None
 
 
 def _may_replace_lease_dash(left: dict, right: dict) -> bool:
@@ -585,7 +612,10 @@ def _may_replace_lease_dash(left: dict, right: dict) -> bool:
     return (
         bool(left_sheet and right_sheet)
         and any(_reporting_scope(left))
-        and bool(_currencies([left]))
+        and all(
+            any(source.get("currency") for source in (row, row.get("debt_row_metadata") or {}, _evidence(row)))
+            for row in (left, right)
+        )
         and _has_explicit_lease_scale(left)
         and _has_explicit_lease_scale(right)
     )
@@ -1010,26 +1040,29 @@ def _stock(period, periods, facts, rows):
         return None, None, False, []
     end = period.get("period_end")
     found: list[tuple[Decimal, bool, str]] = []
+    known_scale = _any_unit(rows)
     for row in rows:
         scale = _unit_scale(row)
+        monetary = _compatible_units([row])
         for fact in facts:
             if fact.get("row_key") != row.get("row_key"):
                 continue
             if not _same_date(fact, period, periods, end):
                 continue
-            number = _figure(fact)
+            number = _figure_taken(_measurement_fact(fact, scale))[0]
             if number is None:
                 continue
+            if not monetary:
+                return None, "unit", False, []
             display = str(fact.get("display") or "")
             anomaly = number < 0 or display.strip().startswith(("(", "-"))
-            if scale is None and _any_unit(rows):
+            if scale is None and known_scale:
                 return None, "unit", False, []
-            if scale is not None:
-                number = number * scale
+            _figure(_measurement_fact(fact, scale))
             cell = str(fact.get("cell_id") or "")
             found.append((number, anomaly, cell))
     if not found:
-        if _any_unit(rows) and any(_unit_scale(row) is None for row in rows):
+        if known_scale and any(_unit_scale(row) is None for row in rows):
             return None, "unit", False, []
         return None, None, False, []
     amounts = {item[0] for item in found}
@@ -1052,31 +1085,48 @@ def _mixed_units(components: list[dict]) -> bool:
     flags = [
         part["scaled"]
         for part in components
-        if "scaled" in part and part.get("included", True) is not False and part.get("source") not in {"inferred_zero", "confirmed_zero"}
+        if "scaled" in part and part.get("included", True) is not False
+        and part.get("value") is not None and Decimal(part["value"]) != 0
+        and part.get("source") not in {"inferred_zero", "confirmed_zero"}
     ]
     return bool(flags) and any(flags) and not all(flags)
 
 
 def _scaled(rows: list[dict]) -> bool:
-    return bool(rows) and all(_unit_scale(row) is not None for row in rows)
+    return bool(rows) and all(_has_known_amount_unit(row) for row in rows)
+
+
+def _has_known_amount_unit(row: dict) -> bool:
+    scale = _unit_scale(row)
+    if scale is None:
+        return False
+    if scale != 1:
+        return True
+    metadata = row.get("debt_row_metadata") or {}
+    return any(
+        str(source.get("unit") or "").strip().casefold() not in {"", "money"}
+        for source in (row, metadata, _evidence(row))
+    )
 
 
 def _any_unit(rows: list[dict]) -> bool:
-    return any(_unit_scale(row) is not None for row in rows)
+    return any(_has_known_amount_unit(row) for row in rows)
 
 
 def _unit_scale(row: dict) -> Decimal | None:
-    raw = row.get("unit")
-    if not isinstance(raw, str) or raw in {"", "money"}:
-        return None
-    text = raw.casefold().replace("ё", "е").replace(" ", "")
-    if "млн" in text or text == "385":
-        return Decimal(1_000_000)
-    if "тыс" in text or text == "384":
-        return Decimal(1000)
-    if "руб" in text:
-        return Decimal(1)
-    return None
+    _, scales, valid = _row_measure(row)
+    return next(iter(scales)) if valid and scales else None
+
+
+def _measurement_fact(fact: dict, scale: Decimal | None) -> dict:
+    """Treat a unit scale like a projected multiplier, never as a second conversion."""
+
+    if scale is None or fact.get("scale_factor") not in (None, ""):
+        return fact
+    if fact.get("value_dec") in (None, "") and fact.get("value") in (None, ""):
+        # Historical direct inputs may supply only the number on the sheet.
+        return {**fact, "scale_factor": scale, "value_dec": fact.get("normalized_value")}
+    return {**fact, "scale_factor": scale}
 
 
 def _bound(bindings: list[dict], concept: str) -> list[dict]:

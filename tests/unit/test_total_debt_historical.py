@@ -818,3 +818,88 @@ def test_review_projected_foreign_lease_cannot_be_added_to_local_borrowings():
     result = _row(_debt(bindings, facts, periods), "2015Q4")
     assert result["value"] is None
     assert result["reason"] == "unit_unknown"
+
+
+@pytest.mark.parametrize("location", ["binding", "projection"])
+@pytest.mark.parametrize("concept", ["borrowings_lt", "lease_liability"])
+@pytest.mark.parametrize("alternative", [False, True])
+def test_debt_never_uses_a_percent_as_money(location, concept, alternative):
+    bindings, facts, periods = _book("finance")
+    pct = _bind(concept, "pct", "Debt as % of assets", sheet="Ratio")
+    pct.update({"unit": "%"} if location == "binding"
+               else {"debt_row_metadata": {"unit": "percent"}})
+    if concept == "lease_liability":
+        primary = next(row for row in bindings if row["effective_concept"] == concept)
+        primary.update(pct, is_primary=True)
+        facts = [fact for fact in facts if not fact["row_key"].endswith("-lease")]
+        if alternative:
+            bindings.append(_bind(concept, "cash", "Lease liability", sheet="Facts"))
+            facts.append(_fact("cash", "2015Q4", "0", "Facts!Z99", "finance-ledger"))
+    else:
+        bindings = [row for row in bindings if row["effective_concept"] != concept
+                    or row["is_primary"] or (alternative and row["row_key"].endswith("notes-lt"))]
+        bindings.append(pct)
+    facts.insert(0, _fact("pct", "2015Q4", "6", "Ratio!Z99", "finance-ledger"))
+    row = _row(_debt(list(reversed(bindings)), facts, periods), "2015Q4")
+    if not alternative:
+        assert (row["value"], row["reason"]) == (None, "unit_unknown")
+    else:
+        assert row["value"] == Decimal(22472794)
+        published, citations = _published(row, bindings, facts, periods)
+        assert "Ratio!Z99" not in published["cell_ids"]
+        assert ("Facts!Z99" if concept == "lease_liability" else "finance-notes!C580") in citations
+
+
+@pytest.mark.parametrize("normalized", [False, True])
+def test_historical_disclosures_compare_in_one_currency_base_without_double_scaling(normalized):
+    bindings, facts, periods = _book("alternative")
+    metadata = {
+        "alternative-ledger-lt": {"unit": "thousand_rub", "scale_factor": 1000},
+        "alternative-notes-lt": {"unit": "RUB"},
+        "alternative-cash-lease": {"unit": "RUB"},
+    }
+    for row in bindings:
+        row["debt_row_metadata"] = metadata.get(row["row_key"], {"unit": "RUB"})
+        if row["row_key"] == "alternative-ledger-lt":
+            row["unit"] = "тыс. руб."
+    for fact in facts:
+        if fact["cell_id"] == "alternative-ledger!K92":
+            fact.update(value_dec="6000", normalized_value="6000000" if normalized else "6000")
+    row = _row(_debt(list(reversed(bindings)), list(reversed(facts)), periods), "2015Q4")
+    assert row["value"] == Decimal(22472794)
+    assert set(_published(row, bindings, facts, periods)[1]) >= {
+        "alternative-notes!C580", "alternative-ledger!K92",
+    }
+
+
+@pytest.mark.parametrize(
+    "projection",
+    [
+        {"unit": "USD"},
+        {"unit": "percent"},
+        {"currency": "USD"},
+        {"unit": "thousand_rub"},
+        {"unit": "RUB", "unit_per": "year"},
+    ],
+)
+def test_conflicting_binding_and_row_evidence_cannot_enter_debt(projection):
+    bindings, facts, periods = _book("conflict")
+    preferred = next(row for row in bindings if row["row_key"] == "conflict-ledger-lt")
+    preferred.update(unit="RUB", debt_row_metadata=projection)
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert row["status"] == "computed"
+    cells = next(part["cells"] for part in row["components"] if part["role"] == "borrowings_lt")
+    assert cells == ["conflict-notes!C580"]
+
+
+def test_explicit_zero_with_a_scale_does_not_change_unscaled_borrowings():
+    bindings, facts, periods = _book("statement")
+    lease = next(row for row in bindings if row["effective_concept"] == "lease_liability")
+    lease["debt_row_metadata"] = {"unit": "money", "currency": "RUB", "scale_factor": 1000}
+    for fact in facts:
+        if fact["cell_id"] == "statement-cash!E118":
+            fact.update(value_dec=Decimal("0.000000"), normalized_value=Decimal("0.000000"),
+                        scale_factor=1000)
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert row["value"] == Decimal(22472794)
+    assert "statement-cash!E118" in _published(row, bindings, facts, periods)[1]
