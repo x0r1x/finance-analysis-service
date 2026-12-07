@@ -138,6 +138,7 @@ class LinkIn(_In):
     period_id: str | None = None
     formula: str | None = None
     formula_class: str | None = None
+    value_source_cell: str | None = None
 
 
 def _seq(value) -> tuple:
@@ -571,6 +572,7 @@ def parse_links(payload: dict | None) -> tuple[GraphLink, ...]:
                 refs=tuple(str(ref) for ref in parsed.refs),
                 row_key=parsed.row_key,
                 period_id=parsed.period_id,
+                value_source_cell=parsed.value_source_cell,
             )
         )
     if missing:

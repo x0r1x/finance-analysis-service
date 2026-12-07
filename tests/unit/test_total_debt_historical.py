@@ -208,6 +208,60 @@ def test_primary_date_ignores_another_complete_set():
     assert published["cell_ids"] == ["keep-cash!I118", "keep-model!D34", "keep-model!D40"]
 
 
+@pytest.mark.parametrize(
+    "case", [
+        "proved", "proved_same_scope", "old_export", "other_branch", "wrong_date", "unknown_perimeter",
+        "currency_conflict", "scale_conflict", "different_cache",
+    ],
+)
+def test_only_a_confirmed_source_bridges_an_unknown_disclosure_scale(case):
+    bindings, facts, periods = _book("disclosure")
+    for row in bindings:
+        if row["sheet"] == "disclosure-ledger":
+            row.update(currency="RUB", scale_factor="1000")
+            if case in {"proved_same_scope", "unknown_perimeter"}:
+                row["perimeter"] = "consolidated"
+        if row["sheet"] == "disclosure-notes" and case == "proved_same_scope":
+            row["perimeter"] = "consolidated"
+        if row["sheet"] == "disclosure-notes" and case == "currency_conflict":
+            row["currency"] = "USD"
+        if row["sheet"] == "disclosure-notes" and case == "scale_conflict":
+            row["scale_factor"] = "1000000"
+    for fact in facts:
+        if fact["period_id"] != "2015Q4":
+            continue
+        fact["value_dec"] = fact["normalized_value"]
+        if fact["axis_id"] == "disclosure-ledger":
+            fact["normalized_value"] = str(Decimal(fact["value_dec"]) * 1000)
+        if fact["axis_id"] == "disclosure-notes" and case != "old_export":
+            source = "K92" if fact["cell_id"].endswith("C580") else "K97"
+            fact["value_source_cell"] = (
+                "Alternate!B2" if case == "other_branch" else f"disclosure-ledger!{source}"
+            )
+            if case == "different_cache":
+                fact.update(value_dec="1", normalized_value="1")
+    if case == "wrong_date":
+        next(period for period in periods if period["axis_id"] == "disclosure-notes")["period_end"] = END_NEW
+        axis, date = "disclosure-model", "2016Q4"
+    else:
+        axis, date = "disclosure-ledger", "2015Q4"
+    result = _debt(bindings, facts, periods)
+    actual = next(row for row in result["rows"] if (row["axis_id"], row["period_id"]) == (axis, date))
+    if case in {"proved", "proved_same_scope"}:
+        assert actual["value"] == Decimal(22472794000)
+        published, citations = _published(actual, bindings, facts, periods)
+        assert published["cell_ids"] == citations == [
+            "disclosure-cash!E118", "disclosure-ledger!K92", "disclosure-ledger!K97",
+            "disclosure-notes!C580", "disclosure-notes!C586",
+        ]
+    elif case == "wrong_date":
+        assert actual["value"] == Decimal(16)
+    else:
+        assert actual["status"] == "not_computed"
+        expected = "unit_unknown" if case.endswith("_conflict") else "ambiguous_composition"
+        assert actual["reason"] == expected
+
+
 def test_sheet_names_and_row_order_do_not_change_the_date():
     first = _debt(*_book("alpha"))
     bindings, facts, periods = _book("omega")

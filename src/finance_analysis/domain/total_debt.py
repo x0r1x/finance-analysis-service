@@ -19,7 +19,12 @@ from finance_analysis.domain.metric_contract import (
     DynamicInputs,
     implements,
 )
-from finance_analysis.domain.metrics import HUMAN_SOURCES, _figure, _figure_taken
+from finance_analysis.domain.metrics import (
+    HUMAN_SOURCES,
+    _decimal,
+    _figure,
+    _figure_taken,
+)
 
 _STANDARDS = frozenset({"ras", "ifrs", "gaap"})
 _METHODOLOGY = {
@@ -49,6 +54,7 @@ _RUB_SCALES = {
     "385": 1_000_000, "млнруб": 1_000_000, "million_rub": 1_000_000,
 }
 _CONFLICT = object()
+_UNIT_CONFLICT = object()
 _BORROWING_SPLIT = frozenset({"borrowings_lt", "borrowings_st"})
 _LEASE_MATURITIES = ("long", "short")
 _PERIMETER_ALIASES = {
@@ -130,7 +136,7 @@ _TOTAL_DEBT_DYNAMIC = DynamicInputs(
     mode="dynamic",
     reason="набор зависит от debt_standard и флага аренды",
     dynamic_inputs=_TOTAL_DEBT_DYNAMIC,
-    implementation_version="total_debt@1",
+    implementation_version="total_debt@2",
 )
 def total_debt_result(
     *,
@@ -159,7 +165,9 @@ def total_debt_result(
             active |= {"operating_lease_liability"}
     else:
         active |= {"lease_liability"}
-    pool = _dated_pool(facts, bindings, periods, owned & active)
+    ends = {(item.get("axis_id"), item.get("period_id")): item.get("period_end") for item in periods}
+    facts = _disclosure_measurements(facts, bindings, ends)
+    pool = _dated_pool(facts, bindings, ends, owned & active)
     if standard == "invalid" or flag is None:
         return _blocked("debt_standard: ras, ifrs или gaap; include_operating_lease_liability: true или false")
     rows = []
@@ -170,10 +178,10 @@ def total_debt_result(
         if plan is None:
             by_row, ends, _ = pool
             present = [
-                row for row in selected if declared_concept(row) in active
-                and row.get("status") in _BOUND and _dated_amount(row, period, by_row, ends) is not None
+                (row, amount) for row in selected if declared_concept(row) in active
+                and row.get("status") in _BOUND and (amount := _dated_amount(row, period, by_row, ends)) is not None
             ]
-            if not _compatible_units(present):
+            if any(amount is _UNIT_CONFLICT for _, amount in present) or not _compatible_units([row for row, _ in present]):
                 rows.append(_row(period, None, "not_computed", "unit_unknown", [], standard, flag, [], [], False, {}))
             else:
                 rows.append(_one_period(period, periods, facts, selected, standard, flag))
@@ -366,16 +374,75 @@ def _compatible_units(rows: list[dict]) -> bool:
     return True
 
 
-def _dated_pool(facts, bindings, periods, owned: frozenset[str]):
+def _disclosure_measurements(facts, bindings, ends):
+    """Use the source unit on this observation only, and only for the same debt component."""
+    by_row = defaultdict(list)
+    for row in bindings:
+        if (declared_concept(row) in _BORROWING_SPLIT | {"borrowings_total"}
+                and row.get("status") in _BOUND and not row.get("stale")
+                and (_evidence(row).get("role") != "component" or row.get("source") in HUMAN_SOURCES)):
+            by_row[row.get("row_key")].append(row)
+    disclosures = {
+        index: target for index, fact in enumerate(facts)
+        if (target := fact.get("value_source_cell")) and fact.get("row_key") in by_row
+    }
+    if not disclosures:
+        return facts
+    targets = set(disclosures.values())
+    by_cell = defaultdict(list)
+    for fact in facts:
+        if fact.get("cell_id") in targets:
+            by_cell[fact["cell_id"]].append(fact)
+    measured = list(facts)
+    for index in disclosures:
+        measured[index] = _disclosure_measurement(facts[index], by_cell, by_row, ends)
+    return measured
+
+
+def _disclosure_measurement(fact, by_cell, by_row, ends):
+    candidates = by_cell.get(fact.get("value_source_cell"), ())
+    if not candidates or fact.get("value_source_cell") == fact.get("cell_id"):
+        return fact
+    aliases = by_row.get(fact.get("row_key"), ())
+    if len(aliases) != 1:
+        return fact
+    alias = aliases[0]
+    key = fact.get("axis_id"), fact.get("period_id")
+    date = {"axis_id": key[0], "period_id": key[1], "period_end": ends.get(key)}
+    sources = [source for source in candidates if _on_date(source, date, ends)]
+    if len(sources) != 1:
+        return fact
+    source = sources[0]
+    rows = by_row.get(source.get("row_key"), ())
+    if len(rows) != 1 or source["row_key"] == fact.get("row_key"):
+        return fact
+    row = rows[0]
+    if (declared_concept(row) != declared_concept(alias) or _scenario(row) != _scenario(alias)
+            or _basis(row) != _basis(alias) or _reporting_scope(row) != _reporting_scope(alias)):
+        return fact
+    raw = _decimal(fact.get("value_raw", fact.get("value_dec")))
+    source_raw = _decimal(source.get("value_raw", source.get("value_dec")))
+    if raw is None or source_raw is None or not source_raw.is_finite() or not raw.is_finite() or raw != source_raw:
+        return fact
+    scale = _unit_scale(row)
+    local = _unit_scale(alias)
+    scales = {value for value in (scale, local, metadata_factor(source), metadata_factor(fact)) if value is not None}
+    if not _compatible_units([row, alias]) or len(scales) > 1:
+        return {**fact, "disclosure_unit_conflict": True}
+    if local is not None or not _has_known_amount_unit(row):
+        return fact
+    measured = _measurement_fact(fact, scale)
+    if _figure_taken(measured)[0] != _figure_taken(_measurement_fact(source, scale))[0]:
+        return {**fact, "disclosure_unit_conflict": True}
+    return {**measured, "disclosure_scale": scale}
+
+
+def _dated_pool(facts, bindings, ends, owned: frozenset[str]):
     """Факты строки и кандидаты понятий плана. На каждую дату список не перечитывается."""
 
     by_row = defaultdict(list)
     for fact in facts:
         by_row[fact.get("row_key")].append(fact)
-    ends = {
-        (item.get("axis_id"), item.get("period_id")): item.get("period_end")
-        for item in periods
-    }
     pools = {}
     for concept in owned & _DATED_CONCEPTS:
         pools[concept] = [
@@ -409,6 +476,8 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bo
     for fact in own:
         if not _on_date(fact, period, ends):
             continue
+        if fact.get("disclosure_unit_conflict"):
+            return _UNIT_CONFLICT
         number = _figure_taken(_measurement_fact(fact, scale))[0]
         if number is not None:
             found.append(number)
@@ -500,6 +569,8 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         if declared_concept(row) not in active:
             continue
         amount = _dated_amount(row, period, by_row, ends)
+        if amount is _UNIT_CONFLICT:
+            return refused("unit_unknown")
         if not _compatible_units([row]):
             if amount is not None and row.get("source") in HUMAN_SOURCES:
                 return refused("unit_unknown")
@@ -661,6 +732,8 @@ def _bindings_for_date(planned, candidates, original_anchor, scope, *, require_l
                   if (complete_lease or row.get("row_key") not in taken) and _scope_matches(row, scope)]
         if not scoped:
             continue
+        if any(amount is _UNIT_CONFLICT for _, amount in scoped):
+            return "unit_unknown"
         fitting = [(row, amount) for row, amount in scoped if _compatible_units([*anchor, row])]
         if not fitting:
             unit_blocked = True
@@ -758,7 +831,7 @@ def _borrowings(period, periods, facts, bindings):
     amount = Decimal(0)
     found_line = False
     for concept, rows in (("borrowings_lt", long_rows), ("borrowings_st", short_rows)):
-        value, problem, flagged, cells = _stock(period, periods, facts, rows)
+        value, problem, flagged, cells, scaled = _stock(period, periods, facts, rows)
         if problem == "conflict":
             conflict = True
         if flagged:
@@ -777,16 +850,16 @@ def _borrowings(period, periods, facts, bindings):
             continue
         amount += value
         found_line = True
-        parts.append({"role": concept, "value": _text(value), "source": _code(rows), "cells": cells, "scaled": _scaled(rows)})
+        parts.append({"role": concept, "value": _text(value), "source": _code(rows), "cells": cells, "scaled": scaled})
     if not found_line and total_rows and "borrowings_lt" in missing and "borrowings_st" in missing:
-        value, problem, flagged, cells = _stock(period, periods, facts, total_rows)
+        value, problem, flagged, cells, scaled = _stock(period, periods, facts, total_rows)
         if problem == "conflict":
             conflict = True
         anomaly = anomaly or flagged
         if value is not None:
             missing = [name for name in missing if name not in {"borrowings_lt", "borrowings_st"}]
             amount += value
-            parts.append({"role": "borrowings_total", "value": _text(value), "source": "total", "cells": cells, "granularity": "total", "scaled": _scaled(total_rows)})
+            parts.append({"role": "borrowings_total", "value": _text(value), "source": "total", "cells": cells, "granularity": "total", "scaled": scaled})
     return amount if not missing else None, missing, inferred, conflict, anomaly, parts
 
 
@@ -796,7 +869,7 @@ def _inferred_zero(period, periods, facts, bindings, concept: str):
     totals = _bound(bindings, total_concept)
     if not totals:
         return None
-    total, problem, _flag, _cells = _stock(period, periods, facts, totals)
+    total, problem, _flag, _cells, _scaled_amount = _stock(period, periods, facts, totals)
     if total is None or problem:
         return None
     others = Decimal(0)
@@ -811,7 +884,7 @@ def _inferred_zero(period, periods, facts, bindings, concept: str):
             continue
         if concept == "borrowings_st" and "краткосроч" not in blob and "раздел v" not in blob:
             continue
-        value, problem, _flag, _cells = _stock(period, periods, facts, [row])
+        value, problem, _flag, _cells, _scaled_amount = _stock(period, periods, facts, [row])
         if value is None or problem:
             return None
         others += value
@@ -859,8 +932,8 @@ def _lease(period, periods, facts, bindings, standard: str, flag: bool, *, histo
 def _gaap_lease(period, periods, facts, bindings, flag: bool):
     finance_rows = _bound(bindings, "finance_lease_liability")
     operating_rows = _bound(bindings, "operating_lease_liability")
-    finance, fin_problem, fin_flag, fin_cells = _stock(period, periods, facts, finance_rows)
-    operating, op_problem, op_flag, op_cells = _stock(period, periods, facts, operating_rows)
+    finance, fin_problem, fin_flag, fin_cells, _fin_scaled = _stock(period, periods, facts, finance_rows)
+    operating, op_problem, op_flag, op_cells, _op_scaled = _stock(period, periods, facts, operating_rows)
     missing = []
     if finance is None:
         missing.append("finance_lease_liability")
@@ -917,7 +990,7 @@ def _lease_amount(period, periods, facts, rows, *, historical: bool = False):
 
     def take(bucket: str):
         if historical:
-            value, problem, flagged, cells = _stock(period, periods, facts, grouped[bucket])
+            value, problem, flagged, cells, _scaled_amount = _stock(period, periods, facts, grouped[bucket])
             if value in (None, Decimal(0)) and problem is None:
                 dashes = [
                     dash for row in grouped[bucket]
@@ -931,7 +1004,7 @@ def _lease_amount(period, periods, facts, rows, *, historical: bool = False):
         cells = []
         flagged = False
         for row in grouped[bucket]:
-            value, problem, flag, row_cells = _stock(period, periods, facts, [row])
+            value, problem, flag, row_cells, _scaled_amount = _stock(period, periods, facts, [row])
             if problem == "conflict":
                 return None, True, row_cells, True
             if flag:
@@ -1037,10 +1110,12 @@ def _stock(period, periods, facts, rows):
     """Одно число на дату. Одинаковые значения схлопываются, разные — конфликт."""
 
     if not rows:
-        return None, None, False, []
+        return None, None, False, [], False
     end = period.get("period_end")
     found: list[tuple[Decimal, bool, str]] = []
     known_scale = _any_unit(rows)
+    used_disclosure = False
+    all_measured = True
     for row in rows:
         scale = _unit_scale(row)
         monetary = _compatible_units([row])
@@ -1049,26 +1124,31 @@ def _stock(period, periods, facts, rows):
                 continue
             if not _same_date(fact, period, periods, end):
                 continue
-            number = _figure_taken(_measurement_fact(fact, scale))[0]
+            measured = _measurement_fact(fact, scale)
+            number = _figure_taken(measured)[0]
             if number is None:
                 continue
             if not monetary:
-                return None, "unit", False, []
+                return None, "unit", False, [], False
             display = str(fact.get("display") or "")
             anomaly = number < 0 or display.strip().startswith(("(", "-"))
-            if scale is None and known_scale:
-                return None, "unit", False, []
-            _figure(_measurement_fact(fact, scale))
+            copied_scale = fact.get("disclosure_scale") is not None
+            if scale is None and known_scale and not copied_scale:
+                return None, "unit", False, [], False
+            used_disclosure |= copied_scale
+            all_measured &= copied_scale or _has_known_amount_unit(row)
+            _figure(measured)
             cell = str(fact.get("cell_id") or "")
             found.append((number, anomaly, cell))
     if not found:
         if known_scale and any(_unit_scale(row) is None for row in rows):
-            return None, "unit", False, []
-        return None, None, False, []
+            return None, "unit", False, [], False
+        return None, None, False, [], False
     amounts = {item[0] for item in found}
     if len(amounts) > 1:
-        return None, "conflict", any(item[1] for item in found), [item[2] for item in found if item[2]]
-    return found[0][0], None, any(item[1] for item in found), [item[2] for item in found if item[2]]
+        return None, "conflict", any(item[1] for item in found), [item[2] for item in found if item[2]], False
+    scaled = (used_disclosure and all_measured) or _scaled(rows)
+    return found[0][0], None, any(item[1] for item in found), [item[2] for item in found if item[2]], scaled
 
 
 def _same_date(fact: dict, period: dict, periods: list[dict], end) -> bool:

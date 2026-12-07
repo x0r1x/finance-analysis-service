@@ -24,7 +24,7 @@ def _dictionaries_stamp() -> str:
 
 
 # Поколение 6 — адрес ячейки транспонированной оси. Суффикс — dictionaries.yaml.
-FAS_PROJECTION_VERSION = f"6:{_dictionaries_stamp()}"
+FAS_PROJECTION_VERSION = f"7:{_dictionaries_stamp()}"
 
 _WS = re.compile(r"\s+")
 
@@ -280,6 +280,7 @@ class GraphLink:
     refs: tuple[str, ...]
     row_key: str | None
     period_id: str | None
+    value_source_cell: str | None = None
 
 
 @dataclass(frozen=True)
