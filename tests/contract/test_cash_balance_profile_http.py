@@ -3,6 +3,7 @@ from datetime import date
 from importlib.resources import files
 from types import SimpleNamespace
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from jsonschema import Draft202012Validator
 
@@ -88,3 +89,110 @@ async def test_read_cash_profile_uses_published_projection_and_returns_exact_cit
         "period_id": "2028Q3", "cell_id": "Model!Q45", "value": "-8.125",
         "value_status": "cached",
     }]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_cash_profile_filters_calendar_before_axis_selection(
+    settings, redis_runtime, monkeypatch, reverse,
+):
+    def period(axis, quarter, start, end):
+        return {
+            "axis_id": axis, "axis_kind": "time", "grain": "quarter",
+            "period_id": f"2028Q{quarter}", "period_index": quarter,
+            "period_start": start, "period_end": end,
+        }
+
+    def row(key, label):
+        return {
+            "row_key": key, "kind": "fact", "sheet": "Бюджет",
+            "unit": "money", "currency": "RUB", "scale_factor": 1000,
+            "label": label, "block_id": "cash-report",
+        }
+
+    def fact(row_key, axis, quarter, addr, raw):
+        return {
+            "row_key": row_key, "axis_id": axis, "period_id": f"2028Q{quarter}",
+            "cell_id": f"Бюджет!{addr}", "value_raw": raw, "value_status": "cached",
+        }
+
+    good = [
+        period("good", 1, date(2028, 1, 1), date(2028, 3, 31)),
+        period("good", 2, date(2028, 4, 1), date(2028, 6, 30)),
+        period("good", 3, date(2028, 7, 1), date(2028, 9, 30)),
+    ]
+    broken = [{**p, "axis_id": "gap"} for p in (good[0], good[2])]
+    dim_rows = [row("before", "Остаток денежных средств на конец периода")]
+    facts = [
+        fact("before", "good", 1, "F31", "10"), fact("before", "good", 2, "G31", "-4"),
+        fact("before", "good", 3, "H31", "3"),
+        fact("before", "gap", 1, "Q31", "-99"), fact("before", "gap", 3, "S31", "-100"),
+    ]
+    expected = {
+        "dim_row": dim_rows,
+        "dim_period": broken + good if reverse else good + broken,
+        "fact_observation": facts[::-1] if reverse else facts,
+        "fact_link": [],
+    }
+    service = object.__new__(FasService)
+    head = SimpleNamespace(build_key="b0")
+
+    async def read_head(job_id, actor, wait_sec):
+        return head
+
+    async def read_dataset(job_id, selected_head, dataset):
+        return expected.get(dataset, [])
+
+    monkeypatch.setattr(service, "_head_ready", read_head)
+    monkeypatch.setattr(service, "_dataset_rows", read_dataset)
+    app = create_app(settings, service=service, support=redis_runtime)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+        async def get(params=None):
+            response = await client.get(
+                f"/v1/books/{JOB}/cash-balance-profile", params=params,
+                headers={"X-User-Id": "reviewer"},
+            )
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        result = await get()
+        assert (result["status"], result.get("axis_id")) == ("computed", "good")
+        [profile] = result["profiles"]
+        assert profile["minimum"] == "-4"
+        assert profile["citations"] == [{
+            "period_id": "2028Q2", "cell_id": "Бюджет!G31", "value": "-4",
+            "value_status": "cached",
+        }]
+        assert (await get({"axis_id": "gap"}))["reason"] == "incomparable_window"
+        assert (await get({"row_key": "before", "axis_id": "gap"}))["reason"] == "incomparable_window"
+        assert await get({"row_key": "before"}) == result
+
+        expected["fact_observation"] = [
+            f for f in expected["fact_observation"] if f["cell_id"] != "Бюджет!G31"
+        ]
+        result = await get()
+        assert (result["status"], result.get("axis_id")) == ("partial", "good")
+        [profile] = result["profiles"]
+        assert profile["minimum"] == "3"
+        assert profile["missing_periods"] == [{"period_id": "2028Q2", "reason": "value_unavailable"}]
+
+        dim_rows.append(row("after", "Closing cash balance"))
+        expected["fact_observation"].extend([
+            fact("after", "good", 1, "F42", "20"), fact("after", "good", 2, "G42", "5"),
+            fact("after", "good", 3, "H42", "8"),
+            fact("after", "gap", 1, "Q42", "-150"), fact("after", "gap", 3, "S42", "-200"),
+        ])
+        pair = {"before_row_key": "before", "after_row_key": "after"}
+        result = await get(pair)
+        assert (result["status"], result.get("axis_id")) == ("partial", "good")
+        before, after = result["profiles"]
+        assert before["role"] == "before_adjustment_financing"
+        assert (before["minimum"], before["citations"][0]["cell_id"]) == ("3", "Бюджет!H31")
+        assert after["role"] == "after_adjustment_financing"
+        assert (after["minimum"], after["citations"][0]["cell_id"]) == ("5", "Бюджет!G42")
+        assert (await get({**pair, "axis_id": "gap"}))["reason"] == "incomparable_window"
+
+        expected["dim_period"] = [{**p, "axis_id": "gap"} for p in good] + good
+        result = await get()
+        assert result["status"] == "selection_required"
+        assert {c["axis_id"] for c in result["candidates"]} == {"good", "gap"}
+        assert (await get(pair))["reason"] == "ambiguous_axis"

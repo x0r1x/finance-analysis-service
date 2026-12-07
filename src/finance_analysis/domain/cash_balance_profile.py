@@ -110,7 +110,13 @@ def cash_balance_profile(
         if _measure(by_key[key]) is not None
         and any(_available(items)[0] is not None for items in by_series[key, axis].values())
     ]
+    comparable = {axis for axis, window in windows.items() if _comparable_window(window)}
     if not selected_keys:
+        if not candidates:
+            return _unavailable("closing_cash_unavailable")
+        candidates = [(key, axis) for key, axis in candidates if axis in comparable]
+        if not candidates:
+            return _unavailable("incomparable_window")
         if len(candidates) > 1:
             return {
                 "status": "selection_required", "reason": "ambiguous_closing_cash",
@@ -119,8 +125,6 @@ def cash_balance_profile(
                     "sheet": by_key[key].get("sheet"), "label_path": by_key[key].get("label_path_text"),
                 } for key, axis in candidates],
             }
-        if not candidates:
-            return _unavailable("closing_cash_unavailable")
         key, axis = candidates[0]
         selected_keys = [key]
     else:
@@ -129,13 +133,16 @@ def cash_balance_profile(
             for selected in selected_keys
         ]
         common = set.intersection(*eligible)
+        if not common:
+            return _unavailable("incomparable_axis")
+        common &= comparable
+        if not common:
+            return _unavailable("incomparable_window")
         if len(common) != 1:
-            return _unavailable("ambiguous_axis" if common else "incomparable_axis")
+            return _unavailable("ambiguous_axis")
         axis = next(iter(common))
 
     window = windows[axis]
-    if not _comparable_window(window):
-        return _unavailable("incomparable_window")
     selected = [by_key[key] for key in selected_keys]
     measures = [_measure(row) for row in selected]
     measure = measures[0]
