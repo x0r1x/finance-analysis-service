@@ -20,7 +20,7 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "104c69e76a767e67",
+      "derive_key": "de78a6210e25e63b",
       "id": "packt",
       "job_id": "2eca70a9acd0c7b1812adcb2e1a4aacc84092f52726d001a93b9564950e5dd5e"
     },
@@ -44,16 +44,18 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "104c69e76a767e67",
+      "derive_key": "de78a6210e25e63b",
       "id": "rvi",
       "job_id": "2f180b3eec3b8557908beafa659af75dd7c2e93dab02b176f3cab1d625ee7bac"
     }
   ],
   "calibrator": "none",
   "catalog_version": "23083259ed2f42cd",
-  "changed_members": [],
+  "changed_members": [
+    "application/project.py"
+  ],
   "command": "uv run fas eval mapping",
-  "commit": "b2d44add77205f1b53afe68b89a9de7efc00d36b",
+  "commit": "850f6afe733c7d44d71bca6dbf3fa774c1229e32",
   "comparable_to_previous": false,
   "derive_inputs": {
     "calibrator_version": "none",
@@ -68,9 +70,9 @@
     "state_seq": 0,
     "taxonomy_version": "core-1"
   },
-  "derive_key": "104c69e76a767e67",
-  "evaluated_tree": "working_copy",
-  "fas_derive_version": "9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429",
+  "derive_key": "de78a6210e25e63b",
+  "evaluated_tree": "clean",
+  "fas_derive_version": "4c8ad377eb327357ba563d6684436489f24c46a9b0bfa9bee90760d96f20282d",
   "glossary": "g-0001:8533176a1ea2",
   "metrics": {
     "accepted": 7,
@@ -127,8 +129,8 @@
   },
   "models": "off",
   "parent": {
-    "commit": "ba65878fe29d175d758cdc5b91b54ece51bceae1",
-    "derive_key": "6cfa45b6e2d2d35f",
+    "commit": "36611b55a4274a95cd8e10442f1a57232373122c",
+    "derive_key": "104c69e76a767e67",
     "fas_derive_version": "9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429",
     "members": {
       "application/catalog.py": "fbd6918230385ab667d473cac4921bc8363c9012d39e442642e335f8ec2e0d5d",

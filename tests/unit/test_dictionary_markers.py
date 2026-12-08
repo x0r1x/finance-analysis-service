@@ -173,8 +173,9 @@ def test_missing_marker_class_raises():
 def test_dictionaries_yaml_in_derive_fingerprint_and_projection_stamp():
     assert "configs/glossary/dictionaries.yaml" in CONFIG_SOURCES
     assert "domain/dictionaries.py" in PACKAGE_SOURCES
-    assert FAS_PROJECTION_VERSION.startswith("6:")
-    assert len(FAS_PROJECTION_VERSION) > 4
+    generation, separator, digest = FAS_PROJECTION_VERSION.partition(":")
+    assert (generation, separator) == ("7", ":")
+    assert len(digest) == 12 and all(char in "0123456789abcdef" for char in digest)
     assert derive_fingerprint() == derive_fingerprint()
 
 
