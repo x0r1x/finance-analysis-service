@@ -437,17 +437,10 @@ async def test_registration_fault_after_disconnect_keeps_the_original_write(
             assert await journal(http) == []
 
         await asyncio.wait_for(folding.wait(), 5)
-        async with asyncio.timeout(5):
-            while True:
-                replay = await http.post(URL, headers=SHORT, json=data)
-                if replay.status_code != 409:
-                    break
-                assert replay.json()["code"] == "request_in_progress"
-                await asyncio.sleep(0.05)
-        assert replay.status_code == 200, replay.text
-        assert replay.json()["pending_state_seq"] == 1
+        pending = await http.post(URL, headers=SHORT, json=data)
+        assert pending.status_code == 409, pending.text
+        assert pending.json()["code"] == "request_in_progress"
         assert (await local_service._read_head(JOB))[0].state_seq == before.state_seq
-        assert (await http.post(URL, headers=SHORT, json=data)).json() == replay.json()
         assert [item["seq"] for item in await journal(http)] == [1]
     finally:
         finish_fold.set()
@@ -455,6 +448,10 @@ async def test_registration_fault_after_disconnect_keeps_the_original_write(
 
     head, _ = await local_service._read_head(JOB)
     assert head.state_seq == 1 and head.derive_key != before.derive_key
+    replay = await http.post(URL, headers=SHORT, json=data)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["pending_state_seq"] == head.state_seq
+    assert (await http.post(URL, headers=SHORT, json=data)).json() == replay.json()
     assert [item["seq"] for item in await journal(http)] == [1]
 
 
@@ -622,3 +619,216 @@ async def test_decisions_keep_http_problem_contract(
     print({"http": status, "code": code, "retryable": body["retryable"],
            "retry_after": retry_after, "error_logs": len(failures)})
     assert await local_service.list_decisions(JOB) == {"items": [], "next_page_token": None}
+
+
+@pytest.mark.parametrize("prefer_async", [False, True])
+@pytest.mark.parametrize("explicit_floor", [False, True])
+async def test_analysis_never_enqueues_before_recorded_decision_is_published(
+    http, loaded, local_service, settings, monkeypatch, prefer_async, explicit_floor,
+):
+    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+
+    before, target = loaded
+    applied = asyncio.Event()
+    resume = asyncio.Event()
+    original_fold = local_service._fold_coalesced
+    original_summary = local_service.builder.summary
+
+    async def hold_fold(job_id):
+        applied.set()
+        await resume.wait()
+        return await original_fold(job_id)
+
+    async def offline_builder(*args, **kwargs):
+        raise DependencyUnavailable("test builder offline")
+
+    monkeypatch.setattr(local_service, "_fold_coalesced", hold_fold)
+    jobs = await TaskiqJobs.open(settings)
+    await jobs.startup()
+    local_service.jobs = jobs
+    try:
+        recorded = await http.post(URL, headers=SHORT, json=decision(target))
+        assert recorded.status_code == 202, recorded.text
+        assert applied.is_set()
+        assert recorded.json()["payload"]["recorded_state_seq"] == 1
+        assert (await local_service._read_head(JOB))[0].state_seq == before.state_seq == 0
+
+        monkeypatch.setattr(local_service.builder, "summary", offline_builder)
+        data = {"type": "ratios", "metrics": ["gross_margin"]}
+        if explicit_floor:
+            data["min_state_seq"] = 1
+        headers = {**SHORT, "Idempotency-Key": "floor-analysis"}
+        if prefer_async:
+            headers["Prefer"] = "respond-async"
+        checked = await http.post(f"{BOOK}/analyses", json=data, headers=headers)
+        if checked.status_code == 202:
+            print("unexpected analysis pin:", checked.json()["payload"].get("stage_args"))
+        assert checked.status_code == 409, checked.text
+        assert checked.json()["code"] == "request_in_progress"
+        assert checked.json()["min_state_seq"] == 1
+        assert checked.json()["state_seq"] == 0
+        assert checked.headers["retry-after"] == "1"
+        assert await local_service.list_ops(kind="analysis", job_id=JOB, status=None) == []
+        guarded_read = await http.get(BOOK, params={"min_state_seq": 1}, headers=HEADERS)
+        assert guarded_read.status_code == 409 and guarded_read.json()["state_seq"] == 0
+        assert await local_service.list_ops(kind="book.read", job_id=JOB, status=None) == []
+
+        resume.set()
+        monkeypatch.setattr(local_service.builder, "summary", original_summary)
+        closed = await operation(http, recorded, wait_ms=10000)
+        assert closed["status"] == "succeeded"
+        monkeypatch.setattr(local_service.builder, "summary", offline_builder)
+        queued = await http.post(f"{BOOK}/analyses", json=data, headers={**headers, "Prefer": "respond-async"})
+        assert queued.status_code == 202, queued.text
+        args = queued.json()["payload"]["stage_args"]
+        now, _ = await local_service._read_head(JOB)
+        assert args["state_seq"] == now.state_seq == 1
+        assert args["derive_key"] == now.derive_key != before.derive_key
+    finally:
+        resume.set()
+        await local_service.settle()
+        local_service.jobs = None
+        await jobs.shutdown()
+
+
+async def test_untracked_record_is_not_acknowledged_as_published(
+    http, loaded, local_service, monkeypatch,
+):
+    before, target = loaded
+    original_save = local_service.store.put_if_absent
+    original_fold = local_service._fold_coalesced
+    folding = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def unavailable_op(key, raw):
+        if key.startswith("operations/") and key.endswith("/op.json") and json.loads(raw)["kind"] == "book.decisions":
+            raise DependencyUnavailable("test operation storage unavailable")
+        return await original_save(key, raw)
+
+    async def hold_fold(job_id):
+        folding.set()
+        await resume.wait()
+        return await original_fold(job_id)
+
+    monkeypatch.setattr(local_service.store, "put_if_absent", unavailable_op)
+    monkeypatch.setattr(local_service, "_fold_coalesced", hold_fold)
+    data = decision(target)
+    try:
+        early = await http.post(URL, headers=SHORT, json=data)
+        assert folding.is_set()
+        assert [record["seq"] for record in await journal(http)] == [1]
+        assert (await local_service._read_head(JOB))[0].state_seq == before.state_seq == 0
+        assert early.status_code == 504, early.text
+        pending = await http.post(URL, headers=SHORT, json=data)
+        assert pending.status_code == 409, pending.text
+        assert pending.json()["code"] == "request_in_progress"
+
+        resume.set()
+        await local_service.settle()
+        replay = await http.post(URL, headers=SHORT, json=data)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["results"][0]["status"] == "accepted"
+        assert replay.json()["pending_state_seq"] == (await local_service._read_head(JOB))[0].state_seq == 1
+        assert (await http.post(URL, headers=SHORT, json=data)).json() == replay.json()
+        assert [record["seq"] for record in await journal(http)] == [1]
+    finally:
+        resume.set()
+        await local_service.settle()
+
+
+
+async def test_untracked_publication_failure_reports_recorded_not_applied(
+    http, loaded, local_service, monkeypatch,
+):
+    before, target = loaded
+    save = local_service.store.put_if_absent
+    entered = asyncio.Event()
+    resume = asyncio.Event()
+    calls = 0
+
+    async def unavailable_op(key, raw):
+        if key.startswith("operations/") and key.endswith("/op.json") and json.loads(raw)["kind"] == "book.decisions":
+            raise DependencyUnavailable("test operation storage unavailable")
+        return await save(key, raw)
+
+    async def fail_fold(job_id):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        await resume.wait()
+        raise DependencyUnavailable("test derived storage unavailable")
+
+    monkeypatch.setattr(local_service.store, "put_if_absent", unavailable_op)
+    monkeypatch.setattr(local_service, "_fold_coalesced", fail_fold)
+    data = decision(target)
+    try:
+        response = await http.post(URL, headers=SHORT, json=data)
+        assert response.status_code == 504, response.text
+        assert entered.is_set()
+        pending = await http.post(URL, headers=SHORT, json=data)
+        assert pending.status_code == 409, pending.text
+    finally:
+        resume.set()
+        await local_service.settle()
+
+    for _ in range(2):
+        failed = await http.post(URL, headers=SHORT, json=data)
+        assert failed.status_code == 503, failed.text
+        assert failed.headers["content-type"] == "application/problem+json"
+        assert failed.json()["code"] == "decision_apply_failed"
+        assert failed.json()["recorded_state_seq"] == 1
+        assert "results" not in failed.json()
+    assert calls == 1
+    assert [event["seq"] for event in await journal(http)] == [1]
+    # The old published snapshot is still usable, not overwritten under a failed fold.
+    assert (await local_service._read_head(JOB))[0] == before
+    build = await http.get(f"{BOOK}/builds/{before.build_key}", headers=HEADERS)
+    assert build.status_code == 200, build.text
+
+
+
+async def test_analysis_flights_do_not_share_a_snapshot_across_publication(
+    http, loaded, local_service, settings, monkeypatch,
+):
+    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+
+    before, target = loaded
+    prior = asyncio.Event()
+    unblock = asyncio.Event()
+    begin = local_service.begin_analysis_stage
+
+    async def controlled_begin(*args, state_seq, **kwargs):
+        if state_seq == before.state_seq:
+            prior.set()
+            await unblock.wait()
+        return await begin(*args, state_seq=state_seq, **kwargs)
+
+    monkeypatch.setattr(local_service, "begin_analysis_stage", controlled_begin)
+    jobs = await TaskiqJobs.open(settings)
+    await jobs.startup()
+    local_service.jobs = jobs
+    data = {"type": "ratios", "metrics": ["gross_margin"], "build_key": before.build_key}
+    headers = {**HEADERS, "Prefer": "respond-async"}
+    path = f"{BOOK}/analyses"
+    old_request = asyncio.create_task(http.post(path, json=data, headers={**headers, "Idempotency-Key": "pre"}))
+    try:
+        await asyncio.wait_for(prior.wait(), 10)
+        written = await http.post(URL, json=decision(target), headers=HEADERS)
+        assert written.status_code == 200 and written.json()["pending_state_seq"] == before.state_seq + 1
+        # Same operation arguments and build, but a new request after publication.
+        newer = await http.post(
+            path, json=data, headers={**headers, "Idempotency-Key": "post", "X-FAS-Deadline-Ms": "1500"},
+        )
+        assert newer.status_code == 202, newer.text
+        assert newer.json()["payload"]["stage_args"]["state_seq"] == before.state_seq + 1
+        unblock.set()
+        old = await old_request
+        assert old.status_code == 202 and old.json()["id"] != newer.json()["id"]
+        assert old.json()["payload"]["stage_args"]["state_seq"] == before.state_seq
+        replay = await http.post(path, json=data, headers={**headers, "Idempotency-Key": "pre"})
+        assert replay.status_code == 202 and replay.json() == old.json()
+    finally:
+        unblock.set()
+        await asyncio.gather(old_request, return_exceptions=True)
+        local_service.jobs = None
+        await jobs.shutdown()

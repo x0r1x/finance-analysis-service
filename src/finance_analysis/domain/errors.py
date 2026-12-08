@@ -165,6 +165,12 @@ class DependencyUnavailable(FasError):
     title = "Зависимость недоступна"
 
 
+class DecisionApplyFailed(FasError):
+    code = "decision_apply_failed"
+    status = 503
+    title = "Записанное решение не опубликовано"
+
+
 class DeadlineExceeded(FasError):
     code = "deadline_exceeded"
     status = 504

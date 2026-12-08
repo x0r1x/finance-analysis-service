@@ -135,4 +135,5 @@ def idem_response(stored: dict, *, operation_headers: bool = False):
     body = stored["response"]
     status = int(stored["http_status"])
     headers = op_headers(Accepted(body)) if operation_headers and status == 202 else None
-    return JSONResponse(body, status_code=status, headers=headers)
+    media_type = "application/problem+json" if status >= 400 else None
+    return JSONResponse(body, status_code=status, headers=headers, media_type=media_type)

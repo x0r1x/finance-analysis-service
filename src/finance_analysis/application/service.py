@@ -90,6 +90,7 @@ from finance_analysis.domain.deadline import bind_request_deadline, effective, s
 from finance_analysis.domain.errors import (
     AlreadyExists,
     BuilderUnstable,
+    DecisionApplyFailed,
     DependencyUnavailable,
     FasError,
     GlossaryBusy,
@@ -97,6 +98,7 @@ from finance_analysis.domain.errors import (
     InvalidArgument,
     NotFound,
     PreconditionFailed,
+    RequestInProgress,
 )
 from finance_analysis.domain.expression import (
     evaluate,
@@ -1204,6 +1206,36 @@ class FasService:
         self.spawn(_run())
         return Accepted(op)
 
+    async def ensure_for_read(
+        self,
+        job_id: str,
+        actor: Actor,
+        *,
+        wait_sec: float,
+        min_state_seq: int | None = None,
+        latest_if_builder_unavailable: bool = False,
+    ) -> Head | Accepted | Freshness:
+        if min_state_seq is not None and (type(min_state_seq) is not int or min_state_seq < 0):
+            raise InvalidArgument("min_state_seq должен быть целым неотрицательным числом")
+        ensured = await self.ensure(job_id, actor, wait_sec=wait_sec)
+        if isinstance(ensured, Accepted):
+            return ensured
+        head, fresh = _serve(ensured)
+        floor = min_state_seq or 0
+        if fresh and head is not None and latest_if_builder_unavailable:
+            # Builder freshness is independent of publication of local decisions.
+            floor = max(floor, await self.guard.last_seq(job_id))
+        if floor and (head is None or head.state_seq < floor):
+            # Publication may have won a race with the first _head read.
+            head, _token = await self._read_head(job_id)
+            if head is None or head.state_seq < floor:
+                raise RequestInProgress(
+                    "опубликованная версия книги ещё не включает запрошенные решения",
+                    extra={"min_state_seq": floor, "state_seq": head.state_seq if head else None},
+                )
+            return Freshness(head) if fresh else head
+        return ensured
+
     async def book_view(
         self,
         job_id: str,
@@ -1212,14 +1244,10 @@ class FasService:
         wait_sec: float,
         min_state_seq: int | None = None,
     ) -> BookView | Accepted:
-        ensured = await self.ensure(job_id, actor, wait_sec=wait_sec)
+        ensured = await self.ensure_for_read(job_id, actor, wait_sec=wait_sec, min_state_seq=min_state_seq)
         if isinstance(ensured, Accepted):
             return ensured
-        fresh = isinstance(ensured, Freshness)
-        head = ensured.head if fresh else ensured
-        if min_state_seq is not None and (head is None or head.state_seq < min_state_seq):
-            op = await self.create_op("book.read", job_id, actor, {"min_state_seq": min_state_seq})
-            return Accepted(op)
+        head, fresh = _serve(ensured)
         return await self.describe(job_id, head, fresh=fresh)
 
     async def describe(self, job_id: str, head: Head | None, *, fresh: bool) -> BookView:
@@ -1542,9 +1570,31 @@ class FasService:
                 return {**result, "pending_state_seq": head.state_seq}
             if fold is None:
                 fold = self.spawn(self._publish_decisions(job_id, head, result))
-            # Без адреса операции клиент получает подтверждение записи журнала;
-            # min_state_seq позволяет ему дождаться публикации.
-            return {**result, "pending_state_seq": _decisions_apply_stage(result)["recorded_state_seq"]}
+            if recover_op is not None:
+                self.spawn(self._recover_decisions_op(recover_op, job_id, write, fold))
+                recover_op = None
+            seq = _decisions_apply_stage(result)["recorded_state_seq"]
+            try:
+                published = await asyncio.shield(fold)
+            except Exception as exc:
+                # A side effect after the published head can fail too. Only the
+                # authoritative head can establish that the recorded state is readable.
+                LOG.warning("не удалось завершить публикацию решения %s", job_id, exc_info=True)
+                try:
+                    published, _token = await self._read_head(job_id)
+                except FasError:
+                    published = None
+                if published is None or published.state_seq < seq:
+                    raise DecisionApplyFailed(
+                        "решение записано в журнал, публикация не подтверждена",
+                        extra={"recorded_state_seq": seq},
+                    ) from exc
+            if published.state_seq < seq:
+                raise DecisionApplyFailed(
+                    "решение записано в журнал, публикация не подтверждена",
+                    extra={"recorded_state_seq": seq},
+                )
+            return {**result, "pending_state_seq": published.state_seq}
         finally:
             if recover_op is not None:
                 self.spawn(self._recover_decisions_op(recover_op, job_id, write, fold))
@@ -3745,6 +3795,7 @@ PROBLEM_CATALOG = [
     {"code": "interrupted", "http": 503, "retryable": True},
     {"code": "internal_error", "http": 500, "retryable": False},
     {"code": "dependency_unavailable", "http": 503, "retryable": True},
+    {"code": "decision_apply_failed", "http": 503, "retryable": False},
     {"code": "deadline_exceeded", "http": 504, "retryable": True},
 ]
 

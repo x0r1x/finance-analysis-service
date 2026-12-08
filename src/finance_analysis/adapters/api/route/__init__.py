@@ -23,6 +23,7 @@ from finance_analysis.adapters.api.http import (
 from finance_analysis.adapters.api.http import (
     prefer_async as header_async,
 )
+from finance_analysis.adapters.api.problems import problem_response
 from finance_analysis.adapters.api.route import (
     analyses,
     book_views,
@@ -33,7 +34,11 @@ from finance_analysis.adapters.api.route import (
     profiles,
 )
 from finance_analysis.application.service import Accepted
-from finance_analysis.domain.errors import FasError, InvalidArgument
+from finance_analysis.domain.errors import (
+    DecisionApplyFailed,
+    FasError,
+    InvalidArgument,
+)
 from finance_analysis.domain.ids import job_id as check_job
 
 
@@ -112,7 +117,10 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
         finally:
             app.state.inflight -= 1
 
-    async def calc(job_id: str, request: Request, method, *, prefer_async: bool = False, mutating: bool = False):
+    async def calc(
+        job_id: str, request: Request, method, *,
+        prefer_async: bool = False, mutating: bool = False, coalesce: bool = True,
+    ):
         checked = check_job(job_id)
         who = actor(request)
         runtime = await limited(request, who)
@@ -135,7 +143,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
 
             async def respond():
                 try:
-                    if mutating:
+                    if mutating or not coalesce:
                         result = await _run()
                     else:
                         digest = hashlib.sha256(raw or b"{}").hexdigest()
@@ -146,6 +154,14 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                         return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
                     await idem_finish(runtime, who, "POST", route, request, raw, result, 200)
                     return result
+                except DecisionApplyFailed as exc:
+                    # The journal write was confirmed; freeing this key could
+                    # start a second application after a dropped HTTP response.
+                    response = problem_response(exc, request.state.request_id)
+                    await idem_finish(
+                        runtime, who, "POST", route, request, raw, json.loads(response.body), exc.status,
+                    )
+                    return response
                 except BaseException:
                     await idem_abort(runtime, who, "POST", route, request, raw)
                     raise
