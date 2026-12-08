@@ -452,11 +452,18 @@ def _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)
 def _disclosure_identity_mismatch(row, alias, *, definitive: bool = False) -> bool:
     """A first source is unrelated only if its mismatch is not caused by missing evidence."""
     concept = declared_concept(row)
-    # Base scenario and period basis are effective defaults, not unknowns.
-    if concept != declared_concept(alias) or _scenario(row) != _scenario(alias) or _basis(row) != _basis(alias):
-        return True
-    if any(a != b and (not definitive or bool(a and b))
-           for a, b in zip(_reporting_scope(row), _reporting_scope(alias), strict=True)):
+    # Base scenario and period basis are effective defaults; explicit
+    # diagnostic markers do not prove a different identity.
+    dimensions = (
+        (concept, declared_concept(alias)),
+        (_scenario(row), _scenario(alias)),
+        (_basis(row), _basis(alias)),
+        *zip(_reporting_scope(row), _reporting_scope(alias), strict=True),
+    )
+    unknown = {"", "unknown", "ambiguous"}
+    if any(a != b and (not definitive or (
+        str(a or "").strip().casefold() not in unknown and str(b or "").strip().casefold() not in unknown
+    )) for a, b in dimensions):
         return True
     # A reference can represent the same debt as the total. Only an explicit
     # total proves that a known component belongs to a different row identity.

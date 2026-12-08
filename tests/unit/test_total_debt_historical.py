@@ -1543,3 +1543,23 @@ def test_local_debt_copy_proof_requires_definite_first_identity_mismatch(case, u
     assert (measured.get("disclosure_currency"), bool(measured.get("disclosure_unit_conflict"))) == (
         ("rub", False) if unrelated else (None, True)
     )
+
+
+@pytest.mark.parametrize("field,value", [
+    ("scenario", "unknown"),
+    ("period_basis", "unknown"),
+    ("period_basis", "ambiguous"),
+    ("perimeter", "unknown"),
+    ("company", "unknown"),
+])
+def test_unknown_identity_marker_does_not_prove_that_copy_is_unrelated(field, value):
+    bindings, facts, periods = _disclosure_chain(hops=3)
+    for binding in bindings:
+        binding["evidence"] = {"perimeter": "standalone", "company": "Issuer"}
+    bindings[0]["currency"] = "RUB"
+    bindings[1]["currency"] = "USD"
+    immediate = next(fact for fact in facts if fact["cell_id"] == facts[0]["value_source_cell"])
+    row = next(binding for binding in bindings if binding["row_key"] == immediate["row_key"])
+    row["evidence"] = {**bindings[0]["evidence"], field: value}
+    result = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "notes")
+    assert (result["status"], result["reason"], result["value"]) == ("not_computed", "unit_unknown", None)
