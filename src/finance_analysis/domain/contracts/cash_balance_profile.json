@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fas.local/contracts/cash_balance_profile@1.0.json",
+  "title": "CashBalanceProfile",
+  "description": "Ответ 200 GET /v1/books/{job_id}/cash-balance-profile. Суммы приведены в масштабе книги.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["build_key", "status", "reason", "profiles"],
+  "properties": {
+    "build_key": {"type": "string", "minLength": 1},
+    "status": {"enum": ["computed", "partial", "insufficient_data", "selection_required"]},
+    "reason": {"type": ["string", "null"]},
+    "axis_id": {"type": "string", "minLength": 1},
+    "grain": {"type": "string", "minLength": 1},
+    "period_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+    "currency": {"type": "string", "minLength": 1},
+    "scale_factor": {"$ref": "#/$defs/decimalText"},
+    "profiles": {"type": "array", "maxItems": 2, "items": {"$ref": "#/$defs/profile"}},
+    "candidates": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/candidate"}}
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "status": {"const": "selection_required"},
+        "reason": {"const": "ambiguous_closing_cash"},
+        "profiles": {"maxItems": 0}
+      },
+      "required": ["candidates"],
+      "not": {"anyOf": [{"required": ["axis_id"]}, {"required": ["grain"]}, {"required": ["period_ids"]}, {"required": ["currency"]}, {"required": ["scale_factor"]}]}
+    },
+    {
+      "properties": {
+        "status": {"const": "insufficient_data"},
+        "reason": {"type": "string", "minLength": 1},
+        "profiles": {"maxItems": 0}
+      },
+      "not": {"anyOf": [{"required": ["axis_id"]}, {"required": ["grain"]}, {"required": ["period_ids"]}, {"required": ["currency"]}, {"required": ["scale_factor"]}, {"required": ["candidates"]}]}
+    },
+    {
+      "properties": {
+        "status": {"enum": ["computed", "partial", "insufficient_data"]},
+        "profiles": {"minItems": 1}
+      },
+      "required": ["axis_id", "grain", "period_ids", "currency", "scale_factor"],
+      "not": {"required": ["candidates"]},
+      "if": {"properties": {"status": {"const": "insufficient_data"}}},
+      "then": {"properties": {"reason": {"const": "values_unavailable"}}},
+      "else": {"properties": {"reason": {"type": "null"}}}
+    }
+  ],
+  "$defs": {
+    "decimalText": {"type": "string", "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$"},
+    "nullableDecimal": {"anyOf": [{"$ref": "#/$defs/decimalText"}, {"type": "null"}]},
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row_key", "axis_id", "label", "sheet", "label_path"],
+      "properties": {
+        "row_key": {"type": "string", "minLength": 1},
+        "axis_id": {"type": "string", "minLength": 1},
+        "label": {"type": "string"},
+        "sheet": {"type": ["string", "null"]},
+        "label_path": {"type": ["string", "null"]}
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "role_source", "row_key", "label", "label_path", "sheet", "binding_key", "minimum", "shortfall_depth", "observed_count", "missing_periods", "citations"],
+      "properties": {
+        "role": {"enum": ["reported", "before_adjustment_financing", "after_adjustment_financing"]},
+        "role_source": {"enum": ["row_label", "request"]},
+        "row_key": {"type": "string", "minLength": 1},
+        "label": {"type": "string"},
+        "label_path": {"type": ["string", "null"]},
+        "sheet": {"type": ["string", "null"]},
+        "binding_key": {"type": ["string", "null"]},
+        "minimum": {"$ref": "#/$defs/nullableDecimal"},
+        "shortfall_depth": {"$ref": "#/$defs/nullableDecimal"},
+        "observed_count": {"type": "integer", "minimum": 0},
+        "missing_periods": {"type": "array", "items": {"$ref": "#/$defs/missingPeriod"}},
+        "citations": {"type": "array", "items": {"$ref": "#/$defs/citation"}}
+      }
+    },
+    "missingPeriod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["period_id", "reason"],
+      "properties": {
+        "period_id": {"type": "string"},
+        "reason": {"enum": ["ambiguous_value", "value_unavailable"]}
+      }
+    },
+    "citation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["period_id", "cell_id", "value", "value_status"],
+      "properties": {
+        "period_id": {"type": "string"},
+        "cell_id": {"type": "string", "minLength": 1},
+        "value": {"$ref": "#/$defs/decimalText"},
+        "value_status": {"enum": ["cached", "zero_explicit"]}
+      }
+    }
+  }
+}
