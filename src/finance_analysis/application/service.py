@@ -1494,9 +1494,7 @@ class FasService:
         write = self.spawn(self._write_decisions(job_id, body, actor, if_match), log_failure=False)
         done, _ = await asyncio.wait({write}, timeout=sync_wait(wait_sec))
         if not done:
-            op = await self.create_op("book.decisions", job_id, actor, {"stage": "decisions.write"})
-            self.spawn(self._finish_decisions_op(op["id"], job_id, write))
-            return Accepted(op)
+            return await self._defer_decisions(job_id, actor, {"stage": "decisions.write"}, write)
 
         head, result = write.result()
         if not result["records"]:
@@ -1507,8 +1505,36 @@ class FasService:
         if done and not fold.cancelled() and fold.exception() is None:
             return {**result, "pending_state_seq": fold.result().state_seq}
 
-        op = await self.create_op("book.decisions", job_id, actor, _decisions_apply_stage(result))
-        self.spawn(self._finish_decisions_op(op["id"], job_id, write, fold=fold))
+        return await self._defer_decisions(job_id, actor, _decisions_apply_stage(result), write, fold=fold)
+
+    async def _defer_decisions(
+        self, job_id: str, actor: Actor, payload: dict, write: asyncio.Task, *, fold: asyncio.Task | None = None,
+    ) -> dict | Accepted:
+        op_id = str(ULID())
+        try:
+            op = await create_op(
+                self.store, "book.decisions", job_id, actor, payload, owner=self.instance_id, op_id=op_id,
+            )
+        except Exception:
+            LOG.warning("не удалось зарегистрировать операцию решения %s", op_id, exc_info=True)
+            try:
+                # Запись op.json могла состояться, даже если ответ хранилища потерян.
+                op = await self.get_op(op_id)
+            except Exception:  # noqa: BLE001 — недоступность op не должна терять начатую запись
+                # Владельцем ключа остаётся защищённая задача HTTP. До исхода записи
+                # она не отдаёт ошибку регистрации и не освобождает ключ для повтора.
+                head, result = await write
+                if not result["records"]:
+                    return {**result, "pending_state_seq": head.state_seq}
+                if fold is None:
+                    self.spawn(self._publish_decisions(job_id, head, result))
+                # Без адреса операции клиент получает подтверждение записи журнала;
+                # min_state_seq позволяет ему дождаться публикации.
+                return {**result, "pending_state_seq": _decisions_apply_stage(result)["recorded_state_seq"]}
+
+        self.spawn(self._finish_decisions_op(op_id, job_id, write, fold=fold))
+        # Уведомление не владеет операцией и не задерживает ни пересчёт, ни ответ.
+        self.spawn(self.support.publish(f"fas:op:{op_id}", "running"))
         return Accepted(op)
 
     async def _write_decisions(

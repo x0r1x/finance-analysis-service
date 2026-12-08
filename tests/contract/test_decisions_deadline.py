@@ -292,6 +292,139 @@ async def test_decision_progress_storage_error_does_not_lose_recorded_result(
     assert not await redis_runtime.held(LOCK)
 
 
+@pytest.mark.parametrize("fault", ["before-save", "after-save", "first-notify"])
+async def test_deferred_decision_registration_fault_preserves_publication(
+    http, loaded, local_service, redis_runtime, settings, monkeypatch, fault,
+):
+    before, target = loaded
+    data = decision(target)
+    put_if_absent = local_service.store.put_if_absent
+    publish = redis_runtime.publish
+    hits = 0
+
+    async def faulty_save(key, raw):
+        nonlocal hits
+        if key.startswith("operations/") and key.endswith("/op.json") and json.loads(raw)["kind"] == "book.decisions":
+            if fault == "before-save":
+                hits += 1
+                raise DependencyUnavailable("test operation storage unavailable")
+            if fault == "after-save" and hits == 0:
+                hits += 1
+                await put_if_absent(key, raw)
+                raise DependencyUnavailable("test lost operation write acknowledgement")
+        return await put_if_absent(key, raw)
+
+    async def faulty_publish(channel, message):
+        nonlocal hits
+        if fault == "first-notify" and channel.startswith("fas:op:") and message == "running" and hits == 0:
+            hits += 1
+            raise DependencyUnavailable("test operation notification unavailable")
+        return await publish(channel, message)
+
+    monkeypatch.setattr(local_service.store, "put_if_absent", faulty_save)
+    monkeypatch.setattr(redis_runtime, "publish", faulty_publish)
+
+    async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
+        posted = await http.post(URL, headers=SHORT, json=data)
+        assert hits == 1
+        assert await journal(http) == []
+        if fault == "before-save":
+            assert posted.status_code == 504, posted.text
+            pending = await http.post(URL, headers=SHORT, json=data)
+            assert pending.status_code == 409, pending.text
+            assert pending.json()["code"] == "request_in_progress"
+        else:
+            assert posted.status_code == 202, posted.text
+            assert (await operation(http, posted))["payload"] == {"stage": "decisions.write"}
+
+    if fault == "before-save":
+        async with asyncio.timeout(10):
+            while True:
+                replay = await http.post(URL, headers=SHORT, json=data)
+                if replay.status_code != 409:
+                    break
+                assert replay.json()["code"] == "request_in_progress"
+                await asyncio.sleep(0.05)
+        assert replay.status_code == 200, replay.text
+        result = replay.json()
+        # Prove that the detached task, not a read that triggers a fold, published.
+        async with asyncio.timeout(10):
+            while (await local_service._read_head(JOB))[0].state_seq != 1:
+                await asyncio.sleep(0.05)
+    else:
+        finished = await operation(http, posted, wait_ms=10000)
+        assert finished["status"] == "succeeded", finished
+        result = finished["result"]
+        replay = await http.post(URL, headers=SHORT, json=data)
+        assert replay.status_code == 202
+        assert replay.headers["operation-location"] == posted.headers["operation-location"]
+
+    items, head = await inspect_stage(http, local_service, replay)
+    assert [(item["type"], item["seq"]) for item in items] == [("sign.set", 1)]
+    assert result["pending_state_seq"] == head.state_seq == 1
+    assert result["results"][0]["record_seq"] == 1
+    assert head.derive_key != before.derive_key
+
+
+async def test_registration_fault_after_disconnect_keeps_the_original_write(
+    http, loaded, local_service, redis_runtime, settings, monkeypatch,
+):
+    before, target = loaded
+    saving_op = asyncio.Event()
+    folding = asyncio.Event()
+    finish_fold = asyncio.Event()
+    put_if_absent = local_service.store.put_if_absent
+    fold_coalesced = local_service._fold_coalesced
+
+    async def fail_save(key, raw):
+        if key.startswith("operations/") and key.endswith("/op.json") and json.loads(raw)["kind"] == "book.decisions":
+            saving_op.set()
+            raise DependencyUnavailable("test operation storage unavailable")
+        return await put_if_absent(key, raw)
+
+    async def pause_fold(job):
+        folding.set()
+        await finish_fold.wait()
+        return await fold_coalesced(job)
+
+    monkeypatch.setattr(local_service.store, "put_if_absent", fail_save)
+    monkeypatch.setattr(local_service, "_fold_coalesced", pause_fold)
+    data = decision(target)
+    try:
+        async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
+            sent = asyncio.create_task(http.post(URL, headers=SHORT, json=data))
+            try:
+                await asyncio.wait_for(saving_op.wait(), 5)
+            finally:
+                sent.cancel()
+                await asyncio.gather(sent, return_exceptions=True)
+            pending = await http.post(URL, headers=SHORT, json=data)
+            assert pending.status_code == 409, pending.text
+            assert pending.json()["code"] == "request_in_progress"
+            assert await journal(http) == []
+
+        await asyncio.wait_for(folding.wait(), 5)
+        async with asyncio.timeout(5):
+            while True:
+                replay = await http.post(URL, headers=SHORT, json=data)
+                if replay.status_code != 409:
+                    break
+                assert replay.json()["code"] == "request_in_progress"
+                await asyncio.sleep(0.05)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["pending_state_seq"] == 1
+        assert (await local_service._read_head(JOB))[0].state_seq == before.state_seq
+        assert (await http.post(URL, headers=SHORT, json=data)).json() == replay.json()
+        assert [item["seq"] for item in await journal(http)] == [1]
+    finally:
+        finish_fold.set()
+        await local_service.settle()
+
+    head, _ = await local_service._read_head(JOB)
+    assert head.state_seq == 1 and head.derive_key != before.derive_key
+    assert [item["seq"] for item in await journal(http)] == [1]
+
+
 async def test_fast_decision_preserves_preconditions_and_binding_conflicts(http, loaded, local_service):
     before, target = loaded
     data = decision(target)

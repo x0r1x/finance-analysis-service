@@ -30,11 +30,12 @@ def _now() -> str:
 
 
 async def create_op(
-    store, kind: str, job_id: str | None, actor: Actor, payload: dict, *, owner: str | None = None
+    store, kind: str, job_id: str | None, actor: Actor, payload: dict,
+    *, owner: str | None = None, op_id: str | None = None,
 ) -> dict:
     from ulid import ULID
 
-    op_id = str(ULID())
+    op_id = op_id or str(ULID())
     now = _now()
     body = {
         "id": op_id,
