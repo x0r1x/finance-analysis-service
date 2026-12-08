@@ -11,7 +11,7 @@
         "calibrator_version": "none",
         "clm_model": "",
         "embed_model": "",
-        "glossary_version": "g-0001:8533176a1ea2",
+        "glossary_version": "g-0001:e675c83bef95",
         "model_type_seq": 0,
         "model_types_version": "72cb233b8b7f5529",
         "profile_version": "p-0",
@@ -20,7 +20,7 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "104c69e76a767e67",
+      "derive_key": "57d1b06dfee3a136",
       "id": "packt",
       "job_id": "2eca70a9acd0c7b1812adcb2e1a4aacc84092f52726d001a93b9564950e5dd5e"
     },
@@ -35,7 +35,7 @@
         "calibrator_version": "none",
         "clm_model": "",
         "embed_model": "",
-        "glossary_version": "g-0001:8533176a1ea2",
+        "glossary_version": "g-0001:e675c83bef95",
         "model_type_seq": 0,
         "model_types_version": "72cb233b8b7f5529",
         "profile_version": "p-0",
@@ -44,14 +44,14 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "104c69e76a767e67",
+      "derive_key": "57d1b06dfee3a136",
       "id": "rvi",
       "job_id": "2f180b3eec3b8557908beafa659af75dd7c2e93dab02b176f3cab1d625ee7bac"
     }
   ],
   "calibrator": "none",
   "catalog_version": "23083259ed2f42cd",
-  "changed_members": [],
+  "changed_members": ["application/sheet_roles.py", "domain/mapping.py"],
   "command": "uv run fas eval mapping",
   "commit": "b2d44add77205f1b53afe68b89a9de7efc00d36b",
   "comparable_to_previous": false,
@@ -59,7 +59,7 @@
     "calibrator_version": "none",
     "clm_model": "",
     "embed_model": "",
-    "glossary_version": "g-0001:8533176a1ea2",
+    "glossary_version": "g-0001:e675c83bef95",
     "model_type_seq": 0,
     "model_types_version": "72cb233b8b7f5529",
     "profile_version": "p-0",
@@ -68,10 +68,10 @@
     "state_seq": 0,
     "taxonomy_version": "core-1"
   },
-  "derive_key": "104c69e76a767e67",
+  "derive_key": "57d1b06dfee3a136",
   "evaluated_tree": "working_copy",
-  "fas_derive_version": "9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429",
-  "glossary": "g-0001:8533176a1ea2",
+  "fas_derive_version": "ae895a130451d2e33dc6b35a4127402e58fce68a3d723a24a3e1c3437b779432",
+  "glossary": "g-0001:e675c83bef95",
   "metrics": {
     "accepted": 7,
     "books": 2,
