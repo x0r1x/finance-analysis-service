@@ -1606,3 +1606,23 @@ def test_base_unit_amount_is_not_rescaled_or_counted_twice(short, lease, total, 
     assert (row["status"], row["value"], row["sign_anomaly"]) == ("computed", Decimal(total), anomaly)
     published, citations = _published(row, bindings, facts, periods)
     assert published["cell_ids"] == citations == ["Notes!C5", "Notes!C6", "Notes!C7"]
+
+
+@pytest.mark.parametrize(("raw", "normalized", "total"), [
+    ("3.12345678", "3.123457", "2004.123457"),
+    ("3.1234565", "3.123456", "2004.123456"),
+    ("-3.1234575", "-3.123458", "1997.876542"),
+    ("-3.1234575", "-3.123457", None),
+    ("3.12345678", "3123.456780", None),
+])
+def test_base_money_allows_only_normalized_parquet_precision(raw, normalized, total):
+    bindings, facts, periods = _copied_debt("RUB")
+    for row in bindings[2:4]:
+        row.update(unit="money", currency="RUB", scale="unit", scale_factor=1)
+    facts[2].update(value_raw=raw, value_dec=raw, normalized_value=normalized)
+    facts[3]["value_dec"] = "1"
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if total is None:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+    else:
+        assert (row["status"], row["value"]) == ("computed", Decimal(total))

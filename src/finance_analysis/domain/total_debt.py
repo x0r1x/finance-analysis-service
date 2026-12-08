@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from itertools import product
 
 from finance_analysis.domain.binding_resolution import declared_concept
@@ -1350,7 +1350,19 @@ def _invalid_base_money_amount(row: dict, fact: dict, amount: Decimal) -> bool:
     raw = _disclosure_raw(fact)
     if raw is None:
         raw = _decimal(fact.get("value"))
-    return not valid or scales != {Decimal(1)} or raw is None or not amount.is_finite() or raw != amount
+    if not valid or scales != {Decimal(1)} or raw is None or not raw.is_finite() or not amount.is_finite():
+        return True
+    if raw == amount:
+        return False
+    # fact_observation stores the normalized amount as decimal128(38,6).
+    # Unlike a relative tolerance, the exact storage rounding cannot excuse
+    # a changed amount or a second scale conversion.
+    with localcontext() as context:
+        context.prec = 38
+        try:
+            return raw.quantize(Decimal("0.000001"), rounding=ROUND_HALF_EVEN) != amount
+        except InvalidOperation:
+            return True
 
 
 def _any_unit(rows: list[dict]) -> bool:
