@@ -1244,10 +1244,14 @@ class FasService:
         wait_sec: float,
         min_state_seq: int | None = None,
     ) -> BookView | Accepted:
-        ensured = await self.ensure_for_read(job_id, actor, wait_sec=wait_sec, min_state_seq=min_state_seq)
+        ensured = await self.ensure(job_id, actor, wait_sec=wait_sec)
         if isinstance(ensured, Accepted):
             return ensured
-        head, fresh = _serve(ensured)
+        fresh = isinstance(ensured, Freshness)
+        head = ensured.head if fresh else ensured
+        if min_state_seq is not None and (head is None or head.state_seq < min_state_seq):
+            op = await self.create_op("book.read", job_id, actor, {"min_state_seq": min_state_seq})
+            return Accepted(op)
         return await self.describe(job_id, head, fresh=fresh)
 
     async def describe(self, job_id: str, head: Head | None, *, fresh: bool) -> BookView:

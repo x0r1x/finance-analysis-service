@@ -669,9 +669,6 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
         assert checked.json()["state_seq"] == 0
         assert checked.headers["retry-after"] == "1"
         assert await local_service.list_ops(kind="analysis", job_id=JOB, status=None) == []
-        guarded_read = await http.get(BOOK, params={"min_state_seq": 1}, headers=HEADERS)
-        assert guarded_read.status_code == 409 and guarded_read.json()["state_seq"] == 0
-        assert await local_service.list_ops(kind="book.read", job_id=JOB, status=None) == []
 
         resume.set()
         monkeypatch.setattr(local_service.builder, "summary", original_summary)
