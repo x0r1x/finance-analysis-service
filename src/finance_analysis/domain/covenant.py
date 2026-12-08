@@ -49,6 +49,7 @@ from finance_analysis.domain.metrics import (
     HUMAN_SOURCES,
     MIXED_BASIS,
     PARTIAL_DENOMINATOR,
+    SCALE_ASSUMED,
     SCALE_UNCONFIRMED,
     _assume_sheet_units,
     _axes_of,
@@ -805,7 +806,17 @@ def composed_ratio(
             metric, numerator_name, facts, bindings, periods, absent, marker_class, slots,
             book, formula, aggregations, sign_convention,
         ))
-    if unconfirmed_scale(facts, [primaries[name] for name in inputs]):
+    cogs_turnover = (
+        formula.window == "LTM"
+        and metric in _AVERAGE_STOCK_METRICS
+        and formula.numerator.plus == ("cogs",)
+        and not formula.numerator.minus
+        and not formula.denominator.minus
+        and len(formula.denominator.plus) == 1
+    )
+    # Масштаб потока проверяется по ряду, который реально войдёт в окно.
+    scale_rows = [primaries[name] for name in inputs if not (cogs_turnover and name == "cogs")]
+    if unconfirmed_scale(facts, scale_rows):
         return finish(_refused(metric, periods, "scale_unconfirmed", SCALE_UNCONFIRMED, inputs))
     flow = {_flow_basis(primaries[name]) for name in inputs}
     reconciled = formula.window == "LTM" or (formula.window == "period" and _rolls(primaries, formula))
@@ -818,7 +829,11 @@ def composed_ratio(
         # Текст уже на слоте. plan.warnings на этом пути не читается.
         # https://www.w3.org/TR/prov-dm/#term-Plan
         warnings.extend(_warnings_from_slots(slots))
-    sheet = _assume_sheet_units(facts, [primaries[name] for name in inputs], warnings)
+    primary_rows = [primaries[name] for name in inputs]
+    if cogs_turnover:
+        sheet = _scale_policy(facts, primary_rows) == "sheet"
+    else:
+        sheet = _assume_sheet_units(facts, primary_rows, warnings)
     aligned = aligned_keys(periods)
     series = {
         name: _sums(
@@ -851,6 +866,7 @@ def composed_ratio(
     shared = frozenset(formula.numerator.plus) & frozenset(formula.denominator.plus)
     payment_terms = formula.payment_terms
     rows = []
+    scale_assumed = False
     home_axes = _axes_of(facts, primaries[home_name])
     earlier = None
     borrowed_stock: dict[tuple, Decimal] = {}
@@ -954,6 +970,11 @@ def composed_ratio(
             numerator_series = series
             numerator_alias = None
             numerator_binding = None
+            fold_basis = basis
+            den_series = axis_series
+            den_openings = opening_values
+            den_owners = opening_owners
+            den_rows = borrowed_rows
             if single_average and num_names == ("cogs",):
                 span_periods = [item for item in ordered if item["period_id"] in set(window or [])]
                 chosen, flow_problem = _select_cogs_window(
@@ -966,11 +987,14 @@ def composed_ratio(
                     keys,
                     span_periods,
                     stock_name=home_name,
-                    sheet=sheet,
                     book=book,
                     convention=sign_convention,
                     pay="cogs" in payment_terms,
                     opening_end=opening_end,
+                    ordered=ordered,
+                    period=period,
+                    axis=axis,
+                    window_name=window_name,
                 )
                 if flow_problem:
                     rows.append(
@@ -981,8 +1005,43 @@ def composed_ratio(
                     )
                     continue
                 if chosen is not None:
-                    rekeyed, numerator_alias, numerator_binding = chosen
+                    rekeyed, numerator_alias, numerator_binding, chosen_row, keys, window, row_basis = chosen
+                    fold_basis = {**basis, "cogs": row_basis}
                     numerator_series = {**series, "cogs": rekeyed}
+                    if sheet:
+                        stock_binding = primaries[home_name]
+                        stock_facts = facts
+                        if earlier is not None and axis == earlier[0]:
+                            _ignored, _first, stock_binding, stock_facts = earlier
+                        rebuilt = _sums(
+                            stock_facts, stock_binding, aligned, periods, sheet=False, concept=home_name,
+                        )
+                        den_series = {**axis_series, home_name: rebuilt}
+                        if borrowed_rows:
+                            prepared, ambiguous = _usable_openings(
+                                facts, opening_rows, chosen_row, periods, aligned, False, None, home_name,
+                            )
+                            borrowed, owners, slots = _borrowed_openings(rebuilt, prepared, ambiguous)
+                            den_openings = (
+                                borrowed,
+                                [
+                                    item for item in periods
+                                    if (item.get("axis_id"), item.get("period_id")) in slots
+                                ],
+                            )
+                            den_owners = {key: _binding_id(owner) for key, owner in owners.items()}
+                            den_rows = owners
+                elif all(key in (series.get("cogs") or {}) for key in keys):
+                    if unconfirmed_scale(facts, [primaries["cogs"], primaries[home_name]]):
+                        rows.append(
+                            _line(
+                                metric, period, None, "not_computed", "scale_unconfirmed", inputs, window,
+                                message=SCALE_UNCONFIRMED,
+                            )
+                        )
+                        continue
+                    if sheet:
+                        scale_assumed = True
             num_terms = [] if book is not None else None
             den_terms = [] if book is not None else None
             numerator, num_fold, num_used = _fold_side(
@@ -995,7 +1054,7 @@ def composed_ratio(
                 pay_names=shared,
                 pay_terms=payment_terms,
                 convention=sign_convention,
-                basis=basis,
+                basis=fold_basis,
                 period=period,
                 periods=periods,
                 aligned=aligned,
@@ -1003,7 +1062,7 @@ def composed_ratio(
             )
             denominator, den_fold, den_used = _fold_side(
                 keys,
-                axis_series,
+                den_series,
                 formula.denominator,
                 aggregations=aggregations,
                 default="sum",
@@ -1016,7 +1075,7 @@ def composed_ratio(
                 periods=ordered if before_primary is not None else periods,
                 aligned=aligned,
                 opening_end=opening_end,
-                opening_values=opening_values if (
+                opening_values=den_openings if (
                     first_forecast is not None and opening_end == first_forecast - timedelta(days=1)
                     and marker not in {"actual", "estimate"}
                 ) else None,
@@ -1048,10 +1107,10 @@ def composed_ratio(
                         _record_period(book, period, "missing_input", "no_binding", None, None, None, steps, window)
                 rows.append(_line(metric, period, None, "missing_input", "no_binding", inputs, window))
                 continue
-            if den_used and den_used[0][1] in opening_owners:
+            if den_used and den_used[0][1] in den_owners:
                 opening_key = den_used[0][1]
                 picks = [
-                    (borrowed_rows[opening_key], opening_key),
+                    (den_rows[opening_key], opening_key),
                     *((primaries[concept], key) for concept, key in (*den_used[1:], *num_used)),
                 ]
                 if reason := _turnover_currency_issue(picks[0], picks[1:], selected_facts):
@@ -1066,7 +1125,7 @@ def composed_ratio(
             numerator_step = steps[-1].step_id
             den_refs = _assembly_refs(
                 steps, book, period, aligned, den_used, "denominator",
-                binding_key=stock_binding_key, binding_by_key=opening_owners,
+                binding_key=stock_binding_key, binding_by_key=den_owners,
             )
             _step(steps, "denominator_assembly", den_refs, denominator, terms=den_terms)
             if denominator == 0:
@@ -1102,6 +1161,8 @@ def composed_ratio(
                     }
                 )
             rows.append(line)
+    if scale_assumed:
+        warnings.append({"code": "scale_assumed", "params": {"message": SCALE_ASSUMED}})
     if metric == "escrow_coverage":
         warnings.extend(_escrow_coverage_book(rows, facts, bindings, periods, absent, warnings))
     status = "succeeded"
@@ -1500,6 +1561,10 @@ _FLOW_DISAGREE = (
     "Несколько рядов себестоимости покрывают окно и не дают одну сумму. "
     "Коэффициент не рассчитан."
 )
+_FLOW_BASIS = (
+    "Способ показа выбранной себестоимости не сходится с окном. "
+    "Коэффициент не рассчитан."
+)
 _FLOW_CURRENCY = "Валюта себестоимости и остатка не совпадает. Коэффициент не рассчитан."
 _FLOW_CURRENCY_UNKNOWN = "Валюта себестоимости или остатка не указана. Коэффициент не рассчитан."
 _FLOW_REASONS = {
@@ -1507,6 +1572,7 @@ _FLOW_REASONS = {
     "unit_mismatch": _FLOW_CURRENCY,
     "unit_unknown": _FLOW_CURRENCY_UNKNOWN,
     "scale_unconfirmed": SCALE_UNCONFIRMED,
+    "basis_mismatch": _FLOW_BASIS,
 }
 
 
@@ -1631,52 +1697,73 @@ def _cogs_rows(bindings, primary, stock) -> list[dict]:
 
 def _select_cogs_window(
     facts, bindings, periods, aligned, primaries, primary_values, keys, window_periods, *,
-    stock_name, sheet, book, convention, pay, opening_end,
+    stock_name, book, convention, pay, opening_end, ordered, period, axis, window_name,
 ):
-    """Ряд себестоимости, который закрывает окно. Основной ряд, если он уже закрывает.
+    """Ряд себестоимости, который закрывает своё окно. Основной ряд, если он уже закрывает.
 
-    Явное закрепление другого ряда не подменяет. Несколько рядов одной суммы
-    не складываются. Расхождение валюты или масштаба числом не становится.
+    Окно ряда — его собственный способ показа: скользящие двенадцать месяцев
+    берутся концом, кварталы периода складываются. Явное закрепление другого
+    ряда не подменяет. Несколько рядов одной суммы не складываются.
     """
 
     primary = primaries["cogs"]
     stock = primaries[stock_name]
     if len(window_periods) != len(keys) or all(key in primary_values for key in keys):
         return None, None
+    located = {}
+    for item in ordered:
+        located.setdefault(item["period_id"], item)
     covers = []
     problems = []
     for row in _cogs_rows(bindings, primary, stock):
-        covered = _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet)
+        raw_basis, raw_source = basis_of(row)
+        if raw_basis == "ltm":
+            wanted, fold_basis = "period", "ltm"
+        elif raw_basis == "period" or (raw_basis == "ytd" and raw_source in {"header", "formula"}):
+            wanted, fold_basis = window_name, raw_basis
+        else:
+            problems.append("basis_mismatch")
+            continue
+        row_keys, row_window, span_problem = _span(wanted, ordered, period, aligned, axis)
+        fresh = [located[item] for item in row_window or [] if item in located]
+        if span_problem or row_keys is None or len(fresh) != len(row_keys):
+            problems.append("basis_mismatch")
+            continue
+        covered = _rekey_flow(row, facts, periods, aligned, fresh, row_keys, False)
         if covered is None:
             continue
+        if unconfirmed_scale(facts, [row, stock]) or _scale_policy(facts, [row, stock]) == "sheet":
+            problems.append("scale_unconfirmed")
+            continue
         rekeyed, alias = covered
-        problem = _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end)
+        problem = _flow_conflict(row, alias, facts, stock, periods, aligned, row_keys, opening_end)
         if problem:
             problems.append(problem)
             continue
+        folded = row_keys[-1:] if fold_basis == "ltm" else row_keys
         total = Decimal(0)
-        for key in keys:
+        for key in folded:
             amount = rekeyed[key]
             total += _payment(amount, convention) if pay else amount
-        covers.append((row, rekeyed, alias, total))
+        covers.append((row, rekeyed, alias, total, row_keys, row_window, fold_basis))
     if not covers:
         return (None, problems[0] if problems else None)
     if len({item[3] for item in covers}) != 1:
         return None, "incomparable_inputs"
 
     def rank(item):
-        row, _rekeyed, alias, _total = item
-        same_axis = 0 if all(alias.get(key) == key for key in keys) else 1
+        row, _rekeyed, alias, _total, row_keys, _window, _basis = item
+        same_axis = 0 if all(alias.get(key) == key for key in row_keys) else 1
         own = 0 if row.get("row_key") == primary.get("row_key") else 1
         return own, same_axis, str(row.get("row_key") or "")
 
-    row, rekeyed, alias, _total = min(covers, key=rank)
-    if row.get("row_key") == primary.get("row_key") and all(alias.get(key) == key for key in keys):
+    row, rekeyed, alias, _total, row_keys, row_window, fold_basis = min(covers, key=rank)
+    if row.get("row_key") == primary.get("row_key") and all(alias.get(key) == key for key in row_keys):
         return None, None
     if book is not None:
-        _sums(facts, row, aligned, periods, sheet=sheet, book=book, concept="cogs")
+        _sums(facts, row, aligned, periods, sheet=False, book=book, concept="cogs")
     binding_key = row.get("binding_key") if isinstance(row.get("binding_key"), str) else None
-    return (rekeyed, alias, binding_key), None
+    return (rekeyed, alias, binding_key, row, row_keys, row_window, fold_basis), None
 
 
 def _binding_id(row: dict) -> str | None:

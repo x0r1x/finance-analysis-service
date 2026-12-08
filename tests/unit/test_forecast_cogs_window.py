@@ -225,6 +225,53 @@ def test_disagreeing_cogs_series_is_not_a_number():
     assert row.get("message")
 
 
+def test_ltm_alternative_is_the_window_end_not_the_sum_of_snapshots():
+    periods, bindings, facts = _window()
+    bindings[2]["evidence"] = {**bindings[2]["evidence"], "period_basis": "ltm", "period_basis_source": "header"}
+    facts.extend(_fact("forecast-cost", CASH, index, value) for index, value in enumerate(("100", "110", "120", "130"), start=1))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("3.2500000000")
+    assert row["components"]["numerator"] == ["forecast-cost!cash-4"]
+
+
+def test_period_alternative_is_not_taken_as_one_quarter_of_ltm():
+    periods, bindings, facts = _window()
+    bindings[1]["evidence"] = {**bindings[1]["evidence"], "period_basis": "ltm", "period_basis_source": "header"}
+    facts.extend(_fact("forecast-cost", CASH, index, value) for index, value in enumerate(("10", "20", "30", "40"), start=1))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("2.5000000000")
+    assert row["components"]["numerator"] == [f"forecast-cost!cash-{index}" for index in range(1, 5)]
+
+
+def test_confirmed_scales_of_the_selected_pair_are_normalized():
+    periods, bindings, facts = _window()
+    facts = [item for item in facts if item["row_key"] != "stock"]
+    facts.append(_fact("stock", BALANCE, 0, "300", value_dec="30", scale_factor=10))
+    facts.append(_fact("stock", BALANCE, 4, "500", value_dec="50", scale_factor=10))
+    facts.extend(_forecast_facts("10000", value_dec="10", scale_factor=1000))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["reason"] is None
+    assert row["value"] == Decimal("100.0000000000")
+
+
+def test_unconfirmed_primary_scale_does_not_hide_a_comparable_forecast():
+    periods, bindings, facts = _window()
+    facts = [item for item in facts if item["row_key"] != "history-cost"]
+    facts.append(_fact("history-cost", STATEMENT, 0, "15", value_dec="10", scale_factor=1000))
+    facts.extend(_forecast_facts("10"))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["numerator"] == [f"forecast-cost!cash-{index}" for index in range(1, 5)]
+
+
 def test_revenue_turnover_keeps_its_primary_series():
     periods, bindings, facts = _window()
     bindings[0] = _bind("receivables", "stock")
