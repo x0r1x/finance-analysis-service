@@ -99,7 +99,7 @@ def _forecast_facts(value: str, *, skip: int | None = None, **extra) -> list[dic
     ]
 
 
-def _run(bindings, facts, periods, metric="inventory_turnover", flow="cogs", stock="inventory"):
+def _run(bindings, facts, periods, metric="inventory_turnover", flow="cogs", stock="inventory", collect=None):
     models = load_model_types()
     definition = _composed_definitions(
         models, load_financial_catalog(), outflows=frozenset({"cogs"}),
@@ -115,7 +115,7 @@ def _run(bindings, facts, periods, metric="inventory_turnover", flow="cogs", sto
         plan=plan,
         definition=definition,
         slots=slots_for(definition, plan),
-        collect=[],
+        collect=[] if collect is None else collect,
     )
     row = next(item for item in result["rows"] if (item["axis_id"], item["period_id"]) == (BALANCE, "balance-4"))
     return plan, row
@@ -270,6 +270,112 @@ def test_unconfirmed_primary_scale_does_not_hide_a_comparable_forecast():
     assert row["status"] == "computed"
     assert row["value"] == Decimal("1.0000000000")
     assert row["components"]["numerator"] == [f"forecast-cost!cash-{index}" for index in range(1, 5)]
+
+
+def test_annual_series_covers_the_window_when_its_dates_match():
+    periods, bindings, facts = _window()
+    periods.append(_period("pnl", 2024, date(2024, 1, 1), date(2024, 12, 31), grain="year", marker="plan"))
+    bindings.append(_bind("cogs", "annual-cost", is_primary=False))
+    facts.append(_fact("annual-cost", "pnl", 2024, "40"))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["numerator"] == ["annual-cost!pnl-2024"]
+
+
+def test_annual_series_with_shifted_dates_is_not_a_number():
+    periods, bindings, facts = _window()
+    periods.append(_period("pnl", 2024, date(2024, 2, 1), date(2024, 12, 31), grain="year", marker="plan"))
+    bindings.append(_bind("cogs", "annual-cost", is_primary=False))
+    facts.append(_fact("annual-cost", "pnl", 2024, "40"))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row.get("message")
+
+
+def test_annual_total_that_differs_from_the_quarters_is_not_a_number():
+    periods, bindings, facts = _window()
+    periods.append(_period("pnl", 2024, date(2024, 1, 1), date(2024, 12, 31), grain="year", marker="plan"))
+    bindings.append(_bind("cogs", "annual-cost", is_primary=False))
+    facts.extend(_forecast_facts("10"))
+    facts.append(_fact("annual-cost", "pnl", 2024, "41"))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["reason"] == "incomparable_inputs"
+
+
+def test_short_period_does_not_stand_in_for_the_quarter():
+    periods, bindings, facts = _window()
+    periods = [period for period in periods if period["axis_id"] != CASH]
+    for period in periods:
+        if period["axis_id"] == BALANCE and period["period_index"]:
+            period["timeline_id"] = "shared"
+    spans = (
+        (1, date(2024, 1, 1), date(2024, 3, 31)),
+        (2, date(2024, 5, 1), date(2024, 6, 30)),
+        (3, date(2024, 7, 1), date(2024, 9, 30)),
+        (4, date(2024, 10, 1), date(2024, 12, 31)),
+    )
+    for index, start, end in spans:
+        periods.append(_period(CASH, index, start, end, marker="plan") | {"timeline_id": "shared"})
+        facts.append(_fact("forecast-cost", CASH, index, "10"))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+
+
+def test_normalized_stock_is_what_the_evidence_records():
+    periods, bindings, facts = _window()
+    facts = [item for item in facts if item["row_key"] != "stock"]
+    facts.append(_fact("stock", BALANCE, 0, "300", value_dec="30", scale_factor=10))
+    facts.append(_fact("stock", BALANCE, 4, "500", value_dec="50", scale_factor=10))
+    facts.extend(_forecast_facts("10000", value_dec="10", scale_factor=1000))
+    trace = []
+    _plan, row = _run(bindings, facts, periods, collect=trace)
+
+    assert row["value"] == Decimal("100.0000000000")
+    uses = [item for item in trace[0].fact_uses if item.operand == "denominator"]
+    assert {item.effective_value for item in uses} == {Decimal(300), Decimal(500)}
+    assert all(item.sheet is False for item in uses)
+
+
+def test_scale_outside_the_window_does_not_reject_it():
+    periods, bindings, facts = _window()
+    periods.append(_period(CASH, 5, date(2025, 1, 1), date(2025, 3, 31), marker="plan"))
+    facts.extend(_forecast_facts("10"))
+    facts.append(_fact("forecast-cost", CASH, 5, "15", value_dec="10", scale_factor=1000))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+
+
+def test_ltm_alternative_does_not_need_empty_quarters():
+    opening = _period(BALANCE, 0, date(2023, 10, 1), date(2023, 12, 31), marker="actual")
+    closing = _period(BALANCE, 4, date(2024, 10, 1), date(2024, 12, 31), marker="plan")
+    flow = _period(CASH, 4, date(2024, 10, 1), date(2024, 12, 31), marker="plan")
+    periods = [opening, closing, flow]
+    bindings = [
+        _bind("inventory", "stock"),
+        _bind("cogs", "history-cost"),
+        _bind("cogs", "forecast-cost", is_primary=False),
+    ]
+    bindings[2]["evidence"] = {**bindings[2]["evidence"], "period_basis": "ltm", "period_basis_source": "header"}
+    facts = [
+        _fact("stock", BALANCE, 0, "30"),
+        _fact("stock", BALANCE, 4, "50"),
+        _fact("forecast-cost", CASH, 4, "40"),
+    ]
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["numerator"] == ["forecast-cost!cash-4"]
 
 
 def test_revenue_turnover_keeps_its_primary_series():

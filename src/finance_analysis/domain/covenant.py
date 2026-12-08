@@ -963,10 +963,19 @@ def composed_ratio(
                     )
                 )
                 continue
+            held_problem = None
+            held_message = None
             if problem:
                 message = PARTIAL_DENOMINATOR if roll and problem == "partial_window" else None
-                rows.append(_line(metric, period, None, "not_computed", problem, inputs, window, message=message))
-                continue
+                period_keys, period_window, period_problem = (None, None, problem)
+                if single_average and num_names == ("cogs",):
+                    period_keys, period_window, period_problem = _span("period", ordered, period, aligned, axis)
+                if period_problem or not period_keys:
+                    rows.append(_line(metric, period, None, "not_computed", problem, inputs, window, message=message))
+                    continue
+                keys, window = period_keys, period_window
+                held_problem = problem
+                held_message = message
             numerator_series = series
             numerator_alias = None
             numerator_binding = None
@@ -1013,8 +1022,14 @@ def composed_ratio(
                         stock_facts = facts
                         if earlier is not None and axis == earlier[0]:
                             _ignored, _first, stock_binding, stock_facts = earlier
+                        if book is not None and book.observations is not None:
+                            owner = stock_binding.get("binding_key")
+                            book.observations = [
+                                obs for obs in book.observations
+                                if obs.concept != home_name or (owner is not None and obs.binding_key != owner)
+                            ]
                         rebuilt = _sums(
-                            stock_facts, stock_binding, aligned, periods, sheet=False, concept=home_name,
+                            stock_facts, stock_binding, aligned, periods, sheet=False, book=book, concept=home_name,
                         )
                         den_series = {**axis_series, home_name: rebuilt}
                         if borrowed_rows:
@@ -1031,12 +1046,27 @@ def composed_ratio(
                             )
                             den_owners = {key: _binding_id(owner) for key, owner in owners.items()}
                             den_rows = owners
+                elif held_problem:
+                    rows.append(
+                        _line(metric, period, None, "not_computed", held_problem, inputs, window, message=held_message)
+                    )
+                    continue
                 elif all(key in (series.get("cogs") or {}) for key in keys):
-                    if unconfirmed_scale(facts, [primaries["cogs"], primaries[home_name]]):
+                    issue = _flow_conflict(
+                        primaries["cogs"],
+                        {key: key for key in keys},
+                        facts,
+                        primaries[home_name],
+                        periods,
+                        aligned,
+                        keys,
+                        opening_end,
+                    )
+                    if issue:
                         rows.append(
                             _line(
-                                metric, period, None, "not_computed", "scale_unconfirmed", inputs, window,
-                                message=SCALE_UNCONFIRMED,
+                                metric, period, None, "not_computed", issue, inputs, window,
+                                message=_FLOW_REASONS.get(issue),
                             )
                         )
                         continue
@@ -1565,6 +1595,9 @@ _FLOW_BASIS = (
     "Способ показа выбранной себестоимости не сходится с окном. "
     "Коэффициент не рассчитан."
 )
+_FLOW_DATES = (
+    "Годовой период не совпадает с датами окна. Коэффициент не рассчитан."
+)
 _FLOW_CURRENCY = "Валюта себестоимости и остатка не совпадает. Коэффициент не рассчитан."
 _FLOW_CURRENCY_UNKNOWN = "Валюта себестоимости или остатка не указана. Коэффициент не рассчитан."
 _FLOW_REASONS = {
@@ -1573,6 +1606,7 @@ _FLOW_REASONS = {
     "unit_unknown": _FLOW_CURRENCY_UNKNOWN,
     "scale_unconfirmed": SCALE_UNCONFIRMED,
     "basis_mismatch": _FLOW_BASIS,
+    "window_dates": _FLOW_DATES,
 }
 
 
@@ -1624,8 +1658,17 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
     """Значения ряда на ключи окна. Совпадает календарь, не имя оси."""
 
     values = _sums(facts, row, aligned, periods, sheet=sheet)
+    own_present = {
+        (fact.get("axis_id"), fact.get("period_id"))
+        for fact in facts
+        if fact.get("row_key") == row.get("row_key")
+    }
     by_token = {}
     for period in periods:
+        own = (period.get("axis_id"), period.get("period_id"))
+        # Чужой период с тем же выровненным ключом свои даты не подставляет.
+        if own not in own_present:
+            continue
         token = _calendar_token(period)
         key = _aligned_period(period, aligned)
         if token is None or key not in values:
@@ -1638,9 +1681,10 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
     alias = {}
     for period, window_key in zip(window_periods, keys, strict=True):
         token = _calendar_token(period)
+        # Выровненный ключ не подменяет другие физические даты или зерно.
         if token is not None and token in by_token:
             source_key, amount = by_token[token]
-        elif window_key in values:
+        elif token is None and window_key in values:
             source_key, amount = window_key, values[window_key]
         else:
             return None
@@ -1650,8 +1694,6 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
 
 
 def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end) -> str | None:
-    if unconfirmed_scale(facts, [row, stock]) or _scale_policy(facts, [row, stock]) == "sheet":
-        return "scale_unconfirmed"
     flow_facts = _facts_on_keys(facts, row.get("row_key"), aligned, set(alias.values()))
     closing = set(keys[-1:])
     located = {(item.get("axis_id"), item.get("period_id")): item for item in periods}
@@ -1664,6 +1706,9 @@ def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end
             continue
         if period.get("period_end") == opening_end or _aligned_period(period, aligned) in closing:
             stock_facts.append(fact)
+    used = [*flow_facts, *stock_facts]
+    if unconfirmed_scale(used, [row, stock]) or _scale_policy(used, [row, stock]) == "sheet":
+        return "scale_unconfirmed"
     flow_codes = _named_currencies(row, flow_facts)
     stock_codes = _named_currencies(stock, stock_facts)
     if flow_codes and stock_codes and flow_codes != stock_codes:
@@ -1693,6 +1738,52 @@ def _cogs_rows(bindings, primary, stock) -> list[dict]:
     if primary.get("source") in HUMAN_SOURCES:
         return [row for row in rows if row.get("row_key") == primary.get("row_key")]
     return rows
+
+
+def _bounds_cover(row, facts, periods, aligned, fresh, row_keys):
+    """Год закрывает окно, только если его начало и конец совпадают с окном.
+
+    Сумма кладётся один раз: кварталы её не повторяют.
+    """
+
+    if not fresh or not row_keys:
+        return None
+    start, end = fresh[0].get("period_start"), fresh[-1].get("period_end")
+    if start is None or end is None:
+        return None
+    values = _sums(facts, row, aligned, periods, sheet=False)
+    found = []
+    for period in periods:
+        key = _aligned_period(period, aligned)
+        if key not in values:
+            continue
+        if period.get("period_start") == start and period.get("period_end") == end:
+            found.append((key, values[key]))
+    if len(found) != 1:
+        return None
+    source_key, amount = found[0]
+    last = row_keys[-1]
+    return {last: amount}, {last: source_key}, [last], [fresh[-1]["period_id"]]
+
+
+def _shifted_year(row, facts, periods, aligned, fresh) -> bool:
+    """Год пересекает окно, но даты границ другие. Это не покрытие."""
+
+    if not fresh:
+        return False
+    start, end = fresh[0].get("period_start"), fresh[-1].get("period_end")
+    if start is None or end is None:
+        return False
+    values = _sums(facts, row, aligned, periods, sheet=False)
+    for period in periods:
+        if period.get("grain") != "year" or _aligned_period(period, aligned) not in values:
+            continue
+        opened, closed = period.get("period_start"), period.get("period_end")
+        if opened is None or closed is None or (opened == start and closed == end):
+            continue
+        if opened <= end and closed >= start:
+            return True
+    return False
 
 
 def _select_cogs_window(
@@ -1726,16 +1817,23 @@ def _select_cogs_window(
             continue
         row_keys, row_window, span_problem = _span(wanted, ordered, period, aligned, axis)
         fresh = [located[item] for item in row_window or [] if item in located]
-        if span_problem or row_keys is None or len(fresh) != len(row_keys):
+        if span_problem == "partial_window" or row_keys is None or len(fresh) != len(row_keys or ()):
+            continue
+        if span_problem:
             problems.append("basis_mismatch")
             continue
         covered = _rekey_flow(row, facts, periods, aligned, fresh, row_keys, False)
+        spanned = False
         if covered is None:
+            covered = _bounds_cover(row, facts, periods, aligned, fresh, row_keys)
+            spanned = covered is not None
+        if covered is None:
+            if _shifted_year(row, facts, periods, aligned, fresh):
+                problems.append("window_dates")
             continue
-        if unconfirmed_scale(facts, [row, stock]) or _scale_policy(facts, [row, stock]) == "sheet":
-            problems.append("scale_unconfirmed")
-            continue
-        rekeyed, alias = covered
+        rekeyed, alias = covered[:2]
+        if spanned:
+            row_keys, row_window = covered[2], covered[3]
         problem = _flow_conflict(row, alias, facts, stock, periods, aligned, row_keys, opening_end)
         if problem:
             problems.append(problem)
@@ -1745,19 +1843,20 @@ def _select_cogs_window(
         for key in folded:
             amount = rekeyed[key]
             total += _payment(amount, convention) if pay else amount
-        covers.append((row, rekeyed, alias, total, row_keys, row_window, fold_basis))
+        covers.append((row, rekeyed, alias, total, row_keys, row_window, fold_basis, spanned))
     if not covers:
         return (None, problems[0] if problems else None)
     if len({item[3] for item in covers}) != 1:
         return None, "incomparable_inputs"
 
     def rank(item):
-        row, _rekeyed, alias, _total, row_keys, _window, _basis = item
+        row, _rekeyed, alias, _total, row_keys, _window, _basis, spanned = item
         same_axis = 0 if all(alias.get(key) == key for key in row_keys) else 1
         own = 0 if row.get("row_key") == primary.get("row_key") else 1
-        return own, same_axis, str(row.get("row_key") or "")
+        # Кварталы того же окна ближе годового итога той же суммы.
+        return own, same_axis, 1 if spanned else 0, str(row.get("row_key") or "")
 
-    row, rekeyed, alias, _total, row_keys, row_window, fold_basis = min(covers, key=rank)
+    row, rekeyed, alias, _total, row_keys, row_window, fold_basis, _spanned = min(covers, key=rank)
     if row.get("row_key") == primary.get("row_key") and all(alias.get(key) == key for key in row_keys):
         return None, None
     if book is not None:
