@@ -1420,3 +1420,20 @@ def test_scaled_legacy_observation_without_provenance_keeps_existing_behavior():
     facts[0].pop("value_source_cell")
     row = _debt(bindings, facts, periods)["rows"][0]
     assert (row["status"], row["value"]) == ("computed", Decimal(2004))
+
+
+@pytest.mark.parametrize("currency", ["USD", "RUB"])
+def test_derived_reference_role_does_not_change_the_debt_component(currency):
+    bindings, facts, periods = _disclosure_chain(currency, hops=32)
+    # Mapping labels copies as references, not as financial components.
+    by_cell = {fact["cell_id"]: fact["row_key"] for fact in facts}
+    by_row = {row["row_key"]: row for row in bindings}
+    for fact in facts:
+        source = fact.get("value_source_cell")
+        if source:
+            by_row[fact["row_key"]]["evidence"] = {"role": "reference", "reference_of": by_cell[source]}
+    row = _debt(bindings, facts, periods)["rows"][0]
+    expected = (
+        ("computed", None, Decimal(2004)) if currency == "RUB" else ("not_computed", "unit_unknown", None)
+    )
+    assert (row["status"], row["reason"], row["value"]) == expected

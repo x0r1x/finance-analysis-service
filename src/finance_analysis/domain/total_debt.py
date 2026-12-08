@@ -421,8 +421,12 @@ def _disclosure_source(fact, alias, candidates, by_row, ends):
         return None
     row = rows[0]
     if (declared_concept(row) != declared_concept(alias) or _scenario(row) != _scenario(alias)
-            or _basis(row) != _basis(alias) or _reporting_scope(row) != _reporting_scope(alias)
-            or _evidence(row).get("role") != _evidence(alias).get("role")):
+            or _basis(row) != _basis(alias) or _reporting_scope(row) != _reporting_scope(alias)):
+        return None
+    # Mapping marks copies as references. They can represent the same debt
+    # as the original, but a part of a total is not the total itself.
+    role, alias_role = _evidence(row).get("role"), _evidence(alias).get("role")
+    if (role == "component") != (alias_role == "component"):
         return None
     if declared_concept(row) in _LEASE_CONCEPTS and _historical_lease_kind(row) != _historical_lease_kind(alias):
         return None
