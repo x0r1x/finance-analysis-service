@@ -1586,17 +1586,27 @@ class FasService:
                 LOG.warning("не удалось завершить публикацию решения %s", job_id, exc_info=True)
                 try:
                     published, _token = await self._read_head(job_id)
-                except FasError:
-                    published = None
-                if published is None or published.state_seq < seq:
+                except Exception as read_exc:
+                    # Some storage/projection read errors are not domain errors.
+                    # No read failure should erase the confirmed journal write.
                     raise DecisionApplyFailed(
-                        "решение записано в журнал, публикация не подтверждена",
-                        extra={"recorded_state_seq": seq},
+                        "решение записано в журнал, состояние публикации неизвестно",
+                        extra={"recorded_state_seq": seq, "publication_status": "unconfirmed"},
+                    ) from read_exc
+                if published is None:
+                    raise DecisionApplyFailed(
+                        "решение записано в журнал, состояние публикации неизвестно",
+                        extra={"recorded_state_seq": seq, "publication_status": "unconfirmed"},
+                    ) from exc
+                if published.state_seq < seq:
+                    raise DecisionApplyFailed(
+                        "решение записано в журнал, пересчёт завершился ошибкой",
+                        extra={"recorded_state_seq": seq, "publication_status": "failed"},
                     ) from exc
             if published.state_seq < seq:
                 raise DecisionApplyFailed(
-                    "решение записано в журнал, публикация не подтверждена",
-                    extra={"recorded_state_seq": seq},
+                    "решение записано в журнал, состояние публикации неизвестно",
+                    extra={"recorded_state_seq": seq, "publication_status": "unconfirmed"},
                 )
             return {**result, "pending_state_seq": published.state_seq}
         finally:

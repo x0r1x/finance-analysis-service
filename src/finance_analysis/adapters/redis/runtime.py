@@ -8,7 +8,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import redis.asyncio as redis_async
 
@@ -46,6 +46,13 @@ if not raw then
 end
 if string.find(raw, '"status": "pending"', 1, true) then
   return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
+_FINISH_PENDING = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
 end
 return 0
 """
@@ -120,6 +127,13 @@ def _flight_value(raw: bytes | str):
     if kind is None:
         return parsed
     return None
+
+
+def _pending_idem(digest: str, owner: str | None) -> str:
+    payload = {"hash": digest, "status": "pending"}
+    if owner is not None:
+        payload["owner"] = owner
+    return json.dumps(payload)
 
 
 class RedisRuntime:
@@ -355,7 +369,12 @@ class RedisRuntime:
             except redis_async.RedisError:
                 pass
 
-    async def idem_begin(self, actor: Actor, method: str, route: str, key: str, body: bytes) -> dict | None:
+    def _idem_pending_ttl(self) -> int:
+        return max(int(self.settings.lock_ttl_ms / 1000), int(self.settings.load_sync_sec) + 30, 30)
+
+    async def idem_begin(
+        self, actor: Actor, method: str, route: str, key: str, body: bytes, *, owner: str | None = None,
+    ) -> dict | None:
         digest = hashlib.sha256(body).hexdigest()
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
         try:
@@ -369,25 +388,50 @@ class RedisRuntime:
             if stored["status"] == "pending":
                 raise RequestInProgress("запрос с этим ключом ещё выполняется", extra={"retry_after": 1})
             return stored
-        payload = json.dumps({"hash": digest, "status": "pending"})
-        pending_ttl = max(
-            int(self.settings.lock_ttl_ms / 1000),
-            int(self.settings.load_sync_sec) + 30,
-            30,
-        )
         try:
-            ok = await self.redis.set(redis_key, payload, nx=True, ex=pending_ttl)
+            ok = await self.redis.set(redis_key, _pending_idem(digest, owner), nx=True, ex=self._idem_pending_ttl())
         except redis_async.RedisError as exc:
             raise DependencyUnavailable("Redis недоступен") from exc
         if not ok:
-            return await self.idem_begin(actor, method, route, key, body)
+            return await self.idem_begin(actor, method, route, key, body, owner=owner)
         return None
 
-    async def idem_abort(self, actor: Actor, method: str, route: str, key: str, body: bytes) -> None:
-        del body
+    @asynccontextmanager
+    async def idem_keepalive(
+        self, actor: Actor, method: str, route: str, key: str, body: bytes, owner: str,
+    ) -> AsyncIterator[None]:
+        redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
+        expected = _pending_idem(hashlib.sha256(body).hexdigest(), owner)
+        ttl = self._idem_pending_ttl()
+
+        async def renew() -> None:
+            while True:
+                await asyncio.sleep(ttl / 3)
+                try:
+                    # One old owner cannot extend a replacement even for the same body.
+                    if not await self.redis.eval(_RENEW, 1, redis_key, expected, ttl * 1000):
+                        return
+                except redis_async.RedisError:
+                    # A transient outage can recover before the lease expires.
+                    continue
+
+        task = asyncio.create_task(renew())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    async def idem_abort(
+        self, actor: Actor, method: str, route: str, key: str, body: bytes, *, owner: str | None = None,
+    ) -> None:
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
         try:
-            await self.redis.eval(_ABORT_PENDING, 1, redis_key)
+            if owner is None:
+                await self.redis.eval(_ABORT_PENDING, 1, redis_key)
+            else:
+                await self.redis.eval(_RELEASE, 1, redis_key, _pending_idem(hashlib.sha256(body).hexdigest(), owner))
         except redis_async.RedisError:
             return
 
@@ -438,11 +482,19 @@ class RedisRuntime:
             except redis_async.RedisError:
                 pass
 
-    async def idem_finish(self, actor: Actor, method: str, route: str, key: str, body: bytes, response: dict, status: int) -> None:
+    async def idem_finish(
+        self, actor: Actor, method: str, route: str, key: str, body: bytes, response: dict, status: int,
+        *, owner: str | None = None,
+    ) -> None:
         digest = hashlib.sha256(body).hexdigest()
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
         payload = json.dumps({"hash": digest, "status": "done", "response": response, "http_status": status})
         try:
-            await self.redis.set(redis_key, payload, ex=self.settings.idempotency_ttl)
+            if owner is None:
+                await self.redis.set(redis_key, payload, ex=self.settings.idempotency_ttl)
+            else:
+                await self.redis.eval(
+                    _FINISH_PENDING, 1, redis_key, _pending_idem(digest, owner), payload, self.settings.idempotency_ttl,
+                )
         except redis_async.RedisError:
             return

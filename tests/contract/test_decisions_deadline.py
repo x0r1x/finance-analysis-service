@@ -734,13 +734,80 @@ async def test_untracked_record_is_not_acknowledged_as_published(
 
 
 
+async def test_disconnected_decision_renews_its_key_during_publication(
+    http, loaded, local_service, redis_runtime, monkeypatch,
+):
+    _before, target = loaded
+    store_put = local_service.store.put_if_absent
+    fold = local_service._fold_coalesced
+    entered = asyncio.Event()
+    resume = asyncio.Event()
+    calls = 0
+
+    async def unavailable_op(key, raw):
+        if key.startswith("operations/") and key.endswith("/op.json") and json.loads(raw)["kind"] == "book.decisions":
+            raise DependencyUnavailable("test operation storage unavailable")
+        return await store_put(key, raw)
+
+    async def pause_fold(job_id):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        await resume.wait()
+        return await fold(job_id)
+
+    monkeypatch.setattr(redis_runtime, "_idem_pending_ttl", lambda: 1)
+    monkeypatch.setattr(local_service.store, "put_if_absent", unavailable_op)
+    monkeypatch.setattr(local_service, "_fold_coalesced", pause_fold)
+    data = decision(target)
+    different = decision(target, value="inflow")
+    different["decisions"][0]["expected_seq"] = 1
+    try:
+        timeout = await http.post(URL, headers=SHORT, json=data)
+        assert timeout.status_code == 504, timeout.text
+        assert entered.is_set()
+        # The original reservation would have expired twice by now.
+        await asyncio.sleep(2.1)
+        for body, status, code in ((data, 409, "request_in_progress"), (different, 422, "idempotency_key_reused")):
+            pending = await http.post(URL, headers=SHORT, json=body)
+            assert pending.status_code == status and pending.json()["code"] == code
+        assert [event["seq"] for event in await journal(http)] == [1]
+    finally:
+        resume.set()
+        await local_service.settle()
+    replay = await http.post(URL, headers=SHORT, json=data)
+    assert replay.status_code == 200 and replay.json()["pending_state_seq"] == 1
+    await asyncio.sleep(0.4)
+    assert (await http.post(URL, headers=SHORT, json=data)).json() == replay.json()
+    assert calls == 1
+
+
+async def test_old_idempotency_owner_cannot_abort_or_overwrite_replacement(redis_runtime):
+    actor = Actor("alex", "desk")
+    args = (actor, "POST", URL, "new-lease", b"same")
+    key = f"fas:idem:alex:desk:POST:{URL}:new-lease"
+    assert await redis_runtime.idem_begin(*args, owner="first") is None
+    # Model expiry/reacquisition, even with the exact original body.
+    await redis_runtime.redis.delete(key)
+    assert await redis_runtime.idem_begin(*args, owner="second") is None
+    assert json.loads(await redis_runtime.redis.get(key))["owner"] == "second"
+    await redis_runtime.idem_finish(*args, {"wrong": True}, 200, owner="first")
+    await redis_runtime.idem_abort(*args, owner="first")
+    assert json.loads(await redis_runtime.redis.get(key))["owner"] == "second"
+    await redis_runtime.idem_finish(*args, {"right": True}, 200, owner="second")
+    assert (await redis_runtime.idem_begin(*args, owner="third"))["response"] == {"right": True}
+
+
+@pytest.mark.parametrize("publication_status", ["failed", "unconfirmed"])
 async def test_untracked_publication_failure_reports_recorded_not_applied(
-    http, loaded, local_service, monkeypatch,
+    http, loaded, local_service, monkeypatch, publication_status,
 ):
     before, target = loaded
     save = local_service.store.put_if_absent
     entered = asyncio.Event()
     resume = asyncio.Event()
+    read_head = local_service._read_head
+    failed_fold = False
     calls = 0
 
     async def unavailable_op(key, raw):
@@ -749,14 +816,21 @@ async def test_untracked_publication_failure_reports_recorded_not_applied(
         return await save(key, raw)
 
     async def fail_fold(job_id):
-        nonlocal calls
+        nonlocal calls, failed_fold
         calls += 1
         entered.set()
         await resume.wait()
+        failed_fold = True
         raise DependencyUnavailable("test derived storage unavailable")
+
+    async def check_head(job_id):
+        if failed_fold and publication_status == "unconfirmed":
+            raise OSError("test published head unavailable")
+        return await read_head(job_id)
 
     monkeypatch.setattr(local_service.store, "put_if_absent", unavailable_op)
     monkeypatch.setattr(local_service, "_fold_coalesced", fail_fold)
+    monkeypatch.setattr(local_service, "_read_head", check_head)
     data = decision(target)
     try:
         response = await http.post(URL, headers=SHORT, json=data)
@@ -774,11 +848,13 @@ async def test_untracked_publication_failure_reports_recorded_not_applied(
         assert failed.headers["content-type"] == "application/problem+json"
         assert failed.json()["code"] == "decision_apply_failed"
         assert failed.json()["recorded_state_seq"] == 1
+        assert failed.json()["publication_status"] == publication_status
         assert "results" not in failed.json()
     assert calls == 1
     assert [event["seq"] for event in await journal(http)] == [1]
     # The old published snapshot is still usable, not overwritten under a failed fold.
-    assert (await local_service._read_head(JOB))[0] == before
+    monkeypatch.setattr(local_service, "_read_head", read_head)
+    assert (await read_head(JOB))[0] == before
     build = await http.get(f"{BOOK}/builds/{before.build_key}", headers=HEADERS)
     assert build.status_code == 200, build.text
 

@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 from contextlib import suppress
+from uuid import uuid4
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -127,12 +128,14 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
         route = route_template(request)
         raw = b""
         pending = False
+        key = idem_key(request)
+        owner = uuid4().hex if mutating and key else None
         try:
             raw = await request.body()
-            cached = await idem_begin(runtime, who, "POST", route, request, raw)
+            cached = await idem_begin(runtime, who, "POST", route, request, raw, owner=owner)
             if cached is not None:
                 return idem_response(cached, operation_headers=mutating)
-            pending = idem_key(request) is not None
+            pending = key is not None
             body = _json_object(raw)
             if prefer_async and header_async(request):
                 body = {**body, "async": True}
@@ -150,29 +153,38 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                         flight = f"{checked}:{route}:{digest}:{body.get('async') is True}"
                         result = await runtime.singleflight(flight, _run)
                     if isinstance(result, Accepted):
-                        await idem_finish(runtime, who, "POST", route, request, raw, result.operation, 202)
+                        await idem_finish(
+                            runtime, who, "POST", route, request, raw, result.operation, 202, owner=owner,
+                        )
                         return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
-                    await idem_finish(runtime, who, "POST", route, request, raw, result, 200)
+                    await idem_finish(runtime, who, "POST", route, request, raw, result, 200, owner=owner)
                     return result
                 except DecisionApplyFailed as exc:
                     # The journal write was confirmed; freeing this key could
                     # start a second application after a dropped HTTP response.
                     response = problem_response(exc, request.state.request_id)
                     await idem_finish(
-                        runtime, who, "POST", route, request, raw, json.loads(response.body), exc.status,
+                        runtime, who, "POST", route, request, raw, json.loads(response.body), exc.status, owner=owner,
                     )
                     return response
                 except BaseException:
-                    await idem_abort(runtime, who, "POST", route, request, raw)
+                    await idem_abort(runtime, who, "POST", route, request, raw, owner=owner)
                     raise
+
+            async def protected_response():
+                if not key or not owner:
+                    return await respond()
+                # Renewal belongs to the shielded mutation, not to the HTTP connection.
+                async with runtime.idem_keepalive(who, "POST", route, key, raw, owner):
+                    return await respond()
 
             if not mutating:
                 pending = False
                 return await respond()
             # Решение может записаться после обрыва HTTP. Резервом ключа владеет
-            # задача, которая сохраняет 200/202, даже если клиент уже отключился.
+            # задача, которая сохраняет результат, даже если клиент уже отключился.
             service = svc()
-            task = service.spawn(respond(), inherit_deadline=True, log_failure=False)
+            task = service.spawn(protected_response(), inherit_deadline=True, log_failure=False)
             pending = False
             try:
                 return await asyncio.shield(task)
@@ -186,7 +198,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                 raise
         except BaseException:
             if pending:
-                await idem_abort(runtime, who, "POST", route, request, raw)
+                await idem_abort(runtime, who, "POST", route, request, raw, owner=owner)
             raise
         finally:
             app.state.inflight -= 1

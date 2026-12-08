@@ -108,27 +108,30 @@ def idem_key(request: Request) -> str | None:
     return request.headers.get("idempotency-key") or None
 
 
-async def idem_abort(support, who, method, route, request: Request, raw: bytes) -> None:
+async def idem_abort(support, who, method, route, request: Request, raw: bytes, *, owner: str | None = None) -> None:
     key = idem_key(request)
     if not key or support is None:
         return
-    await support.idem_abort(who, method, route, key, raw)
+    await support.idem_abort(who, method, route, key, raw, owner=owner)
 
 
-async def idem_begin(support, who, method, route, request: Request, raw: bytes):
+async def idem_begin(support, who, method, route, request: Request, raw: bytes, *, owner: str | None = None):
     key = request.headers.get("idempotency-key")
     if not key:
         return None
     if len(key) > 200:
         raise InvalidId("Idempotency-Key слишком длинный")
-    return await support.idem_begin(who, method, route, key, raw)
+    return await support.idem_begin(who, method, route, key, raw, owner=owner)
 
 
-async def idem_finish(support, who, method, route, request: Request, raw: bytes, response: dict, status: int) -> None:
+async def idem_finish(
+    support, who, method, route, request: Request, raw: bytes, response: dict, status: int,
+    *, owner: str | None = None,
+) -> None:
     key = request.headers.get("idempotency-key")
     if not key:
         return
-    await support.idem_finish(who, method, route, key, raw, response, status)
+    await support.idem_finish(who, method, route, key, raw, response, status, owner=owner)
 
 
 def idem_response(stored: dict, *, operation_headers: bool = False):

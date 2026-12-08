@@ -168,7 +168,7 @@ class DependencyUnavailable(FasError):
 class DecisionApplyFailed(FasError):
     code = "decision_apply_failed"
     status = 503
-    title = "Записанное решение не опубликовано"
+    title = "Публикация записанного решения не подтверждена"
 
 
 class DeadlineExceeded(FasError):
