@@ -12,6 +12,7 @@ from pathlib import Path
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
+from finance_analysis.application.sheet_roles import load_sheet_roles
 from finance_analysis.domain.candidates import Candidate, RowEvidence
 from finance_analysis.domain.glossary import LabelHit, label_keys
 from finance_analysis.domain.mapping import SheetRoles, assign_rows
@@ -91,7 +92,14 @@ _PHRASES = {
     "interest_income": ("Проценты к получению", "2320", "стр. 2320"),
     "dividends_paid": ("Дивиденды уплаченные", "4322", "стр. 4322"),
     "noncurrent_assets_total": ("Итого внеоборотных активов", "Итого по разделу I", "1100", "стр. 1100"),
-    "current_assets_total": ("Итого оборотных активов", "Итого по разделу II", "1200", "стр. 1200"),
+    "current_assets_total": (
+        "Итого оборотных активов",
+        "Итого по разделу II",
+        "1200",
+        "стр. 1200",
+        "Total current assets",
+        "Оборотные активы",
+    ),
     "equity_total": ("Итого капитал и резервы", "1300", "стр. 1300"),
     "equity_and_liabilities": ("Итого обязательства и капитал", "1700", "стр. 1700"),
     "nwc_change": ("Изменение оборотного капитала", "Change in working capital"),
@@ -112,7 +120,12 @@ _PHRASES = {
     "other_investing_cash": ("Прочие инвестиции, поступления от продажи активов",),
     "financial_investments_change": ("Изменение в финансовых вложениях",),
     "noncurrent_liabilities_total": ("Итого долгосрочные обязательства", "Итого долгосрочные обязательства:"),
-    "current_liabilities_total": ("Итого краткосрочные обязательства", "Итого краткосрочные обязательства:"),
+    "current_liabilities_total": (
+        "Итого краткосрочные обязательства",
+        "Итого краткосрочные обязательства:",
+        "Total short-term liabilities",
+        "Обязательства краткосрочные",
+    ),
     "provisions": ("Резервы предстоящих расходов и платежей", "Оценочные обязательства", "1540"),
     "subscribed_capital_unpaid": ("Задолженность участников (учредителей) по взносам в уставный капитал",),
     "inventory_finished_goods": ("Готовая продукция и товары для перепродажи",),
@@ -408,6 +421,50 @@ def test_bare_repayment_phrase_is_not_loan_principal():
     assert assigned["generic"].is_primary is False
     assert assigned["specific"].concept == "principal"
     assert assigned["specific"].status == "bound" and assigned["specific"].is_primary
+
+
+def test_numbered_balance_totals_beat_a_blank_heading_and_a_neighbor_statement():
+    """Итог с числом остаётся источником. Пустой заголовок и соседний отчёт — нет.
+
+    «Оборотные активы» и «Обязательства краткосрочные» — итоговые строки,
+    когда на них есть число. Та же подпись без чисел — заголовок раздела.
+    Та же подпись на ОФР или ОДДС не забирает привязку с баланса.
+    """
+
+    package = load_catalog()
+    rows = [
+        _row("assets", "Оборотные активы", sheet="Баланс"),
+        _row("assets_heading", "Оборотные активы", sheet="Баланс"),
+        _row("assets_neighbor", "Оборотные активы", sheet="ОФР"),
+        _row("stock", "Запасы", sheet="Баланс"),
+        _row("debt", "Обязательства краткосрочные", sheet="Баланс"),
+        _row("debt_heading", "Обязательства краткосрочные", sheet="Баланс"),
+        _row("debt_neighbor", "Обязательства краткосрочные", sheet="ОДДС"),
+    ]
+    assigned = assign_rows(
+        rows,
+        [],
+        package,
+        roles=load_sheet_roles(),
+        periods={
+            "assets": {("ax", "2017"): Decimal(60)},
+            "assets_neighbor": {("ax", "2017"): Decimal(1)},
+            "stock": {("ax", "2017"): Decimal(30)},
+            "debt": {("ax", "2017"): Decimal(25)},
+            "debt_neighbor": {("ax", "2017"): Decimal(2)},
+        },
+    )
+    assert assigned["assets"].concept == "current_assets_total"
+    assert assigned["assets"].status == "bound" and assigned["assets"].is_primary
+    assert assigned["assets_heading"].is_primary is False
+    assert assigned["assets_heading"].concept is None
+    assert assigned["assets_neighbor"].is_primary is False
+    assert assigned["stock"].concept == "inventory" and assigned["stock"].is_primary
+    assert assigned["debt"].concept == "current_liabilities_total"
+    assert assigned["debt"].status == "bound" and assigned["debt"].is_primary
+    assert assigned["debt_heading"].is_primary is False
+    assert assigned["debt_heading"].concept is None
+    assert assigned["debt_neighbor"].is_primary is False
 
 
 def test_heading_and_assumption_sheet_are_not_a_line():
