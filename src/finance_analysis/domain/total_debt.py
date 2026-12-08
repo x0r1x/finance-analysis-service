@@ -614,6 +614,8 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bo
             return _UNIT_CONFLICT
         number = _figure_taken(_measurement_fact(fact, scale))[0]
         if number is not None:
+            if _invalid_base_money_amount(row, fact, number):
+                return _UNIT_CONFLICT
             found.append(number)
     if len(set(found)) > 1:
         return _CONFLICT
@@ -1262,7 +1264,7 @@ def _stock(period, periods, facts, rows):
             number = _figure_taken(measured)[0]
             if number is None:
                 continue
-            if not monetary:
+            if not monetary or _invalid_base_money_amount(row, fact, number):
                 return None, "unit", False, [], False
             display = str(fact.get("display") or "")
             anomaly = number < 0 or display.strip().startswith(("(", "-"))
@@ -1317,11 +1319,38 @@ def _has_known_amount_unit(row: dict, fact: dict | None = None) -> bool:
         return False
     if scale != 1:
         return True
+    if _explicit_base_money(row):
+        return True
     metadata = row.get("debt_row_metadata") or {}
     return any(
         str(source.get("unit") or "").strip().casefold() not in {"", "money"}
         for source in (row, metadata, _evidence(row), fact or {})
     )
+
+
+def _explicit_base_money(row: dict) -> bool:
+    # FCB "unit" means a denomination named in text, not the arithmetic
+    # identity used when no scale is known. Do not rely on book-wide currency.
+    return any(
+        source.get("unit") == "money"
+        and str(source.get("currency") or "").strip().casefold() in (_CURRENCIES | {"rur"})
+        and source.get("currency_source") != "book_single"
+        and source.get("scale") == "unit"
+        and (factor := metadata_factor(source)) is not None
+        and factor.is_finite()
+        and factor == 1
+        for source in (row, row.get("debt_row_metadata") or {}, _evidence(row))
+    )
+
+
+def _invalid_base_money_amount(row: dict, fact: dict, amount: Decimal) -> bool:
+    if not _explicit_base_money(row):
+        return False
+    _, scales, valid = _row_measure(row, fact)
+    raw = _disclosure_raw(fact)
+    if raw is None:
+        raw = _decimal(fact.get("value"))
+    return not valid or scales != {Decimal(1)} or raw is None or not amount.is_finite() or raw != amount
 
 
 def _any_unit(rows: list[dict]) -> bool:

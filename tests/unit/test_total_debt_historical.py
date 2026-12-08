@@ -1563,3 +1563,46 @@ def test_unknown_identity_marker_does_not_prove_that_copy_is_unrelated(field, va
     row["evidence"] = {**bindings[0]["evidence"], field: value}
     result = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "notes")
     assert (result["status"], result["reason"], result["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize("binding_source", ["confirmed", "inferred"])
+@pytest.mark.parametrize("mode", ["canonical", "currency_only", "book_currency", "no_currency", "usd", "bad_cache"])
+def test_canonical_base_rubles_can_compose_with_thousand_rubles(binding_source, mode):
+    bindings, facts, periods = _disclosure_chain("RUB", hops=3, binding_source=binding_source)
+    for row, fact in zip(bindings[2:4], facts[2:4], strict=True):
+        row["unit"] = "money"
+        row["debt_row_metadata"] = {
+            "unit": "money", "currency": "USD" if mode == "usd" else "RUB",
+            "scale": None if mode == "currency_only" else "unit",
+            "scale_factor": 1,
+        }
+        if mode == "book_currency":
+            row["debt_row_metadata"]["currency_source"] = "book_single"
+        elif mode == "no_currency":
+            del row["debt_row_metadata"]["currency"]
+        fact["value_dec"] = fact["normalized_value"]
+    if mode == "bad_cache":
+        facts[2]["normalized_value"] = "3000"
+    row = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "notes")
+    if mode == "canonical":
+        assert (row["status"], row["value"]) == ("computed", Decimal(2004))
+        published, citations = _published(row, bindings, facts, periods)
+        assert published["cell_ids"] == citations == ["Notes!C5", "Notes!C6", "Notes!C7"]
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize(("short", "lease", "total", "anomaly"), [
+    ("-3", "1", 1998, True),
+    ("3", "0", 2003, False),
+])
+def test_base_unit_amount_is_not_rescaled_or_counted_twice(short, lease, total, anomaly):
+    bindings, facts, periods = _copied_debt("RUB")
+    for idx, value in ((2, short), (3, lease)):
+        bindings[idx].update(unit="money", currency="RUB", scale="unit", scale_factor=1)
+        facts[idx].update(value_dec=value, normalized_value=value)
+    facts.append(dict(facts[2]))
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["value"], row["sign_anomaly"]) == ("computed", Decimal(total), anomaly)
+    published, citations = _published(row, bindings, facts, periods)
+    assert published["cell_ids"] == citations == ["Notes!C5", "Notes!C6", "Notes!C7"]
