@@ -23,7 +23,7 @@ from finance_analysis.domain.derive_fingerprint import (
 from finance_analysis.domain.glossary_release import version_for
 
 MANIFEST = Path(__file__).resolve().parents[2] / "eval" / "mapping" / "baseline.json"
-MAIN_SHA = "36611b55a4274a95cd8e10442f1a57232373122c"
+MAIN_SHA = "250829aecadf444d17a6bd2779fceb000853954e"
 
 
 def _manifest() -> dict:
@@ -49,9 +49,9 @@ def test_derive_key_matches_the_recorded_inputs():
     parent = manifest["parent"]
     # Ключ родителя — записанный на main, а не пересчёт тем же глоссарием.
     assert parent["commit"] == MAIN_SHA
-    assert parent["derive_key"] == "104c69e76a767e67"
-    assert parent["fas_derive_version"] == "9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429"
-    assert manifest["commit"] == "850f6afe733c7d44d71bca6dbf3fa774c1229e32"
+    assert parent["derive_key"] == "57d1b06dfee3a136"
+    assert parent["fas_derive_version"] == "ae895a130451d2e33dc6b35a4127402e58fce68a3d723a24a3e1c3437b779432"
+    assert manifest["commit"] == "070858d0ec480a8a26cf18389ade6ffe430627fd"
     assert manifest["evaluated_tree"] == "clean"
     assert manifest["command"] == "uv run fas eval mapping"
     assert manifest["comparable_to_previous"] is False
