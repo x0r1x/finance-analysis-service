@@ -1490,3 +1490,56 @@ def test_local_units_do_not_hide_an_unproved_debt_copy_chain(first_edge):
         target["value_source_cell"] = facts[0]["cell_id"]
     row = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "notes")
     assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize("axis,expected", [
+    ("scenario", ("computed", None, Decimal(2004))),
+    ("period_basis", ("computed", None, Decimal(2004))),
+])
+def test_effective_default_of_locally_proved_debt_is_distinct_from_first_source_variant(axis, expected):
+    bindings, facts, periods = _disclosure_chain(hops=3)
+    bindings[0]["currency"] = "RUB"
+    immediate = next(fact for fact in facts if fact["cell_id"] == facts[0]["value_source_cell"])
+    target = next(row for row in bindings if row["row_key"] == immediate["row_key"])
+    target["evidence"] = {axis: {"scenario": "stress", "period_basis": "ytd"}[axis]}
+    for inputs in ((bindings, facts, periods), (bindings[::-1], facts[::-1], periods[::-1])):
+        row = next(item for item in _debt(*inputs)["rows"] if item["axis_id"] == "notes")
+        assert (row["status"], row["reason"], row["value"]) == expected
+        assert _published(row, *inputs)[1] == ["Notes!C5", "Notes!C6", "Notes!C7"]
+
+
+@pytest.mark.parametrize("case,unrelated", [
+    ("explicit_component", True),
+    ("unknown_role", False),
+    ("different_lease_maturity", True),
+    ("unknown_lease_maturity", False),
+    ("different_basis_after_first_edge", False),
+])
+def test_local_debt_copy_proof_requires_definite_first_identity_mismatch(case, unrelated):
+    from finance_analysis.domain.total_debt import _disclosure_measurements
+
+    bindings, facts, periods = _disclosure_chain(hops=3)
+    alias = bindings[0]
+    alias["currency"] = "RUB"
+    immediate = next(fact for fact in facts if fact["cell_id"] == facts[0]["value_source_cell"])
+    row = next(binding for binding in bindings if binding["row_key"] == immediate["row_key"])
+    if case in {"explicit_component", "unknown_role"}:
+        row.update(evidence={"role": "component"}, source="confirmed")
+        if case == "explicit_component":
+            alias["evidence"] = {"role": "total"}
+    elif case in {"different_lease_maturity", "unknown_lease_maturity"}:
+        alias.update(concept="lease_liability", effective_concept="lease_liability", label="Лизинг")
+        row.update(concept="lease_liability", effective_concept="lease_liability",
+                   label="Долгосрочный лизинг")
+        if case == "different_lease_maturity":
+            alias["label"] = "Краткосрочный лизинг"
+    else:
+        terminal = next(fact for fact in facts if fact["cell_id"] == immediate["value_source_cell"])
+        next(binding for binding in bindings if binding["row_key"] == terminal["row_key"])[
+            "evidence"
+        ] = {"period_basis": "ytd"}
+    ends = {(x["axis_id"], x["period_id"]): x["period_end"] for x in periods}
+    measured = _disclosure_measurements(facts, bindings, ends)[0]
+    assert (measured.get("disclosure_currency"), bool(measured.get("disclosure_unit_conflict"))) == (
+        ("rub", False) if unrelated else (None, True)
+    )

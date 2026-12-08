@@ -424,15 +424,7 @@ def _disclosure_source(fact, alias, candidates, by_row, ends):
     if len(rows) != 1 or source["row_key"] == fact.get("row_key"):
         return None
     row = rows[0]
-    if (declared_concept(row) != declared_concept(alias) or _scenario(row) != _scenario(alias)
-            or _basis(row) != _basis(alias) or _reporting_scope(row) != _reporting_scope(alias)):
-        return None
-    # Mapping marks copies as references. They can represent the same debt
-    # as the original, but a part of a total is not the total itself.
-    role, alias_role = _evidence(row).get("role"), _evidence(alias).get("role")
-    if (role == "component") != (alias_role == "component"):
-        return None
-    if declared_concept(row) in _LEASE_CONCEPTS and _historical_lease_kind(row) != _historical_lease_kind(alias):
+    if _disclosure_identity_mismatch(row, alias):
         return None
     raw, source_raw = _disclosure_raw(fact), _disclosure_raw(source)
     if raw is None or source_raw is None or not source_raw.is_finite() or not raw.is_finite() or raw != source_raw:
@@ -452,12 +444,35 @@ def _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)
     own_end = ends.get((fact.get("axis_id"), fact.get("period_id")))
     source_end = ends.get((source.get("axis_id"), source.get("period_id")))
     return (
-        declared_concept(row) != declared_concept(alias)
-        or (own_end is not None and source_end is not None and own_end != source_end)
-        or any(strong and other and strong != other for strong, other in zip(
-            _reporting_scope(alias), _reporting_scope(row), strict=True,
-        ))
+        (own_end is not None and source_end is not None and own_end != source_end)
+        or _disclosure_identity_mismatch(row, alias, definitive=True)
     )
+
+
+def _disclosure_identity_mismatch(row, alias, *, definitive: bool = False) -> bool:
+    """A first source is unrelated only if its mismatch is not caused by missing evidence."""
+    concept = declared_concept(row)
+    # Base scenario and period basis are effective defaults, not unknowns.
+    if concept != declared_concept(alias) or _scenario(row) != _scenario(alias) or _basis(row) != _basis(alias):
+        return True
+    if any(a != b and (not definitive or bool(a and b))
+           for a, b in zip(_reporting_scope(row), _reporting_scope(alias), strict=True)):
+        return True
+    # A reference can represent the same debt as the total. Only an explicit
+    # total proves that a known component belongs to a different row identity.
+    role, alias_role = _evidence(row).get("role"), _evidence(alias).get("role")
+    if ((role == "component") != (alias_role == "component")
+            and (not definitive or "total" in (role, alias_role))):
+        return True
+    if concept not in _LEASE_CONCEPTS:
+        return False
+    kind, alias_kind = _historical_lease_kind(row), _historical_lease_kind(alias)
+    if kind == alias_kind or not definitive:
+        return kind != alias_kind
+    # The lease parser defaults to "total" without a maturity qualifier.
+    if kind == "ambiguous" or alias_kind == "ambiguous":
+        return False
+    return (kind != "total" or role == "total") and (alias_kind != "total" or alias_role == "total")
 
 
 def _disclosure_raw(fact):
