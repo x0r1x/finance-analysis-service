@@ -2,6 +2,9 @@ concept: current_liabilities_total
 pref:
   en: "Total short-term liabilities"
   ru: "Итого краткосрочные обязательства"
+alt:
+  ru:
+    - "Обязательства краткосрочные"
 definition:
   en: "Nominative total of short-term liabilities. Not line 1500 and not debt."
   ru: "Итог краткосрочных обязательств в именительном падеже. Не строка 1500 и не долг."

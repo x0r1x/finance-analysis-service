@@ -83,6 +83,8 @@ _JUNIOR_MARKS = ("субордин", "акционер", "участник", "у
 _LOCAL_CONCEPTS = frozenset({"opening_balance", "closing_balance", "ppe_purchases"})
 _SENIOR_ADDITIVE = frozenset({"senior_principal", "senior_interest_paid", "senior_fees", "senior_swaps"})
 _SPECIAL_PRIMARY = _LOCAL_CONCEPTS | _SENIOR_ADDITIVE | {"lease_liability", "financing_inflows"}
+# Итог баланса живёт на листе баланса. Соседний отчёт с той же подписью его не забирает.
+_BALANCE_HOME = frozenset({"current_assets_total", "current_liabilities_total"})
 _FINANCING_TOTAL_LABELS = frozenset(
     {
         normalize_label("Financing inflows"),
@@ -105,6 +107,7 @@ _HEADING_LABELS = frozenset(
         "капитал и резервы",
         "долгосрочные обязательства",
         "краткосрочные обязательства",
+        "обязательства краткосрочные",
         "рентабельность",
         "оборачиваемость",
         "ликвидность",
@@ -242,11 +245,16 @@ def _financing_role_evidence(row: dict) -> dict:
 
 @dataclass(frozen=True)
 class SheetRoles:
-    """Роли листа для каскада. Формы приходят из групп corporate.yaml, не копируются."""
+    """Роли листа для каскада. Формы приходят из групп corporate.yaml, не копируются.
+
+    `groups` — те же группы `sheets_any`, по одной на отчёт. Пустой кортеж
+    оставляет прежний каскад: соседние формы одного ранга не разделяются.
+    """
 
     statement: tuple[str, ...]
     outputs: tuple[str, ...]
     assumptions: tuple[str, ...]
+    groups: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -299,7 +307,8 @@ def assign_rows(
             marks,
             automatic,
         )
-        if item.status == "unknown" and item.concept is None and _not_a_line(row, periods):
+        # Заголовок раздела без чисел не становится итогом, даже если подпись есть в глоссарии.
+        if item.source == "inferred" and _not_a_line(row, periods):
             item = Assignment(
                 None,
                 "not_applicable",
@@ -810,6 +819,44 @@ def label_id(concept: str, kind: str, text: str) -> str:
     return f"{concept}/{kind}/{label_surface(text)}"
 
 
+def _on_home_statement(draft, exact: list[int], roles: SheetRoles | None) -> list[int]:
+    """Оставляет итог баланса, если та же подпись есть на соседнем отчёте.
+
+    Две строки одного отчёта и лист без роли этот шаг не делит.
+    Групп нет — каскад идёт как раньше.
+    """
+
+    if roles is None or not roles.groups or draft[exact[0]][1].concept not in _BALANCE_HOME:
+        return exact
+    home = next(
+        (group for group in roles.groups if any(sheet_name_key(name) == "баланс" for name in group)),
+        None,
+    )
+    if home is None:
+        return exact
+    home_names = {sheet_name_key(name) for name in home}
+
+    def family(index: int) -> tuple[str, ...] | None:
+        name = sheet_name_key(str(draft[index][0].get("sheet") or ""))
+        for group in roles.groups:
+            if any(sheet_name_key(alias) == name for alias in group):
+                return group
+        return None
+
+    on_home = [
+        index
+        for index in exact
+        if sheet_name_key(str(draft[index][0].get("sheet") or "")) in home_names
+    ]
+    elsewhere = [index for index in exact if index not in on_home and family(index) is not None]
+    if not on_home or not elsewhere:
+        return exact
+    for index in elsewhere:
+        row, item = draft[index]
+        draft[index] = (row, _drop_primary(item))
+    return on_home
+
+
 def _one_primary(
     draft: list[tuple[dict, Assignment]],
     roles: SheetRoles | None = None,
@@ -866,6 +913,11 @@ def _one_primary(
                     continue
                 row, item = draft[index]
                 draft[index] = (row, _drop_primary(item, ambiguous=True))
+            home = _on_home_statement(draft, exact, roles)
+            if len(home) == 1:
+                _keep(draft, exact, home[0], "home_statement")
+                continue
+            exact = home
             concept = draft[exact[0]][1].concept
             # Три итога разделов одной подписи — вход NCF, не ничья одной строки.
             if concept in {"cash_inflow", "cash_outflow"}:

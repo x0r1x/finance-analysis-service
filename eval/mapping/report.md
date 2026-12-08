@@ -319,3 +319,16 @@ uv run fas eval mapping --write-baseline
 | RVI | 10 / 13 / 9 / 206 |
 
 Both books share `derive_key` `104c69e76a767e67`. Labeled metrics are unchanged: books 2, accepted binds 7, top-1 `cfads` 1.0, `debt_service` 1.0, `interest` 0.5 (Packt 3/3, RVI 0/3), false binding rate 0.0, NIL recall 1.0, NIL precision 0.785714, ECE null, Brier null, `targets.passed` false.
+
+## Baseline after balance-total aliases
+
+The fact-row counts did not move: Packt 2 / 13 / 4 / 78, RVI 10 / 13 / 9 / 206. Labeled metrics stay at the figures above, including false binding rate 0.0. The new Russian aliases are not labels of these two fixture books.
+
+| Pin | Previous | This tree |
+|---|---|---|
+| glossary | `g-0001:8533176a1ea2` | `g-0001:e675c83bef95` |
+| derive_key | `104c69e76a767e67` | `57d1b06dfee3a136` |
+| fas_derive_version | `9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429` | `ae895a130451d2e33dc6b35a4127402e58fce68a3d723a24a3e1c3437b779432` |
+| changed_members | empty | `application/sheet_roles.py`, `domain/mapping.py` |
+
+`derive_key` moves because the glossary digest and the fold fingerprint both changed. `comparable_to_previous` stays false. The parent pin on `ba65878` is unchanged.
