@@ -456,6 +456,8 @@ def _disclosure_measurement(fact, by_cell, by_row, ends):
     currency, local_scales, valid = _row_measure(alias, fact)
     scales = set(local_scales)
     conflict = {**fact, "disclosure_unit_conflict": True}
+    if not valid:
+        return conflict
     seen = {fact.get("cell_id")}
     proof = [fact]
     source_scale = None
@@ -470,9 +472,9 @@ def _disclosure_measurement(fact, by_cell, by_row, ends):
             # A source pointer can be a legitimate copy of an unrelated Excel
             # value. An inapplicable stand-alone link attests nothing about the
             # debt component. But a partial chain cannot attest a currency;
-            # nor may an absent/ambiguous origin justify scaled, unlabelled debt.
+            # nor may an inapplicable origin justify scaled, unlabelled debt.
             if (len(proof) > 1 or any(item.get("value_source_cell") for item in candidates)
-                    or (len(candidates) != 1 and local_scales and not currency)):
+                    or (local_scales and not currency)):
                 return conflict
             return fact
         source, row = edge
@@ -481,18 +483,18 @@ def _disclosure_measurement(fact, by_cell, by_row, ends):
         known, factors, source_valid = _row_measure(row, source)
         currency.update(known)
         scales.update(factors)
-        if not valid or not source_valid or len(currency) > 1 or len(scales) > 1:
+        if not source_valid or len(currency) > 1 or len(scales) > 1:
             return conflict
         if factors:
             source_scale = next(iter(factors))
         amount_unit_proved |= _has_known_amount_unit(row, source)
 
-    if len(proof) > 2 and not currency:
+    if not currency and (scales or len(proof) > 2):
         return conflict
     # The proof belongs to this observation. Do not mutate the row, the other
     # periods of that row, or the original observations used in the citations.
     measured = {**fact, "disclosure_currency": next(iter(currency), None)}
-    if source_scale is None and len(proof) == 2:
+    if not scales and len(proof) == 2:
         return measured
     factor = next(iter(scales), None)
     amount = _verified_disclosure_amount(fact, factor)

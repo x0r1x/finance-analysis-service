@@ -1133,12 +1133,18 @@ def test_copied_lease_requires_local_scale_and_compares_currency(other_currency,
         assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
 
 
-def test_lease_copy_across_maturities_does_not_prove_measurement():
+@pytest.mark.parametrize("local_currency", [None, "USD"])
+def test_lease_copy_across_maturities_does_not_prove_measurement(local_currency):
     bindings, facts, periods = _copied_lease("USD", "confirmed", 1000)
     bindings[2]["label"] = bindings[2]["label_path_text"] = "Долгосрочные обязательства по аренде"
     bindings[3]["label"] = bindings[3]["label_path_text"] = "Краткосрочные обязательства по аренде"
+    if local_currency:
+        bindings[2]["currency"] = local_currency
     row = _debt(bindings, facts, periods)["rows"][0]
-    assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(2004))
+    if local_currency:
+        assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(2004))
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
 
 
 @pytest.mark.parametrize("include_operating", [False, True])
@@ -1383,3 +1389,34 @@ def test_historical_fallback_uses_copy_chain_as_one_component(currency):
     assert len(citations) == len(set(citations)) == 7
     assert published["cell_ids"] == citations
     assert next(part for part in row["components"] if part["role"] == "borrowings_lt")["value"] == "2000"
+
+
+@pytest.mark.parametrize("case", ["date", "role", "unbound", "unknown_terminal_currency", "unknown_terminal_unit"])
+@pytest.mark.parametrize("local_currency", [None, "USD"])
+def test_direct_disclosure_needs_currency_proof_when_alias_only_proves_scale(case, local_currency):
+    bindings, facts, periods = _disclosure_chain("USD", hops=1)
+    if local_currency:
+        bindings[0]["currency"] = local_currency
+    if case == "date":
+        periods[1]["period_end"] = END_NEW
+    elif case == "role":
+        bindings[1].update(evidence={"role": "component"}, source="confirmed")
+    elif case == "unbound":
+        bindings[1]["status"] = "ambiguous"
+    else:
+        bindings[1].pop("currency")
+        if case == "unknown_terminal_unit":
+            bindings[1].pop("scale_factor")
+            facts[1]["normalized_value"] = "2"
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if local_currency:
+        assert (row["status"], row["value"]) == ("computed", Decimal(2004))
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+def test_scaled_legacy_observation_without_provenance_keeps_existing_behavior():
+    bindings, facts, periods = _disclosure_chain("USD", hops=1)
+    facts[0].pop("value_source_cell")
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(2004))
