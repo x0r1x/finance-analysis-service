@@ -81,6 +81,10 @@ from finance_analysis.domain.book import (
     with_links,
 )
 from finance_analysis.domain.calibration import Calibrator
+from finance_analysis.domain.cash_balance_profile import (
+    CashProfileQuery,
+    cash_balance_profile,
+)
 from finance_analysis.domain.deadline import bind_request_deadline, effective, sync_wait
 from finance_analysis.domain.errors import (
     AlreadyExists,
@@ -1530,21 +1534,27 @@ class FasService:
     async def _finish_decisions_op(
         self, op_id: str, job_id: str, write: asyncio.Task, *, fold: asyncio.Task | None = None,
     ) -> None:
+        terminal_fields: dict = {}
         try:
             head, result = await write
             if fold is not None:
                 published = await fold
             elif result["records"]:
                 payload = _decisions_apply_stage(result)
-                await append_event(self.store, op_id, {"type": "progress", "payload": payload})
-                await self.support.publish(f"fas:op:{op_id}", payload["stage"])
+                try:
+                    await append_event(self.store, op_id, {"type": "progress", "payload": payload})
+                    await self.support.publish(f"fas:op:{op_id}", payload["stage"])
+                except Exception:
+                    # Запись в журнале уже состоялась: сбой метаданных не отменяет пересчёт.
+                    terminal_fields["payload"] = payload
+                    LOG.warning("не удалось сохранить прогресс операции решения %s", op_id, exc_info=True)
                 published = await self._publish_decisions(job_id, head, result)
             else:
                 published = head
         except Exception as exc:
             if fold is None and not isinstance(exc, FasError):
                 LOG.exception("ошибка операции решения %s", op_id)
-            await self.finish_op(op_id, "failed", error=_operation_problem(exc))
+            await self.finish_op(op_id, "failed", error=_operation_problem(exc), **terminal_fields)
         else:
             await self.finish_op(
                 op_id,
@@ -1555,6 +1565,7 @@ class FasService:
                     "build_key": published.build_key,
                     "derive_key": published.derive_key,
                 },
+                **terminal_fields,
             )
 
     async def _record_decisions(self, job_id: str, head: Head, records: list[dict]) -> None:
@@ -2085,6 +2096,29 @@ class FasService:
                 }
                 for row in periods
             ],
+        }
+
+    async def cash_balance_profile_view(
+        self, job_id: str, actor: Actor, *, wait_sec: float, query: CashProfileQuery,
+    ) -> dict | Accepted:
+        head = await self._head_ready(job_id, actor, wait_sec)
+        if isinstance(head, Accepted):
+            return head
+        try:
+            rows = await self._dataset_rows(job_id, head, "dim_row")
+            periods = await self._dataset_rows(job_id, head, "dim_period")
+            facts = await self._dataset_rows(job_id, head, "fact_observation")
+        except (NotFound, StopIteration) as exc:
+            raise PreconditionFailed("Нет опубликованной проекции для профиля остатков") from exc
+        links = []
+        if query.before_row_key and query.after_row_key:
+            try:
+                links = await self._dataset_rows(job_id, head, "graph_links")
+            except (NotFound, StopIteration):
+                pass  # Межблочная пара без подтверждения не сопоставляется.
+        return {
+            "build_key": head.build_key,
+            **cash_balance_profile(rows, facts, periods, links, query),
         }
 
     async def mapping_view(self, job_id: str, actor: Actor, *, wait_sec: float, query: dict | None = None) -> dict | Accepted:

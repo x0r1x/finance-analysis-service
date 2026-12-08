@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import socket
 from contextlib import asynccontextmanager
@@ -229,6 +230,66 @@ async def test_decision_apply_failure_keeps_record(http, loaded, local_service, 
     assert recovered.status_code == 200, recovered.text
     assert recovered.json()["derive_key"] != before.derive_key
     assert await journal(http) == items
+
+
+@pytest.mark.parametrize("fail_apply", [False, True], ids=["recovered", "apply-failed"])
+async def test_decision_progress_storage_error_does_not_lose_recorded_result(
+    http, loaded, local_service, redis_runtime, settings, monkeypatch, fail_apply,
+):
+    before, target = loaded
+    data = decision(target)
+    put_if_absent = local_service.store.put_if_absent
+    missed_progress = 0
+
+    async def miss_progress_once(key, raw):
+        nonlocal missed_progress
+        if key.startswith("operations/") and "/events/" in key and missed_progress == 0:
+            event = json.loads(raw)
+            if event.get("type") == "progress" and event.get("payload") == {
+                "stage": "decisions.apply",
+                "recorded_state_seq": 1,
+            }:
+                missed_progress += 1
+                raise DependencyUnavailable("test progress write unavailable")
+        return await put_if_absent(key, raw)
+
+    monkeypatch.setattr(local_service.store, "put_if_absent", miss_progress_once)
+
+    if fail_apply:
+        async def fail_fold(*_args):
+            raise RuntimeError("test apply failed independently")
+
+        monkeypatch.setattr(local_service, "_fold_derived", fail_fold)
+
+    async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
+        accepted = await http.post(URL, headers=SHORT, json=data)
+        assert accepted.status_code == 202, accepted.text
+        assert accepted.json()["payload"] == {"stage": "decisions.write"}
+        assert await journal(http) == []
+    closed = await operation(http, accepted, wait_ms=10000)
+    assert missed_progress == 1
+    assert closed["status"] == ("failed" if fail_apply else "succeeded"), closed
+    assert closed["payload"] == {"stage": "decisions.apply", "recorded_state_seq": 1}
+    items = await journal(http)
+    assert [(item["type"], item["seq"]) for item in items] == [("sign.set", 1)]
+
+    replay = await http.post(URL, headers=SHORT, json=data)
+    assert replay.status_code == 202, replay.text
+    assert replay.headers["operation-location"] == accepted.headers["operation-location"]
+    assert await operation(http, replay) == closed
+    assert await journal(http) == items
+    head, _ = await local_service._read_head(JOB)
+    if fail_apply:
+        assert closed["error"] == {"code": "failed", "detail": "test apply failed independently"}
+        assert head.state_seq == before.state_seq and head.derive_key == before.derive_key
+        previous = await http.get(f"{BOOK}/builds/{before.build_key}", headers=HEADERS)
+        assert previous.status_code == 200, previous.text
+        assert {"derive_key": before.derive_key, "state_seq": 0} in previous.json()["derived"]
+    else:
+        assert closed["result"]["pending_state_seq"] == head.state_seq == 1
+        assert closed["result"]["derive_key"] == head.derive_key != before.derive_key
+        assert closed["result"]["build_key"] == head.build_key == before.build_key
+    assert not await redis_runtime.held(LOCK)
 
 
 async def test_fast_decision_preserves_preconditions_and_binding_conflicts(http, loaded, local_service):

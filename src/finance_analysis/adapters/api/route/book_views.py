@@ -6,6 +6,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from finance_analysis.adapters.queue.names import INTERACTIVE
+from finance_analysis.domain.cash_balance_profile import CashProfileQuery
 from finance_analysis.domain.ids import job_id as check_job
 
 
@@ -25,6 +26,29 @@ def register(app, settings, *, svc, book_get, read, op_headers) -> None:
             request,
             lambda checked, who: svc().mapping_view(
                 checked, who, wait_sec=settings.load_sync_sec, query=dict(request.query_params),
+            ),
+        )
+
+    @app.get("/v1/books/{job_id}/cash-balance-profile")
+    async def book_cash_balance_profile(
+        job_id: str,
+        request: Request,
+        row_key: str | None = None,
+        before_row_key: str | None = None,
+        after_row_key: str | None = None,
+        axis_id: str | None = None,
+        start_period: str | None = None,
+        end_period: str | None = None,
+    ):
+        query = CashProfileQuery(
+            row_key=row_key, before_row_key=before_row_key, after_row_key=after_row_key,
+            axis_id=axis_id, start_period=start_period, end_period=end_period,
+        )
+        return await book_get(
+            job_id,
+            request,
+            lambda checked, who: svc().cash_balance_profile_view(
+                checked, who, wait_sec=settings.load_sync_sec, query=query,
             ),
         )
 

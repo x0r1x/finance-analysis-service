@@ -56,6 +56,8 @@ PHASE2 = {
     "formula_class_mismatch",
     "cash_section_identity_break",
     "cash_section_identity_unchecked",
+    "gross_profit_identity_break",
+    "gross_profit_identity_unchecked",
 }
 PHASE3 = {"sculpting_deviation", "period_grain_mismatch", "missing_total_row"}
 
