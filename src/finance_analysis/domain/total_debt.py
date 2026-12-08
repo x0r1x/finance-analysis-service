@@ -167,6 +167,7 @@ def total_debt_result(
         active |= {"lease_liability"}
     ends = {(item.get("axis_id"), item.get("period_id")): item.get("period_end") for item in periods}
     facts = _disclosure_measurements(facts, bindings, ends)
+    disclosures = [fact for fact in facts if fact.get("disclosure_currency")]
     pool = _dated_pool(facts, bindings, ends, owned & active)
     if standard == "invalid" or flag is None:
         return _blocked("debt_standard: ras, ifrs или gaap; include_operating_lease_liability: true или false")
@@ -175,18 +176,22 @@ def total_debt_result(
         marker = period.get("marker_class")
         if marker_class and marker and marker != marker_class:
             continue
+        currencies: dict[str, set[str]] = defaultdict(set)
+        for fact in disclosures:
+            if _on_date(fact, period, ends):
+                currencies[fact["row_key"]].add(fact["disclosure_currency"])
         if plan is None:
             by_row, ends, _ = pool
             present = [
                 (row, amount) for row in selected if declared_concept(row) in active
                 and row.get("status") in _BOUND and (amount := _dated_amount(row, period, by_row, ends)) is not None
             ]
-            if any(amount is _UNIT_CONFLICT for _, amount in present) or not _compatible_units([row for row, _ in present]):
+            if any(amount is _UNIT_CONFLICT for _, amount in present) or not _compatible_units([row for row, _ in present], currencies):
                 rows.append(_row(period, None, "not_computed", "unit_unknown", [], standard, flag, [], [], False, {}))
             else:
                 rows.append(_one_period(period, periods, facts, selected, standard, flag))
         else:
-            rows.append(_planned_period(period, periods, facts, selected, pool, active, standard, flag))
+            rows.append(_planned_period(period, periods, facts, selected, pool, active, standard, flag, currencies))
     if not rows:
         return {"metric": "total_debt", "rows": [], "needs_input": [], "warnings": [], "status": "missing_input"}
     if any(row["status"] == "computed" for row in rows):
@@ -329,13 +334,13 @@ def _basis(row: dict) -> str:
     return str(_evidence(row).get("period_basis") or "period")
 
 
-def _row_measure(row: dict) -> tuple[set[str], set[Decimal], bool]:
+def _row_measure(row: dict, fact: dict | None = None) -> tuple[set[str], set[Decimal], bool]:
     """Explicit units must agree; missing metadata is not evidence against money."""
 
     currencies: set[str] = set()
     scales: set[Decimal] = set()
     valid = True
-    for source in (row, row.get("debt_row_metadata") or {}, _evidence(row)):
+    for source in (row, row.get("debt_row_metadata") or {}, _evidence(row), fact or {}):
         currency = str(source.get("currency") or "").strip().casefold()
         if currency:
             currencies.add("rub" if currency == "rur" else currency)
@@ -362,13 +367,15 @@ def _currencies(rows: list[dict]) -> set[str]:
     return {currency for row in rows for currency in _row_measure(row)[0]}
 
 
-def _compatible_units(rows: list[dict]) -> bool:
+def _compatible_units(rows: list[dict], disclosed: dict[str, set[str]] | None = None) -> bool:
     """Сумма только из денежных остатков одной валюты, включая единицы из dim_row."""
 
     currencies: set[str] = set()
     for row in rows:
         known, _, valid = _row_measure(row)
         currencies.update(known)
+        if disclosed is not None:
+            currencies.update(disclosed.get(row.get("row_key"), ()))
         if not valid or len(currencies) > 1:
             return False
     return True
@@ -378,7 +385,7 @@ def _disclosure_measurements(facts, bindings, ends):
     """Use the source unit on this observation only, and only for the same debt component."""
     by_row = defaultdict(list)
     for row in bindings:
-        if (declared_concept(row) in _BORROWING_SPLIT | {"borrowings_total"}
+        if (declared_concept(row) in _DATED_CONCEPTS
                 and row.get("status") in _BOUND and not row.get("stale")
                 and (_evidence(row).get("role") != "component" or row.get("source") in HUMAN_SOURCES)):
             by_row[row.get("row_key")].append(row)
@@ -420,21 +427,40 @@ def _disclosure_measurement(fact, by_cell, by_row, ends):
     if (declared_concept(row) != declared_concept(alias) or _scenario(row) != _scenario(alias)
             or _basis(row) != _basis(alias) or _reporting_scope(row) != _reporting_scope(alias)):
         return fact
+    if declared_concept(row) == "lease_liability" and _historical_lease_kind(row) != _historical_lease_kind(alias):
+        return fact
     raw = _decimal(fact.get("value_raw", fact.get("value_dec")))
     source_raw = _decimal(source.get("value_raw", source.get("value_dec")))
     if raw is None or source_raw is None or not source_raw.is_finite() or not raw.is_finite() or raw != source_raw:
         return fact
-    scale = _unit_scale(row)
+    source_currency, source_scales, source_valid = _row_measure(row, source)
+    alias_currency, alias_scales, alias_valid = _row_measure(alias, fact)
+    if (not source_valid or not alias_valid or len(source_currency | alias_currency) > 1
+            or len(source_scales | alias_scales) > 1):
+        return {**fact, "disclosure_unit_conflict": True}
+    # A row scale may already be explicit. The currency proof still belongs
+    # to this fact, not to the whole alias row nor to its persisted citation.
+    measured = {**fact, "disclosure_currency": next(iter(source_currency | alias_currency), None)}
+    scale = next(iter(source_scales), None)
     local = _unit_scale(alias)
-    scales = {value for value in (scale, local, metadata_factor(source), metadata_factor(fact)) if value is not None}
-    if not _compatible_units([row, alias]) or len(scales) > 1:
+    if scale is None or not (_has_known_amount_unit(row, source) or metadata_factor(source) is not None):
+        return measured
+    converted = _measurement_fact(measured, scale)
+    if _figure_taken(converted)[0] != _figure_taken(_measurement_fact(source, scale))[0]:
         return {**fact, "disclosure_unit_conflict": True}
-    if local is not None or not _has_known_amount_unit(row):
-        return fact
-    measured = _measurement_fact(fact, scale)
-    if _figure_taken(measured)[0] != _figure_taken(_measurement_fact(source, scale))[0]:
-        return {**fact, "disclosure_unit_conflict": True}
-    return {**measured, "disclosure_scale": scale}
+    # FCB may publish the identity factor on all facts. An explicit ×1 on an
+    # otherwise generic money observation is not evidence of a distinct scale.
+    if declared_concept(alias) in _LEASE_CONCEPTS:
+        # Lease selection already has its own total/maturity/subaccount rules.
+        # Do not open a new lease composition by importing a nontrivial
+        # multiplier. If it is necessary and the local amount does not prove
+        # it, this disclosure cannot participate in the debt calculation.
+        if raw != 0 and scale != 1 and not alias_scales:
+            return {**fact, "disclosure_unit_conflict": True}
+        return measured
+    if local is None and _has_known_amount_unit(row, source):
+        return {**converted, "disclosure_scale": scale}
+    return measured
 
 
 def _dated_pool(facts, bindings, ends, owned: frozenset[str]):
@@ -542,20 +568,20 @@ def _scope_matches(row: dict, scope: tuple[str, str]) -> bool:
                for value, expected in zip(_reporting_scope(row), scope, strict=True))
 
 
-def _planned_period(period, periods, facts, planned, pool, active, standard, flag):
+def _planned_period(period, periods, facts, planned, pool, active, standard, flag, currencies):
     """Общий итог заимствований проверяется только в ветке его использования."""
 
     by_row, ends, pools = pool
     if "borrowings_total" in pools or any(declared_concept(row) == "borrowings_total" for row in planned):
         split_pool = by_row, ends, {concept: rows for concept, rows in pools.items() if concept != "borrowings_total"}
         split_rows = [row for row in planned if declared_concept(row) != "borrowings_total"]
-        split = _evaluate_compositions(period, periods, facts, split_rows, split_pool, active, standard, flag)
+        split = _evaluate_compositions(period, periods, facts, split_rows, split_pool, active, standard, flag, currencies)
         if split["reason"] not in {"missing_component", "no_binding"} or not _BORROWING_SPLIT.issubset(split["missing_inputs"]):
             return split
-    return _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag)
+    return _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag, currencies)
 
 
-def _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag):
+def _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag, currencies):
     """На дату добирается один полный состав, не смесь разных отчётностей."""
 
     def refused(reason):
@@ -571,14 +597,14 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         amount = _dated_amount(row, period, by_row, ends)
         if amount is _UNIT_CONFLICT:
             return refused("unit_unknown")
-        if not _compatible_units([row]):
+        if not _compatible_units([row], currencies):
             if amount is not None and row.get("source") in HUMAN_SOURCES:
                 return refused("unit_unknown")
             if amount is not None:
                 invalid.add(row.get("row_key"))
         elif amount is not None and amount is not _CONFLICT:
             anchor.append(row)
-    if not _compatible_units(anchor):
+    if not _compatible_units(anchor, currencies):
         return refused("unit_unknown")
 
     candidates = {}
@@ -600,7 +626,7 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
             _historical_lease_kind(row) in _LEASE_MATURITIES for row, _ in measured
         )
         if measured and not is_auto_maturity and not replacing_dash:
-            if lease and _conflicting_planned_lease_total(measured, pools[concept], period, by_row, ends):
+            if lease and _conflicting_planned_lease_total(measured, pools[concept], period, by_row, ends, currencies):
                 return refused("ambiguous_composition")
             continue
         if is_auto_maturity:
@@ -611,7 +637,7 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         for row in pools[concept]:
             if row.get("row_key") in taken or _scenario(row) != scenario or _basis(row) != basis:
                 continue
-            if replacing_dash and not all(_may_replace_lease_dash(old, row) for old, _ in measured):
+            if replacing_dash and not all(_may_replace_lease_dash(old, row, currencies) for old, _ in measured):
                 continue
             amount = _dated_amount(row, period, by_row, ends, lease_dash=not replacing_dash)
             if amount is not None:
@@ -636,7 +662,7 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
     computed = []
     for scope in product(*scope_values):
         dated = _bindings_for_date(
-            selected_plan, candidates, anchor, scope, require_lease_maturities=require_lease_maturities,
+            selected_plan, candidates, anchor, scope, currencies, require_lease_maturities=require_lease_maturities,
         )
         if isinstance(dated, str):
             results.append(refused(dated))
@@ -658,13 +684,13 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
     return results[0]
 
 
-def _same_lease_disclosure(left: dict, right: dict) -> bool:
+def _same_lease_disclosure(left: dict, right: dict, currencies) -> bool:
     """Сверяем источники только при сопоставимом охвате, валюте и масштабе."""
 
     return (
         _reporting_scope(left) == _reporting_scope(right)
         and _currencies([left]) == _currencies([right])
-        and _compatible_units([left, right])
+        and _compatible_units([left, right], currencies)
         and _has_explicit_lease_scale(left) == _has_explicit_lease_scale(right)
     )
 
@@ -673,8 +699,8 @@ def _has_explicit_lease_scale(row: dict) -> bool:
     return _unit_scale(row) is not None
 
 
-def _may_replace_lease_dash(left: dict, right: dict) -> bool:
-    if not _same_lease_disclosure(left, right):
+def _may_replace_lease_dash(left: dict, right: dict, currencies) -> bool:
+    if not _same_lease_disclosure(left, right, currencies):
         return False
     left_sheet = (left.get("debt_row_metadata") or left).get("sheet")
     right_sheet = (right.get("debt_row_metadata") or right).get("sheet")
@@ -692,7 +718,7 @@ def _may_replace_lease_dash(left: dict, right: dict) -> bool:
     )
 
 
-def _conflicting_planned_lease_total(measured, pool, period, by_row, ends) -> bool:
+def _conflicting_planned_lease_total(measured, pool, period, by_row, ends, currencies) -> bool:
     """Правильный итог плана не заменяется: полная сравнимая разбивка его проверяет."""
 
     for primary, amount in measured:
@@ -704,21 +730,21 @@ def _conflicting_planned_lease_total(measured, pool, period, by_row, ends) -> bo
                 _historical_lease_kind(row) not in _LEASE_MATURITIES
                 or _scenario(row) != _scenario(primary)
                 or _basis(row) != _basis(primary)
-                or not _same_lease_disclosure(primary, row)
+                or not _same_lease_disclosure(primary, row, currencies)
             ):
                 continue
             value = _dated_amount(row, period, by_row, ends, lease_dash=False)
-            if value is not None:
+            if value is not None and value is not _UNIT_CONFLICT:
                 maturity.append((row, value))
         if (
             {_historical_lease_kind(row) for row, _ in maturity} == set(_LEASE_MATURITIES)
-            and _historical_lease_rows([(primary, amount), *maturity]) is None
+            and _historical_lease_rows([(primary, amount), *maturity], currencies) is None
         ):
             return True
     return False
 
 
-def _bindings_for_date(planned, candidates, original_anchor, scope, *, require_lease_maturities=False):
+def _bindings_for_date(planned, candidates, original_anchor, scope, currencies, *, require_lease_maturities=False):
     """Основная строка с числом и явное закрепление имеют приоритет."""
 
     chosen = list(planned)
@@ -734,12 +760,12 @@ def _bindings_for_date(planned, candidates, original_anchor, scope, *, require_l
             continue
         if any(amount is _UNIT_CONFLICT for _, amount in scoped):
             return "unit_unknown"
-        fitting = [(row, amount) for row, amount in scoped if _compatible_units([*anchor, row])]
+        fitting = [(row, amount) for row, amount in scoped if _compatible_units([*anchor, row], currencies)]
         if not fitting:
             unit_blocked = True
             continue
         if concept == "lease_liability":
-            extra = _historical_lease_rows(fitting, require_maturities=complete_lease)
+            extra = _historical_lease_rows(fitting, currencies, require_maturities=complete_lease)
             if extra is None:
                 return "ambiguous_composition"
             # Пустой общий итог не должен заслонять заполненную разбивку.
@@ -750,7 +776,7 @@ def _bindings_for_date(planned, candidates, original_anchor, scope, *, require_l
             if extra is None:
                 return "ambiguous_composition"
         extra = sorted(extra, key=lambda row: str(row.get("row_key") or ""))
-        if not _compatible_units([*anchor, *extra]):
+        if not _compatible_units([*anchor, *extra], currencies):
             return "unit_unknown"
         chosen.extend(extra)
         taken.update(row.get("row_key") for row in extra)
@@ -766,7 +792,7 @@ def _equal_disclosures(present):
     return [row for row, _ in present]
 
 
-def _historical_lease_rows(present, *, require_maturities=False):
+def _historical_lease_rows(present, currencies, *, require_maturities=False):
     """Не складывать две публикации одной строки; разные сроки — разные части."""
 
     grouped = defaultdict(list)
@@ -777,7 +803,7 @@ def _historical_lease_rows(present, *, require_maturities=False):
         return None
     if "total" in grouped and complete_maturities:
         disclosure = [*grouped["total"], *(item for key in _LEASE_MATURITIES for item in grouped[key])]
-        if _compatible_units([row for row, _ in disclosure]):
+        if _compatible_units([row for row, _ in disclosure], currencies):
             amounts = [{amount for _, amount in grouped[key]} for key in ("total", *_LEASE_MATURITIES)]
             if any(len(values) != 1 or _CONFLICT in values for values in amounts):
                 return None
@@ -1176,8 +1202,9 @@ def _scaled(rows: list[dict]) -> bool:
     return bool(rows) and all(_has_known_amount_unit(row) for row in rows)
 
 
-def _has_known_amount_unit(row: dict) -> bool:
-    scale = _unit_scale(row)
+def _has_known_amount_unit(row: dict, fact: dict | None = None) -> bool:
+    _, scales, valid = _row_measure(row, fact)
+    scale = next(iter(scales)) if valid and scales else None
     if scale is None:
         return False
     if scale != 1:
@@ -1185,7 +1212,7 @@ def _has_known_amount_unit(row: dict) -> bool:
     metadata = row.get("debt_row_metadata") or {}
     return any(
         str(source.get("unit") or "").strip().casefold() not in {"", "money"}
-        for source in (row, metadata, _evidence(row))
+        for source in (row, metadata, _evidence(row), fact or {})
     )
 
 

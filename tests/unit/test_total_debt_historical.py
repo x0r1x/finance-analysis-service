@@ -957,3 +957,255 @@ def test_explicit_zero_with_a_scale_does_not_change_unscaled_borrowings():
     row = _row(_debt(bindings, facts, periods), "2015Q4")
     assert row["value"] == Decimal(22472794)
     assert "statement-cash!E118" in _published(row, bindings, facts, periods)[1]
+
+
+def _copied_debt(other_currency="USD", *, binding_source="confirmed", only_date=None):
+    bindings = [
+        _bind("borrowings_lt", "alias", "Раскрытие займов", source=binding_source, is_primary=True),
+        _bind("borrowings_lt", "source", "Loans and borrowings", currency="RUB", scale_factor="1000"),
+        _bind("borrowings_st", "short", "Current borrowings", unit=other_currency, is_primary=True),
+        _bind("lease_liability", "lease", "Lease liabilities", unit=other_currency, is_primary=True),
+    ]
+    facts = [
+        _fact("alias", "2015Q4", "2", "Notes!C5", "notes", value_dec="2", value_source_cell="Report!F8"),
+        _fact("source", "FY2015", "2000", "Report!F8", "report", value_dec="2"),
+        _fact("short", "2015Q4", "3", "Notes!C6", "notes"),
+        _fact("lease", "2015Q4", "1", "Notes!C7", "notes"),
+    ]
+    periods = [_period("notes", "2015Q4", END_OLD), _period("report", "FY2015", only_date or END_OLD)]
+    return bindings, facts, periods
+
+
+@pytest.mark.parametrize("binding_source", ["confirmed", "inferred"])
+@pytest.mark.parametrize("planned", [True, False])
+def test_copied_currency_is_checked_against_other_debt_components(binding_source, planned):
+    bindings, facts, periods = _copied_debt(binding_source=binding_source)
+    result = _debt(bindings, facts, periods, planned=planned)
+    assert [(row["status"], row["reason"], row["value"]) for row in result["rows"]] == [
+        ("not_computed", "unit_unknown", None),
+        ("not_computed", "unit_unknown", None),
+    ]
+
+
+@pytest.mark.parametrize("binding_source", ["confirmed", "inferred"])
+@pytest.mark.parametrize("alias_scaled", [False, True])
+def test_same_currency_copy_normalizes_once_and_keeps_citations(binding_source, alias_scaled):
+    bindings, facts, periods = _copied_debt("RUB", binding_source=binding_source)
+    if alias_scaled:
+        facts[0]["normalized_value"] = "2000"
+        facts[0]["scale_factor"] = "1000"
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(2004))
+    published, citations = _published(row, bindings, facts, periods)
+    assert published["cell_ids"] == citations == ["Notes!C5", "Notes!C6", "Notes!C7"]
+    assert "currency" not in bindings[0]
+    assert "currency" not in facts[0]
+
+
+@pytest.mark.parametrize("case", [
+    "row_currency", "fact_currency", "source_fact_currency", "row_scale", "fact_scale",
+    "source_fact_scale", "local_scale_only",
+])
+def test_copied_debt_metadata_conflicts_are_not_guessed(case):
+    bindings, facts, periods = _copied_debt("USD" if case == "local_scale_only" else "RUB")
+    if case == "row_currency":
+        bindings[0]["currency"] = "USD"
+    elif case == "fact_currency":
+        facts[0]["currency"] = "USD"
+    elif case == "source_fact_currency":
+        facts[1]["currency"] = "USD"
+    elif case == "row_scale":
+        bindings[0]["scale_factor"] = "1000000"
+    elif case == "fact_scale":
+        facts[0]["scale_factor"] = "1000000"
+    elif case == "source_fact_scale":
+        facts[1]["scale_factor"] = "1000000"
+    else:
+        bindings[0]["scale_factor"] = "1000"
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize("case", ["date", "scenario", "perimeter", "multiple", "no_proof"])
+def test_unconfirmed_copy_does_not_supply_a_currency_or_scale(case):
+    bindings, facts, periods = _copied_debt("RUB", only_date=END_NEW if case == "date" else None)
+    if case in {"scenario", "perimeter"}:
+        bindings[1]["evidence"] = {case: "alt" if case == "scenario" else "group"}
+    elif case == "multiple":
+        facts.append({**facts[1], "period_id": "2015Q4", "axis_id": "notes"})
+    elif case == "no_proof":
+        facts[0].pop("value_source_cell")
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+def test_copied_currency_is_not_applied_to_the_other_facts_of_the_row():
+    bindings, facts, periods = _copied_debt("RUB")
+    bindings.extend([
+        _bind("borrowings_st", "later-short", "Краткосрочные займы", unit="money", currency="USD"),
+        _bind("lease_liability", "later-lease", "Аренда", unit="money", currency="USD"),
+    ])
+    for binding in bindings[2:4]:
+        binding.update(unit="money", currency="RUB")
+    for fact in facts[2:4]:
+        fact["normalized_value"] = "0"
+    facts.extend([
+        _fact("alias", "2016Q4", "20", "Notes!D5", "notes"),
+        _fact("later-short", "2016Q4", "3", "Notes!D6", "notes"),
+        _fact("later-lease", "2016Q4", "1", "Notes!D7", "notes"),
+    ])
+    periods.append(_period("notes", "2016Q4", END_NEW, index=2))
+    result = _debt(bindings, facts, periods)
+    old, _, new = result["rows"]
+    assert old["value"] == Decimal(2000)
+    assert new["value"] == Decimal(24)
+    assert "currency" not in bindings[0]
+
+
+
+@pytest.mark.parametrize("disclosed_currency", ["RUB", "USD"])
+def test_historical_fallback_checks_the_copied_currency_before_filtering(disclosed_currency):
+    bindings, facts, periods = _copied_debt(disclosed_currency, binding_source="inferred")
+    bindings[0]["is_primary"] = False
+    bindings.append(_bind("borrowings_lt", "current", "Займы и кредиты", is_primary=True))
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if disclosed_currency == "RUB":
+        assert (row["status"], row["value"]) == ("computed", Decimal(2004))
+        published, citations = _published(row, bindings, facts, periods)
+        assert published["cell_ids"] == citations == ["Notes!C5", "Notes!C6", "Notes!C7", "Report!F8"]
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize("other_currency", ["RUB", "USD"])
+@pytest.mark.parametrize("normalized_on_export", [False, True])
+def test_identity_factor_proves_currency_without_turning_into_a_distinct_scale(other_currency, normalized_on_export):
+    bindings, facts, periods = _copied_debt(other_currency)
+    bindings[1]["scale_factor"] = 1
+    facts[1].update(normalized_value="2", scale_factor=1)
+    if normalized_on_export:
+        facts[0]["scale_factor"] = 1
+    for pos in (2, 3):
+        bindings[pos].update(unit="money", currency=other_currency, scale_factor=1)
+        facts[pos]["scale_factor"] = 1
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if other_currency == "RUB":
+        assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(6))
+        published, citations = _published(row, bindings, facts, periods)
+        assert published["cell_ids"] == citations == ["Notes!C5", "Notes!C6", "Notes!C7"]
+        assert {part["scaled"] for part in row["components"]} == {False}
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+def _copied_lease(other_currency, binding_source, local_scale, *, concept="lease_liability"):
+    bindings = [
+        _bind("borrowings_lt", "long", "Долгосрочные займы", unit=other_currency, is_primary=True),
+        _bind("borrowings_st", "short", "Краткосрочные займы", unit=other_currency, is_primary=True),
+        _bind(concept, "alias", "Обязательства по аренде", source=binding_source, is_primary=True),
+        _bind(concept, "source", "Lease liabilities", currency="RUB", scale_factor=1000),
+    ]
+    facts = [
+        _fact("long", "2015Q4", "1", "Ведомость!P24", "notes"),
+        _fact("short", "2015Q4", "3", "Ведомость!P30", "notes"),
+        _fact("alias", "2015Q4", "2", "Ведомость!P33", "notes", value_dec="2", value_source_cell="Отчёт!G7"),
+        _fact("source", "FY2015", "2000", "Отчёт!G7", "report", value_dec="2", scale_factor=1000),
+    ]
+    if local_scale:
+        bindings[2]["scale_factor"] = local_scale
+        facts[2].update(normalized_value="2000", scale_factor=local_scale)
+    periods = [_period("notes", "2015Q4", END_OLD), _period("report", "FY2015", END_OLD)]
+    return bindings, facts, periods
+
+
+@pytest.mark.parametrize("other_currency", ["RUB", "USD"])
+@pytest.mark.parametrize("binding_source", ["confirmed", "inferred"])
+@pytest.mark.parametrize("local_scale", [None, 1000])
+def test_copied_lease_requires_local_scale_and_compares_currency(other_currency, binding_source, local_scale):
+    bindings, facts, periods = _copied_lease(other_currency, binding_source, local_scale)
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if other_currency == "RUB" and local_scale:
+        assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(2004))
+        published, citations = _published(row, bindings, facts, periods)
+        assert published["cell_ids"] == citations == ["Ведомость!P24", "Ведомость!P30", "Ведомость!P33"]
+        assert next(part for part in row["components"] if part["role"] == "lease_liability")["scaled"]
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+def test_lease_copy_across_maturities_does_not_prove_measurement():
+    bindings, facts, periods = _copied_lease("USD", "confirmed", 1000)
+    bindings[2]["label"] = bindings[2]["label_path_text"] = "Долгосрочные обязательства по аренде"
+    bindings[3]["label"] = bindings[3]["label_path_text"] = "Краткосрочные обязательства по аренде"
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(2004))
+
+
+@pytest.mark.parametrize("include_operating", [False, True])
+@pytest.mark.parametrize("other_currency", ["RUB", "USD"])
+def test_gaap_only_included_copied_operating_lease_affects_total(other_currency, include_operating):
+    bindings, facts, periods = _copied_lease(other_currency, "confirmed", 1000, concept="operating_lease_liability")
+    bindings.append(_bind("finance_lease_liability", "finance", "Finance lease", unit=other_currency, is_primary=True))
+    facts.append(_fact("finance", "2015Q4", "5", "Ведомость!P41", "notes"))
+    row = _debt(bindings, facts, periods, profile={
+        "debt_standard": "gaap", "include_operating_lease_liability": include_operating,
+    })["rows"][0]
+    if include_operating and other_currency == "USD":
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+    else:
+        assert (row["status"], row["reason"], row["value"]) == (
+            "computed", None, Decimal(2009 if include_operating else 9),
+        )
+
+
+def test_copied_lease_rejects_conflicting_scale():
+    bindings, facts, periods = _copied_lease("RUB", "confirmed", 1_000_000)
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize("local_currency", ["RUB", "USD"])
+def test_copied_lease_at_identity_factor_does_not_change_scaling(local_currency):
+    bindings, facts, periods = _copied_lease(local_currency, "confirmed", None)
+    for binding, fact in zip(bindings[:2], facts[:2], strict=True):
+        binding.update(unit="money", currency=local_currency, scale_factor=1)
+        fact["scale_factor"] = 1
+    bindings[3].update(unit="RUB", scale_factor=1)
+    facts[3].update(normalized_value="2", scale_factor=1)
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if local_currency == "RUB":
+        assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(6))
+        assert {part["scaled"] for part in row["components"]} == {False}
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize("with_maturity", [False, True])
+def test_unscaled_lease_copy_does_not_open_a_false_historical_composition(with_maturity):
+    bindings, facts, periods = _copied_lease("RUB", "inferred", None)
+    if with_maturity:
+        for pos in (0, 1):
+            bindings[pos]["unit"] = "money"
+        bindings[2].update(is_primary=False, label="Long-term lease liabilities", label_path_text="")
+        bindings[3].update(label="Long-term lease liabilities", label_path_text="")
+        bindings.append(_bind("lease_liability", "missing-total", "Обязательства по аренде", is_primary=True))
+        bindings.append(_bind("lease_liability", "short-lease", "Short-term lease liabilities", currency="RUB"))
+        facts.append(_fact("short-lease", "2015Q4", "3", "Ведомость!P34", "notes", value_dec="3"))
+    else:
+        bindings[3]["is_primary"] = True
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize("local_currency", ["RUB", "USD"])
+def test_confirmed_zero_lease_needs_no_local_multiplier(local_currency):
+    bindings, facts, periods = _copied_lease(local_currency, "confirmed", None)
+    for fact in facts[2:]:
+        fact.update(value_dec="0", normalized_value="0", value_status="zero_explicit")
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if local_currency == "RUB":
+        assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(4))
+        published, citations = _published(row, bindings, facts, periods)
+        assert published["cell_ids"] == citations == ["Ведомость!P24", "Ведомость!P30", "Ведомость!P33"]
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
