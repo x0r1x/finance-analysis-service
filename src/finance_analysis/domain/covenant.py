@@ -46,6 +46,7 @@ from finance_analysis.domain.metric_contract import (
     implements,
 )
 from finance_analysis.domain.metrics import (
+    HUMAN_SOURCES,
     MIXED_BASIS,
     PARTIAL_DENOMINATOR,
     SCALE_UNCONFIRMED,
@@ -60,6 +61,7 @@ from finance_analysis.domain.metrics import (
     _payment,
     _primaries,
     _restate_step,
+    _scale_policy,
     _step,
     _sums,
     aligned_keys,
@@ -949,11 +951,43 @@ def composed_ratio(
                 message = PARTIAL_DENOMINATOR if roll and problem == "partial_window" else None
                 rows.append(_line(metric, period, None, "not_computed", problem, inputs, window, message=message))
                 continue
+            numerator_series = series
+            numerator_alias = None
+            numerator_binding = None
+            if single_average and num_names == ("cogs",):
+                span_periods = [item for item in ordered if item["period_id"] in set(window or [])]
+                chosen, flow_problem = _select_cogs_window(
+                    facts,
+                    bindings,
+                    periods,
+                    aligned,
+                    primaries,
+                    series.get("cogs") or {},
+                    keys,
+                    span_periods,
+                    stock_name=home_name,
+                    sheet=sheet,
+                    book=book,
+                    convention=sign_convention,
+                    pay="cogs" in payment_terms,
+                    opening_end=opening_end,
+                )
+                if flow_problem:
+                    rows.append(
+                        _line(
+                            metric, period, None, "not_computed", flow_problem, inputs, window,
+                            message=_FLOW_REASONS.get(flow_problem),
+                        )
+                    )
+                    continue
+                if chosen is not None:
+                    rekeyed, numerator_alias, numerator_binding = chosen
+                    numerator_series = {**series, "cogs": rekeyed}
             num_terms = [] if book is not None else None
             den_terms = [] if book is not None else None
             numerator, num_fold, num_used = _fold_side(
                 keys,
-                series,
+                numerator_series,
                 formula.numerator,
                 aggregations=aggregations,
                 default=num_default,
@@ -1024,7 +1058,10 @@ def composed_ratio(
                     rows.append(_line(metric, period, None, "not_computed", reason, inputs, window))
                     continue
             steps: list = []
-            num_refs = _assembly_refs(steps, book, period, aligned, num_used, "numerator")
+            num_refs = _assembly_refs(
+                steps, book, period, aligned, num_used, "numerator",
+                binding_key=numerator_binding, key_alias=numerator_alias,
+            )
             _step(steps, "numerator_assembly", num_refs, numerator, terms=num_terms)
             numerator_step = steps[-1].step_id
             den_refs = _assembly_refs(
@@ -1457,6 +1494,189 @@ def _turnover_currency_issue(opening, others, selected_facts) -> str | None:
     if known and not opening_codes:
         return "unit_unknown"
     return None
+
+
+_FLOW_DISAGREE = (
+    "Несколько рядов себестоимости покрывают окно и не дают одну сумму. "
+    "Коэффициент не рассчитан."
+)
+_FLOW_CURRENCY = "Валюта себестоимости и остатка не совпадает. Коэффициент не рассчитан."
+_FLOW_CURRENCY_UNKNOWN = "Валюта себестоимости или остатка не указана. Коэффициент не рассчитан."
+_FLOW_REASONS = {
+    "incomparable_inputs": _FLOW_DISAGREE,
+    "unit_mismatch": _FLOW_CURRENCY,
+    "unit_unknown": _FLOW_CURRENCY_UNKNOWN,
+    "scale_unconfirmed": SCALE_UNCONFIRMED,
+}
+
+
+def _scope_key(row: dict) -> tuple:
+    evidence = _binding_evidence(row)
+    scenario = evidence.get("scenario")
+    return (
+        "base" if scenario in (None, "") else str(scenario),
+        str(evidence.get("perimeter") or ""),
+        str(evidence.get("company") or ""),
+        str(evidence.get("forecast_version") or ""),
+    )
+
+
+def _aligned_period(period: dict, aligned: dict):
+    own = (period.get("axis_id"), period.get("period_id"))
+    return aligned.get(own, own)
+
+
+def _calendar_token(period: dict):
+    start = period.get("period_start")
+    end = period.get("period_end")
+    if start is None or end is None:
+        return None
+    return start, end, period.get("grain")
+
+
+def _named_currencies(row: dict, facts: list[dict]) -> set[str]:
+    found = set()
+    for source in (row, *facts):
+        raw = source.get("currency")
+        if isinstance(raw, str) and raw.strip():
+            found.add(raw.strip().casefold())
+    return found
+
+
+def _facts_on_keys(facts, row_key, aligned, keys: set) -> list[dict]:
+    found = []
+    for fact in facts:
+        if fact.get("row_key") != row_key:
+            continue
+        own = (fact.get("axis_id"), fact.get("period_id"))
+        if aligned.get(own, own) in keys:
+            found.append(fact)
+    return found
+
+
+def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
+    """Значения ряда на ключи окна. Совпадает календарь, не имя оси."""
+
+    values = _sums(facts, row, aligned, periods, sheet=sheet)
+    by_token = {}
+    for period in periods:
+        token = _calendar_token(period)
+        key = _aligned_period(period, aligned)
+        if token is None or key not in values:
+            continue
+        previous = by_token.get(token)
+        if previous is not None and previous[1] != values[key]:
+            return None
+        by_token[token] = (key, values[key])
+    rekeyed = {}
+    alias = {}
+    for period, window_key in zip(window_periods, keys, strict=True):
+        token = _calendar_token(period)
+        if token is not None and token in by_token:
+            source_key, amount = by_token[token]
+        elif window_key in values:
+            source_key, amount = window_key, values[window_key]
+        else:
+            return None
+        rekeyed[window_key] = amount
+        alias[window_key] = source_key
+    return rekeyed, alias
+
+
+def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end) -> str | None:
+    if unconfirmed_scale(facts, [row, stock]) or _scale_policy(facts, [row, stock]) == "sheet":
+        return "scale_unconfirmed"
+    flow_facts = _facts_on_keys(facts, row.get("row_key"), aligned, set(alias.values()))
+    closing = set(keys[-1:])
+    located = {(item.get("axis_id"), item.get("period_id")): item for item in periods}
+    stock_facts = []
+    for fact in facts:
+        if fact.get("row_key") != stock.get("row_key"):
+            continue
+        period = located.get((fact.get("axis_id"), fact.get("period_id")))
+        if period is None:
+            continue
+        if period.get("period_end") == opening_end or _aligned_period(period, aligned) in closing:
+            stock_facts.append(fact)
+    flow_codes = _named_currencies(row, flow_facts)
+    stock_codes = _named_currencies(stock, stock_facts)
+    if flow_codes and stock_codes and flow_codes != stock_codes:
+        return "unit_mismatch"
+    if bool(flow_codes) != bool(stock_codes):
+        return "unit_unknown"
+    return None
+
+
+def _cogs_rows(bindings, primary, stock) -> list[dict]:
+    wanted = _scope_key(stock)
+    if _scope_key(primary) != wanted:
+        return []
+    rows = []
+    for row in bindings:
+        if declared_concept(row) != "cogs" or row.get("stale"):
+            continue
+        if row.get("status") not in {"bound", "bound_with_warning"}:
+            continue
+        if row.get("unit") not in (None, "money"):
+            continue
+        if _binding_evidence(row).get("role") == "reference":
+            continue
+        if _scope_key(row) != wanted:
+            continue
+        rows.append(row)
+    if primary.get("source") in HUMAN_SOURCES:
+        return [row for row in rows if row.get("row_key") == primary.get("row_key")]
+    return rows
+
+
+def _select_cogs_window(
+    facts, bindings, periods, aligned, primaries, primary_values, keys, window_periods, *,
+    stock_name, sheet, book, convention, pay, opening_end,
+):
+    """Ряд себестоимости, который закрывает окно. Основной ряд, если он уже закрывает.
+
+    Явное закрепление другого ряда не подменяет. Несколько рядов одной суммы
+    не складываются. Расхождение валюты или масштаба числом не становится.
+    """
+
+    primary = primaries["cogs"]
+    stock = primaries[stock_name]
+    if len(window_periods) != len(keys) or all(key in primary_values for key in keys):
+        return None, None
+    covers = []
+    problems = []
+    for row in _cogs_rows(bindings, primary, stock):
+        covered = _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet)
+        if covered is None:
+            continue
+        rekeyed, alias = covered
+        problem = _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end)
+        if problem:
+            problems.append(problem)
+            continue
+        total = Decimal(0)
+        for key in keys:
+            amount = rekeyed[key]
+            total += _payment(amount, convention) if pay else amount
+        covers.append((row, rekeyed, alias, total))
+    if not covers:
+        return (None, problems[0] if problems else None)
+    if len({item[3] for item in covers}) != 1:
+        return None, "incomparable_inputs"
+
+    def rank(item):
+        row, _rekeyed, alias, _total = item
+        same_axis = 0 if all(alias.get(key) == key for key in keys) else 1
+        own = 0 if row.get("row_key") == primary.get("row_key") else 1
+        return own, same_axis, str(row.get("row_key") or "")
+
+    row, rekeyed, alias, _total = min(covers, key=rank)
+    if row.get("row_key") == primary.get("row_key") and all(alias.get(key) == key for key in keys):
+        return None, None
+    if book is not None:
+        _sums(facts, row, aligned, periods, sheet=sheet, book=book, concept="cogs")
+    binding_key = row.get("binding_key") if isinstance(row.get("binding_key"), str) else None
+    return (rekeyed, alias, binding_key), None
 
 
 def _binding_id(row: dict) -> str | None:
@@ -3620,13 +3840,14 @@ def _missing_ytd_steps(book, keys, concepts, basis, aggregations) -> list[Transf
 def _assembly_refs(
     steps: list[TransformationStep], book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...],
     operand: str, *, binding_key: str | None = None, binding_by_key: dict | None = None,
+    key_alias: dict | None = None,
 ) -> tuple[str, ...]:
     if book is None:
         return ()
     if book.metric not in STATEMENT_TRACE_METRICS:
         _cite_used(
             book, period, aligned, used, operand,
-            binding_key=binding_key, binding_by_key=binding_by_key,
+            binding_key=binding_key, binding_by_key=binding_by_key, key_alias=key_alias,
         )
         return _operand_refs(book, period, operand)
 
@@ -3653,6 +3874,7 @@ def _assembly_refs(
 def _cite_used(
     book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...], operand: str,
     *, binding_key: str | None = None, binding_by_key: dict | None = None,
+    key_alias: dict | None = None,
 ) -> None:
     if book is None:
         return
@@ -3661,11 +3883,12 @@ def _cite_used(
     taken = set()
     for concept, key in used:
         owner = binding_by_key[key] if binding_by_key is not None and key in binding_by_key else binding_key
+        wanted = key_alias.get(key, key) if key_alias else key
         for obs in book.observations or []:
             if obs.concept != concept or (owner is not None and obs.binding_key != owner):
                 continue
             own = (obs.axis_id, obs.period_id)
-            if aligned.get(own, own) != key:
+            if aligned.get(own, own) != wanted:
                 continue
             identity = (obs.cell_id, obs.concept, obs.axis_id, obs.period_id, result_period, operand)
             if identity in taken:
