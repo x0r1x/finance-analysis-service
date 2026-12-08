@@ -1437,3 +1437,56 @@ def test_derived_reference_role_does_not_change_the_debt_component(currency):
         ("computed", None, Decimal(2004)) if currency == "RUB" else ("not_computed", "unit_unknown", None)
     )
     assert (row["status"], row["reason"], row["value"]) == expected
+
+
+@pytest.mark.parametrize("evidence,other_currency,expected", [
+    ("row", "RUB", ("computed", None, Decimal(2004))),
+    ("fact", "RUB", ("computed", None, Decimal(2004))),
+    ("fact", "USD", ("not_computed", "unit_unknown", None)),
+    ("no_currency", "RUB", ("not_computed", "unit_unknown", None)),
+    ("no_scale", "RUB", ("not_computed", "unit_unknown", None)),
+    ("bad_amount", "RUB", ("not_computed", "unit_unknown", None)),
+])
+def test_unrelated_first_copy_with_own_source_does_not_override_local_debt_units(
+    evidence, other_currency, expected,
+):
+    bindings, facts, periods = _disclosure_chain(other_currency, hops=3, alias_scaled=evidence != "no_scale")
+    immediate = next(fact for fact in facts if fact["cell_id"] == facts[0]["value_source_cell"])
+    next(row for row in bindings if row["row_key"] == immediate["row_key"]).update(
+        concept="revenue", effective_concept="revenue",
+    )
+    if evidence in {"row", "bad_amount", "no_scale"}:
+        bindings[0]["currency"] = "RUB"
+    elif evidence == "fact":
+        facts[0]["currency"] = "RUB"
+    if evidence == "bad_amount":
+        facts[0]["normalized_value"] = "9000"
+    for inputs in ((bindings, facts, periods), (bindings[::-1], facts[::-1], periods[::-1])):
+        row = next(row for row in _debt(*inputs)["rows"] if row["axis_id"] == "notes")
+        assert (row["status"], row["reason"], row["value"]) == expected
+        if row["status"] == "computed":
+            assert _published(row, *inputs)[1] == ["Notes!C5", "Notes!C6", "Notes!C7"]
+
+
+@pytest.mark.parametrize("first_edge", ["ambiguous", "unbound", "wrong_cache", "eligible_then_unrelated", "cycle"])
+def test_local_units_do_not_hide_an_unproved_debt_copy_chain(first_edge):
+    bindings, facts, periods = _disclosure_chain(hops=3)
+    bindings[0]["currency"] = "RUB"
+    target = next(fact for fact in facts if fact["cell_id"] == facts[0]["value_source_cell"])
+    target_row = next(row for row in bindings if row["row_key"] == target["row_key"])
+    if first_edge == "ambiguous":
+        facts.append({**target, "row_key": "unrelated"})
+        bindings.append(_bind("revenue", "unrelated", "Выручка"))
+    elif first_edge == "unbound":
+        target_row["status"] = "ambiguous"
+    elif first_edge == "wrong_cache":
+        target["value_dec"] = "3"
+    elif first_edge == "eligible_then_unrelated":
+        further = next(fact for fact in facts if fact["cell_id"] == target["value_source_cell"])
+        next(row for row in bindings if row["row_key"] == further["row_key"]).update(
+            concept="revenue", effective_concept="revenue",
+        )
+    elif first_edge == "cycle":
+        target["value_source_cell"] = facts[0]["cell_id"]
+    row = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "notes")
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)

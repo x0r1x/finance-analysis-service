@@ -387,9 +387,13 @@ def _compatible_units(rows: list[dict], disclosed: dict[str, set[str]] | None = 
 def _disclosure_measurements(facts, bindings, ends):
     """Use the source unit on this observation only, and only for the same debt component."""
     by_row = defaultdict(list)
+    resolved_by_row = defaultdict(list)
     for row in bindings:
-        if (declared_concept(row) in _DATED_CONCEPTS
-                and row.get("status") in _BOUND and not row.get("stale")
+        concept = declared_concept(row)
+        if not concept or row.get("status") not in _BOUND or row.get("stale"):
+            continue
+        resolved_by_row[row.get("row_key")].append(row)
+        if (concept in _DATED_CONCEPTS
                 and (_evidence(row).get("role") != "component" or row.get("source") in HUMAN_SOURCES)):
             by_row[row.get("row_key")].append(row)
     disclosures = [
@@ -405,7 +409,7 @@ def _disclosure_measurements(facts, bindings, ends):
             by_cell[fact["cell_id"]].append(fact)
     measured = list(facts)
     for index in disclosures:
-        measured[index] = _disclosure_measurement(facts[index], by_cell, by_row, ends)
+        measured[index] = _disclosure_measurement(facts[index], by_cell, by_row, resolved_by_row, ends)
     return measured
 
 
@@ -436,6 +440,26 @@ def _disclosure_source(fact, alias, candidates, by_row, ends):
     return source, row
 
 
+def _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends) -> bool:
+    """Prove that the first source does not identify this debt, not that it is missing."""
+    if len(candidates) != 1:
+        return False
+    source = candidates[0]
+    rows = resolved_by_row.get(source.get("row_key"), ())
+    if len(rows) != 1 or source.get("row_key") == fact.get("row_key"):
+        return False
+    row = rows[0]
+    own_end = ends.get((fact.get("axis_id"), fact.get("period_id")))
+    source_end = ends.get((source.get("axis_id"), source.get("period_id")))
+    return (
+        declared_concept(row) != declared_concept(alias)
+        or (own_end is not None and source_end is not None and own_end != source_end)
+        or any(strong and other and strong != other for strong, other in zip(
+            _reporting_scope(alias), _reporting_scope(row), strict=True,
+        ))
+    )
+
+
 def _disclosure_raw(fact):
     raw = fact.get("value_raw")
     return _decimal(fact.get("value_dec") if raw in (None, "") else raw)
@@ -452,7 +476,7 @@ def _verified_disclosure_amount(fact, factor):
     return amount if _close(amount, raw * (factor or 1)) else None
 
 
-def _disclosure_measurement(fact, by_cell, by_row, ends):
+def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
     aliases = by_row.get(fact.get("row_key"), ())
     if len(aliases) != 1:
         return fact
@@ -473,6 +497,13 @@ def _disclosure_measurement(fact, by_cell, by_row, ends):
         candidates = by_cell.get(target, ())
         edge = _disclosure_source(source, row, candidates, by_row, ends)
         if edge is None:
+            if (len(proof) == 1 and currency and local_scales
+                    and _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)):
+                # Do not borrow anything from the unrelated branch. Local
+                # evidence must establish currency, multiplier and amount.
+                if _verified_disclosure_amount(fact, next(iter(local_scales))) is None:
+                    return conflict
+                return {**fact, "disclosure_currency": next(iter(currency))}
             # A source pointer can be a legitimate copy of an unrelated Excel
             # value. An inapplicable stand-alone link attests nothing about the
             # debt component. But a partial chain cannot attest a currency;
