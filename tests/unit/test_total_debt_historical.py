@@ -1209,3 +1209,177 @@ def test_confirmed_zero_lease_needs_no_local_multiplier(local_currency):
         assert published["cell_ids"] == citations == ["Ведомость!P24", "Ведомость!P30", "Ведомость!P33"]
     else:
         assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+def _disclosure_chain(other_currency="RUB", *, hops=2, binding_source="confirmed", alias_scaled=True):
+    bindings, facts, periods = _copied_debt(other_currency, binding_source=binding_source)
+    if alias_scaled:
+        bindings[0]["scale_factor"] = 1000
+        facts[0].update(normalized_value="2000", scale_factor=1000)
+    for link in range(hops - 1):
+        cell = f"Раскрытия!W{18 + link}"
+        target = facts[0]["value_source_cell"]
+        facts[0]["value_source_cell"] = cell
+        bindings.append(_bind("borrowings_lt", f"intermediate-{link}", "Раскрытие заемных средств"))
+        facts.append(_fact(f"intermediate-{link}", "IV квартал", "2", cell, "справка",
+                           value_dec="2", value_source_cell=target))
+    if hops > 1:
+        periods.append(_period("справка", "IV квартал", END_OLD))
+    return bindings, facts, periods
+
+
+@pytest.mark.parametrize("hops", [1, 2, 3, 5])
+@pytest.mark.parametrize("other_currency", ["RUB", "USD"])
+@pytest.mark.parametrize("binding_source", ["confirmed", "inferred"])
+def test_debt_copy_chain_checks_terminal_currency_and_normalizes_once(hops, other_currency, binding_source):
+    bindings, facts, periods = _disclosure_chain(other_currency, hops=hops, binding_source=binding_source)
+    for lists in ((bindings, facts, periods), (bindings[::-1], facts[::-1], periods[::-1])):
+        row = next(row for row in _debt(*lists)["rows"] if row["axis_id"] == "notes")
+        if other_currency == "USD":
+            assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+            continue
+        assert (row["status"], row["value"]) == ("computed", Decimal(2004))
+        published, citations = _published(row, *lists)
+        assert published["cell_ids"] == citations == ["Notes!C5", "Notes!C6", "Notes!C7"]
+        assert next(x for x in row["components"] if x["role"] == "borrowings_lt")["value"] == "2000"
+    assert "currency" not in bindings[0] and "currency" not in facts[0]
+
+
+@pytest.mark.parametrize("other_currency", ["RUB", "USD"])
+def test_debt_copy_chain_can_prove_scale_on_a_fact_without_local_scale(other_currency):
+    bindings, facts, periods = _disclosure_chain(other_currency, hops=3, alias_scaled=False)
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if other_currency == "USD":
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+    else:
+        assert (row["status"], row["value"]) == ("computed", Decimal(2004))
+
+
+@pytest.mark.parametrize("case", [
+    "missing", "cycle", "self_cycle", "limit", "ambiguous", "wrong_date", "unknown_date",
+    "wrong_component", "unbound_terminal", "wrong_role", "different_scenario", "different_scope",
+    "different_company", "different_basis", "different_cache", "hidden_currency_conflict",
+    "hidden_scale_conflict", "bad_normalization", "currency_undetermined",
+])
+def test_incomplete_or_conflicting_debt_copy_chain_does_not_publish(case):
+    bindings, facts, periods = _disclosure_chain(hops=33 if case == "limit" else 3)
+    if case == "missing":
+        facts[-1]["value_source_cell"] = "Absent!G11"
+    elif case == "cycle":
+        facts[-2]["value_source_cell"] = facts[0]["cell_id"]
+    elif case == "self_cycle":
+        facts[0]["value_source_cell"] = facts[0]["cell_id"]
+    elif case == "ambiguous":
+        facts.append({**facts[1], "axis_id": "справка", "period_id": "IV квартал"})
+    elif case == "wrong_date":
+        periods[1]["period_end"] = END_NEW
+    elif case == "unknown_date":
+        periods[1]["period_end"] = None
+    elif case == "wrong_component":
+        bindings[1].update(concept="borrowings_st", effective_concept="borrowings_st")
+    elif case == "unbound_terminal":
+        bindings[1]["status"] = "ambiguous"
+    elif case == "wrong_role":
+        bindings[-2].update(evidence={"role": "component"}, source="confirmed")
+    elif case == "different_scenario":
+        bindings[1]["evidence"] = {"scenario": "stress"}
+    elif case == "different_scope":
+        bindings[1]["label_path"] = ["Консолидированная финансовая отчётность", bindings[1]["label"]]
+    elif case == "different_company":
+        bindings[1]["evidence"] = {"company": "another"}
+    elif case == "different_basis":
+        bindings[1]["evidence"] = {"period_basis": "ytd"}
+    elif case == "different_cache":
+        facts[1].update(value_dec="3", normalized_value="3000")
+    elif case == "hidden_currency_conflict":
+        bindings[-2]["currency"] = "EUR"
+    elif case == "hidden_scale_conflict":
+        bindings[-2]["scale_factor"] = "1000000"
+    elif case == "bad_normalization":
+        facts[-2]["normalized_value"] = "5000"
+    elif case == "currency_undetermined":
+        bindings[1].pop("currency")
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+@pytest.mark.parametrize("local_currency", ["RUB", "USD"])
+def test_copy_chain_preserves_lease_zero_and_its_currency(local_currency):
+    bindings, facts, periods = _copied_lease(local_currency, "confirmed", None)
+    for fact in facts[2:]:
+        fact.update(value_dec="0", normalized_value="0", value_status="zero_explicit")
+    bindings.append(_bind("lease_liability", "middle", "Задолженность по аренде"))
+    facts.append(_fact("middle", "FY2015", "0", "Отчёт!C7", "report", value_dec="0",
+                       value_source_cell=facts[2]["value_source_cell"]))
+    facts[2]["value_source_cell"] = facts[-1]["cell_id"]
+    row = _debt(bindings, facts, periods)["rows"][0]
+    if local_currency == "USD":
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+    else:
+        assert (row["status"], row["value"]) == ("computed", Decimal(4))
+        _, citations = _published(row, bindings, facts, periods)
+        assert citations == ["Ведомость!P24", "Ведомость!P30", "Ведомость!P33"]
+
+
+def test_copy_chain_identity_factor_does_not_make_nontrivial_multiplier():
+    bindings, facts, periods = _disclosure_chain(hops=3, alias_scaled=False)
+    bindings[1]["scale_factor"] = 1
+    facts[1].update(normalized_value="2", scale_factor=1)
+    for binding, fact in zip(bindings[2:4], facts[2:4], strict=True):
+        binding.update(unit="money", currency="RUB", scale_factor=1)
+        fact["scale_factor"] = 1
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(6))
+    assert {part["scaled"] for part in row["components"]} == {False}
+
+
+def test_copy_chain_rejects_a_shared_inconsistent_normalized_value():
+    bindings, facts, periods = _disclosure_chain(hops=3)
+    for fact in (facts[0], facts[1], *facts[4:]):
+        fact["normalized_value"] = "9000"
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+def test_unavailable_first_copy_source_cannot_approve_scaled_debt_without_currency():
+    bindings, facts, periods = _disclosure_chain(hops=1)
+    facts[0]["value_source_cell"] = "Missing worksheet!Z80"
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+
+
+def test_copy_chain_does_not_supply_a_currency_to_a_later_date_on_the_same_row():
+    bindings, facts, periods = _disclosure_chain(hops=3, alias_scaled=False)
+    for binding in bindings[2:4]:
+        binding.update(unit="money", currency="RUB")
+    for fact in facts[2:4]:
+        fact["normalized_value"] = "0"
+    bindings.extend([
+        _bind("borrowings_st", "later-short", "Current borrowings", currency="USD"),
+        _bind("lease_liability", "later-lease", "Аренда", currency="USD"),
+    ])
+    facts.extend([
+        _fact("alias", "2016Q4", "20", "Notes!D5", "notes"),
+        _fact("later-short", "2016Q4", "3", "Notes!D6", "notes"),
+        _fact("later-lease", "2016Q4", "1", "Notes!D7", "notes"),
+    ])
+    periods.append(_period("notes", "2016Q4", END_NEW, index=2))
+    rows = {(row["axis_id"], row["period_id"]): row for row in _debt(bindings, facts, periods)["rows"]}
+    assert rows["notes", "2015Q4"]["value"] == Decimal(2000)
+    assert rows["notes", "2016Q4"]["value"] == Decimal(24)
+
+
+@pytest.mark.parametrize("currency", ["RUB", "USD"])
+def test_historical_fallback_uses_copy_chain_as_one_component(currency):
+    bindings, facts, periods = _disclosure_chain(currency, hops=4, binding_source="inferred")
+    bindings[0]["is_primary"] = False
+    bindings.append(_bind("borrowings_lt", "future", "Финансирование будущих периодов", is_primary=True))
+    row = _debt(bindings[::-1], facts[::-1], periods)["rows"][0]
+    if currency == "USD":
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
+        return
+    assert (row["status"], row["value"]) == ("computed", Decimal(2004))
+    published, citations = _published(row, bindings, facts, periods)
+    assert len(citations) == len(set(citations)) == 7
+    assert published["cell_ids"] == citations
+    assert next(part for part in row["components"] if part["role"] == "borrowings_lt")["value"] == "2000"

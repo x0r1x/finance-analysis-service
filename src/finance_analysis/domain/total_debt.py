@@ -21,6 +21,7 @@ from finance_analysis.domain.metric_contract import (
 )
 from finance_analysis.domain.metrics import (
     HUMAN_SOURCES,
+    _close,
     _decimal,
     _figure,
     _figure_taken,
@@ -47,6 +48,8 @@ _DATED_CONCEPTS = frozenset({
     "operating_lease_liability",
 })
 _LEASE_CONCEPTS = frozenset({"lease_liability", "finance_lease_liability", "operating_lease_liability"})
+# The proof may use several direct copies, but must finish at an observed value.
+_MAX_DISCLOSURE_HOPS = 32
 _CURRENCIES = frozenset({"rub", "usd", "eur", "gbp", "cny", "jpy", "chf", "kzt", "byn", "uah"})
 _RUB_SCALES = {
     "руб": 1, "₽": 1, "ruble": 1, "rur": 1,
@@ -389,13 +392,13 @@ def _disclosure_measurements(facts, bindings, ends):
                 and row.get("status") in _BOUND and not row.get("stale")
                 and (_evidence(row).get("role") != "component" or row.get("source") in HUMAN_SOURCES)):
             by_row[row.get("row_key")].append(row)
-    disclosures = {
-        index: target for index, fact in enumerate(facts)
-        if (target := fact.get("value_source_cell")) and fact.get("row_key") in by_row
-    }
+    disclosures = [
+        index for index, fact in enumerate(facts)
+        if fact.get("value_source_cell") and fact.get("row_key") in by_row
+    ]
     if not disclosures:
         return facts
-    targets = set(disclosures.values())
+    targets = {fact["value_source_cell"] for fact in facts if fact.get("value_source_cell")}
     by_cell = defaultdict(list)
     for fact in facts:
         if fact.get("cell_id") in targets:
@@ -406,60 +409,106 @@ def _disclosure_measurements(facts, bindings, ends):
     return measured
 
 
-def _disclosure_measurement(fact, by_cell, by_row, ends):
-    candidates = by_cell.get(fact.get("value_source_cell"), ())
-    if not candidates or fact.get("value_source_cell") == fact.get("cell_id"):
-        return fact
-    aliases = by_row.get(fact.get("row_key"), ())
-    if len(aliases) != 1:
-        return fact
-    alias = aliases[0]
+def _disclosure_source(fact, alias, candidates, by_row, ends):
     key = fact.get("axis_id"), fact.get("period_id")
     date = {"axis_id": key[0], "period_id": key[1], "period_end": ends.get(key)}
     sources = [source for source in candidates if _on_date(source, date, ends)]
     if len(sources) != 1:
-        return fact
+        return None
     source = sources[0]
     rows = by_row.get(source.get("row_key"), ())
     if len(rows) != 1 or source["row_key"] == fact.get("row_key"):
-        return fact
+        return None
     row = rows[0]
     if (declared_concept(row) != declared_concept(alias) or _scenario(row) != _scenario(alias)
-            or _basis(row) != _basis(alias) or _reporting_scope(row) != _reporting_scope(alias)):
-        return fact
-    if declared_concept(row) == "lease_liability" and _historical_lease_kind(row) != _historical_lease_kind(alias):
-        return fact
-    raw = _decimal(fact.get("value_raw", fact.get("value_dec")))
-    source_raw = _decimal(source.get("value_raw", source.get("value_dec")))
+            or _basis(row) != _basis(alias) or _reporting_scope(row) != _reporting_scope(alias)
+            or _evidence(row).get("role") != _evidence(alias).get("role")):
+        return None
+    if declared_concept(row) in _LEASE_CONCEPTS and _historical_lease_kind(row) != _historical_lease_kind(alias):
+        return None
+    raw, source_raw = _disclosure_raw(fact), _disclosure_raw(source)
     if raw is None or source_raw is None or not source_raw.is_finite() or not raw.is_finite() or raw != source_raw:
+        return None
+    return source, row
+
+
+def _disclosure_raw(fact):
+    raw = fact.get("value_raw")
+    return _decimal(fact.get("value_dec") if raw in (None, "") else raw)
+
+
+def _verified_disclosure_amount(fact, factor):
+    normalized = _decimal(fact.get("normalized_value"))
+    if normalized is not None and not normalized.is_finite():
+        return None
+    raw = _disclosure_raw(fact)
+    amount = _figure_taken(_measurement_fact(fact, factor))[0]
+    if raw is None or not raw.is_finite() or amount is None or not amount.is_finite():
+        return None
+    return amount if _close(amount, raw * (factor or 1)) else None
+
+
+def _disclosure_measurement(fact, by_cell, by_row, ends):
+    aliases = by_row.get(fact.get("row_key"), ())
+    if len(aliases) != 1:
         return fact
-    source_currency, source_scales, source_valid = _row_measure(row, source)
-    alias_currency, alias_scales, alias_valid = _row_measure(alias, fact)
-    if (not source_valid or not alias_valid or len(source_currency | alias_currency) > 1
-            or len(source_scales | alias_scales) > 1):
-        return {**fact, "disclosure_unit_conflict": True}
-    # A row scale may already be explicit. The currency proof still belongs
-    # to this fact, not to the whole alias row nor to its persisted citation.
-    measured = {**fact, "disclosure_currency": next(iter(source_currency | alias_currency), None)}
-    scale = next(iter(source_scales), None)
-    local = _unit_scale(alias)
-    if scale is None or not (_has_known_amount_unit(row, source) or metadata_factor(source) is not None):
+    alias = aliases[0]
+    currency, local_scales, valid = _row_measure(alias, fact)
+    scales = set(local_scales)
+    conflict = {**fact, "disclosure_unit_conflict": True}
+    seen = {fact.get("cell_id")}
+    proof = [fact]
+    source_scale = None
+    amount_unit_proved = False
+    source, row = fact, alias
+    while target := source.get("value_source_cell"):
+        if target in seen or len(proof) > _MAX_DISCLOSURE_HOPS:
+            return conflict
+        candidates = by_cell.get(target, ())
+        edge = _disclosure_source(source, row, candidates, by_row, ends)
+        if edge is None:
+            # A source pointer can be a legitimate copy of an unrelated Excel
+            # value. An inapplicable stand-alone link attests nothing about the
+            # debt component. But a partial chain cannot attest a currency;
+            # nor may an absent/ambiguous origin justify scaled, unlabelled debt.
+            if (len(proof) > 1 or any(item.get("value_source_cell") for item in candidates)
+                    or (len(candidates) != 1 and local_scales and not currency)):
+                return conflict
+            return fact
+        source, row = edge
+        seen.add(target)
+        proof.append(source)
+        known, factors, source_valid = _row_measure(row, source)
+        currency.update(known)
+        scales.update(factors)
+        if not valid or not source_valid or len(currency) > 1 or len(scales) > 1:
+            return conflict
+        if factors:
+            source_scale = next(iter(factors))
+        amount_unit_proved |= _has_known_amount_unit(row, source)
+
+    if len(proof) > 2 and not currency:
+        return conflict
+    # The proof belongs to this observation. Do not mutate the row, the other
+    # periods of that row, or the original observations used in the citations.
+    measured = {**fact, "disclosure_currency": next(iter(currency), None)}
+    if source_scale is None and len(proof) == 2:
         return measured
-    converted = _measurement_fact(measured, scale)
-    if _figure_taken(converted)[0] != _figure_taken(_measurement_fact(source, scale))[0]:
-        return {**fact, "disclosure_unit_conflict": True}
-    # FCB may publish the identity factor on all facts. An explicit ×1 on an
-    # otherwise generic money observation is not evidence of a distinct scale.
+    factor = next(iter(scales), None)
+    amount = _verified_disclosure_amount(fact, factor)
+    if amount is None or any(_verified_disclosure_amount(item, factor) != amount for item in proof[1:]):
+        return conflict
+    if source_scale is None:
+        return measured
     if declared_concept(alias) in _LEASE_CONCEPTS:
-        # Lease selection already has its own total/maturity/subaccount rules.
-        # Do not open a new lease composition by importing a nontrivial
-        # multiplier. If it is necessary and the local amount does not prove
-        # it, this disclosure cannot participate in the debt calculation.
-        if raw != 0 and scale != 1 and not alias_scales:
-            return {**fact, "disclosure_unit_conflict": True}
+        # Lease selection has distinct total/maturity/subaccount rules. A copy
+        # can attest the currency, but must not enable new lease compositions.
+        if amount != 0 and source_scale != 1 and not local_scales:
+            return conflict
         return measured
-    if local is None and _has_known_amount_unit(row, source):
-        return {**converted, "disclosure_scale": scale}
+    if _unit_scale(alias) is None and amount_unit_proved:
+        return {**_measurement_fact(measured, source_scale), "disclosure_scale": source_scale}
+    # A generic x1 does not make an otherwise unscaled component scaled.
     return measured
 
 
