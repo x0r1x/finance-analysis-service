@@ -44,6 +44,7 @@ from finance_analysis.application.operations import (
     append_event,
     claim_outcome,
     create_op,
+    is_terminal,
     read_op,
 )
 from finance_analysis.application.ports import Models
@@ -1520,22 +1521,55 @@ class FasService:
             try:
                 # Запись op.json могла состояться, даже если ответ хранилища потерян.
                 op = await self.get_op(op_id)
+            except NotFound:
+                return await self._untracked_decisions(job_id, write, fold=fold, recover_op=None)
             except Exception:  # noqa: BLE001 — недоступность op не должна терять начатую запись
-                # Владельцем ключа остаётся защищённая задача HTTP. До исхода записи
-                # она не отдаёт ошибку регистрации и не освобождает ключ для повтора.
-                head, result = await write
-                if not result["records"]:
-                    return {**result, "pending_state_seq": head.state_seq}
-                if fold is None:
-                    self.spawn(self._publish_decisions(job_id, head, result))
-                # Без адреса операции клиент получает подтверждение записи журнала;
-                # min_state_seq позволяет ему дождаться публикации.
-                return {**result, "pending_state_seq": _decisions_apply_stage(result)["recorded_state_seq"]}
+                return await self._untracked_decisions(job_id, write, fold=fold, recover_op=op_id)
 
         self.spawn(self._finish_decisions_op(op_id, job_id, write, fold=fold))
         # Уведомление не владеет операцией и не задерживает ни пересчёт, ни ответ.
         self.spawn(self.support.publish(f"fas:op:{op_id}", "running"))
         return Accepted(op)
+
+    async def _untracked_decisions(
+        self, job_id: str, write: asyncio.Task, *, fold: asyncio.Task | None, recover_op: str | None,
+    ) -> dict:
+        try:
+            # Владельцем ключа остаётся защищённая задача HTTP. До исхода записи
+            # она не отдаёт ошибку регистрации и не освобождает ключ для повтора.
+            head, result = await write
+            if not result["records"]:
+                return {**result, "pending_state_seq": head.state_seq}
+            if fold is None:
+                fold = self.spawn(self._publish_decisions(job_id, head, result))
+            # Без адреса операции клиент получает подтверждение записи журнала;
+            # min_state_seq позволяет ему дождаться публикации.
+            return {**result, "pending_state_seq": _decisions_apply_stage(result)["recorded_state_seq"]}
+        finally:
+            if recover_op is not None:
+                self.spawn(self._recover_decisions_op(recover_op, job_id, write, fold))
+
+    async def _recover_decisions_op(
+        self, op_id: str, job_id: str, write: asyncio.Task, fold: asyncio.Task | None,
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.settings.op_stale_sec
+        while True:
+            try:
+                op = await self.get_op(op_id)
+                if is_terminal(op["status"]):
+                    return
+                report_write = op["payload"].get("stage") == "decisions.write"
+                await self._finish_decisions_op(op_id, job_id, write, fold=fold, report_write=report_write)
+                return
+            except NotFound:
+                # Достоверно отсутствующей операции не создаём задним числом.
+                return
+            except Exception:
+                if self.draining or loop.time() >= deadline:
+                    LOG.warning("не удалось восстановить операцию решения %s", op_id, exc_info=True)
+                    return
+                await asyncio.sleep(0.2)
 
     async def _write_decisions(
         self, job_id: str, body: dict, actor: Actor, if_match: str | None,
@@ -1558,23 +1592,25 @@ class FasService:
         return await self._fold_coalesced(job_id)
 
     async def _finish_decisions_op(
-        self, op_id: str, job_id: str, write: asyncio.Task, *, fold: asyncio.Task | None = None,
+        self, op_id: str, job_id: str, write: asyncio.Task, *,
+        fold: asyncio.Task | None = None, report_write: bool | None = None,
     ) -> None:
         terminal_fields: dict = {}
+        if report_write is None:
+            report_write = fold is None
         try:
             head, result = await write
-            if fold is not None:
-                published = await fold
-            elif result["records"]:
-                payload = _decisions_apply_stage(result)
-                try:
-                    await append_event(self.store, op_id, {"type": "progress", "payload": payload})
-                    await self.support.publish(f"fas:op:{op_id}", payload["stage"])
-                except Exception:
-                    # Запись в журнале уже состоялась: сбой метаданных не отменяет пересчёт.
-                    terminal_fields["payload"] = payload
-                    LOG.warning("не удалось сохранить прогресс операции решения %s", op_id, exc_info=True)
-                published = await self._publish_decisions(job_id, head, result)
+            if result["records"]:
+                if report_write:
+                    payload = _decisions_apply_stage(result)
+                    try:
+                        await append_event(self.store, op_id, {"type": "progress", "payload": payload})
+                        await self.support.publish(f"fas:op:{op_id}", payload["stage"])
+                    except Exception:
+                        # Запись в журнале уже состоялась: сбой метаданных не отменяет пересчёт.
+                        terminal_fields["payload"] = payload
+                        LOG.warning("не удалось сохранить прогресс операции решения %s", op_id, exc_info=True)
+                published = await fold if fold is not None else await self._publish_decisions(job_id, head, result)
             else:
                 published = head
         except Exception as exc:
