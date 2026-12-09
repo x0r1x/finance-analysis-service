@@ -434,6 +434,30 @@ def test_shared_parent_keeps_different_block_paths_separate():
     assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
 
 
+def test_own_movement_does_not_cite_another_subschedule_opening():
+    """Свои привлечение, погашение и конец не берут открытие другого подграфика."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "financing_inflows", "50", 6, "Привлечение", parent=PARENT, block_id="calendar")
+    _line(data, "principal", "20", 7, "Погашение", parent=PARENT, block_id="calendar")
+    _line(data, "closing_balance", "70", 8, "Остаток на конец", parent=PARENT, block_id="calendar")
+    _line(data, "opening_balance", "100", 15, "Остаток на начало", parent="Секция", block_id="calendar")
+    _line(data, "financing_inflows", "10", 16, "Привлечение", parent="Секция", block_id="calendar")
+    _line(data, "principal", "5", 17, "Погашение", parent="Секция", block_id="calendar")
+    result = _run(data)
+    own = {"Debt!C6", "Debt!C7", "Debt!C8"}
+    [finding] = [
+        item for item in _codes(result, UNCHECKED)
+        if {loc.cell_id for loc in item.locations} & own
+    ]
+    assert {item.cell_id for item in finding.locations} == own
+    assert {"role": "opening", "reason": "missing_row"} in finding.params["issues"]
+    assert "instrument_mismatch" not in {item["reason"] for item in finding.params["issues"]}
+    assert "Debt!C15" not in {item.cell_id for item in finding.locations}
+    assert _codes(result, BREAK) == []
+    assert result.calculation_evidence == ()
+
+
 def test_missing_opening_stays_on_its_own_block():
     """Нет открытия у блока — пропуск этого блока, не чужие строки."""
 

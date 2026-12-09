@@ -400,6 +400,8 @@ def _within(
     anchor = by_role["closing"][0] if by_role["closing"] else by_role["opening"][0]
     check = DebtCheck("within_period", anchor.key, axis, period)
     chosen: dict[str, tuple[_Line, dict]] = {}
+    # Свой состав уже назван. Чужое открытие другого подграфика сюда не входит.
+    own_movement = bool(by_role["draw"] and by_role["repayment"] and by_role["closing"])
     for role in _NEEDED:
         peers = by_role[role]
         if len(peers) > 1:
@@ -418,6 +420,9 @@ def _within(
                 chosen[role] = (peers[0], valued[0])
                 _locate(check, valued[0], peers[0].key)
                 continue
+        if role == "opening" and own_movement:
+            check.issues.append({"role": role, "reason": "missing_row" if not peers else "missing_value"})
+            continue
         foreign = _foreign(lines, role, axis, period, instrument, scenario, {line.key for line in group}, busy)
         if foreign is not None:
             kind, line, fact = foreign
