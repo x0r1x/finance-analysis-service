@@ -221,7 +221,7 @@ def _active(bundle: list[_Line]) -> bool:
     balances = roles & {"opening", "closing"}
     if not balances:
         return False
-    return bool(debt_instrument(parent) or {"opening", "closing", "repayment"} <= roles)
+    return bool(debt_instrument(parent) or {"opening", "closing"} <= roles)
 
 
 def _groups(lines: list[_Line]) -> list[list[_Line]]:
@@ -330,6 +330,21 @@ def _relation(prior: dict, nxt: dict) -> str:
     return "other"
 
 
+def _variant(period: dict) -> str:
+    marker = period.get("marker_class")
+    return str(marker) if marker else ""
+
+
+def _successor_pairs(periods: list[dict]):
+    """Следующий период того же варианта. Чужая колонка между ними не разрывает ряд."""
+
+    grouped: dict[str, list[dict]] = {}
+    for period in periods:
+        grouped.setdefault(_variant(period), []).append(period)
+    for series in grouped.values():
+        yield from itertools.pairwise(series)
+
+
 def _period_rows(data: AuditInput, axis: str) -> list[dict]:
     rows = [
         period for period in data.periods
@@ -367,7 +382,7 @@ def _group_checks(data: AuditInput, lines: list[_Line], group: list[_Line], busy
             name = str(period.get("period_id") or "")
             if any(_has_value(by_role[role], axis, name) for role in _NEEDED):
                 checks.append(_within(data, lines, group, by_role, axis, name, instrument, scenario, busy))
-        for prior, nxt in itertools.pairwise(periods):
+        for prior, nxt in _successor_pairs(periods):
             relation = _relation(prior, nxt)
             if relation not in {"next", "gap"}:
                 continue

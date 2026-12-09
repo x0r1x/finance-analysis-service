@@ -326,8 +326,15 @@ def _schedule_home(row: dict) -> bool:
     return _debt_named_sheet(str(row.get("sheet") or ""))
 
 
-def _schedule_block(row: dict) -> tuple[str, str]:
-    return sheet_name_key(str(row.get("sheet") or "")), normalize_label(str(row.get("parent_label") or ""))
+def _schedule_block(row: dict) -> tuple[str, str, str]:
+    """Лист, блок и путь. Общий parent_label соседнего блока роль не выдаёт."""
+
+    path = row.get("label_path")
+    if isinstance(path, (list, tuple)) and path:
+        group = " › ".join(str(part).strip() for part in path if str(part).strip())
+    else:
+        group = normalize_label(str(row.get("parent_label") or ""))
+    return sheet_name_key(str(row.get("sheet") or "")), str(row.get("block_id") or "").strip(), group
 
 
 def _schedule_assignment(row: dict, glossary: GlossaryPackage, *, home: bool) -> Assignment | None:
@@ -357,9 +364,9 @@ def _schedule_assignment(row: dict, glossary: GlossaryPackage, *, home: bool) ->
 
 
 def _bind_schedule_draws(draft: list[tuple[dict, Assignment]], glossary: GlossaryPackage) -> None:
-    """Привлечение между уже привязанными остатками одного блока, даже без инструмента в родителе."""
+    """Привлечение между остатками своего блока, даже без инструмента в родителе."""
 
-    blocks: dict[tuple[str, str], set[str]] = {}
+    blocks: dict[tuple[str, str, str], set[str]] = {}
     for row, item in draft:
         if item.status not in {"bound", "bound_with_warning"}:
             continue

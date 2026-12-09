@@ -152,6 +152,40 @@ def test_received_borrowings_bind_as_the_draw_between_balances():
     assert got["loose"].concept is None
 
 
+def test_same_parent_in_another_block_does_not_take_the_draw():
+    """Общий parent_label не отдаёт привлечение строке другого блока."""
+
+    got = _assigned([
+        _row(
+            "open", "Остаток на начало периода", sheet="Предпосылки", parent_label="Шапка",
+            label_path=["Блок 1"],
+        ),
+        _row(
+            "draw", "Получено займов и кредитов", sheet="Предпосылки", parent_label="Шапка",
+            label_path=["Блок 1"],
+        ),
+        _row(
+            "close", "Остаток на конец периода", sheet="Предпосылки", parent_label="Шапка",
+            label_path=["Блок 1"],
+        ),
+        _row(
+            "foreign", "Получено займов и кредитов", sheet="Предпосылки", parent_label="Шапка",
+            label_path=["Блок 2"],
+        ),
+        _row(
+            "repay", "Погашено новых займов и кредитов", sheet="Предпосылки", parent_label="Шапка",
+            label_path=["Блок 1"],
+        ),
+    ])
+    assert got["draw"].concept == "financing_inflows"
+    assert got["draw"].status == "bound"
+    assert got["draw"].is_primary is False
+    assert got["draw"].evidence["schedule_role"] == "draw"
+    assert got["foreign"].concept is None
+    assert got["repay"].concept != "financing_inflows"
+    assert got["repay"].evidence.get("schedule_role") != "draw"
+
+
 def test_unrelated_row_on_a_debt_sheet_is_not_a_schedule_role():
     got = _assigned([_row("fee", "Комиссия банка")])
     assert got["fee"].evidence.get("schedule_role") is None

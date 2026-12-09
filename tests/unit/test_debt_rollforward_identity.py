@@ -340,6 +340,60 @@ def test_shared_alt_does_not_merge_blocks():
     assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
 
 
+def test_balanced_schedule_on_a_shared_block_cites_only_its_four_cells():
+    """Сходящийся график на общем календаре даёт нулевую дельту ровно по своим четырём адресам."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+
+    def add(parent, number, opening, draw, repayment, closing):
+        for concept, offset, label, value in (
+            ("opening_balance", 0, "Остаток на начало", opening),
+            ("financing_inflows", 1, "Привлечение", draw),
+            ("principal", 2, "Погашение", repayment),
+            ("closing_balance", 3, "Остаток на конец", closing),
+        ):
+            _line(
+                data, concept, value, number + offset, label,
+                parent=parent, block_id="calendar", scenario="alt",
+            )
+
+    add(PARENT, 5, "100", "50", "20", "130")
+    add(OTHER, 10, "10", "5", "1", "99")
+    add("Проценты", 16, "1", "1", "1", "1")
+    result = _run(data)
+    own = {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    [evidence] = [
+        item for item in result.calculation_evidence
+        if {use.cell_id for use in item.fact_uses} == own
+    ]
+    step = evidence.period_results[0].steps[0]
+    assert step.parameters["delta"] == "0"
+    assert step.output_value == 0
+    other = {"Debt!C10", "Debt!C11", "Debt!C12", "Debt!C13"}
+    interest = {"Debt!C16", "Debt!C17", "Debt!C18", "Debt!C19"}
+    cited = [{item.cell_id for item in finding.locations} for finding in result.findings]
+    assert own not in cited
+    assert all(cells in (other, interest) or cells.isdisjoint(own) for cells in cited)
+    assert other in cited
+    assert interest not in cited or interest.isdisjoint(own)
+
+
+def test_two_incomplete_tranches_do_not_reconcile_when_the_parts_sum():
+    """100 и 20 из первого транша с 200 и 280 из второго не дают успешную сверку."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=PARENT, block_id="calendar", scenario="alt")
+    _line(data, "principal", "20", 7, "Погашение", parent=PARENT, block_id="calendar", scenario="alt")
+    _line(data, "financing_inflows", "200", 15, "Привлечение", parent=OTHER, block_id="calendar", scenario="alt")
+    _line(data, "closing_balance", "280", 17, "Остаток на конец", parent=OTHER, block_id="calendar", scenario="alt")
+    result = _run(data)
+    assert _codes(result, BREAK) == []
+    assert result.calculation_evidence == ()
+    cited = [{item.cell_id for item in finding.locations} for finding in _codes(result, UNCHECKED)]
+    assert {"Debt!C5", "Debt!C7"} in cited
+    assert {"Debt!C15", "Debt!C17"} in cited
+
+
 def test_shared_calendar_block_does_not_merge_different_parents():
     """Один календарный блок и общий alt не складывают разные родительские графики."""
 
@@ -490,6 +544,120 @@ def test_two_repayments_are_both_cited_when_the_row_is_ambiguous():
     assert {"role": "repayment", "reason": "ambiguous_row"} in finding.params["issues"]
     assert {"Debt!C7", "Debt!C9"} <= {item.cell_id for item in finding.locations}
     assert result.calculation_evidence == ()
+
+
+def test_direct_link_carry_is_visible_when_only_the_new_rule_is_selected():
+    """Только новое правило публикует перенос 130 → 140 по прямой ссылке."""
+
+    periods = [
+        {"axis_id": "S!r2", "period_id": name, "period_index": index}
+        for index, name in enumerate(("2024", "2025", "2026"))
+    ]
+    data = AuditInput(periods=periods)
+    opening, closing = "S|5|S!r2", "S|8|S!r2"
+    for key, number, label, concept in (
+        (opening, 5, "Остаток на начало", "opening_balance"),
+        (closing, 8, "Остаток на конец", "closing_balance"),
+    ):
+        data.rows.append(row(
+            key, label=label, parent_label=PARENT, currency="RUB", scale_factor=1, unit="money",
+            has_formula=False, formula=None,
+        ))
+        data.bindings.append({
+            "row_key": key, "binding_key": data.rows[-1]["binding_key"],
+            "effective_concept": concept, "is_primary": True, "status": "bound", "source": "confirmed",
+        })
+    data.facts.extend([
+        fact(opening, "S!C5", "2024", "0"),
+        fact(opening, "S!D5", "2025", "100"),
+        fact(opening, "S!E5", "2026", "140"),
+        fact(closing, "S!C8", "2024", "100"),
+        fact(closing, "S!D8", "2025", "130"),
+        fact(closing, "S!E8", "2026", "140"),
+    ])
+    data.links.extend(
+        link("S!D5", "=C8", opening, "2025", ("S!C8",))
+        + link("S!E5", "=D8", opening, "2026", ("S!D8",))
+    )
+    alone = _run(data, (CARRY,))
+    [finding] = _codes(alone, CARRY)
+    assert finding.params["expected"] == "130"
+    assert finding.params["published"] == "140"
+    assert finding.params["delta"] == "-10"
+    assert finding.params["inputs"]["closing"] == "S!D8"
+    assert finding.params["inputs"]["opening"] == "S!E5"
+    both = _run(data, (CARRY, "rollforward_break"))
+    assert _codes(both, CARRY) == []
+    published = _codes(both, "rollforward_break")
+    assert [(item.locations[0].cell_id, item.params["reason"]) for item in published] == [("S!E5", "value_differs")]
+
+
+def test_plan_column_between_actuals_does_not_hide_the_carry():
+    """Пустой 2025 план между фактами не прячет перенос 2025 → 2026."""
+
+    periods = [
+        {
+            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
+            "marker_class": "actual", "period_start": "2025-01-01", "period_end": "2025-12-31",
+        },
+        {
+            "axis_id": AXIS, "period_id": "2025@plan", "period_index": 1, "grain": "year",
+            "marker_class": "plan", "period_start": "2025-01-01", "period_end": "2025-12-31",
+        },
+        {
+            "axis_id": AXIS, "period_id": "2026", "period_index": 2, "grain": "year",
+            "marker_class": "actual", "period_start": "2026-01-01", "period_end": "2026-12-31",
+        },
+    ]
+    data = AuditInput(periods=periods)
+    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
+    _line(data, "principal", "20", 7, "Погашение", period="2025")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    data.facts.append(fact(opening, "Debt!E5", "2026", "140", "cached", AXIS))
+    result = _run(data)
+    [finding] = _codes(result, CARRY)
+    assert finding.params["expected"] == "130"
+    assert finding.params["published"] == "140"
+    assert finding.params["delta"] == "-10"
+    assert finding.params["periods"] == ["2026"]
+    assert finding.params["inputs"]["closing"] == "Debt!D8"
+    assert finding.params["inputs"]["opening"] == "Debt!E5"
+    assert "2025@plan" not in {item.period_id for item in finding.locations}
+
+
+def test_schedule_without_a_bound_repayment_is_not_dropped():
+    """Родитель не инструмент, погашение без роли: группа даёт пропуск, а не молчание."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "График 1"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=parent)
+    _line(data, "financing_inflows", "50", 6, "Привлечение", parent=parent)
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", parent=parent)
+    result = _run(data)
+    [finding] = _codes(result, UNCHECKED)
+    assert {"role": "repayment", "reason": "missing_row"} in finding.params["issues"]
+    assert "delta" not in finding.params
+    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C8"}
+    assert _codes(result, BREAK) == []
+
+
+def test_empty_unit_on_a_plain_parent_is_still_unit_mismatch():
+    """Однозначная группа без money доходит до проверки единицы и на обычном родителе."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "График 1"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=parent)
+    _line(data, "financing_inflows", "50", 6, "Привлечение", parent=parent)
+    _line(data, "principal", "20", 7, "Погашение", parent=parent)
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", parent=parent)
+    for item in data.rows:
+        item["unit"] = None
+    result = _run(data)
+    [finding] = _codes(result, UNCHECKED)
+    assert {"role": "opening", "reason": "unit_mismatch"} in finding.params["issues"]
+    assert "delta" not in finding.params
+    assert _codes(result, BREAK) == []
 
 
 def test_linked_carry_stays_with_the_existing_rollforward_rule():

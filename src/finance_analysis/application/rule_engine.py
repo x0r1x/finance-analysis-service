@@ -68,6 +68,8 @@ def execute_rules(rules: list[Rule], data: AuditInput) -> RuleRunResult:
     by_print: dict[str, Finding] = {}
     evidence = []
     sources = []
+    # Правило видит состав этого ответа и не подавляет находку за правило, которого нет в прогоне.
+    data.selected_rule_codes = frozenset(rule.code for rule in rules)
     for rule in rules:
         outcome = rule.run(data)
         for finding in outcome.findings:

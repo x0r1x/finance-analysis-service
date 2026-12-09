@@ -37,7 +37,12 @@ class DebtRollforwardIdentity(Rule):
         return list(self.run(data).findings)
 
     def run(self, data: AuditInput) -> RuleRunResult:
-        covered = _linked_value_breaks(data) if self.mode == "carry" else set()
+        selected = getattr(data, "selected_rule_codes", frozenset())
+        covered = (
+            _linked_value_breaks(data)
+            if self.mode == "carry" and "rollforward_break" in selected
+            else set()
+        )
         findings = []
         checked: dict[tuple[str, str], list[DebtCheck]] = defaultdict(list)
         for item in data.debt_rollforward_checks:
