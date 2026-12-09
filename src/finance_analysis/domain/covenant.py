@@ -80,7 +80,7 @@ from finance_analysis.domain.metrics import (
 )
 from finance_analysis.domain.model_type import Composed, MetricExpression, Side
 from finance_analysis.domain.net_cash_flow import net_cash_flow
-from finance_analysis.domain.period_basis import _as_date, basis_of
+from finance_analysis.domain.period_basis import _as_date, basis_of, restate_series
 from finance_analysis.domain.resolved_plan import ResolvedInput, recover_row
 from finance_analysis.domain.returns import fcf_identity, project_return
 from finance_analysis.domain.semantic_input import (
@@ -815,7 +815,8 @@ def composed_ratio(
         and len(formula.denominator.plus) == 1
     )
     # Масштаб потока проверяется по ряду, который реально войдёт в окно.
-    scale_rows = [primaries[name] for name in inputs if not (cogs_turnover and name == "cogs")]
+    # У оборачиваемости масштаб смотрит окно и обе границы остатка, не весь ряд.
+    scale_rows = [primaries[name] for name in inputs if not cogs_turnover]
     if unconfirmed_scale(facts, scale_rows):
         return finish(_refused(metric, periods, "scale_unconfirmed", SCALE_UNCONFIRMED, inputs))
     flow = {_flow_basis(primaries[name]) for name in inputs}
@@ -978,7 +979,7 @@ def composed_ratio(
                 held_message = message
             numerator_series = series
             numerator_alias = None
-            numerator_binding = None
+            numerator_binding = _binding_id(primaries["cogs"]) if num_names == ("cogs",) else None
             fold_basis = basis
             den_series = axis_series
             den_openings = opening_values
@@ -993,7 +994,6 @@ def composed_ratio(
                     periods,
                     aligned,
                     primaries,
-                    series.get("cogs") or {},
                     keys,
                     span_periods,
                     stock_name=home_name,
@@ -1052,7 +1052,12 @@ def composed_ratio(
                         _line(metric, period, None, "not_computed", held_problem, inputs, window, message=held_message)
                     )
                     continue
-                elif all(key in (series.get("cogs") or {}) for key in keys):
+                elif (
+                    len(span_periods) == len(keys)
+                    and _rekey_flow(
+                        primaries["cogs"], facts, periods, aligned, span_periods, keys, False,
+                    ) is not None
+                ):
                     issue = _flow_conflict(
                         primaries["cogs"],
                         {key: key for key in keys},
@@ -1073,6 +1078,14 @@ def composed_ratio(
                         continue
                     if sheet:
                         scale_assumed = True
+                elif all(key in (series.get("cogs") or {}) for key in keys):
+                    rows.append(
+                        _line(
+                            metric, period, None, "not_computed", "window_dates", inputs, window,
+                            message=_FLOW_REASONS["window_dates"],
+                        )
+                    )
+                    continue
                 stock_row = primaries[home_name]
                 if earlier is not None and axis == earlier[0]:
                     _ignored_axis, _first, stock_row, _stock_facts = earlier
@@ -1740,8 +1753,33 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
     return rekeyed, alias
 
 
+def _ytd_predecessors(row, periods, aligned, keys) -> set:
+    """Ключи нарастающего итога, которые вычитаются из значений окна.
+
+    Сам перевод их уже использовал. Проверка масштаба и валюты видит тот же вход.
+    """
+
+    basis, source = basis_of(row)
+    if basis != "ytd" or source not in {"header", "formula"}:
+        return set()
+    totals = {
+        aligned.get((period.get("axis_id"), period.get("period_id")), (period.get("axis_id"), period.get("period_id"))):
+        Decimal(0)
+        for period in periods
+    }
+    notes: list = []
+    restate_series(totals, row, periods, aligned, journal=notes)
+    return {
+        note["previous_key"]
+        for note in notes
+        if note.get("previous_key") is not None and note.get("key") in keys
+    }
+
+
 def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end) -> str | None:
-    flow_facts = _facts_on_keys(facts, row.get("row_key"), aligned, set(alias.values()))
+    used_keys = set(alias.values())
+    used_keys.update(_ytd_predecessors(row, periods, aligned, used_keys))
+    flow_facts = _facts_on_keys(facts, row.get("row_key"), aligned, used_keys)
     closing = set(keys[-1:])
     located = {(item.get("axis_id"), item.get("period_id")): item for item in periods}
     stock_facts = []
@@ -1758,7 +1796,9 @@ def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end
         return "scale_unconfirmed"
     flow_codes = _named_currencies(row, flow_facts)
     stock_codes = _named_currencies(stock, stock_facts)
-    if flow_codes and stock_codes and flow_codes != stock_codes:
+    if len(flow_codes) > 1 or len(stock_codes) > 1 or (
+        flow_codes and stock_codes and flow_codes != stock_codes
+    ):
         return "unit_mismatch"
     if bool(flow_codes) != bool(stock_codes):
         return "unit_unknown"
@@ -1834,7 +1874,7 @@ def _shifted_year(row, facts, periods, aligned, fresh) -> bool:
 
 
 def _select_cogs_window(
-    facts, bindings, periods, aligned, primaries, primary_values, keys, window_periods, *,
+    facts, bindings, periods, aligned, primaries, keys, window_periods, *,
     stock_name, book, convention, pay, opening_end, ordered, period, axis, window_name,
 ):
     """Ряд себестоимости, который закрывает своё окно. Основной ряд, если он уже закрывает.
@@ -1846,7 +1886,7 @@ def _select_cogs_window(
 
     primary = primaries["cogs"]
     stock = primaries[stock_name]
-    if len(window_periods) != len(keys) or all(key in primary_values for key in keys):
+    if len(window_periods) != len(keys):
         return None, None
     located = {}
     for item in ordered:

@@ -497,7 +497,8 @@ class GlossaryPackage:
         found: list[tuple[LabelHit, str]] = []
         if body:
             hit = self._select(body, text)
-            if hit is not None:
+            # Скобка не должна оставлять одно короткое слово вместо более длинной метки.
+            if hit is not None and not (peeled.stem and self._short_word(body, hit)):
                 found.append((hit, "exact"))
         for abbrev in peeled.abbrevs:
             key = _fold(abbrev)
@@ -539,6 +540,8 @@ class GlossaryPackage:
         """
 
         coded, hit = self._coded_line(text)
+        if not coded:
+            coded, hit = self._coded_line(peeled.body)
         if coded:
             return (hit, "exact") if hit is not None else None
         if peeled.stem:
@@ -549,6 +552,17 @@ class GlossaryPackage:
         if "cogs" not in self.concepts:
             return None
         return LabelHit("cogs", "alt", "Себестоимость"), "exact"
+
+    def _short_word(self, body: str, hit: LabelHit) -> bool:
+        """Совпало само короткое слово, хотя у понятия есть более длинная метка."""
+
+        if _fold(hit.text) != body:
+            return False
+        prefix = f"{body} "
+        return any(
+            other.concept == hit.concept and _fold(other.text).startswith(prefix)
+            for other in self._by_norm.values()
+        )
 
     def _coded_line(self, text: str) -> tuple[bool, LabelHit | None]:
         raw = unicodedata.normalize("NFC", text).strip()

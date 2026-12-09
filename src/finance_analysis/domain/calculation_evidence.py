@@ -589,6 +589,7 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         _turnover_currency_issue,
         _turnover_selected_facts,
         _usable_openings,
+        _ytd_predecessors,
         composed_ratio,
     )
     from finance_analysis.domain.cover_metrics import _as_date as _cover_as_date
@@ -682,6 +683,7 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
         ("_sums", _sums),
         ("_term_fold", _term_fold),
         ("_usable_openings", _usable_openings),
+        ("_ytd_predecessors", _ytd_predecessors),
         ("_window", _window),
         ("add_months", add_months),
         ("aligned_keys", aligned_keys),

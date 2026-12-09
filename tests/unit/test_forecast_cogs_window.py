@@ -99,7 +99,10 @@ def _forecast_facts(value: str, *, skip: int | None = None, **extra) -> list[dic
     ]
 
 
-def _run(bindings, facts, periods, metric="inventory_turnover", flow="cogs", stock="inventory", collect=None):
+def _run(
+    bindings, facts, periods, metric="inventory_turnover", flow="cogs", stock="inventory", collect=None,
+    period_id="balance-4",
+):
     models = load_model_types()
     definition = _composed_definitions(
         models, load_financial_catalog(), outflows=frozenset({"cogs"}),
@@ -117,7 +120,9 @@ def _run(bindings, facts, periods, metric="inventory_turnover", flow="cogs", sto
         slots=slots_for(definition, plan),
         collect=[] if collect is None else collect,
     )
-    row = next(item for item in result["rows"] if (item["axis_id"], item["period_id"]) == (BALANCE, "balance-4"))
+    if period_id is None:
+        return plan, result
+    row = next(item for item in result["rows"] if item["period_id"] == period_id)
     return plan, row
 
 
@@ -376,6 +381,215 @@ def test_ltm_alternative_does_not_need_empty_quarters():
     assert row["status"] == "computed"
     assert row["value"] == Decimal("1.0000000000")
     assert row["components"]["numerator"] == ["forecast-cost!cash-4"]
+
+
+def _share(periods: list[dict], timeline: str) -> list[dict]:
+    return [period | {"timeline_id": timeline} for period in periods]
+
+
+@pytest.mark.parametrize("source", ["inferred", "confirmed"])
+@pytest.mark.parametrize("holder", ["derived", "confirmed"])
+def test_primary_short_period_does_not_stand_in_for_the_quarter(source, holder):
+    """Выровненный ключ основного ряда не подменяет даты квартала.
+
+    ``confirmed`` — факт на канонической оси, окно на выведенной.
+    ``derived`` — наоборот. У обеих осей одна шкала.
+    """
+
+    fact_axis = "scale" if holder == "confirmed" else "view"
+    window_axis = "view" if holder == "confirmed" else "scale"
+    opening = _period(window_axis, 0, date(2023, 10, 1), date(2023, 12, 31), marker="actual")
+    window = _quarters(window_axis, 2024, "plan")
+    facts_axis = _quarters(fact_axis, 2024, "plan")
+    facts_axis[1] = _period(fact_axis, 2, date(2024, 5, 1), date(2024, 6, 30), marker="plan")
+    periods = _share([opening, *window, *facts_axis], "scale")
+    bindings = [_bind("inventory", "stock"), _bind("cogs", "cost", source=source)]
+    facts = [
+        _fact("stock", window_axis, 0, "30"),
+        _fact("stock", window_axis, 4, "50"),
+        *[_fact("cost", fact_axis, index, "10") for index in range(1, 5)],
+    ]
+    _plan, row = _run(bindings, facts, periods, period_id=f"{window_axis}-4")
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+
+
+@pytest.mark.parametrize("source", ["inferred", "confirmed"])
+def test_primary_grain_does_not_stand_in_for_the_quarter(source):
+    periods = _share(
+        [
+            _period(BALANCE, 0, date(2023, 10, 1), date(2023, 12, 31), marker="actual"),
+            *_quarters(BALANCE, 2024, "plan"),
+            *_quarters(CASH, 2024, "plan"),
+        ],
+        "scale",
+    )
+    for period in periods:
+        if period["axis_id"] == CASH and period["period_index"] == 2:
+            period["grain"] = "month"
+    bindings = [_bind("inventory", "stock"), _bind("cogs", "cost", source=source)]
+    facts = [
+        _fact("stock", BALANCE, 0, "30"),
+        _fact("stock", BALANCE, 4, "50"),
+        *[_fact("cost", CASH, index, "10") for index in range(1, 5)],
+    ]
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+
+
+def test_ytd_predecessor_currency_is_checked():
+    periods = [
+        *_quarters(BALANCE, 2024, "plan"),
+        _period(BALANCE, 5, date(2025, 1, 1), date(2025, 3, 31), marker="plan"),
+    ]
+    periods[0] = periods[0] | {"marker_class": "actual"}
+    bindings = [_bind("inventory", "stock"), _bind("cogs", "cost")]
+    bindings[1]["evidence"] = {**bindings[1]["evidence"], "period_basis": "ytd"}
+    amounts = {1: "10", 2: "20", 3: "30", 4: "40", 5: "10"}
+    facts = [
+        _fact("stock", BALANCE, 1, "30", currency="RUB"),
+        _fact("stock", BALANCE, 5, "50", currency="RUB"),
+    ]
+    for index, amount in amounts.items():
+        facts.append(_fact("cost", BALANCE, index, amount, currency="USD" if index == 1 else "RUB"))
+    _plan, row = _run(bindings, facts, periods, period_id="balance-5")
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["reason"] == "unit_mismatch"
+
+
+def test_ytd_predecessor_scale_is_checked():
+    periods = [
+        *_quarters(BALANCE, 2024, "plan"),
+        _period(BALANCE, 5, date(2025, 1, 1), date(2025, 3, 31), marker="plan"),
+    ]
+    bindings = [_bind("inventory", "stock"), _bind("cogs", "cost")]
+    bindings[1]["evidence"] = {**bindings[1]["evidence"], "period_basis": "ytd"}
+    facts = [
+        _fact("stock", BALANCE, 1, "30", currency="RUB"),
+        _fact("stock", BALANCE, 5, "50", currency="RUB"),
+        _fact("cost", BALANCE, 1, "15", currency="RUB", value_dec="10", scale_factor=1000),
+    ]
+    for index, amount in {2: "20", 3: "30", 4: "40", 5: "10"}.items():
+        facts.append(_fact("cost", BALANCE, index, amount, currency="RUB"))
+    _plan, row = _run(bindings, facts, periods, period_id="balance-5")
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["reason"] == "scale_unconfirmed"
+
+
+def test_the_same_mix_of_currencies_is_not_comparable():
+    periods, bindings, facts = _window()
+    facts.extend(_forecast_facts("10"))
+    for fact in facts:
+        if fact["row_key"] == "forecast-cost":
+            fact["currency"] = "RUB" if fact["period_id"] in {"cash-1", "cash-2"} else "USD"
+        if fact["row_key"] == "stock":
+            fact["currency"] = "RUB" if fact["period_id"] == "balance-0" else "USD"
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+    assert row["reason"] == "unit_mismatch"
+
+
+def test_primary_year_that_differs_from_its_quarters_is_not_a_number():
+    periods, bindings, facts = _window()
+    periods.append(_period("pnl", 2024, date(2024, 1, 1), date(2024, 12, 31), grain="year", marker="plan"))
+    bindings.append(_bind("cogs", "annual-cost", is_primary=False))
+    facts.extend(_fact("history-cost", BALANCE, index, "10") for index in range(1, 5))
+    facts.append(_fact("annual-cost", "pnl", 2024, "41"))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["reason"] == "incomparable_inputs"
+
+
+def test_closing_quarter_does_not_hide_an_ltm_series():
+    opening = _period(BALANCE, 0, date(2023, 10, 1), date(2023, 12, 31), marker="actual")
+    closing = _period(BALANCE, 4, date(2024, 10, 1), date(2024, 12, 31), marker="plan")
+    flow = _period(CASH, 4, date(2024, 10, 1), date(2024, 12, 31), marker="plan")
+    bindings = [
+        _bind("inventory", "stock"),
+        _bind("cogs", "history-cost"),
+        _bind("cogs", "forecast-cost", is_primary=False),
+    ]
+    bindings[2]["evidence"] = {**bindings[2]["evidence"], "period_basis": "ltm"}
+    facts = [
+        _fact("stock", BALANCE, 0, "30"),
+        _fact("stock", BALANCE, 4, "50"),
+        _fact("history-cost", BALANCE, 4, "99"),
+        _fact("forecast-cost", CASH, 4, "40"),
+    ]
+    _plan, row = _run(bindings, facts, [opening, closing, flow])
+
+    assert row["status"] == "computed"
+    assert row["reason"] is None
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["numerator"] == ["forecast-cost!cash-4"]
+
+
+def test_primary_currency_does_not_displace_a_matching_series():
+    periods, bindings, facts = _window()
+    facts.extend(_fact("history-cost", BALANCE, index, "10", currency="USD") for index in range(1, 5))
+    facts.extend(_forecast_facts("10", currency="RUB"))
+    for fact in facts:
+        if fact["row_key"] == "stock":
+            fact["currency"] = "RUB"
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["reason"] is None
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["numerator"] == [f"forecast-cost!cash-{index}" for index in range(1, 5)]
+
+
+def test_stock_scale_outside_the_window_does_not_reject_it():
+    periods, bindings, facts = _window()
+    periods.append(_period(BALANCE, 5, date(2025, 1, 1), date(2025, 3, 31), marker="plan"))
+    facts.extend(_forecast_facts("10"))
+    facts.append(_fact("stock", BALANCE, 5, "15", value_dec="10", scale_factor=1000))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+
+
+def test_the_next_window_does_not_cite_the_previous_alternative():
+    periods = _share(
+        [
+            _period(BALANCE, 0, date(2023, 10, 1), date(2023, 12, 31), marker="actual"),
+            *_quarters(BALANCE, 2024, "plan"),
+            _period(BALANCE, 5, date(2025, 1, 1), date(2025, 3, 31), marker="plan"),
+            *_quarters(CASH, 2024, "plan"),
+        ],
+        "shared",
+    )
+    bindings = [
+        _bind("inventory", "stock"),
+        _bind("cogs", "history-cost"),
+        _bind("cogs", "forecast-cost", is_primary=False),
+    ]
+    facts = [
+        _fact("stock", BALANCE, 0, "30"),
+        _fact("stock", BALANCE, 1, "30"),
+        _fact("stock", BALANCE, 4, "50"),
+        _fact("stock", BALANCE, 5, "50"),
+        *[_fact("history-cost", BALANCE, index, "10") for index in (2, 3, 4, 5)],
+        *[_fact("forecast-cost", CASH, index, "10") for index in range(1, 5)],
+    ]
+    _plan, result = _run(bindings, facts, periods, period_id=None)
+    first = next(item for item in result["rows"] if item["period_id"] == "balance-4")
+    second = next(item for item in result["rows"] if item["period_id"] == "balance-5")
+
+    assert first["components"]["numerator"] == [f"forecast-cost!cash-{index}" for index in range(1, 5)]
+    assert second["status"] == "computed"
+    assert second["components"]["numerator"] == [f"history-cost!balance-{index}" for index in (2, 3, 4, 5)]
 
 
 def test_revenue_turnover_keeps_its_primary_series():

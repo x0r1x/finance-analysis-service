@@ -844,7 +844,16 @@ def label_id(concept: str, kind: str, text: str) -> str:
     return f"{concept}/{kind}/{label_surface(text)}"
 
 
-def _on_home_statement(draft, exact: list[int], roles: SheetRoles | None) -> list[int]:
+def _blank_home(draft, indexes: list[int], periods: dict | None) -> bool:
+    if periods is None:
+        return False
+    return all(
+        blank_series(periods.get(str(draft[index][0].get("row_key"))))
+        for index in indexes
+    )
+
+
+def _on_home_statement(draft, exact: list[int], roles: SheetRoles | None, periods: dict | None = None) -> list[int]:
     """Оставляет итог на листе «Баланс», если та же подпись есть на другом листе.
 
     Две строки одного листа этот шаг не делит. Лист без имени не участвует.
@@ -872,6 +881,9 @@ def _on_home_statement(draft, exact: list[int], roles: SheetRoles | None) -> lis
         if index not in on_home and str(draft[index][0].get("sheet") or "").strip()
     ]
     if not on_home or not elsewhere:
+        return exact
+    # Нулевой итог на «Балансе» не забирает ненулевой ряд другого листа.
+    if _blank_home(draft, on_home, periods) and not _blank_home(draft, elsewhere, periods):
         return exact
     for index in elsewhere:
         row, item = draft[index]
@@ -935,7 +947,7 @@ def _one_primary(
                     continue
                 row, item = draft[index]
                 draft[index] = (row, _drop_primary(item, ambiguous=True))
-            home = _on_home_statement(draft, exact, roles)
+            home = _on_home_statement(draft, exact, roles, periods)
             if len(home) == 1:
                 _keep(draft, exact, home[0], "home_statement")
                 continue
