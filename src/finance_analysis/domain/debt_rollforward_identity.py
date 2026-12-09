@@ -1,17 +1,21 @@
 """Сверка остатка долга с привлечением и погашением.
 
-Проверяемая формула одного инструмента, периода и сценария:
-начало + привлечение − погашение = конец. Валюта и масштаб строк совпадают,
-числа не переводятся. Капитализированные проценты, переоценка и другое
-подтверждённое движение в формулу не входят: сверка пропускается и показывает,
-что формула их не покрывает. Перенос конца периода t на начало t+1 считается
-здесь только числом. Голую ссылку на прошлый конец по-прежнему ведёт
-rollforward_break.
+Проверяемая формула одного графика, периода и сценария:
+начало + привлечение − погашение = конец. График — лист и блок или
+родительская группа: одного parent_label мало. Валюта и масштаб строк
+совпадают, числа не переводятся. Капитализированные проценты, переоценка и
+другое подтверждённое движение в формулу не входят: сверка пропускается и
+показывает, что формула их не покрывает. Перенос берёт конец периода t и
+начало следующего календарного периода. Пропуск периода — не числовой разрыв.
+Голую ссылку на прошлый конец по-прежнему ведёт rollforward_break.
 """
 
 from __future__ import annotations
 
+import itertools
+import json
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from decimal import Decimal, localcontext
 
 from finance_analysis.domain.audit import AuditInput, Location
@@ -23,6 +27,7 @@ from finance_analysis.domain.glossary import normalize_label
 from finance_analysis.domain.gross_margin_pair import _eligible
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.metrics import HUMAN_SOURCES, _binding_evidence
+from finance_analysis.domain.periods import resolve_period_dates, split_period_key
 
 TOLERANCE = Decimal("0.005")
 _OPENING = "opening_balance"
@@ -141,10 +146,40 @@ def _scenario(line: _Line) -> str:
     return scenario_of(line.row)
 
 
+def _schedule_key(row: dict) -> tuple[str, str]:
+    """Лист и блок или родительская группа. Один parent_label график не задаёт."""
+
+    sheet = normalize_label(str(row.get("sheet") or ""))
+    block = str(row.get("block_id") or "").strip()
+    if block:
+        return sheet, block
+    return sheet, _parent_group(row)
+
+
+def _parent_group(row: dict) -> str:
+    path = row.get("label_path")
+    if isinstance(path, (list, tuple)) and path:
+        return " › ".join(str(part).strip() for part in path if str(part).strip())
+    raw = row.get("label_path_json")
+    if isinstance(raw, str) and raw.startswith("["):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, list) and parsed:
+            return " › ".join(str(part).strip() for part in parsed if str(part).strip())
+    text = str(row.get("label_path_text") or "")
+    if " › " in text:
+        head = text.rpartition(" › ")[0].strip()
+        if head:
+            return head
+    return normalize_label(str(row.get("parent_label") or ""))
+
+
 def _groups(lines: list[_Line]) -> list[list[_Line]]:
-    grouped: dict[tuple[str, str], list[_Line]] = {}
+    grouped: dict[tuple[tuple[str, str], str], list[_Line]] = {}
     for line in lines:
-        grouped.setdefault((_instrument(line.row), _scenario(line)), []).append(line)
+        grouped.setdefault((_schedule_key(line.row), _scenario(line)), []).append(line)
     found = []
     for bundle in grouped.values():
         roles = {line.role for line in bundle}
@@ -198,23 +233,80 @@ def _has_value(lines: list[_Line], axis: str, period: str) -> bool:
     return any(_valued(line, axis, period) for line in lines)
 
 
-def _ordered(data: AuditInput, axis: str) -> list[str]:
+def _as_date(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str) and value:
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _bounds(period: dict) -> tuple[date, date] | None:
+    start, end = _as_date(period.get("period_start")), _as_date(period.get("period_end"))
+    if start and end:
+        return start, end
+    base, _marker = split_period_key(str(period.get("period_id") or ""))
+    key = str(period.get("period_key_base") or base)
+    year = period.get("calendar_year")
+    calendar_year = int(year) if isinstance(year, int) or (isinstance(year, str) and str(year).isdigit()) else None
+    resolved_start, resolved_end, source = resolve_period_dates(
+        key, calendar_year=calendar_year, start_date=None, end_date=None, previous_end=None,
+    )
+    if source == "none" or resolved_start is None or resolved_end is None:
+        return None
+    return resolved_start, resolved_end
+
+
+def _relation(prior: dict, nxt: dict) -> str:
+    """next — настоящий t+1, same — тот же срок другого типа, gap — дыра в календаре."""
+
+    grains = {str(item.get("grain")) for item in (prior, nxt) if item.get("grain")}
+    left, right = _bounds(prior), _bounds(nxt)
+    if left and right:
+        if len(grains) > 1:
+            return "gap" if right[0] > left[1] else "other"
+        if right[0] == left[1] + timedelta(days=1):
+            return "next"
+        if (right[0], right[1]) == left:
+            return "same"
+        if right[0] > left[1]:
+            return "gap"
+        return "other"
+    prior_index, next_index = prior.get("period_index"), nxt.get("period_index")
+    if prior_index is None or next_index is None or len(grains) > 1:
+        return "other"
+    step = int(next_index) - int(prior_index)
+    if step == 1:
+        return "next"
+    if step > 1:
+        return "gap"
+    return "other"
+
+
+def _period_rows(data: AuditInput, axis: str) -> list[dict]:
     rows = [
-        (index, period)
-        for index, period in enumerate(data.periods)
+        period for period in data.periods
         if period.get("axis_id") == axis and period.get("axis_kind") != "params"
     ]
 
-    def sort_key(pair: tuple[int, dict]) -> tuple[int, int]:
-        index, period = pair
+    def sort_key(period: dict) -> tuple:
+        bounds = _bounds(period)
+        start = bounds[0].toordinal() if bounds else 10**9
         raw = period.get("period_index")
-        return (index if raw is None else int(raw), index)
+        return (start, 0 if raw is None else int(raw), str(period.get("period_id") or ""))
 
-    found: list[str] = []
-    for _index, period in sorted(rows, key=sort_key):
+    found: list[dict] = []
+    seen: set[str] = set()
+    for period in sorted(rows, key=sort_key):
         name = str(period.get("period_id") or "")
-        if name and name not in found:
-            found.append(name)
+        if name and name not in seen:
+            seen.add(name)
+            found.append(period)
     return found
 
 
@@ -228,16 +320,19 @@ def _group_checks(data: AuditInput, lines: list[_Line], group: list[_Line]) -> l
     instrument = _instrument(group[0].row)
     scenario = _scenario(group[0])
     for axis in _axes(group):
-        periods = _ordered(data, axis)
+        periods = _period_rows(data, axis)
         for period in periods:
-            if _has_value(by_role["closing"], axis, period) or all(
-                _has_value(by_role[role], axis, period) for role in ("opening", "draw", "repayment")
-            ):
-                checks.append(_within(data, lines, group, by_role, axis, period, instrument, scenario))
-        for index, period in enumerate(periods[1:], start=1):
-            prior = periods[index - 1]
-            if _has_value(by_role["closing"], axis, prior) and _has_value(by_role["opening"], axis, period):
-                checks.append(_carry(by_role, axis, prior, period))
+            name = str(period.get("period_id") or "")
+            if any(_has_value(by_role[role], axis, name) for role in _NEEDED):
+                checks.append(_within(data, lines, group, by_role, axis, name, instrument, scenario))
+        for prior, nxt in itertools.pairwise(periods):
+            relation = _relation(prior, nxt)
+            if relation not in {"next", "gap"}:
+                continue
+            prior_id, next_id = str(prior.get("period_id") or ""), str(nxt.get("period_id") or "")
+            if _has_value(by_role["closing"], axis, prior_id) and _has_value(by_role["opening"], axis, next_id):
+                issue = None if relation == "next" else "period_gap"
+                checks.append(_carry(by_role, axis, prior_id, next_id, issue))
     return checks
 
 
@@ -252,6 +347,9 @@ def _within(
         peers = by_role[role]
         if len(peers) > 1:
             check.issues.append({"role": role, "reason": "ambiguous_row"})
+            for peer in peers:
+                for item in _valued(peer, axis, period):
+                    _locate(check, item, peer.key)
             continue
         if len(peers) == 1:
             valued = _valued(peers[0], axis, period)
@@ -419,7 +517,7 @@ def _repayment_sign(data: AuditInput, chosen: dict[str, tuple[_Line, dict]]) -> 
     return None, "sign_evidence_conflict"
 
 
-def _carry(by_role: dict, axis: str, prior: str, period: str) -> DebtCheck:
+def _carry(by_role: dict, axis: str, prior: str, period: str, relation: str | None = None) -> DebtCheck:
     closing_lines = by_role["closing"]
     opening_lines = by_role["opening"]
     anchor = opening_lines[0] if opening_lines else closing_lines[0]
@@ -442,6 +540,9 @@ def _carry(by_role: dict, axis: str, prior: str, period: str) -> DebtCheck:
     check.opening_cell = opening[1].get("cell_id")
     _locate(check, closing[1], closing[0].key)
     _locate(check, opening[1], opening[0].key)
+    if relation:
+        check.issues.append({"role": "opening", "reason": relation})
+        return check
     currency = _currency(closing[0].row)
     factor = metadata_factor(closing[0].row)
     for role, (line, fact) in (("closing", closing), ("opening", opening)):

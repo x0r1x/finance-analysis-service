@@ -3,6 +3,8 @@
 Разрыв внутри периода и разрыв переноса — разные коды. Пропуск состава
 улику не публикует: в находке остаются адреса уже найденных фактов и причина.
 Голое равенство конца t и начала t+1 по-прежнему отдаёт rollforward_break.
+Числовой перенос снимается только если эта находка подтвердила именно пару
+конец → открытие. Чужой адрес открытия сверку не отменяет.
 """
 
 from __future__ import annotations
@@ -49,7 +51,7 @@ class DebtRollforwardIdentity(Rule):
                 continue
             if item.delta is None:
                 continue
-            if item.opening_cell in covered and item.delta.copy_abs() > TOLERANCE:
+            if _confirmed_link(item) in covered and item.delta.copy_abs() > TOLERANCE:
                 continue
             checked[(item.row_key, item.axis_id)].append(item)
             if item.delta.copy_abs() > TOLERANCE:
@@ -58,13 +60,29 @@ class DebtRollforwardIdentity(Rule):
         return RuleRunResult(tuple(findings), evidence)
 
 
-def _linked_value_breaks(data: AuditInput) -> set[str]:
-    cells = set()
+def _linked_value_breaks(data: AuditInput) -> set[tuple[str, str]]:
+    """Пары (ячейка конца, ячейка открытия), где rollforward_break уже подтвердил разрыв."""
+
+    pairs: set[tuple[str, str]] = set()
     for finding in ROLLFORWARD_BREAK.check(data):
         if finding.params.get("reason") != "value_differs":
             continue
-        cells.update(item.cell_id for item in finding.locations if item.cell_id)
-    return cells
+        for item in finding.locations:
+            cell = item.cell_id
+            if not cell:
+                continue
+            link = data.link_cells.get(cell)
+            if link is None or len(link.refs) != 1:
+                continue
+            source = link.refs[0]
+            if source:
+                pairs.add((source, cell))
+    return pairs
+
+
+def _confirmed_link(item: DebtCheck) -> tuple[str | None, str | None]:
+    closing = next((entry.fact.get("cell_id") for entry in item.inputs if entry.role == "closing"), None)
+    return closing, item.opening_cell
 
 
 def _finding(rule: Rule, data: AuditInput, item: DebtCheck) -> Finding:
