@@ -122,6 +122,21 @@ def test_next_opening_above_the_closing_breaks_only_the_carry():
     assert {item.cell_id for item in finding.locations} == {"Debt!C8", "Debt!D5"}
 
 
+def test_missing_opening_is_a_diagnostic_skip_without_an_invented_address():
+    """Строки открытия нет в фактах. Сверка не подставляет адрес."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "financing_inflows", "50", 6, "Привлечение")
+    _line(data, "principal", "20", 7, "Погашение")
+    _line(data, "closing_balance", "70", 8, "Остаток на конец")
+    result = _run(data)
+    assert _codes(result, BREAK) == []
+    [finding] = _codes(result, UNCHECKED)
+    assert {"role": "opening", "reason": "missing_row"} in finding.params["issues"]
+    assert {item.cell_id for item in finding.locations} == {"Debt!C6", "Debt!C7", "Debt!C8"}
+    assert result.calculation_evidence == ()
+
+
 def test_missing_repayment_is_a_diagnostic_skip():
     data = _schedule()
     data.rows.pop(2)

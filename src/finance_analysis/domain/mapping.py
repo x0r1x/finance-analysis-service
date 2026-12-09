@@ -266,7 +266,43 @@ _DEBT_SHEET_WORDS = frozenset({"debt", "долг"})
 
 
 def _schedule_label(label: str) -> tuple[str, str] | None:
-    return _SCHEDULE_LABELS.get(normalize_label(label))
+    body = normalize_label(label)
+    found = _SCHEDULE_LABELS.get(body)
+    if found is not None:
+        return found
+    return _schedule_inside(body)
+
+
+def _schedule_inside(body: str) -> tuple[str, str] | None:
+    """Остаток и получение внутри длинной подписи. Точное тело по-прежнему выше.
+
+    «Остаток … на начало периода» и «остаток … на конец периода» — роли графика.
+    Денежный остаток отчёта сюда не входит. Получение займов или кредитов —
+    привлечение. Погашение этим правилом не становится.
+    """
+
+    if not body or "денежн" in body:
+        return None
+    for tail, concept, role in (
+        ("на начало периода", "opening_balance", "opening"),
+        ("на конец периода", "closing_balance", "closing"),
+    ):
+        at = f" {body} ".find(f" {tail} ")
+        if at < 0:
+            continue
+        head = body[:at]
+        if any(word.startswith("остат") for word in re.findall(r"[^\W\d_]+", head)):
+            return concept, role
+    words = re.findall(r"[^\W\d_]+", body)
+    receipt = any(word.startswith("получен") for word in words)
+    borrowing = any(
+        not word.startswith(("кредитор", "kreditor"))
+        and word.startswith(("заем", "займ", "кредит"))
+        for word in words
+    )
+    if receipt and borrowing:
+        return "financing_inflows", "draw"
+    return None
 
 
 def _debt_named_sheet(name: str) -> bool:
