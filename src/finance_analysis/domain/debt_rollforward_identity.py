@@ -87,9 +87,11 @@ class DebtCheck:
 
 def check_debt_rollforward(data: AuditInput) -> list[DebtCheck]:
     lines = _lines(data)
+    groups = _groups(lines)
+    busy = {line.key for group in groups for line in group}
     checks: list[DebtCheck] = []
-    for group in _groups(lines):
-        checks.extend(_group_checks(data, lines, group))
+    for group in groups:
+        checks.extend(_group_checks(data, lines, group, busy))
     return checks
 
 
@@ -146,14 +148,16 @@ def _scenario(line: _Line) -> str:
     return scenario_of(line.row)
 
 
-def _schedule_key(row: dict) -> tuple[str, str]:
-    """Лист и блок или родительская группа. Один parent_label график не задаёт."""
+def _schedule_key(row: dict) -> tuple[str, str, str]:
+    """Лист, календарный блок и родительская группа.
+
+    Общий `block_id` — ось времени, а не состав графика. Родитель и путь
+    блока остаются в ключе, даже когда календарный блок один.
+    """
 
     sheet = normalize_label(str(row.get("sheet") or ""))
     block = str(row.get("block_id") or "").strip()
-    if block:
-        return sheet, block
-    return sheet, _parent_group(row)
+    return sheet, block, _parent_group(row)
 
 
 def _parent_group(row: dict) -> str:
@@ -176,19 +180,57 @@ def _parent_group(row: dict) -> str:
     return normalize_label(str(row.get("parent_label") or ""))
 
 
+def _row_num(row: dict) -> int:
+    for key in ("row_num", "row"):
+        raw = row.get(key)
+        if raw not in (None, ""):
+            return int(raw)
+    parts = str(row.get("row_key") or "").split("|")
+    if len(parts) > 1 and str(parts[1]).isdigit():
+        return int(parts[1])
+    return 0
+
+
+def _runs(bundle: list[_Line]) -> list[list[_Line]]:
+    """Привлечение или открытие после уже увиденного конца — следующий график.
+
+    Вторая строка той же роли до конца остаётся в этом графике: это неоднозначность,
+    а не новый инструмент.
+    """
+
+    ordered = sorted(bundle, key=lambda line: (_row_num(line.row), line.role))
+    runs: list[list[_Line]] = []
+    current: list[_Line] = []
+    closed = False
+    for line in ordered:
+        if current and closed and line.role in {"opening", "draw"}:
+            runs.append(current)
+            current = []
+            closed = False
+        current.append(line)
+        if line.role == "closing":
+            closed = True
+    if current:
+        runs.append(current)
+    return runs
+
+
+def _active(bundle: list[_Line]) -> bool:
+    roles = {line.role for line in bundle}
+    parent = str(bundle[0].row.get("parent_label") or "")
+    balances = roles & {"opening", "closing"}
+    if not balances:
+        return False
+    return bool(debt_instrument(parent) or {"opening", "closing", "repayment"} <= roles)
+
+
 def _groups(lines: list[_Line]) -> list[list[_Line]]:
-    grouped: dict[tuple[tuple[str, str], str], list[_Line]] = {}
+    grouped: dict[tuple[tuple[str, str, str], str], list[_Line]] = {}
     for line in lines:
         grouped.setdefault((_schedule_key(line.row), _scenario(line)), []).append(line)
     found = []
     for bundle in grouped.values():
-        roles = {line.role for line in bundle}
-        parent = str(bundle[0].row.get("parent_label") or "")
-        balances = roles & {"opening", "closing"}
-        if not balances:
-            continue
-        if debt_instrument(parent) or {"opening", "closing", "repayment"} <= roles:
-            found.append(bundle)
+        found.extend(run for run in _runs(bundle) if _active(run))
     return found
 
 
@@ -314,7 +356,7 @@ def _axes(group: list[_Line]) -> list[str]:
     return sorted({axis for line in group for axis in line.facts})
 
 
-def _group_checks(data: AuditInput, lines: list[_Line], group: list[_Line]) -> list[DebtCheck]:
+def _group_checks(data: AuditInput, lines: list[_Line], group: list[_Line], busy: set[str]) -> list[DebtCheck]:
     by_role = {role: [line for line in group if line.role == role] for role in (*_NEEDED, *_EXTRAS)}
     checks = []
     instrument = _instrument(group[0].row)
@@ -324,7 +366,7 @@ def _group_checks(data: AuditInput, lines: list[_Line], group: list[_Line]) -> l
         for period in periods:
             name = str(period.get("period_id") or "")
             if any(_has_value(by_role[role], axis, name) for role in _NEEDED):
-                checks.append(_within(data, lines, group, by_role, axis, name, instrument, scenario))
+                checks.append(_within(data, lines, group, by_role, axis, name, instrument, scenario, busy))
         for prior, nxt in itertools.pairwise(periods):
             relation = _relation(prior, nxt)
             if relation not in {"next", "gap"}:
@@ -338,7 +380,7 @@ def _group_checks(data: AuditInput, lines: list[_Line], group: list[_Line]) -> l
 
 def _within(
     data: AuditInput, lines: list[_Line], group: list[_Line], by_role: dict, axis: str, period: str,
-    instrument: str, scenario: str,
+    instrument: str, scenario: str, busy: set[str],
 ) -> DebtCheck:
     anchor = by_role["closing"][0] if by_role["closing"] else by_role["opening"][0]
     check = DebtCheck("within_period", anchor.key, axis, period)
@@ -361,7 +403,7 @@ def _within(
                 chosen[role] = (peers[0], valued[0])
                 _locate(check, valued[0], peers[0].key)
                 continue
-        foreign = _foreign(lines, role, axis, period, instrument, scenario)
+        foreign = _foreign(lines, role, axis, period, instrument, scenario, {line.key for line in group}, busy)
         if foreign is not None:
             kind, line, fact = foreign
             check.issues.append({
@@ -423,11 +465,11 @@ def _within(
     return check
 
 
-def _foreign(lines, role, axis, period, instrument, scenario):
+def _foreign(lines, role, axis, period, instrument, scenario, home: set[str], busy: set[str]):
     scenario_hit = None
     instrument_hit = None
     for line in lines:
-        if line.role != role:
+        if line.role != role or (line.key in busy and line.key not in home):
             continue
         valued = _valued(line, axis, period)
         if len(valued) != 1:
@@ -524,6 +566,12 @@ def _carry(by_role: dict, axis: str, prior: str, period: str, relation: str | No
     check = DebtCheck("carry_forward", anchor.key, axis, period)
     if len(closing_lines) != 1 or len(opening_lines) != 1:
         check.issues.append({"role": "opening", "reason": "ambiguous_row"})
+        for line in closing_lines:
+            for item in _valued(line, axis, prior):
+                _locate(check, item, line.key)
+        for line in opening_lines:
+            for item in _valued(line, axis, period):
+                _locate(check, item, line.key)
         return check
     closed = _valued(closing_lines[0], axis, prior)
     opened = _valued(opening_lines[0], axis, period)

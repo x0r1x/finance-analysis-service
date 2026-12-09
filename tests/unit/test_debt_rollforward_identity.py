@@ -340,6 +340,83 @@ def test_shared_alt_does_not_merge_blocks():
     assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
 
 
+def test_shared_calendar_block_does_not_merge_different_parents():
+    """Один календарный блок и общий alt не складывают разные родительские графики."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=PARENT, block_id="calendar", scenario="alt")
+    _line(data, "principal", "20", 7, "Погашение", parent=PARENT, block_id="calendar", scenario="alt")
+    _line(data, "financing_inflows", "200", 15, "Привлечение", parent=OTHER, block_id="calendar", scenario="alt")
+    _line(data, "closing_balance", "300", 17, "Остаток на конец", parent=OTHER, block_id="calendar", scenario="alt")
+    result = _run(data)
+    assert _codes(result, BREAK) == []
+    assert result.calculation_evidence == ()
+    findings = _codes(result, UNCHECKED)
+    assert len(findings) == 2
+    cited = [{item.cell_id for item in finding.locations} for finding in findings]
+    assert {"Debt!C5", "Debt!C7"} in cited
+    assert {"Debt!C15", "Debt!C17"} in cited
+    assert all("ambiguous_row" not in {item["reason"] for item in finding.params["issues"]} for finding in findings)
+
+
+def test_shared_parent_keeps_different_block_paths_separate():
+    """Общий заголовок листа не склеивает графики с разным путём блока."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    for path, number, closing in ((("Секция 1",), 5, "140"), (("Секция 2",), 15, "150")):
+        for concept, offset, label, value in (
+            ("opening_balance", 0, "Остаток на начало", "100"),
+            ("financing_inflows", 1, "Привлечение", "50"),
+            ("principal", 2, "Погашение", "20"),
+            ("closing_balance", 3, "Остаток на конец", closing),
+        ):
+            _line(
+                data, concept, value, number + offset, label,
+                parent=PARENT, block_id="calendar", scenario="alt",
+            )
+            data.rows[-1]["label_path"] = list(path)
+    result = _run(data)
+    assert _codes(result, UNCHECKED) == []
+    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
+
+
+def test_missing_opening_stays_on_its_own_block():
+    """Нет открытия у блока — пропуск этого блока, не чужие строки."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    for number in (6, 16):
+        _line(data, "financing_inflows", "50", number, "Привлечение", parent=PARENT, block_id="calendar", scenario="alt")
+        _line(data, "principal", "20", number + 1, "Погашение", parent=PARENT, block_id="calendar", scenario="alt")
+        _line(data, "closing_balance", "70", number + 2, "Остаток на конец", parent=PARENT, block_id="calendar", scenario="alt")
+    result = _run(data)
+    assert _codes(result, BREAK) == []
+    findings = _codes(result, UNCHECKED)
+    assert len(findings) == 2
+    cited = [{item.cell_id for item in finding.locations} for finding in findings]
+    assert {"Debt!C6", "Debt!C7", "Debt!C8"} in cited
+    assert {"Debt!C16", "Debt!C17", "Debt!C18"} in cited
+    for finding in findings:
+        assert {"role": "opening", "reason": "missing_row"} in finding.params["issues"]
+        assert "ambiguous_row" not in {item["reason"] for item in finding.params["issues"]}
+
+
+def test_ambiguous_carry_cites_every_conflicting_balance():
+    """Неоднозначный перенос называет все конфликтующие остатки."""
+
+    data = AuditInput(periods=_periods(PERIOD, NEXT))
+    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", cell="Debt!C8")
+    _line(data, "closing_balance", "120", 9, "Остаток на конец", cell="Debt!C9")
+    data.facts.append(fact(opening, "Debt!D5", NEXT, "140", "cached", AXIS))
+    result = _run(data)
+    assert _codes(result, CARRY) == []
+    gaps = [item for item in _codes(result, UNCHECKED) if item.params.get("gap") == "carry_forward"]
+    [finding] = gaps
+    assert {"role": "opening", "reason": "ambiguous_row"} in finding.params["issues"]
+    assert {"Debt!C8", "Debt!C9", "Debt!D5"} <= {item.cell_id for item in finding.locations}
+    assert result.calculation_evidence == ()
+
+
 def test_same_year_plan_is_not_the_next_opening():
     """2025 факт и 2025 план — один календарный период, не перенос."""
 
