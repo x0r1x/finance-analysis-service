@@ -51,7 +51,7 @@ def test_derive_key_matches_the_recorded_inputs():
     assert parent["commit"] == MAIN_SHA
     assert parent["derive_key"] == "57d1b06dfee3a136"
     assert parent["fas_derive_version"] == "ae895a130451d2e33dc6b35a4127402e58fce68a3d723a24a3e1c3437b779432"
-    assert manifest["commit"] == "070858d0ec480a8a26cf18389ade6ffe430627fd"
+    assert manifest["commit"] == "7028c324773bb52e6be4f3704c9bf80498691868"
     assert manifest["evaluated_tree"] == "clean"
     assert manifest["command"] == "uv run fas eval mapping"
     assert manifest["comparable_to_previous"] is False

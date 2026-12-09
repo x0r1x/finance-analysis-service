@@ -92,14 +92,6 @@
       "since": "1.0"
     },
     {
-      "name": "normalized_value_supplied",
-      "type": "bool",
-      "nullable": true,
-      "unit": "",
-      "description": "Нормализация предоставлена в исходном экспорте, а не скопирована из сырого значения",
-      "since": "1.2"
-    },
-    {
       "name": "value_status",
       "type": "string",
       "nullable": false,
@@ -114,6 +106,14 @@
       "unit": "",
       "description": "Подтверждённая ячейка-источник сохранённого результата формулы",
       "since": "1.1"
+    },
+    {
+      "name": "normalized_value_supplied",
+      "type": "bool",
+      "nullable": true,
+      "unit": "",
+      "description": "Нормализация предоставлена в исходном экспорте, а не скопирована из сырого значения",
+      "since": "1.2"
     }
   ]
 }
