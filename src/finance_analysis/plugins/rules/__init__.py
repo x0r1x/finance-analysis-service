@@ -25,6 +25,11 @@ from finance_analysis.plugins.rules.cycles import (
     ITERATIVE_CYCLE_WITHOUT_ITERATE,
     UNEXPECTED_CYCLE,
 )
+from finance_analysis.plugins.rules.debt_rollforward_identity import (
+    DEBT_ROLLFORWARD_CARRY_BREAK,
+    DEBT_ROLLFORWARD_IDENTITY_BREAK,
+    DEBT_ROLLFORWARD_IDENTITY_UNCHECKED,
+)
 from finance_analysis.plugins.rules.formulas import (
     CROSS_PERIOD_REF,
     EXCEL_NPV_USED,
@@ -135,6 +140,9 @@ RULES = (
     CFO_BRIDGE_UNCHECKED,
     GROSS_PROFIT_IDENTITY_BREAK,
     GROSS_PROFIT_IDENTITY_UNCHECKED,
+    DEBT_ROLLFORWARD_IDENTITY_BREAK,
+    DEBT_ROLLFORWARD_CARRY_BREAK,
+    DEBT_ROLLFORWARD_IDENTITY_UNCHECKED,
 )
 
 __all__ = ["RULES"]
