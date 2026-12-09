@@ -54,6 +54,11 @@ _UNIT_INNER = re.compile(
 _ABBREV = re.compile(r"^[A-ZА-ЯЁ][A-ZА-ЯЁ0-9.]{1,14}$")
 _CODE = re.compile(r"^\d{3,4}$")
 _TOKEN = re.compile(r"[^\W\d_]+|\d+|%")
+# Код формы в начале или в конце подписи. Год и чужое число кодом не становятся:
+# их нет среди скрытых меток ровно одного понятия.
+_LEADING_LINE = re.compile(r"(?i)^(?:стр\.?\s+)?(\d{4})(?:\s+|\.\s*)(\S.*)$")
+_TRAILING_LINE = re.compile(r"(?i)^(\S.*?)(?:\s+|\.\s*)(?:стр\.?\s+)?(\d{4})$")
+_LINE_FILLER = frozenset({"строка", "код", "стр", "line", "code"})
 
 
 @dataclass(frozen=True)
@@ -489,9 +494,55 @@ class GlossaryPackage:
             if hit is None or any(item.concept == hit.concept for item, _strength in found):
                 continue
             found.append((hit, "exact"))
-        if len({hit.concept for hit, _strength in found}) != 1:
+        if len({hit.concept for hit, _strength in found}) == 1:
+            return found[0]
+        if found:
             return None
-        return found[0]
+        return self._unlisted_line(text, peeled)
+
+    def _unlisted_line(self, text: str, peeled: _Peeled) -> tuple[LabelHit, str] | None:
+        """Код формы в подписи или голое «Себестоимость», если словаря ещё нет.
+
+        Остаток подписи должен быть тем же понятием, что и код. Чужое понятие
+        и неизвестный остаток строку не привязывают. Год в хвосте кодом не
+        считается. Скобка, которая изменила тело, короткое слово не открывает.
+        """
+
+        coded, hit = self._coded_line(text)
+        if coded:
+            return (hit, "exact") if hit is not None else None
+        if peeled.stem:
+            return None
+        body = _fold(peeled.body)
+        if body != "себестоимость" or body in self._by_norm or body in self._ambiguous:
+            return None
+        if "cogs" not in self.concepts:
+            return None
+        return LabelHit("cogs", "alt", "Себестоимость"), "exact"
+
+    def _coded_line(self, text: str) -> tuple[bool, LabelHit | None]:
+        raw = unicodedata.normalize("NFC", text).strip()
+        leading = _LEADING_LINE.search(raw)
+        trailing = None if leading else _TRAILING_LINE.search(raw)
+        match = leading or trailing
+        if match is None:
+            return False, None
+        digits, rest = (match.group(1), match.group(2)) if leading else (match.group(2), match.group(1))
+        rest = rest.strip(" .")
+        if not rest or rest == raw:
+            return False, None
+        owners = self.concepts_for_code(digits)
+        if len(owners) != 1:
+            return False, None
+        code_hit = self.resolve(digits)
+        if code_hit is None or code_hit.concept != owners[0] or code_hit.kind != "hidden":
+            return True, None
+        if _fold(rest) in _LINE_FILLER:
+            return True, code_hit
+        rest_hit = self.resolve(rest)
+        if rest_hit is None or rest_hit.concept != code_hit.concept:
+            return True, None
+        return True, rest_hit
 
     def _select(self, key: str, text: str) -> LabelHit | None:
         """Поверхность ключа, чей текст совпал со строкой. Иначе первая."""

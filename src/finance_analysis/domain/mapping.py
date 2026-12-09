@@ -84,7 +84,7 @@ _LOCAL_CONCEPTS = frozenset({"opening_balance", "closing_balance", "ppe_purchase
 _SENIOR_ADDITIVE = frozenset({"senior_principal", "senior_interest_paid", "senior_fees", "senior_swaps"})
 _SPECIAL_PRIMARY = _LOCAL_CONCEPTS | _SENIOR_ADDITIVE | {"lease_liability", "financing_inflows"}
 # Итог баланса живёт на листе баланса. Соседний отчёт с той же подписью его не забирает.
-_BALANCE_HOME = frozenset({"current_assets_total", "current_liabilities_total"})
+_BALANCE_HOME = frozenset({"current_assets_total", "current_liabilities_total", "inventory"})
 _FINANCING_TOTAL_LABELS = frozenset(
     {
         normalize_label("Financing inflows"),
@@ -820,9 +820,9 @@ def label_id(concept: str, kind: str, text: str) -> str:
 
 
 def _on_home_statement(draft, exact: list[int], roles: SheetRoles | None) -> list[int]:
-    """Оставляет итог баланса, если та же подпись есть на соседнем отчёте.
+    """Оставляет итог на листе «Баланс», если та же подпись есть на другом листе.
 
-    Две строки одного отчёта и лист без роли этот шаг не делит.
+    Две строки одного листа этот шаг не делит. Лист без имени не участвует.
     Групп нет — каскад идёт как раньше.
     """
 
@@ -836,19 +836,16 @@ def _on_home_statement(draft, exact: list[int], roles: SheetRoles | None) -> lis
         return exact
     home_names = {sheet_name_key(name) for name in home}
 
-    def family(index: int) -> tuple[str, ...] | None:
-        name = sheet_name_key(str(draft[index][0].get("sheet") or ""))
-        for group in roles.groups:
-            if any(sheet_name_key(alias) == name for alias in group):
-                return group
-        return None
-
     on_home = [
         index
         for index in exact
         if sheet_name_key(str(draft[index][0].get("sheet") or "")) in home_names
     ]
-    elsewhere = [index for index in exact if index not in on_home and family(index) is not None]
+    elsewhere = [
+        index
+        for index in exact
+        if index not in on_home and str(draft[index][0].get("sheet") or "").strip()
+    ]
     if not on_home or not elsewhere:
         return exact
     for index in elsewhere:
