@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -22,6 +23,8 @@ from finance_analysis.domain.errors import (
     TooManyInflight,
 )
 from finance_analysis.settings import Settings
+
+LOG = logging.getLogger(__name__)
 
 _RELEASE = """
 if redis.call('get', KEYS[1]) == ARGV[1] then
@@ -378,6 +381,7 @@ class RedisRuntime:
                 await asyncio.sleep(ttl / 3)
                 try:
                     if not await self.redis.eval(_RENEW_USER_SLOT, 1, key, time.time(), ttl, member):
+                        LOG.warning("Redis больше не хранит слот выполняемого запроса")
                         return
                 except redis_async.RedisError:
                     continue
@@ -514,12 +518,27 @@ class RedisRuntime:
         digest = hashlib.sha256(body).hexdigest()
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
         payload = json.dumps({"hash": digest, "status": "done", "response": response, "http_status": status})
-        try:
-            if owner is None:
+        if owner is None:
+            try:
                 await self.redis.set(redis_key, payload, ex=self.settings.idempotency_ttl)
-            else:
-                await self.redis.eval(
-                    _FINISH_PENDING, 1, redis_key, _pending_idem(digest, owner), payload, self.settings.idempotency_ttl,
-                )
-        except redis_async.RedisError:
+            except redis_async.RedisError:
+                pass
             return
+
+        expected = _pending_idem(digest, owner)
+        for attempt in range(3):
+            try:
+                # A zero result means we no longer own the pending reservation
+                # (including an earlier successful write with a lost ACK).
+                await self.redis.eval(
+                    _FINISH_PENDING, 1, redis_key, expected, payload, self.settings.idempotency_ttl,
+                )
+                return
+            except (redis_async.ConnectionError, redis_async.TimeoutError):
+                if attempt < 2:
+                    await asyncio.sleep(0.05 * (attempt + 1))
+                    continue
+                LOG.warning("не удалось сохранить исход идемпотентного запроса после повторов", exc_info=True)
+            except redis_async.RedisError:
+                LOG.warning("не удалось сохранить исход идемпотентного запроса", exc_info=True)
+                return

@@ -134,9 +134,11 @@ async def idem_finish(
     await support.idem_finish(who, method, route, key, raw, response, status, owner=owner)
 
 
-def idem_response(stored: dict, *, operation_headers: bool = False):
+def idem_response(stored: dict, *, operation_headers: bool = False, request_id: str | None = None):
     body = stored["response"]
     status = int(stored["http_status"])
     headers = op_headers(Accepted(body)) if operation_headers and status == 202 else None
     media_type = "application/problem+json" if status >= 400 else None
+    if media_type is not None and request_id is not None:
+        body = {**body, "instance": request_id}
     return JSONResponse(body, status_code=status, headers=headers, media_type=media_type)

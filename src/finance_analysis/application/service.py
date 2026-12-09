@@ -1243,6 +1243,13 @@ class FasService:
                     "опубликованная версия книги ещё не включает запрошенные решения",
                     extra={"min_state_seq": floor, "state_seq": head.state_seq if head else None},
                 )
+            if isinstance(ensured, Accepted):
+                # A decision floor does not validate the file projection. Do
+                # not cache the load as an accepted analysis under this key.
+                raise RequestInProgress(
+                    "обновлённая версия файла ещё загружается",
+                    extra={"min_state_seq": floor, "state_seq": head.state_seq},
+                )
             return Freshness(head) if fresh else head
         return ensured
 
@@ -1580,9 +1587,16 @@ class FasService:
         """При недоступном реестре довести запись до проверяемого HTTP-результата."""
         try:
             head, result = await asyncio.shield(write)
-            if head.state_seq < _decision_state_seq(result):
-                if fold is None:
-                    fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
+            pending = head.state_seq < _decision_state_seq(result)
+            if pending and fold is None:
+                fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
+            if recover_op is not None:
+                # Let polling see the durable write while HTTP still waits for
+                # publication. Both paths observe the same fold.
+                self.spawn(self._recover_decisions_op(recover_op, job_id, write, fold))
+                recover_op = None
+            if pending:
+                assert fold is not None
                 head = await self._confirm_decisions_publication(job_id, result, fold)
             return {**result, "pending_state_seq": head.state_seq}
         finally:

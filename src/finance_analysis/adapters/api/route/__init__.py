@@ -134,7 +134,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
             raw = await request.body()
             cached = await idem_begin(runtime, who, "POST", route, request, raw, owner=owner)
             if cached is not None:
-                return idem_response(cached, operation_headers=mutating)
+                return idem_response(cached, operation_headers=mutating, request_id=request.state.request_id)
             pending = key is not None
             body = _json_object(raw)
             if prefer_async and header_async(request):
