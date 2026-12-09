@@ -57,6 +57,23 @@ end
 return 0
 """
 
+_USER_INFLIGHT_STALE_SEC = 120
+_ACQUIRE_USER_SLOT = """
+local now = tonumber(ARGV[1])
+local ttl = tonumber(ARGV[2])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then return 0 end
+redis.call('ZADD', KEYS[1], now, ARGV[4])
+redis.call('EXPIRE', KEYS[1], math.ceil(ttl * 1.5))
+return 1
+"""
+_RENEW_USER_SLOT = """
+if not redis.call('ZSCORE', KEYS[1], ARGV[3]) then return 0 end
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[3])
+redis.call('EXPIRE', KEYS[1], math.ceil(tonumber(ARGV[2]) * 1.5))
+return 1
+"""
+
 _GCRA = """
 local now = tonumber(ARGV[1])
 local interval = tonumber(ARGV[2])
@@ -348,22 +365,30 @@ class RedisRuntime:
     async def user_inflight(self, actor: Actor) -> AsyncIterator[None]:
         key = f"fas:conc:user:{actor.user_id}"
         member = uuid.uuid4().hex
-        now = time.time()
+        ttl = _USER_INFLIGHT_STALE_SEC
         limit = self.settings.user_max_inflight
         try:
-            pipe = self.redis.pipeline()
-            pipe.zremrangebyscore(key, 0, now - 120)
-            pipe.zcard(key)
-            _, count = await pipe.execute()
-            if int(count) >= limit:
+            if not await self.redis.eval(_ACQUIRE_USER_SLOT, 1, key, time.time(), ttl, limit, member):
                 raise TooManyInflight("слишком много запросов пользователя", extra={"retry_after": 1, "limit": limit})
-            await self.redis.zadd(key, {member: now})
-            await self.redis.expire(key, 180)
         except redis_async.RedisError as exc:
             raise DependencyUnavailable("Redis недоступен") from exc
+
+        async def renew() -> None:
+            while True:
+                await asyncio.sleep(ttl / 3)
+                try:
+                    if not await self.redis.eval(_RENEW_USER_SLOT, 1, key, time.time(), ttl, member):
+                        return
+                except redis_async.RedisError:
+                    continue
+
+        task = asyncio.create_task(renew())
         try:
             yield
         finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
             try:
                 await self.redis.zrem(key, member)
             except redis_async.RedisError:

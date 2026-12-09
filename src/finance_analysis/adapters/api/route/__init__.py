@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from uuid import uuid4
 
 from fastapi import Request
@@ -140,9 +140,17 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
             if prefer_async and header_async(request):
                 body = {**body, "async": True}
 
+            async def release_after(completion: asyncio.Task, lease: AsyncExitStack):
+                async with lease:
+                    await asyncio.shield(completion)
+
             async def _run():
-                async with runtime.user_inflight(who):
-                    return await method(checked, body, who, wait_sec=settings.sync_deadline_ms / 1000)
+                async with AsyncExitStack() as lease:
+                    await lease.enter_async_context(runtime.user_inflight(who))
+                    result = await method(checked, body, who, wait_sec=settings.sync_deadline_ms / 1000)
+                    if isinstance(result, Accepted) and result.completion is not None:
+                        svc().spawn(release_after(result.completion, lease.pop_all()))
+                    return result
 
             async def respond():
                 try:

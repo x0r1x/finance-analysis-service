@@ -154,13 +154,20 @@ _YEAR_ONLY = re.compile(r"^(\d{4})$")
 class Accepted:
     operation: dict
     retry_after: int = 1
+    completion: asyncio.Task | None = None
+
+
+def _recorded_state(result: dict) -> dict:
+    fresh = [item["record_seq"] for item in result["results"] if item["status"] == "accepted" and not item["duplicate"]]
+    return {"recorded_state_seq": max(fresh)} if fresh else {}
+
+
+def _decision_state_seq(result: dict) -> int:
+    return max((record["seq"] for record in result["records"]), default=0)
 
 
 def _decisions_apply_stage(result: dict) -> dict:
-    return {
-        "stage": "decisions.apply",
-        "recorded_state_seq": max(record["seq"] for record in result["records"]),
-    }
+    return {"stage": "decisions.apply", **_recorded_state(result)}
 
 
 def _operation_problem(exc: BaseException) -> dict:
@@ -1218,14 +1225,17 @@ class FasService:
         if min_state_seq is not None and (type(min_state_seq) is not int or min_state_seq < 0):
             raise InvalidArgument("min_state_seq должен быть целым неотрицательным числом")
         ensured = await self.ensure(job_id, actor, wait_sec=wait_sec)
+        floor = min_state_seq
         if isinstance(ensured, Accepted):
-            return ensured
-        head, fresh = _serve(ensured)
-        floor = min_state_seq or 0
+            if floor is None:
+                return ensured
+            head, fresh = None, False
+        else:
+            head, fresh = _serve(ensured)
         if fresh and head is not None and latest_if_builder_unavailable:
             # Builder freshness is independent of publication of local decisions.
-            floor = max(floor, await self.guard.last_seq(job_id))
-        if floor and (head is None or head.state_seq < floor):
+            floor = max(floor or 0, await self.guard.last_seq(job_id))
+        if floor is not None and (head is None or head.state_seq < floor):
             # Publication may have won a race with the first _head read.
             head, _token = await self._read_head(job_id)
             if head is None or head.state_seq < floor:
@@ -1530,12 +1540,13 @@ class FasService:
             return await self._defer_decisions(job_id, actor, {"stage": "decisions.write"}, write)
 
         head, result = write.result()
-        if not result["records"]:
+        required = _decision_state_seq(result)
+        if head.state_seq >= required:
             return {**result, "pending_state_seq": head.state_seq}
 
-        fold = self.spawn(self._publish_decisions(job_id, head, result))
+        fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
         done, _ = await asyncio.wait({fold}, timeout=sync_wait(wait_sec))
-        if done and not fold.cancelled() and fold.exception() is None:
+        if done and not fold.cancelled() and fold.exception() is None and fold.result().state_seq >= required:
             return {**result, "pending_state_seq": fold.result().state_seq}
 
         return await self._defer_decisions(job_id, actor, _decisions_apply_stage(result), write, fold=fold)
@@ -1558,60 +1569,52 @@ class FasService:
             except Exception:  # noqa: BLE001 — недоступность op не должна терять начатую запись
                 return await self._untracked_decisions(job_id, write, fold=fold, recover_op=op_id)
 
-        self.spawn(self._finish_decisions_op(op_id, job_id, write, fold=fold))
+        completion = self.spawn(self._finish_decisions_op(op_id, job_id, write, fold=fold))
         # Уведомление не владеет операцией и не задерживает ни пересчёт, ни ответ.
         self.spawn(self.support.publish(f"fas:op:{op_id}", "running"))
-        return Accepted(op)
+        return Accepted(op, completion=completion)
 
     async def _untracked_decisions(
         self, job_id: str, write: asyncio.Task, *, fold: asyncio.Task | None, recover_op: str | None,
     ) -> dict:
+        """При недоступном реестре довести запись до проверяемого HTTP-результата."""
         try:
-            # Владельцем ключа остаётся защищённая задача HTTP. До исхода записи
-            # она не отдаёт ошибку регистрации и не освобождает ключ для повтора.
-            head, result = await write
-            if not result["records"]:
-                return {**result, "pending_state_seq": head.state_seq}
-            if fold is None:
-                fold = self.spawn(self._publish_decisions(job_id, head, result))
-            if recover_op is not None:
-                self.spawn(self._recover_decisions_op(recover_op, job_id, write, fold))
-                recover_op = None
-            seq = _decisions_apply_stage(result)["recorded_state_seq"]
-            try:
-                published = await asyncio.shield(fold)
-            except Exception as exc:
-                # A side effect after the published head can fail too. Only the
-                # authoritative head can establish that the recorded state is readable.
-                LOG.warning("не удалось завершить публикацию решения %s", job_id, exc_info=True)
-                try:
-                    published, _token = await self._read_head(job_id)
-                except Exception as read_exc:
-                    # Some storage/projection read errors are not domain errors.
-                    # No read failure should erase the confirmed journal write.
-                    raise DecisionApplyFailed(
-                        "решение записано в журнал, состояние публикации неизвестно",
-                        extra={"recorded_state_seq": seq, "publication_status": "unconfirmed"},
-                    ) from read_exc
-                if published is None:
-                    raise DecisionApplyFailed(
-                        "решение записано в журнал, состояние публикации неизвестно",
-                        extra={"recorded_state_seq": seq, "publication_status": "unconfirmed"},
-                    ) from exc
-                if published.state_seq < seq:
-                    raise DecisionApplyFailed(
-                        "решение записано в журнал, пересчёт завершился ошибкой",
-                        extra={"recorded_state_seq": seq, "publication_status": "failed"},
-                    ) from exc
-            if published.state_seq < seq:
-                raise DecisionApplyFailed(
-                    "решение записано в журнал, состояние публикации неизвестно",
-                    extra={"recorded_state_seq": seq, "publication_status": "unconfirmed"},
-                )
-            return {**result, "pending_state_seq": published.state_seq}
+            head, result = await asyncio.shield(write)
+            if head.state_seq < _decision_state_seq(result):
+                if fold is None:
+                    fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
+                head = await self._confirm_decisions_publication(job_id, result, fold)
+            return {**result, "pending_state_seq": head.state_seq}
         finally:
             if recover_op is not None:
                 self.spawn(self._recover_decisions_op(recover_op, job_id, write, fold))
+
+    async def _confirm_decisions_publication(self, job_id: str, result: dict, fold: asyncio.Task) -> Head:
+        required = _decision_state_seq(result)
+        fold_error = None
+        try:
+            published = await asyncio.shield(fold)
+            if published.state_seq >= required:
+                return published
+        except Exception as exc:
+            fold_error = exc
+            LOG.warning("не удалось завершить публикацию решения %s", job_id, exc_info=True)
+
+        # A post-publication side effect can fail after the head was committed.
+        try:
+            published, _token = await self._read_head(job_id)
+        except Exception as exc:  # noqa: BLE001 — decoding or reading the head may fail
+            published = None
+            fold_error = exc
+        if published is not None and published.state_seq >= required:
+            return published
+
+        status = "failed" if published is not None and fold_error is not None else "unconfirmed"
+        detail = ("пересчёт завершился ошибкой" if status == "failed" else "состояние публикации неизвестно")
+        extra = {**_recorded_state(result), "publication_status": status}
+        if duplicates := [item for item in result["results"] if item["duplicate"]]:
+            extra["results"] = duplicates
+        raise DecisionApplyFailed(detail, extra=extra) from fold_error
 
     async def _recover_decisions_op(
         self, op_id: str, job_id: str, write: asyncio.Task, fold: asyncio.Task | None,
@@ -1652,7 +1655,13 @@ class FasService:
             return head, await self._apply_decisions(job_id, head, body, actor)
 
     async def _publish_decisions(self, job_id: str, head: Head, result: dict) -> Head:
-        self.spawn(self._record_decisions(job_id, head, list(result["records"])))
+        recorded = {
+            item["record_seq"] for item in result["results"]
+            if item["status"] == "accepted" and not item["duplicate"]
+        }
+        if recorded:
+            fresh = {record["seq"]: record for record in result["records"] if record["seq"] in recorded}
+            self.spawn(self._record_decisions(job_id, head, list(fresh.values())))
         return await self._fold_coalesced(job_id)
 
     async def _finish_decisions_op(
@@ -1664,7 +1673,7 @@ class FasService:
             report_write = fold is None
         try:
             head, result = await write
-            if result["records"]:
+            if head.state_seq < _decision_state_seq(result):
                 if report_write:
                     payload = _decisions_apply_stage(result)
                     try:
@@ -1674,7 +1683,9 @@ class FasService:
                         # Запись в журнале уже состоялась: сбой метаданных не отменяет пересчёт.
                         terminal_fields["payload"] = payload
                         LOG.warning("не удалось сохранить прогресс операции решения %s", op_id, exc_info=True)
-                published = await fold if fold is not None else await self._publish_decisions(job_id, head, result)
+                if fold is None:
+                    fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
+                published = await self._confirm_decisions_publication(job_id, result, fold)
             else:
                 published = head
         except Exception as exc:
