@@ -17,7 +17,11 @@ import anyio
 from ulid import ULID
 
 from finance_analysis.application import keys
-from finance_analysis.application.analyses import RATIO_METRICS, Analyses
+from finance_analysis.application.analyses import (
+    RATIO_METRICS,
+    Analyses,
+    _error_from_operation,
+)
 from finance_analysis.application.builds import (
     index_document,
     projection_of,
@@ -1157,35 +1161,69 @@ class FasService:
         scope = [job_id, actor.user_id, actor.client_id, target]
         flight = "prepare:" + sha256_bytes(json.dumps(scope, separators=(",", ":")).encode())
         pending_key = f"fas:{flight}:pending"
-
-        async def start():
-            raw = await self.support.cache_get(pending_key)
-            if raw:
-                try:
-                    op = await self.get_op(raw.decode())
-                except NotFound:
-                    pass
-                else:
-                    owner = op.get("actor") or {}
-                    if (
-                        op["kind"] == "book.load" and op["job_id"] == job_id
-                        and owner.get("user_id") == actor.user_id and owner.get("client_id") == actor.client_id
-                        and not is_terminal(op["status"])
-                    ):
-                        return Accepted(op)
-            result = await self._wait_preparation(job_id, actor, self.spawn(prepare()), wait_sec)
-            if isinstance(result, Accepted):
+        async def claim():
+            # The lock protects only choosing/publishing an operation ID.
+            async with self.support.lock(f"prepare:{job_id}", self.settings.lock_ttl_ms):
+                active = await self._prepared_operation(pending_key, job_id, actor)
+                if active is not None:
+                    return active
+                op = await self.create_op("book.load", job_id, actor, {})
                 try:
                     await self.support.cache_set(
-                        pending_key, result.operation["id"].encode(), self.settings.idempotency_ttl,
+                        pending_key, op["id"].encode(), self.settings.idempotency_ttl,
                     )
-                except DependencyUnavailable:
-                    LOG.warning("не удалось сохранить ссылку на загрузку книги %s", job_id)
-                return result
-            return {"head": {**result.as_dict(), "token": result.token}}
+                except DependencyUnavailable as exc:
+                    await self.finish_op(op["id"], "failed", error=_operation_problem(exc))
+                    raise
+                self.spawn(self._finish_preparation(op["id"], prepare))
+                return op
 
-        result = await self.support.singleflight(flight, start)
-        return result if isinstance(result, Accepted) else Head(**result["head"])
+        # A request deadline must not interrupt registration after the pointer
+        # became visible but before the actual preparation was started.
+        active = await asyncio.shield(self.spawn(claim(), log_failure=False))
+        if isinstance(active, Head):
+            return active
+
+        current = await self.wait_op(active["id"], int(sync_wait(wait_sec) * 1000))
+        if current["status"] == "failed":
+            raise _error_from_operation(current.get("error") or {})
+        if current["status"] == "succeeded":
+            head, _ = await self._read_head(job_id)
+            if head is not None:
+                return head
+        return Accepted(current)
+
+    async def _prepared_operation(self, key: str, job_id: str, actor: Actor) -> dict | Head | None:
+        raw = await self.support.cache_get(key)
+        if not raw:
+            return None
+        try:
+            op = await self.get_op(raw.decode())
+        except NotFound:
+            return None
+        owner = op.get("actor") or {}
+        if (
+            op["kind"] != "book.load" or op["job_id"] != job_id
+            or owner.get("user_id") != actor.user_id or owner.get("client_id") != actor.client_id
+        ):
+            return None
+        if not is_terminal(op["status"]):
+            return op
+        if op["status"] == "succeeded":
+            # The current request may have read the previous head while the
+            # shared load was finishing. Reuse publication, not its old ID.
+            head, _ = await self._read_head(job_id)
+            if head is not None and head.build_key == (op.get("result") or {}).get("build_key"):
+                return head
+        return None
+
+    async def _finish_preparation(self, op_id: str, prepare) -> None:
+        try:
+            head = await prepare()
+        except Exception as exc:  # noqa: BLE001 — операция должна сохранить ошибку фоновой подготовки
+            await self.finish_op(op_id, "failed", error=_operation_problem(exc))
+        else:
+            await self.finish_op(op_id, "succeeded", result={"build_key": head.build_key})
 
     async def _wait_preparation(
         self, job_id: str, actor: Actor, task: asyncio.Task, wait_sec: float,
