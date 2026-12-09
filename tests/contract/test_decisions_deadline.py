@@ -1407,3 +1407,220 @@ async def test_untracked_all_duplicate_503_identifies_original_question_without_
     [item] = body["results"]
     assert item["record_seq"] == 1 and item["question_id"] == "a" * 40 and item["duplicate"] is True
     assert [item["seq"] for item in await journal(http)] == [1]
+
+
+@pytest.mark.parametrize("fault", ["before_event", "lost_event_reply", "notify"])
+async def test_decision_terminal_result_survives_transient_storage_failure(
+    http, loaded, local_service, redis_runtime, monkeypatch, fault,
+):
+    from finance_analysis.application.operations import read_events
+
+    _, target = loaded
+    release = asyncio.Event()
+    original_fold = local_service._fold_coalesced
+    original_put = local_service.store.put_if_absent
+    original_publish = redis_runtime.publish
+    folds = 0
+    injected = False
+
+    async def held_fold(job_id):
+        nonlocal folds
+        folds += 1
+        await release.wait()
+        return await original_fold(job_id)
+
+    async def faulty_put(key, data):
+        nonlocal injected
+        terminal = key.startswith("operations/") and json.loads(data).get("status") == "succeeded"
+        if terminal and not injected and fault != "notify":
+            injected = True
+            if fault == "lost_event_reply":
+                await original_put(key, data)
+            raise OSError("transient final event failure")
+        return await original_put(key, data)
+
+    async def faulty_publish(channel, message):
+        nonlocal injected
+        if channel.startswith("fas:op:") and message == "succeeded" and fault == "notify" and not injected:
+            injected = True
+            raise DependencyUnavailable("terminal notification unavailable")
+        return await original_publish(channel, message)
+
+    monkeypatch.setattr(local_service, "_fold_coalesced", held_fold)
+    monkeypatch.setattr(local_service.store, "put_if_absent", faulty_put)
+    monkeypatch.setattr(redis_runtime, "publish", faulty_publish)
+    try:
+        posted = await http.post(URL, headers=SHORT, json=decision(target))
+        assert posted.status_code == 202, posted.text
+        release.set()
+        await local_service.settle()
+        final = await operation(http, posted)
+        assert injected and final["status"] == "succeeded", final
+        assert final["result"]["pending_state_seq"] == 1
+        events = await read_events(local_service.store, final["id"])
+        assert [event["status"] for event in events if event.get("status") in {"succeeded", "failed"}] == ["succeeded"]
+        assert [item["seq"] for item in await journal(http)] == [1]
+        assert folds == 1
+        replay = await http.post(URL, headers=SHORT, json=decision(target))
+        assert replay.status_code == 202 and replay.headers["operation-location"] == posted.headers["operation-location"]
+    finally:
+        release.set()
+
+
+@pytest.fixture
+async def reconciler(settings, local_service, redis_runtime, monkeypatch):
+    from finance_analysis.adapters.queue import runtime, tasks
+    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue.names import MAINTENANCE
+
+    jobs = await TaskiqJobs.open(settings)
+    await jobs.startup()
+    monkeypatch.setattr(runtime, "RUNTIME", runtime.WorkerRuntime(
+        settings, redis_runtime.redis, local_service.store, jobs.schedule, jobs.brokers[MAINTENANCE], redis_runtime,
+    ))
+    try:
+        yield tasks.reconcile_operations
+    finally:
+        await jobs.shutdown()
+
+
+async def test_reconciler_does_not_close_a_live_decision(
+    http, loaded, local_service, redis_runtime, reconciler, settings, monkeypatch,
+):
+    _, target = loaded
+    release = asyncio.Event()
+    original_fold = local_service._fold_coalesced
+
+    async def held_fold(job_id):
+        await release.wait()
+        return await original_fold(job_id)
+
+    monkeypatch.setattr(local_service, "_fold_coalesced", held_fold)
+    monkeypatch.setattr(settings, "op_stale_sec", 0.3)
+    monkeypatch.setattr(settings, "op_heartbeat_sec", 0.05)
+    await redis_runtime.cache_set(f"fas:api:{local_service.instance_id}", b"alive", 10)
+    try:
+        posted = await http.post(URL, headers=SHORT, json=decision(target))
+        assert posted.status_code == 202, posted.text
+        assert posted.json()["payload"]["recorded_state_seq"] == 1
+        await asyncio.sleep(0.5)
+        assert await reconciler() == {"closed": 0, "resent": 0}
+        assert (await operation(http, posted))["status"] == "running"
+        release.set()
+        final = await operation(http, posted, wait_ms=10000)
+        assert final["status"] == "succeeded", final
+        assert (await local_service._read_head(JOB))[0].state_seq == 1
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("written", [False, True])
+async def test_reconciler_keeps_durable_evidence_for_orphaned_decision(
+    http, loaded, local_service, reconciler, settings, monkeypatch, written,
+):
+    from finance_analysis.application.operations import create_op
+
+    _, target = loaded
+    if written:
+        # Simulate a dead process after the append and durable stage event,
+        # but before publication. Do not run another decision submission.
+        await local_service._write_decisions(JOB, decision(target), Actor(), None)
+    payload = {"stage": "decisions.write"}
+    if written:
+        payload = {"stage": "decisions.apply", "recorded_state_seq": 1}
+    op = await create_op(local_service.store, "book.decisions", JOB, Actor("alex", "desk"), payload, owner="gone")
+    monkeypatch.setattr(settings, "op_stale_sec", 0)
+    assert await reconciler() == {"closed": 1, "resent": 0}
+    response = await http.get(f"/v1/operations/{op['id']}", headers=HEADERS)
+    assert response.status_code == 200, response.text
+    outcome = response.json()
+    assert outcome["status"] == "failed"
+    assert outcome["error"].get("recorded_state_seq") == (1 if written else None)
+    assert outcome["error"].get("publication_status") == ("unconfirmed" if written else None)
+    assert [item["seq"] for item in await journal(http)] == ([1] if written else [])
+    assert (await local_service._read_head(JOB))[0].state_seq == 0
+
+
+async def test_cold_analysis_shares_load_but_applies_its_own_floor(
+    http, local_service, monkeypatch, settings,
+):
+    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+
+    count = 0
+    release = asyncio.Event()
+    original_load = local_service._load_under_lock
+
+    async def held_load(*args, **kwargs):
+        nonlocal count
+        count += 1
+        await release.wait()
+        return await original_load(*args, **kwargs)
+
+    monkeypatch.setattr(local_service, "_load_under_lock", held_load)
+    jobs = await TaskiqJobs.open(settings)
+    await jobs.startup()
+    local_service.jobs = jobs
+    data = {"type": "ratios", "metrics": ["gross_margin"]}
+
+    async def submit(key, floor=None, headers=None):
+        body = data if floor is None else {**data, "min_state_seq": floor}
+        return await http.post(
+            f"{BOOK}/analyses", json=body,
+            headers={**SHORT, "Prefer": "respond-async", **(headers or {}), "Idempotency-Key": key},
+        )
+
+    try:
+        requests = [submit(f"cold-{i}") for i in range(5)]
+        requests += [submit("cold-floor-0", 0), submit("cold-floor-1", 1)]
+        *same, floor_0, floor_1 = await asyncio.gather(*requests)
+        assert all(r.status_code == 202 and r.json()["kind"] == "book.load" for r in same)
+        assert len({r.headers["operation-location"] for r in same}) == count == 1
+        assert len(await local_service.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
+        for floor, response in enumerate((floor_0, floor_1)):
+            assert response.status_code == 409 and response.json()["code"] == "request_in_progress"
+            assert response.json()["min_state_seq"] == floor
+        delayed = await submit("cold-late")
+        assert delayed.headers["operation-location"] == same[0].headers["operation-location"] and count == 1
+        other = {**HEADERS, "X-User-Id": "other"}
+        separate = await submit("cold-other", headers=other)
+        assert separate.status_code == 202
+        assert separate.headers["operation-location"] != same[0].headers["operation-location"]
+        other_client = await submit("cold-other-client", headers={"X-Client-Id": "phone"})
+        assert other_client.status_code == 202
+        assert other_client.headers["operation-location"] not in {
+            same[0].headers["operation-location"], separate.headers["operation-location"],
+        }
+        release.set()
+        assert (await operation(http, same[0], wait_ms=10000))["status"] == "succeeded"
+        original_enqueue = local_service.begin_analysis_stage
+        enqueued = asyncio.Event()
+        release_enqueue = asyncio.Event()
+
+        async def hold_enqueue(*args, **kwargs):
+            enqueued.set()
+            await release_enqueue.wait()
+            return await original_enqueue(*args, **kwargs)
+
+        monkeypatch.setattr(local_service, "begin_analysis_stage", hold_enqueue)
+        first = asyncio.create_task(submit("cold-floor-0", 0))
+        try:
+            await asyncio.wait_for(enqueued.wait(), 5)
+            second = asyncio.create_task(submit("warm-same-floor", 0))
+            await asyncio.sleep(0.1)
+        finally:
+            release_enqueue.set()
+        pinned, shared = await asyncio.gather(first, second)
+        assert shared.headers["operation-location"] == pinned.headers["operation-location"]
+        assert pinned.status_code == 202 and pinned.json()["kind"] == "analysis"
+        stage = pinned.json()["payload"]["stage_args"]
+        head, _ = await local_service._read_head(JOB)
+        assert (stage["build_key"], stage["state_seq"], stage["derive_key"]) == (
+            head.build_key, head.state_seq, head.derive_key,
+        )
+        floored = await submit("cold-floor-1", 1)
+        assert floored.status_code == 409 and floored.json()["state_seq"] == 0
+    finally:
+        release.set()
+        await local_service.settle()
+        local_service.jobs = None
+        await jobs.shutdown()

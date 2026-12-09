@@ -154,3 +154,12 @@ async def read_op(store, op_id: str) -> dict:
 
 def is_terminal(status: str) -> bool:
     return status in _TERMINAL
+
+
+def decision_orphan_evidence(operation: dict) -> dict:
+    """A persisted apply stage proves a journal write, not publication."""
+    payload = operation.get("payload") or {}
+    seq = payload.get("recorded_state_seq")
+    if payload.get("stage") == "decisions.apply" and type(seq) is int and seq > 0:
+        return {"recorded_state_seq": seq, "publication_status": "unconfirmed"}
+    return {}

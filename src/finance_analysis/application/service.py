@@ -44,6 +44,7 @@ from finance_analysis.application.operations import (
     append_event,
     claim_outcome,
     create_op,
+    decision_orphan_evidence,
     is_terminal,
     read_op,
 )
@@ -1116,7 +1117,8 @@ class FasService:
         return fresh
 
     async def ensure(
-        self, job_id: str, actor: Actor, *, wait_sec: float, prefer_async: bool = False
+        self, job_id: str, actor: Actor, *, wait_sec: float, prefer_async: bool = False,
+        coalesce_preparation: bool = False,
     ) -> Head | Accepted | Freshness:
         if self.draining:
             raise DependencyUnavailable("сервис завершает работу")
@@ -1130,13 +1132,64 @@ class FasService:
         except DependencyUnavailable:
             return Freshness(head)
         if isinstance(probe, NotModified) and head is not None:
-            if await self._current_derive(job_id, head) == head.derive_key:
+            derive = await self._current_derive(job_id, head)
+            if derive == head.derive_key:
                 return head
-            task = self.spawn(self._rederive_under_lock(job_id))
+            target = ["rederive", head.build_key, head.state_seq, derive]
+            prepare = partial(self._rederive_under_lock, job_id)
         elif isinstance(probe, ReportNotReady) or not isinstance(probe, Summary) or probe.status != "succeeded":
             return Freshness(head)
         else:
-            task = self.spawn(self._load_under_lock(job_id, actor, probe))
+            target = [
+                "load", head.build_key if head else None, head.state_seq if head else None,
+                head.derive_key if head else None, probe.etag,
+            ]
+            prepare = partial(self._load_under_lock, job_id, actor, probe)
+        if coalesce_preparation:
+            return await self._prepare_coalesced(job_id, actor, target, prepare, wait_sec)
+        return await self._wait_preparation(job_id, actor, self.spawn(prepare()), wait_sec)
+
+    async def _prepare_coalesced(
+        self, job_id: str, actor: Actor, target: list, prepare, wait_sec: float,
+    ) -> Head | Accepted:
+        # Keep operation IDs within the caller scope. The version floor is
+        # checked by each caller after preparation, not shared by the flight.
+        scope = [job_id, actor.user_id, actor.client_id, target]
+        flight = "prepare:" + sha256_bytes(json.dumps(scope, separators=(",", ":")).encode())
+        pending_key = f"fas:{flight}:pending"
+
+        async def start():
+            raw = await self.support.cache_get(pending_key)
+            if raw:
+                try:
+                    op = await self.get_op(raw.decode())
+                except NotFound:
+                    pass
+                else:
+                    owner = op.get("actor") or {}
+                    if (
+                        op["kind"] == "book.load" and op["job_id"] == job_id
+                        and owner.get("user_id") == actor.user_id and owner.get("client_id") == actor.client_id
+                        and not is_terminal(op["status"])
+                    ):
+                        return Accepted(op)
+            result = await self._wait_preparation(job_id, actor, self.spawn(prepare()), wait_sec)
+            if isinstance(result, Accepted):
+                try:
+                    await self.support.cache_set(
+                        pending_key, result.operation["id"].encode(), self.settings.idempotency_ttl,
+                    )
+                except DependencyUnavailable:
+                    LOG.warning("не удалось сохранить ссылку на загрузку книги %s", job_id)
+                return result
+            return {"head": {**result.as_dict(), "token": result.token}}
+
+        result = await self.support.singleflight(flight, start)
+        return result if isinstance(result, Accepted) else Head(**result["head"])
+
+    async def _wait_preparation(
+        self, job_id: str, actor: Actor, task: asyncio.Task, wait_sec: float,
+    ) -> Head | Accepted:
         try:
             return await asyncio.wait_for(asyncio.shield(task), timeout=sync_wait(wait_sec))
         except TimeoutError:
@@ -1224,7 +1277,7 @@ class FasService:
     ) -> Head | Accepted | Freshness:
         if min_state_seq is not None and (type(min_state_seq) is not int or min_state_seq < 0):
             raise InvalidArgument("min_state_seq должен быть целым неотрицательным числом")
-        ensured = await self.ensure(job_id, actor, wait_sec=wait_sec)
+        ensured = await self.ensure(job_id, actor, wait_sec=wait_sec, coalesce_preparation=True)
         floor = min_state_seq
         if isinstance(ensured, Accepted):
             if floor is None:
@@ -1682,6 +1735,21 @@ class FasService:
         self, op_id: str, job_id: str, write: asyncio.Task, *,
         fold: asyncio.Task | None = None, report_write: bool | None = None,
     ) -> None:
+        stop = asyncio.Event()
+        beater = self.spawn(self._beat_op(op_id, stop))
+        try:
+            status, fields = await self._decisions_outcome(op_id, job_id, write, fold, report_write)
+            await self._save_decisions_outcome(op_id, status, fields)
+        finally:
+            stop.set()
+            beater.cancel()
+            await asyncio.gather(beater, return_exceptions=True)
+            await self.support.cache_delete(f"fas:op:{op_id}:hb")
+
+    async def _decisions_outcome(
+        self, op_id: str, job_id: str, write: asyncio.Task,
+        fold: asyncio.Task | None, report_write: bool | None,
+    ) -> tuple[str, dict]:
         terminal_fields: dict = {}
         if report_write is None:
             report_write = fold is None
@@ -1705,19 +1773,33 @@ class FasService:
         except Exception as exc:
             if fold is None and not isinstance(exc, FasError):
                 LOG.exception("ошибка операции решения %s", op_id)
-            await self.finish_op(op_id, "failed", error=_operation_problem(exc), **terminal_fields)
-        else:
-            await self.finish_op(
-                op_id,
-                "succeeded",
-                result={
-                    **result,
-                    "pending_state_seq": published.state_seq,
-                    "build_key": published.build_key,
-                    "derive_key": published.derive_key,
-                },
-                **terminal_fields,
-            )
+            return "failed", {"error": _operation_problem(exc), **terminal_fields}
+        return "succeeded", {
+            "result": {
+                **result,
+                "pending_state_seq": published.state_seq,
+                "build_key": published.build_key,
+                "derive_key": published.derive_key,
+            },
+            **terminal_fields,
+        }
+
+    async def _save_decisions_outcome(self, op_id: str, status: str, fields: dict) -> None:
+        # finish_op rereads the operation before append. If the previous PUT
+        # succeeded (or only notification failed), it will not append again.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.settings.op_stale_sec
+        while True:
+            try:
+                await self.finish_op(op_id, status, **fields)
+                return
+            except NotFound:
+                raise
+            except Exception:
+                if loop.time() >= deadline:
+                    raise
+                LOG.warning("не удалось сохранить результат операции решения %s", op_id, exc_info=True)
+                await asyncio.sleep(0.2)
 
     async def _record_decisions(self, job_id: str, head: Head, records: list[dict]) -> None:
         """Решения людей → сигналы S и examples/ по привязкам той сборки, на которой решали (§4.5)."""
@@ -2055,7 +2137,10 @@ class FasService:
                 continue
             if await self._worker_or_live_owner(op):
                 continue
-            await self.finish_op(op["id"], "failed", error=_operation_problem(Interrupted()))
+            error = _operation_problem(Interrupted())
+            if op.get("kind") == "book.decisions":
+                error.update(decision_orphan_evidence(op))
+            await self.finish_op(op["id"], "failed", error=error)
             closed += 1
         return closed
 
@@ -3209,11 +3294,14 @@ class FasService:
         очередь заново. Ничего не возвращает.
         """
 
-        interval = max(float(self.settings.op_heartbeat_sec), 0.05)
+        interval = max(min(self.settings.op_heartbeat_sec, self.settings.op_stale_sec / 3), 0.05)
         ttl = max(int(interval * 2), 1)
         key = f"fas:op:{op_id}:hb"
         while not stop.is_set():
-            await self.support.cache_set(key, f"0:{time.time()}".encode(), ttl)
+            try:
+                await self.support.cache_set(key, f"0:{time.time()}".encode(), ttl)
+            except DependencyUnavailable:
+                LOG.warning("не удалось обновить heartbeat операции %s", op_id)
             try:
                 await asyncio.wait_for(stop.wait(), timeout=interval)
             except TimeoutError:

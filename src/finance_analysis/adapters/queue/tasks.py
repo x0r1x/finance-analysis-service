@@ -20,7 +20,12 @@ from finance_analysis.adapters.queue.isolated import run_isolated
 from finance_analysis.adapters.queue.names import BATCH, DLQ, INTERACTIVE, MAINTENANCE
 from finance_analysis.adapters.queue.retry import full_jitter
 from finance_analysis.application.gc import gc_incomplete
-from finance_analysis.application.operations import append_event, is_terminal, read_op
+from finance_analysis.application.operations import (
+    append_event,
+    decision_orphan_evidence,
+    is_terminal,
+    read_op,
+)
 from finance_analysis.domain.errors import FasError
 
 RUN_TASK = "fas.run"
@@ -546,13 +551,10 @@ async def reconcile_operations() -> dict:
             await _finish(rt, op_id, None, "failed", error=_operation_problem(Interrupted()))
             closed += 1
             continue
-        await _finish(
-            rt,
-            op_id,
-            None,
-            "failed",
-            error={"code": "dependency_unavailable", "title": "Нет heartbeat операции"},
-        )
+        error = {"code": "dependency_unavailable", "title": "Нет heartbeat операции"}
+        if operation.get("kind") == "book.decisions":
+            error.update(decision_orphan_evidence(operation))
+        await _finish(rt, op_id, None, "failed", error=error)
         closed += 1
     return {"resent": resent, "closed": closed}
 
