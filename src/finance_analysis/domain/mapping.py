@@ -24,6 +24,7 @@ from finance_analysis.domain.glossary import (
     _fold,
     _peel,
     generic_case_label,
+    inclusion_total_head,
     label_scan,
     label_surface,
     normalize_label,
@@ -43,7 +44,6 @@ _NOT_MONEY = frozenset({"%", "percent", "rate", "ratio", "x", "count", "years", 
 _MONEY = frozenset({"money", "price"})
 _DAY_UNITS = frozenset({"day", "days", "дн", "день", "дня", "дней"})
 _TURNOVER_LABEL = re.compile(r"\b(?:оборачиваемост\w*|turnover)\b", re.IGNORECASE)
-_CURRENT_ASSETS_LABEL = re.compile(r"\b(?:оборотные активы|current assets)\b", re.IGNORECASE)
 MODEL_LABEL = "model:"
 AGREE_SHARE = Decimal("0.8")
 _HUMAN = frozenset({"concept.set", "concept.confirmed"})
@@ -380,13 +380,27 @@ def _inventory_failure(row: dict, label: str, unit: str) -> str | None:
     )
     if unit.strip(". ") in _DAY_UNITS or _TURNOVER_LABEL.search(f"{label} {context}"):
         return "unit_mismatch"
-    if normalize_label(label) == "запасы в т ч":
-        if unit == "money" or _CURRENT_ASSETS_LABEL.search(context):
-            return None
-        if _registry_digits(row.get("line_code")) == "1210" or "1210" in _peel(label).codes:
-            return None
-        return "missing_stock_context"
     return None
+
+
+def _detail_under_inclusion_total(row: dict, glossary: GlossaryPackage, concept: str) -> bool:
+    """Расшифровка под итогом «…, в т.ч.» не получает понятие этого итога.
+
+    Сама строка с хвостовым маркером — итог. Строка под таким заголовком
+    остаётся собой, даже если её подпись совпала с тем же понятием.
+    """
+
+    label = str(row.get("label") or "")
+    if inclusion_total_head(_peel(label).body) or inclusion_total_head(label):
+        return False
+    for heading in (*_label_path(row), str(row.get("parent_label") or "")):
+        head = inclusion_total_head(_peel(heading).body) or inclusion_total_head(heading)
+        if not head:
+            continue
+        found = glossary.resolve(head)
+        if found is not None and found.concept == concept:
+            return True
+    return False
 
 
 def structure_pass(row: dict, concept, *, label: str) -> bool:
@@ -732,6 +746,8 @@ def lexical_hit(row: dict, glossary: GlossaryPackage) -> tuple[LabelHit, str, st
         # Та же стадия 4, что у модельных кандидатов: единица (unit.set приоритетнее), % и negative.
         if not structure_pass(row, glossary.concepts[hit.concept], label=label):
             return None
+        if _detail_under_inclusion_total(row, glossary, hit.concept):
+            return None
         return hit, strength, "row_label"
     code = marked_line_code(row.get("line_code"))
     digits = None if code or _needs_page_mark(row.get("line_code")) else _registry_digits(row.get("line_code"))
@@ -739,13 +755,20 @@ def lexical_hit(row: dict, glossary: GlossaryPackage) -> tuple[LabelHit, str, st
         owners = glossary.concepts_for_code(digits)
         if len(owners) == 1:
             hit = glossary.resolve(digits) or glossary.resolve(f"стр. {digits}")
-            if hit is not None and hit.kind == "hidden" and structure_pass(row, glossary.concepts[hit.concept], label=label):
+            if (
+                hit is not None
+                and hit.kind == "hidden"
+                and structure_pass(row, glossary.concepts[hit.concept], label=label)
+                and not _detail_under_inclusion_total(row, glossary, hit.concept)
+            ):
                 return hit, "exact", "line_code"
     if code and code != label:
         coded = glossary.resolve_match(code)
         if coded is not None:
             hit, strength = coded
-            if structure_pass(row, glossary.concepts[hit.concept], label=label):
+            if structure_pass(row, glossary.concepts[hit.concept], label=label) and not _detail_under_inclusion_total(
+                row, glossary, hit.concept
+            ):
                 return hit, strength, "line_code"
     heading = _heading_hit(row, glossary, label)
     return (*heading, "section_heading") if heading else None
@@ -771,6 +794,8 @@ def _heading_hit(row: dict, glossary: GlossaryPackage, label: str):
     if strength != "exact":
         return None
     if not structure_pass(row, glossary.concepts[hit.concept], label=label):
+        return None
+    if _detail_under_inclusion_total(row, glossary, hit.concept):
         return None
     return hit, "section_heading"
 

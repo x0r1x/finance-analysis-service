@@ -36,6 +36,12 @@ _PERIODS = (
     re.compile(r"(?i)[\s,]+(last\s+12\s+months)$"),
     re.compile(r"(?i)[\s,]+(ltm)$"),
 )
+# Хвост итога. Текст после маркера — расшифровка, его этот шаблон не снимает.
+_INCLUSION = (
+    re.compile(
+        r"(?i)[\s,;:]+((?:в\s+т\s*\.?\s*ч\s*\.?|в\s+том\s+числе|из\s+них)(?:\s*[,:;.]+\s*)*)$"
+    ),
+)
 _UNITS = (
     re.compile(r"(?i)[\s,]+((?:тыс|млн|млрд)\.?\s*руб\.?)$"),
     re.compile(r"(?i),\s*(руб\.?)$"),
@@ -112,6 +118,21 @@ def _paren(body: str) -> tuple[str, str, str] | None:
     if _CODE.match(inner):
         return "code", inner, rest
     return "drop", inner, rest
+
+
+def inclusion_total_head(text: str) -> str | None:
+    """Голова итога перед хвостовым «в т.ч.», «в том числе» или «из них».
+
+    Маркер в начале или текст после него — расшифровка, не итог. Пустая
+    голова тоже не итог.
+    """
+
+    body = unicodedata.normalize("NFC", text or "").strip()
+    cut = _suffix(body, _INCLUSION, "inclusion")
+    if cut is None:
+        return None
+    _kind, _fragment, rest = cut
+    return rest or None
 
 
 def _strip_instruction(text: str) -> str:
@@ -498,7 +519,16 @@ class GlossaryPackage:
             return found[0]
         if found:
             return None
-        return self._unlisted_line(text, peeled)
+        unlisted = self._unlisted_line(text, peeled)
+        if unlisted is not None:
+            return unlisted
+        head = inclusion_total_head(peeled.body)
+        if not head:
+            return None
+        nested = self.resolve_match(head)
+        if nested is None or nested[1] != "exact":
+            return None
+        return nested[0], "exact"
 
     def _unlisted_line(self, text: str, peeled: _Peeled) -> tuple[LabelHit, str] | None:
         """Код формы в подписи или голое «Себестоимость», если словаря ещё нет.
