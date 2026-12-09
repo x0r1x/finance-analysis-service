@@ -17,7 +17,11 @@ from finance_analysis.domain.calibration import (
     heuristic_probability,
 )
 from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.components import component_records, scenario_of
+from finance_analysis.domain.components import (
+    component_records,
+    debt_instrument,
+    scenario_of,
+)
 from finance_analysis.domain.glossary import (
     GlossaryPackage,
     LabelHit,
@@ -243,6 +247,100 @@ def _financing_role_evidence(row: dict) -> dict:
     return {}
 
 
+# Короткие роли графика. Точное тело подписи, не подстрока. Глоссарий их не публикует.
+_SCHEDULE_LABELS = {
+    "начальный остаток": ("opening_balance", "opening"),
+    "остаток на начало": ("opening_balance", "opening"),
+    "входящий остаток": ("opening_balance", "opening"),
+    "конечный остаток": ("closing_balance", "closing"),
+    "остаток на конец": ("closing_balance", "closing"),
+    "исходящий остаток": ("closing_balance", "closing"),
+    "привлечение": ("financing_inflows", "draw"),
+    "выборка": ("financing_inflows", "draw"),
+    "drawdown": ("financing_inflows", "draw"),
+    "disbursement": ("financing_inflows", "draw"),
+    "погашение": ("principal", "repayment"),
+    "repayment": ("principal", "repayment"),
+}
+_DEBT_SHEET_WORDS = frozenset({"debt", "долг"})
+
+
+def _schedule_label(label: str) -> tuple[str, str] | None:
+    return _SCHEDULE_LABELS.get(normalize_label(label))
+
+
+def _debt_named_sheet(name: str) -> bool:
+    if debt_instrument(name):
+        return True
+    words = {word for word in re.findall(r"[^\W\d_]+", label_scan(name))}
+    return bool(words & _DEBT_SHEET_WORDS)
+
+
+def _schedule_home(row: dict) -> bool:
+    """Лист долга или родитель-инструмент. Чужой отчёт эти короткие роли не берёт."""
+
+    if debt_instrument(str(row.get("parent_label") or "")):
+        return True
+    path = row.get("label_path")
+    if isinstance(path, (list, tuple)) and any(debt_instrument(str(part)) for part in path):
+        return True
+    text = row.get("label_path_text")
+    if isinstance(text, str) and any(debt_instrument(part.strip()) for part in text.split("›")):
+        return True
+    return _debt_named_sheet(str(row.get("sheet") or ""))
+
+
+def _schedule_block(row: dict) -> tuple[str, str]:
+    return sheet_name_key(str(row.get("sheet") or "")), normalize_label(str(row.get("parent_label") or ""))
+
+
+def _schedule_assignment(row: dict, glossary: GlossaryPackage, *, home: bool) -> Assignment | None:
+    if not home and not _schedule_home(row):
+        return None
+    found = _schedule_label(str(row.get("label") or ""))
+    if found is None:
+        return None
+    concept, role = found
+    spec = glossary.concepts.get(concept)
+    label = str(row.get("label") or "")
+    if spec is None or not structure_pass(row, spec, label=label):
+        return None
+    evidence = _stamp_compatibility(
+        row,
+        glossary,
+        concept,
+        {
+            "schedule_role": role,
+            "match_strength": "schedule",
+            "label": {"kind": "schedule", "text": label},
+        },
+        probability=None,
+        lexical=True,
+    )
+    return Assignment(concept, "bound", "inferred", False, label, "normal", None, evidence)
+
+
+def _bind_schedule_draws(draft: list[tuple[dict, Assignment]], glossary: GlossaryPackage) -> None:
+    """Привлечение между уже привязанными остатками одного блока, даже без инструмента в родителе."""
+
+    blocks: dict[tuple[str, str], set[str]] = {}
+    for row, item in draft:
+        if item.status not in {"bound", "bound_with_warning"}:
+            continue
+        kind = {"opening_balance": "opening", "closing_balance": "closing"}.get(item.concept or "")
+        if kind:
+            blocks.setdefault(_schedule_block(row), set()).add(kind)
+    for index, (row, item) in enumerate(draft):
+        if item.status != "unknown":
+            continue
+        if _schedule_label(str(row.get("label") or "")) != ("financing_inflows", "draw"):
+            continue
+        if {"opening", "closing"} <= blocks.get(_schedule_block(row), set()):
+            assigned = _schedule_assignment(row, glossary, home=True)
+            if assigned is not None:
+                draft[index] = (row, assigned)
+
+
 @dataclass(frozen=True)
 class SheetRoles:
     """Роли листа для каскада. Формы приходят из групп corporate.yaml, не копируются.
@@ -331,6 +429,7 @@ def assign_rows(
             if flow:
                 item = replace(item, evidence={**item.evidence, **flow})
         draft.append((row, item))
+    _bind_schedule_draws(draft, glossary)
     _mark_references(draft, links, periods, roles)
     _mark_facets(draft, links)
     _mark_basis(draft, periods, calendar, links, facts)
@@ -542,6 +641,9 @@ def _one(
         return shared
     found = lexical_hit(row, glossary)
     if found is None:
+        scheduled = _schedule_assignment(row, glossary, home=False)
+        if scheduled is not None:
+            return scheduled
         digits = None if _needs_page_mark(row.get("line_code")) else _registry_digits(row.get("line_code"))
         if digits and len(glossary.concepts_for_code(digits)) > 1:
             return Assignment(

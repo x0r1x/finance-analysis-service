@@ -1,0 +1,117 @@
+"""График долга привязывается по роли строки, без новой метки глоссария."""
+
+from finance_analysis.application.catalog import load_catalog
+from finance_analysis.domain.mapping import assign_rows
+
+
+def _row(key: str, label: str, **extra) -> dict:
+    item = {
+        "kind": "fact",
+        "binding_key": key,
+        "row_key": key,
+        "label": label,
+        "unit": "money",
+        "sheet": "Debt",
+        "parent_label": "Кредит 1",
+    }
+    item.update(extra)
+    return item
+
+
+def _assigned(rows: list[dict]):
+    return assign_rows(rows, [], load_catalog())
+
+
+def test_debt_schedule_roles_bind_without_a_glossary_label():
+    got = _assigned([
+        _row("open", "Начальный остаток"),
+        _row("draw", "Привлечение"),
+        _row("repay", "Погашение"),
+        _row("close", "Конечный остаток"),
+    ])
+    assert got["open"].concept == "opening_balance"
+    assert got["draw"].concept == "financing_inflows"
+    assert got["repay"].concept == "principal"
+    assert got["close"].concept == "closing_balance"
+    assert got["draw"].evidence["schedule_role"] == "draw"
+    assert got["repay"].evidence["schedule_role"] == "repayment"
+    assert got["open"].evidence["schedule_role"] == "opening"
+    assert got["close"].evidence["schedule_role"] == "closing"
+    assert got["draw"].is_primary is False
+    assert got["draw"].status == "bound"
+
+
+def test_two_instruments_keep_separate_schedule_bindings():
+    got = _assigned([
+        _row("open", "Начальный остаток", parent_label="Кредит 1"),
+        _row("draw", "Привлечение", parent_label="Кредит 1"),
+        _row("repay", "Погашение", parent_label="Кредит 1"),
+        _row("close", "Конечный остаток", parent_label="Кредит 1"),
+        _row("open2", "Начальный остаток", parent_label="Кредит 2"),
+        _row("draw2", "Привлечение", parent_label="Кредит 2"),
+        _row("repay2", "Погашение", parent_label="Кредит 2"),
+        _row("close2", "Конечный остаток", parent_label="Кредит 2"),
+    ])
+    for key, role in (
+        ("open", "opening"), ("draw", "draw"), ("repay", "repayment"), ("close", "closing"),
+        ("open2", "opening"), ("draw2", "draw"), ("repay2", "repayment"), ("close2", "closing"),
+    ):
+        assert got[key].status == "bound"
+        assert got[key].evidence["schedule_role"] == role
+        assert got[key].evidence["role"] == "component"
+
+
+def test_short_balance_and_drawdown_labels_bind_on_a_debt_sheet():
+    got = _assigned([
+        _row("open", "Остаток на начало", sheet="Debt", parent_label="Блок"),
+        _row("draw", "Выборка", sheet="Debt", parent_label="Блок"),
+        _row("close", "Остаток на конец", sheet="Debt", parent_label="Блок"),
+    ])
+    assert got["open"].concept == "opening_balance"
+    assert got["draw"].concept == "financing_inflows"
+    assert got["draw"].evidence["schedule_role"] == "draw"
+    assert got["close"].concept == "closing_balance"
+
+
+def test_the_same_labels_outside_a_debt_schedule_stay_unknown():
+    got = _assigned([
+        _row("draw", "Привлечение", sheet="ОПиУ", parent_label="Выручка"),
+        _row("repay", "Погашение", sheet="ОПиУ", parent_label="Выручка"),
+        _row("open", "Начальный остаток", sheet="ОПиУ", parent_label="Выручка"),
+    ])
+    assert got["draw"].concept is None
+    assert got["repay"].concept is None
+    assert got["open"].concept is None
+
+
+def test_draw_between_balances_binds_even_when_the_parent_is_not_an_instrument():
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Предпосылки", parent_label="График 1"),
+        _row("draw", "Привлечение", sheet="Предпосылки", parent_label="График 1"),
+        _row("close", "Остаток на конец периода", sheet="Предпосылки", parent_label="График 1"),
+        _row("open2", "Остаток на начало периода", sheet="Предпосылки", parent_label="График 2"),
+        _row("draw2", "Привлечение", sheet="Предпосылки", parent_label="График 2"),
+        _row("close2", "Остаток на конец периода", sheet="Предпосылки", parent_label="График 2"),
+        _row("loose", "Привлечение", sheet="Предпосылки", parent_label="Прочее"),
+    ])
+    assert got["open"].concept == "opening_balance"
+    assert got["close"].concept == "closing_balance"
+    for key in ("draw", "draw2"):
+        assert got[key].concept == "financing_inflows"
+        assert got[key].status == "bound"
+        assert got[key].is_primary is False
+        assert got[key].evidence["schedule_role"] == "draw"
+    assert got["loose"].concept is None
+
+
+def test_statement_borrowing_line_is_not_marked_as_a_schedule_draw():
+    got = _assigned([
+        _row("line", "Получение кредитов и займов", sheet="ОДДС", parent_label="Финансовая деятельность"),
+    ])
+    assert got["line"].concept == "financing_inflows"
+    assert "schedule_role" not in got["line"].evidence
+
+
+def test_unrelated_row_on_a_debt_sheet_is_not_a_schedule_role():
+    got = _assigned([_row("fee", "Комиссия банка")])
+    assert got["fee"].evidence.get("schedule_role") is None

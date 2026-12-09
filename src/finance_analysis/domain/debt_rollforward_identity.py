@@ -22,7 +22,7 @@ from finance_analysis.domain.components import debt_instrument, scenario_of
 from finance_analysis.domain.glossary import normalize_label
 from finance_analysis.domain.gross_margin_pair import _eligible
 from finance_analysis.domain.measure import metadata_factor
-from finance_analysis.domain.metrics import _binding_evidence
+from finance_analysis.domain.metrics import HUMAN_SOURCES, _binding_evidence
 
 TOLERANCE = Decimal("0.005")
 _OPENING = "opening_balance"
@@ -92,7 +92,12 @@ def _lines(data: AuditInput) -> list[_Line]:
     lines = []
     names = {**_ROLE, **{name: name for name in _EXTRAS}}
     for concept, role in names.items():
-        for binding in _eligible(data.bindings, concept, data.absent):
+        for binding in data.bindings:
+            if not (
+                _eligible([binding], concept, data.absent)
+                or _schedule_component(data, binding, concept)
+            ):
+                continue
             row = data.rows_by_key.get(binding.get("row_key"))
             if row is None or row.get("check_row"):
                 continue
@@ -103,6 +108,26 @@ def _lines(data: AuditInput) -> list[_Line]:
                 facts.setdefault(fact["axis_id"], {}).setdefault(fact["period_id"], []).append(fact)
             lines.append(_Line(role, row, binding, facts))
     return lines
+
+
+def _schedule_component(data: AuditInput, binding: dict, concept: str) -> bool:
+    """Часть графика остаётся в сверке, когда общий отбор снимает role=component.
+
+    Глоссарий валовой маржи component не берёт. Здесь это строка инструмента,
+    а не чужой итог. Привязка графика помечена schedule_role.
+    """
+
+    if concept not in _ROLE:
+        return False
+    if declared_concept(binding) != concept or binding.get("status") not in _BOUND or binding.get("stale"):
+        return False
+    if concept in data.absent and binding.get("source") not in HUMAN_SOURCES:
+        return False
+    evidence = _binding_evidence(binding)
+    if evidence.get("schedule_role") == _ROLE[concept]:
+        return True
+    row = data.rows_by_key.get(binding.get("row_key")) or {}
+    return evidence.get("role") == "component" and debt_instrument(str(row.get("parent_label") or ""))
 
 
 def _instrument(row: dict) -> str:

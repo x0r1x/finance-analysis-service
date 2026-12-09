@@ -211,6 +211,43 @@ def test_negative_repayment_is_added_and_a_conflicting_formula_is_not_flipped():
     assert {"role": "repayment", "reason": "sign_evidence_conflict"} in finding.params["issues"]
 
 
+def test_two_component_tranches_each_keep_their_own_break():
+    """Одинаковые подписи двух инструментов не выпадают из сверки как component."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    for parent, number, closing in ((PARENT, 5, "140"), (OTHER, 15, "150")):
+        _line(data, "opening_balance", "100", number, "Остаток на начало", parent=parent)
+        _line(data, "financing_inflows", "50", number + 1, "Привлечение", parent=parent)
+        _line(data, "principal", "20", number + 2, "Погашение", parent=parent)
+        _line(data, "closing_balance", closing, number + 3, "Остаток на конец", parent=parent)
+    for binding in data.bindings:
+        binding["source"] = "inferred"
+        binding["evidence"] = {"role": "component"}
+    result = _run(data)
+    assert _codes(result, UNCHECKED) == []
+    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
+
+
+def test_carry_of_one_schedule_without_a_money_unit_is_unit_mismatch():
+    """Оба остатка без единицы money не сходятся в перенос: это не разрыв числа."""
+
+    data = AuditInput(periods=_periods(PERIOD, NEXT))
+    opening = _line(data, "opening_balance", "130", 5, "Остаток на начало")
+    _line(data, "principal", "20", 7, "Погашение")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец")
+    data.facts.append(fact(opening, "Debt!D5", NEXT, "130", "cached", AXIS))
+    data.rows[0]["unit"] = None
+    data.rows[2]["unit"] = None
+    result = _run(data)
+    carry = [item for item in _codes(result, UNCHECKED) if item.params.get("gap") == "carry_forward"]
+    [finding] = carry
+    assert {"role": "opening", "reason": "unit_mismatch"} in finding.params["issues"]
+    assert {"role": "closing", "reason": "unit_mismatch"} in finding.params["issues"]
+    assert "delta" not in finding.params
+    assert {item.cell_id for item in finding.locations} == {"Debt!C8", "Debt!D5"}
+    assert _codes(result, CARRY) == []
+
+
 def test_linked_carry_stays_with_the_existing_rollforward_rule():
     """Голая ссылка на прошлый конец уже покрыта rollforward_break."""
 
