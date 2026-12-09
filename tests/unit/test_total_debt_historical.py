@@ -1626,3 +1626,147 @@ def test_base_money_allows_only_normalized_parquet_precision(raw, normalized, to
         assert (row["status"], row["reason"], row["value"]) == ("not_computed", "unit_unknown", None)
     else:
         assert (row["status"], row["value"]) == ("computed", Decimal(total))
+
+
+def _review_debt_book():
+    bindings, facts, periods = _book("review")
+    bindings = [row for row in bindings if row["sheet"] != "review-notes"]
+    facts = [row for row in facts if row["axis_id"] != "review-notes" and row["cell_id"] != "review-cash!E118"]
+    for fact in facts:
+        if fact["cell_id"] in {"review-ledger!K92", "review-ledger!K97"}:
+            fact["normalized_value"] = "10" if fact["row_key"].endswith("-lt") else "5"
+    return bindings, facts, periods
+
+
+@pytest.mark.parametrize("planned_subaccount", [False, True])
+@pytest.mark.parametrize("reversed_order", [False, True])
+@pytest.mark.parametrize(("total", "maturities", "accounts", "expected", "evidence"), [
+    (50, (), (50,), 65, ("total",)),
+    (100, (60, 40), (150, 100, 30, 20), None, ()),
+    (100, (60, 40), (60, 50, 5, 5), 115, ("total",)),
+    (None, (60, 40), (60, 50, 5, 5), 115, ("long", "short")),
+    (None, (), (60, 50, 5, 5), 115, ("1", "2", "5", "9")),
+    (None, (), (50,), None, ()),
+])
+def test_review_lease_disclosures_agree_or_use_the_complete_source(
+    total, maturities, accounts, expected, evidence, reversed_order, planned_subaccount,
+):
+    bindings, facts, periods = _review_debt_book()
+    disclosures = [
+        *((("total", "Итого обязательства по аренде", total),) if total is not None else ()),
+        *(("long" if i == 0 else "short", label, value) for i, (label, value) in enumerate(
+            zip(("Долгосрочные обязательства по аренде", "Краткосрочные обязательства по аренде"), maturities)
+        )),
+        *((code, f"Расчёты по лизингу 76.07.{code}", value)
+          for code, value in zip(("1", "2", "5", "9"), accounts)),
+    ]
+    for key, label, amount in disclosures:
+        bindings.append(_bind("lease_liability", key, label, currency="RUB",
+                              is_primary=planned_subaccount and key == "1"))
+        facts.append(_fact(key, "2015Q4", str(amount), f"review-ledger!{key}", "review-ledger"))
+    if reversed_order:
+        bindings.reverse()
+        facts.reverse()
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert result["value"] == expected
+    if expected is None and total is not None:
+        assert result["reason"] == "ambiguous_composition"
+    if total is None and len(accounts) == 1:
+        assert result["reason"] == "missing_subaccount"
+    if expected is not None:
+        lease = next(part for part in result["components"] if part["role"] == "lease_liability")
+        assert set(lease["cells"]) == {f"review-ledger!{cell}" for cell in evidence}
+
+
+@pytest.mark.parametrize("heading", [
+    "Долгосрочные и краткосрочные обязательства по аренде",
+    "Long-term and short-term lease liabilities",
+])
+@pytest.mark.parametrize("with_total", [False, True])
+def test_review_lease_maturity_uses_the_row_caption(heading, with_total):
+    bindings, facts, periods = _review_debt_book()
+    items = [("Долгосрочные обязательства по аренде", 30), ("Short-term lease liabilities", 10)]
+    if with_total:
+        items.append(("Итого" if heading.startswith("Д") else "Total", 40))
+    for i, (label, amount) in enumerate(items, 20):
+        key = f"lease-{i}"
+        bindings.append(_bind("lease_liability", key, label, label_path_text=f"{heading} › {label}"))
+        facts.append(_fact(key, "2015Q4", str(amount), f"review-ledger!K{i}", "review-ledger"))
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert row["value"] == 55
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert set(lease["cells"]) == ({"review-ledger!K22"} if with_total else {"review-ledger!K20", "review-ledger!K21"})
+
+
+@pytest.mark.parametrize(("unit", "factor"), [
+    ("рублей", 1), ("тыс. рублей", 1_000), ("тысяч рублей", 1_000),
+    ("млн. рублей", 1_000_000), ("млрд руб.", 1_000_000_000), ("million_rub", 1_000_000),
+])
+@pytest.mark.parametrize("normalized", [False, True])
+def test_review_ruble_denomination(unit, factor, normalized):
+    bindings, facts, periods = _review_debt_book()
+    bindings.append(_bind("lease_liability", "lease", "Обязательства по аренде", unit=unit))
+    facts.append(_fact("lease", "2015Q4", "3", "review-ledger!K20", "review-ledger"))
+    for row in bindings:
+        if row.get("sheet") == "review-ledger":
+            row["unit"] = unit
+    for fact, raw in zip((f for f in facts if f["axis_id"] == "review-ledger"), (1, 2, 3), strict=True):
+        fact.update(value_dec=str(raw), normalized_value=str(raw * (factor if normalized else 1)))
+    assert _row(_debt(bindings, facts, periods), "2015Q4")["value"] == 6 * factor
+
+
+@pytest.mark.parametrize("individual", ["Индивидуальная бухгалтерская отчётность", "Individual financial statements"])
+def test_review_individual_report_scope_is_distinct_from_group(individual):
+    bindings, facts, periods = _review_debt_book()
+    for row in bindings:
+        if row.get("sheet") == "review-ledger":
+            heading = individual if row["row_key"].endswith("-lt") else "Консолидированная финансовая отчётность"
+            row["label_path"] = [heading, "Бухгалтерский баланс"]
+    bindings.append(_bind("lease_liability", "lease", "Обязательства по аренде", perimeter="group"))
+    facts.append(_fact("lease", "2015Q4", "4", "review-ledger!K20", "review-ledger"))
+    assert _row(_debt(bindings, facts, periods), "2015Q4")["value"] is None
+
+
+@pytest.mark.parametrize(("report", "other", "value"), [
+    (("Консолидированная бухгалтерская отчётность", "Бухгалтерский баланс"), True, 19),
+    (("Бухгалтерский баланс",), True, None),
+    (("Бухгалтерский баланс",), False, 19),
+])
+def test_review_neutral_balance_heading_requires_positive_scope_in_a_mixed_book(report, other, value):
+    bindings, facts, periods = _review_debt_book()
+    for row in bindings:
+        if row.get("sheet") == "review-ledger":
+            row["label_path"] = report if row["row_key"].endswith("-lt") else ["Консолидированная отчётность"]
+    bindings.append(_bind("lease_liability", "lease", "Обязательства по аренде", perimeter="group"))
+    facts.append(_fact("lease", "2015Q4", "4", "review-ledger!K20", "review-ledger"))
+    if other:
+        bindings.append(_bind("borrowings_st", "other-short", "Loans", perimeter="standalone"))
+        facts.append(_fact("other-short", "2015Q4", "6", "review-ledger!J32", "review-ledger"))
+    assert _row(_debt(bindings, facts, periods), "2015Q4")["value"] == value
+
+
+@pytest.mark.parametrize("different", ["date", "scenario", "currency", "perimeter"])
+def test_review_lease_subaccounts_do_not_challenge_a_different_disclosure(different):
+    bindings, facts, periods = _review_debt_book()
+    for row in bindings:
+        if row.get("sheet") == "review-ledger":
+            row.update(currency="RUB", perimeter="group")
+    bindings.append(_bind("lease_liability", "lease-total", "Обязательства по аренде",
+                          currency="RUB", perimeter="group"))
+    facts.append(_fact("lease-total", "2015Q4", "50", "review-ledger!K20", "review-ledger"))
+    for column, (code, amount) in enumerate(zip(("1", "2", "5", "9"), (150, 100, 30, 20), strict=True), 21):
+        key = f"ledger-{code}"
+        bindings.append(_bind(
+            "lease_liability", key, f"Расчёты по лизингу 76.07.{code}",
+            currency="USD" if different == "currency" else "RUB",
+            perimeter="standalone" if different == "perimeter" else "group",
+            evidence={"scenario": "alt" if different == "scenario" else "base"},
+        ))
+        facts.append(_fact(
+            key, "2016Q4" if different == "date" else "2015Q4",
+            str(amount), f"review-ledger!K{column}", "review-ledger",
+        ))
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert row["value"] == 65
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert lease["cells"] == ["review-ledger!K20"]

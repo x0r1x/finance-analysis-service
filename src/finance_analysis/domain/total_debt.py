@@ -52,9 +52,10 @@ _LEASE_CONCEPTS = frozenset({"lease_liability", "finance_lease_liability", "oper
 _MAX_DISCLOSURE_HOPS = 32
 _CURRENCIES = frozenset({"rub", "usd", "eur", "gbp", "cny", "jpy", "chf", "kzt", "byn", "uah"})
 _RUB_SCALES = {
-    "руб": 1, "₽": 1, "ruble": 1, "rur": 1,
-    "384": 1_000, "тысруб": 1_000, "thousand_rub": 1_000,
-    "385": 1_000_000, "млнруб": 1_000_000, "million_rub": 1_000_000,
+    "руб": 1, "рублей": 1, "₽": 1, "ruble": 1, "rur": 1,
+    "384": 1_000, "тысруб": 1_000, "тысрублей": 1_000, "тысячрублей": 1_000, "thousand_rub": 1_000,
+    "385": 1_000_000, "млнруб": 1_000_000, "млнрублей": 1_000_000, "million_rub": 1_000_000,
+    "млрдруб": 1_000_000_000, "млрдрублей": 1_000_000_000,
 }
 _CONFLICT = object()
 _UNIT_CONFLICT = object()
@@ -82,7 +83,7 @@ _GROUP_REPORT = re.compile(
 _SEPARATE_REPORT = re.compile(
     rf"(?:^(?:standalone|separate|{_EN_NEGATED_GROUP}|{_RU_NEGATED_GROUP})$"
     rf"|\b(?:standalone|separate|individual|{_EN_NEGATED_GROUP}){_EN_REPORT}"
-    rf"|\b(?:отдельн\w+|{_RU_NEGATED_GROUP}){_RU_REPORT})"
+    rf"|\b(?:отдельн\w+|индивидуальн\w+|{_RU_NEGATED_GROUP}){_RU_REPORT})"
 )
 
 
@@ -735,7 +736,10 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         is_auto_maturity = lease and measured and all(
             _historical_lease_kind(row) in _LEASE_MATURITIES for row, _ in measured
         )
-        if measured and not is_auto_maturity and not replacing_dash:
+        is_auto_subaccount = lease and measured and all(
+            _historical_lease_kind(row) in _REQUIRED_SUBACCOUNTS for row, _ in measured
+        )
+        if measured and not (is_auto_maturity or is_auto_subaccount or replacing_dash):
             if lease and _conflicting_planned_lease_total(measured, pools[concept], period, by_row, ends, currencies):
                 return refused("ambiguous_composition")
             continue
@@ -756,6 +760,7 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
             candidates[concept] = present
 
     scope_values = []
+    mixed_perimeters = False
     for index in range(2):
         pinned = {scope[index] for row in anchor if (scope := _reporting_scope(row))[index]}
         if len(pinned) > 1:
@@ -764,6 +769,8 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
             scope[index] for present in candidates.values() for row, _ in present
             if (scope := _reporting_scope(row))[index]
         }
+        if index == 0:
+            mixed_perimeters = len(pinned | available) > 1
         scope_values.append(sorted(pinned or available or {""}))
 
     selected_plan = [row for row in planned if row.get("row_key") not in invalid]
@@ -772,7 +779,8 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
     computed = []
     for scope in product(*scope_values):
         dated = _bindings_for_date(
-            selected_plan, candidates, anchor, scope, currencies, require_lease_maturities=require_lease_maturities,
+            selected_plan, candidates, anchor, scope, currencies,
+            require_lease_maturities=require_lease_maturities, mixed_perimeters=mixed_perimeters,
         )
         if isinstance(dated, str):
             results.append(refused(dated))
@@ -829,15 +837,15 @@ def _may_replace_lease_dash(left: dict, right: dict, currencies) -> bool:
 
 
 def _conflicting_planned_lease_total(measured, pool, period, by_row, ends, currencies) -> bool:
-    """Правильный итог плана не заменяется: полная сравнимая разбивка его проверяет."""
+    """Полные сопоставимые раскрытия проверяют итог плана."""
 
     for primary, amount in measured:
         if amount is _CONFLICT or _historical_lease_kind(primary) != "total":
             continue
-        maturity = []
+        alternatives = []
         for row in pool:
             if (
-                _historical_lease_kind(row) not in _LEASE_MATURITIES
+                _historical_lease_kind(row) not in (*_LEASE_MATURITIES, *_REQUIRED_SUBACCOUNTS)
                 or _scenario(row) != _scenario(primary)
                 or _basis(row) != _basis(primary)
                 or not _same_lease_disclosure(primary, row, currencies)
@@ -845,16 +853,16 @@ def _conflicting_planned_lease_total(measured, pool, period, by_row, ends, curre
                 continue
             value = _dated_amount(row, period, by_row, ends, lease_dash=False)
             if value is not None and value is not _UNIT_CONFLICT:
-                maturity.append((row, value))
-        if (
-            {_historical_lease_kind(row) for row, _ in maturity} == set(_LEASE_MATURITIES)
-            and _historical_lease_rows([(primary, amount), *maturity], currencies) is None
-        ):
+                alternatives.append((row, value))
+        if _historical_lease_rows([(primary, amount), *alternatives], currencies) is None:
             return True
     return False
 
 
-def _bindings_for_date(planned, candidates, original_anchor, scope, currencies, *, require_lease_maturities=False):
+def _bindings_for_date(
+    planned, candidates, original_anchor, scope, currencies, *,
+    require_lease_maturities=False, mixed_perimeters=False,
+):
     """Основная строка с числом и явное закрепление имеют приоритет."""
 
     chosen = list(planned)
@@ -862,10 +870,22 @@ def _bindings_for_date(planned, candidates, original_anchor, scope, currencies, 
     anchor = list(original_anchor)
     unit_blocked = False
     historical_lease = False
+    if mixed_perimeters and any(
+        declared_concept(row) in _BORROWING_SPLIT | {"borrowings_total"} and not _reporting_scope(row)[0]
+        and row.get("source") not in HUMAN_SOURCES
+        for row in original_anchor
+    ):
+        return "ambiguous_composition"
     for concept, present in candidates.items():
         complete_lease = concept == "lease_liability" and require_lease_maturities
         scoped = [(row, amount) for row, amount in present
-                  if (complete_lease or row.get("row_key") not in taken) and _scope_matches(row, scope)]
+                  if (concept == "lease_liability" or row.get("row_key") not in taken)
+                  and _scope_matches(row, scope)]
+        if mixed_perimeters:
+            proven = [(row, amount) for row, amount in scoped if _reporting_scope(row)[0]]
+            if scoped and not proven:
+                return "ambiguous_composition"
+            scoped = proven
         if not scoped:
             continue
         if any(amount is _UNIT_CONFLICT for _, amount in scoped):
@@ -903,49 +923,50 @@ def _equal_disclosures(present):
 
 
 def _historical_lease_rows(present, currencies, *, require_maturities=False):
-    """Не складывать две публикации одной строки; разные сроки — разные части."""
-
+    """Сверить полные раскрытия и взять один состав аренды."""
     grouped = defaultdict(list)
     for row, amount in present:
         grouped[_historical_lease_kind(row)].append((row, amount))
-    complete_maturities = all(key in grouped for key in _LEASE_MATURITIES)
-    if require_maturities and not complete_maturities:
+
+    complete = [
+        keys for keys in (("total",), _LEASE_MATURITIES, _REQUIRED_SUBACCOUNTS)
+        if all(key in grouped for key in keys)
+    ]
+    if require_maturities and _LEASE_MATURITIES not in complete:
         return None
-    if "total" in grouped and complete_maturities:
-        disclosure = [*grouped["total"], *(item for key in _LEASE_MATURITIES for item in grouped[key])]
-        if _compatible_units([row for row, _ in disclosure], currencies):
-            amounts = [{amount for _, amount in grouped[key]} for key in ("total", *_LEASE_MATURITIES)]
-            if any(len(values) != 1 or _CONFLICT in values for values in amounts):
-                return None
-            total, long, short = (next(iter(values)) for values in amounts)
-            if total != long + short:
-                return None
-    if require_maturities:
-        keys = _LEASE_MATURITIES
+    if complete:
+        selected = _LEASE_MATURITIES if require_maturities else complete[0]
     elif any(key in grouped for key in _REQUIRED_SUBACCOUNTS):
-        keys = _REQUIRED_SUBACCOUNTS
-    elif "total" in grouped:
-        keys = ("total",)
-    elif complete_maturities:
-        keys = _LEASE_MATURITIES
+        # Preserve the missing-subaccount diagnostic when there is no alternative.
+        selected = tuple(key for key in _REQUIRED_SUBACCOUNTS if key in grouped)
     else:
         return None
-    chosen = []
-    for key in keys:
-        if not grouped.get(key):
+
+    chosen = [row for key in selected for row, _ in grouped[key]]
+    amounts = set()
+    for keys in complete or [selected]:
+        disclosure = [(row, amount) for key in keys for row, amount in grouped[key]]
+        if keys != selected and not _compatible_units([*chosen, *(row for row, _ in disclosure)], currencies):
             continue
-        matches = _equal_disclosures(grouped[key])
-        if matches is None:
+        values = [{amount for _, amount in grouped[key]} for key in keys]
+        if any(len(items) != 1 or _CONFLICT in items for items in values):
             return None
-        chosen.extend(matches)
-    return chosen
+        pieces = tuple(next(iter(items)) for items in values)
+        amounts.add(_lease_subaccount_net(pieces) if keys == _REQUIRED_SUBACCOUNTS else sum(pieces))
+    return chosen if len(amounts) == 1 else None
+
+
+def _lease_subaccount_net(pieces) -> Decimal:
+    long, short, deferred, adjustment = pieces
+    return long + short - abs(deferred) - abs(adjustment)
 
 
 def _historical_lease_kind(row: dict) -> str:
     key = _lease_kind(row)
     if key in _REQUIRED_SUBACCOUNTS:
         return key
-    label = _label(row)
+    metadata = row.get("debt_row_metadata") or {}
+    label = str(row.get("label") or metadata.get("label") or "").casefold()
     long = "долгосроч" in label or re.search(r"\blong[- ]term\b", label)
     short = "краткосроч" in label or re.search(r"\bshort[- ]term\b", label)
     if long and short:
@@ -1184,7 +1205,7 @@ def _lease_amount(period, periods, facts, rows, *, historical: bool = False):
             return None, "pv_hypothesis", "76", anomaly, False, cells, missing
         if conflict:
             return None, "pv_hypothesis", "76", anomaly, True, cells, []
-        amount = pieces["1"] + pieces["2"] - abs(pieces["5"]) - abs(pieces["9"])
+        amount = _lease_subaccount_net(pieces[key] for key in _REQUIRED_SUBACCOUNTS)
         return amount, "pv_hypothesis", "76", anomaly, False, cells, []
     if historical and not grouped["total"]:
         long, long_flag, long_cells, long_conflict = take("long")
@@ -1250,7 +1271,6 @@ def _stock(period, periods, facts, rows):
     end = period.get("period_end")
     found: list[tuple[Decimal, bool, str]] = []
     known_scale = _any_unit(rows)
-    used_disclosure = False
     all_measured = True
     for row in rows:
         scale = _unit_scale(row)
@@ -1271,7 +1291,6 @@ def _stock(period, periods, facts, rows):
             copied_scale = fact.get("disclosure_scale") is not None
             if scale is None and known_scale and not copied_scale:
                 return None, "unit", False, [], False
-            used_disclosure |= copied_scale
             all_measured &= copied_scale or _has_known_amount_unit(row)
             _figure(measured)
             cell = str(fact.get("cell_id") or "")
@@ -1283,8 +1302,7 @@ def _stock(period, periods, facts, rows):
     amounts = {item[0] for item in found}
     if len(amounts) > 1:
         return None, "conflict", any(item[1] for item in found), [item[2] for item in found if item[2]], False
-    scaled = (used_disclosure and all_measured) or _scaled(rows)
-    return found[0][0], None, any(item[1] for item in found), [item[2] for item in found if item[2]], scaled
+    return found[0][0], None, any(item[1] for item in found), [item[2] for item in found if item[2]], all_measured
 
 
 def _same_date(fact: dict, period: dict, periods: list[dict], end) -> bool:
