@@ -1770,3 +1770,240 @@ def test_review_lease_subaccounts_do_not_challenge_a_different_disclosure(differ
     assert row["value"] == 65
     lease = next(part for part in row["components"] if part["role"] == "lease_liability")
     assert lease["cells"] == ["review-ledger!K20"]
+
+
+def test_formula_source_currency_is_not_proved_by_book_default():
+    bindings, facts, periods = _disclosure_chain("USD", hops=1)
+    bindings[1].update(currency="USD", currency_source="book_single")
+    result = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "notes")
+    assert (result["reason"], result["value"]) == ("unit_unknown", None)
+
+
+def test_formula_copy_prefers_typed_decimal_to_localized_cache():
+    bindings, facts, periods = _disclosure_chain(hops=3)
+    facts[0]["value_raw"] = "2,00"
+    facts[1]["value_raw"] = "2,00"
+    result = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "notes")
+    assert (result["status"], result["value"]) == ("computed", Decimal(2004))
+
+
+def test_formula_copy_does_not_allow_large_relative_amount_error():
+    bindings, facts, periods = _disclosure_chain(hops=3)
+    for fact in (facts[0], facts[1], *facts[4:]):
+        fact.update(value_raw="1000000", value_dec="1000000", normalized_value="1000090000")
+    result = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "notes")
+    assert (result["reason"], result["value"]) == ("unit_unknown", None)
+
+
+@pytest.mark.parametrize(("long", "short"), [(20, 20), (20, 10)])
+def test_maturity_comes_from_nearest_unambiguous_heading(long, short):
+    bindings, facts, periods = _review_debt_book()
+    label = "Обязательства по аренде"
+    for key, heading, amount in (
+        ("long", "Долгосрочные обязательства", long),
+        ("short", "Short-term liabilities", short),
+    ):
+        bindings.append(_bind(
+            "lease_liability", key, label,
+            label_path=["Long-term and short-term disclosures", heading, label],
+        ))
+        facts.append(_fact(key, "2015Q4", str(amount), f"review-ledger!{key}", "review-ledger"))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["status"], result["value"]) == ("computed", Decimal(15 + long + short))
+
+
+@pytest.mark.parametrize("conflicting_total", [100, 110])
+def test_unscaled_fallback_lease_total_cannot_displace_complete_scaled_accounts(conflicting_total):
+    bindings, facts, periods = _review_debt_book()
+    for row in bindings:
+        if row["sheet"] == "review-ledger":
+            row.update(unit="рублей")
+    bindings.append(_bind("lease_liability", "lease-total", "Итого обязательства по аренде", currency="RUB"))
+    facts.append(_fact("lease-total", "2015Q4", str(conflicting_total), "review-ledger!K20", "review-ledger"))
+    for code, value in zip(("1", "2", "5", "9"), (60, 50, 5, 5), strict=True):
+        row = f"account-{code}"
+        bindings.append(_bind("lease_liability", row, f"Расчёты по лизингу 76.07.{code}", unit="рублей"))
+        facts.append(_fact(row, "2015Q4", str(value), f"review-ledger!K2{code}", "review-ledger"))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["status"], result["value"]) == ("computed", Decimal(115))
+
+
+@pytest.mark.parametrize(("unit", "bad_norm"), [("рублей", "2000"), ("тыс. рублей", "2"), ("млрд руб.", "2000")])
+def test_explicit_normalization_must_match_textual_denomination(unit, bad_norm):
+    bindings, facts, periods = _review_debt_book()
+    for row in bindings:
+        if row["sheet"] == "review-ledger":
+            row.update(unit="рублей")
+    bindings.append(_bind("lease_liability", "lease-total", "Итого обязательства по аренде", unit=unit))
+    facts.append(_fact("lease-total", "2015Q4", bad_norm, "review-ledger!K20", "review-ledger",
+                       value_dec="2", normalized_value_supplied=True))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["reason"], result["value"]) == ("unit_unknown", None)
+
+
+def test_combined_explicit_lease_total_reconciles_with_both_maturities():
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("long", "Долгосрочные обязательства по аренде", "60"),
+        ("short", "Краткосрочные обязательства по аренде", "40"),
+        ("total", "Итого долгосрочные и краткосрочные обязательства по аренде", "101"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["reason"], result["value"]) == ("ambiguous_composition", None)
+
+
+def test_nearest_lease_heading_can_be_recorded_only_as_parent_label():
+    bindings, facts, periods = _review_debt_book()
+    label = "Обязательства по аренде"
+    for key, parent in (("long", "Долгосрочные обязательства"), ("short", "Short-term liabilities")):
+        bindings.append(_bind(
+            "lease_liability", key, label, debt_row_metadata={
+                "label_path_json": '["Баланс"]',
+                "parent_label": parent,
+            },
+        ))
+        facts.append(_fact(key, "2015Q4", "20", f"review-ledger!{key}", "review-ledger"))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["status"], result["value"]) == ("computed", Decimal(55))
+
+
+@pytest.mark.parametrize("copy", [False, True])
+@pytest.mark.parametrize("bad_normalized", [False, True])
+def test_real_parquet_preserves_supported_raw_precision_at_million_scale(copy, bad_normalized):
+    from finance_analysis.adapters.storage.parquet_io import read_table, write_table
+
+    raw = "2.123456789049"
+    norm = "2123456.789149" if bad_normalized else "2123456.789049"
+    if copy:
+        bindings, facts, periods = _disclosure_chain(hops=2, alias_scaled=False)
+        bindings[1].update(scale_factor=1_000_000)
+        facts[1].update(value_dec=raw, value_raw=raw, normalized_value=norm)
+        facts[0].update(value_dec=raw, value_raw="2,123456789049", normalized_value=raw)
+        facts[-1].update(value_dec=raw, value_raw=raw, normalized_value=raw)
+        expected = Decimal("2123460.789049")
+    else:
+        bindings, facts, periods = _review_debt_book()
+        for row in bindings:
+            if row["sheet"] == "review-ledger":
+                row.update(unit="рублей")
+        bindings.append(_bind("lease_liability", "lease", "Итого обязательства по аренде", unit="млн руб."))
+        facts.append(_fact("lease", "2015Q4", norm, "review-ledger!K20", "review-ledger",
+                           value_dec=raw, value_raw=raw))
+        expected = Decimal("2123471.789049")
+    for fact in facts:
+        number = fact.get("value_dec") or fact.get("normalized_value")
+        fact.setdefault("value_raw", number)
+        fact.setdefault("value_dec", number)
+        fact.update(model_id="model", build_key="build", axis_kind="time",
+                    value_status="cached", normalized_value_supplied=True)
+    stored, _ = write_table("fact_observation", facts, build_key="build")
+    decoded = read_table(stored)
+    assert any(fact["value_dec"] == Decimal("2.1234567890") and fact["value_raw"] == raw for fact in decoded)
+    axis = "notes" if copy else "review-ledger"
+    result = next(row for row in _debt(bindings, decoded, periods)["rows"]
+                  if row["period_id"] == "2015Q4" and row["axis_id"] == axis)
+    if bad_normalized:
+        assert (result["reason"], result["value"]) == ("unit_unknown", None)
+    else:
+        assert (result["status"], result["value"]) == ("computed", expected)
+
+
+def test_ifrs_current_and_noncurrent_lease_sections_are_distinct():
+    bindings, facts, periods = _review_debt_book()
+    for key, heading in (("non-current", "Non-current liabilities"), ("current", "Current liabilities")):
+        bindings.append(_bind(
+            "lease_liability", key, "Lease liabilities", parent_label=heading,
+        ))
+        facts.append(_fact(key, "2015Q4", "20", f"review-ledger!{key}", "review-ledger"))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["status"], result["value"]) == ("computed", Decimal(55))
+
+
+@pytest.mark.parametrize("alongside", ["caption", "nested-heading"])
+def test_alternate_meanings_of_current_do_not_change_lease_maturity(alongside):
+    bindings, facts, periods = _review_debt_book()
+    if alongside == "caption":
+        long = _bind("lease_liability", "long", "Long-term lease liabilities at current exchange rates")
+    else:
+        long = _bind("lease_liability", "long", "Lease liabilities", label_path=[
+            "Long-term liabilities", "Current-year figures",
+        ])
+    bindings.extend([long, _bind("lease_liability", "short", "Short-term lease liabilities")])
+    for key in ("long", "short"):
+        facts.append(_fact(key, "2015Q4", "20", f"review-ledger!{key}", "review-ledger"))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["status"], result["value"]) == ("computed", Decimal(55))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("short_label", [
+    "Short-term lease liabilities (current portion of non-current lease liabilities)",
+    "Current portion of non-current lease liabilities",
+])
+def test_current_portion_of_noncurrent_debt_is_short_term(short_label, reverse):
+    bindings, facts, periods = _review_debt_book()
+    for key, label in (
+        ("long", "Long-term lease liabilities excluding current portion of non-current lease liabilities"),
+        ("short", short_label),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", "20", f"review-ledger!{key}", "review-ledger"))
+    if reverse:
+        bindings.reverse()
+        facts.reverse()
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["status"], result["value"]) == ("computed", Decimal(55))
+
+
+@pytest.mark.parametrize("divider", [" and ", "/", " & ", ", "])
+def test_explicit_current_and_noncurrent_total_is_checked_against_parts(divider):
+    bindings, facts, periods = _review_debt_book()
+    for key, label, value in (
+        ("lt", "Non-current lease liabilities", "20"),
+        ("st", "Current lease liabilities", "20"),
+        ("total", f"Total current{divider}non-current lease liabilities", "41"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", value, f"review-ledger!{key}", "review-ledger"))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["reason"], result["value"]) == ("ambiguous_composition", None)
+
+
+@pytest.mark.parametrize(("scale", "total", "expected", "reason"), [
+    (None, 110, 115, None),
+    ("unit", 110, None, "ambiguous_composition"),
+    (None, 0, None, "ambiguous_composition"),
+])
+def test_fallback_lease_distinguishes_identity_placeholder_from_unit(scale, total, expected, reason):
+    bindings, facts, periods = _review_debt_book()
+    for row in bindings:
+        if row["sheet"] == "review-ledger":
+            row.update(unit="рублей")
+    bindings.append(_bind(
+        "lease_liability", "total", "Итого обязательства по аренде", currency="RUB", scale_factor=1, scale=scale,
+    ))
+    facts.append(_fact("total", "2015Q4", str(total), "review-ledger!B8", "review-ledger"))
+    for code, value in zip(("1", "2", "5", "9"), (60, 50, 5, 5), strict=True):
+        row = f"account-{code}"
+        bindings.append(_bind("lease_liability", row, f"Расчёты по лизингу 76.07.{code}", unit="рублей"))
+        facts.append(_fact(row, "2015Q4", str(value), f"review-ledger!A{code}", "review-ledger"))
+    result = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (result["value"], result["reason"]) == (expected, reason)
+
+
+def test_equal_raw_does_not_change_existing_copied_component_rendering():
+    from finance_analysis.adapters.storage.parquet_io import read_table, write_table
+
+    bindings, facts, periods = _disclosure_chain(hops=2, alias_scaled=False)
+    for fact in facts:
+        raw = fact.get("value_dec") or fact["normalized_value"]
+        fact.setdefault("value_raw", raw)
+        fact.setdefault("value_dec", raw)
+        fact.update(model_id="model", build_key="build", axis_kind="time",
+                    value_status="cached", normalized_value_supplied=True)
+    stored, _ = write_table("fact_observation", facts, build_key="build")
+    result = _debt(bindings, read_table(stored), periods)["rows"][0]
+    part = next(part for part in result["components"] if part["role"] == "borrowings_lt")
+    assert part["value"] == "2000.0000000000"

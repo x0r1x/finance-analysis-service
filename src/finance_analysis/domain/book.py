@@ -24,7 +24,7 @@ def _dictionaries_stamp() -> str:
 
 
 # Поколение 6 — адрес ячейки транспонированной оси. Суффикс — dictionaries.yaml.
-FAS_PROJECTION_VERSION = f"7:{_dictionaries_stamp()}"
+FAS_PROJECTION_VERSION = f"8:{_dictionaries_stamp()}"
 
 _WS = re.compile(r"\s+")
 

@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from itertools import product
 
 from finance_analysis.domain.binding_resolution import declared_concept
+from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.metric_contract import (
     ConceptDependency,
@@ -21,7 +22,6 @@ from finance_analysis.domain.metric_contract import (
 )
 from finance_analysis.domain.metrics import (
     HUMAN_SOURCES,
-    _close,
     _decimal,
     _figure,
     _figure_taken,
@@ -57,6 +57,22 @@ _RUB_SCALES = {
     "385": 1_000_000, "млнруб": 1_000_000, "млнрублей": 1_000_000, "million_rub": 1_000_000,
     "млрдруб": 1_000_000_000, "млрдрублей": 1_000_000_000,
 }
+_LEASE_CURRENT_PREFIX = r"non[-‐‑– ]?current"
+_LEASE_CURRENT_NOUN = r"(?:lease\s+|financial\s+|operating\s+)*(?:liabilit(?:y|ies)|obligations?|portion)"
+_LEASE_CURRENT = re.compile(
+    rf"\b(?P<term>{_LEASE_CURRENT_PREFIX}|current)\s+{_LEASE_CURRENT_NOUN}\b",
+)
+_LEASE_CURRENT_DIVIDER = r"(?:\s+(?:and|or)\s+|\s*[/&,]\s*)"
+_LEASE_BOTH_CURRENT = re.compile(
+    rf"\b(?:{_LEASE_CURRENT_PREFIX}{_LEASE_CURRENT_DIVIDER}current"
+    rf"|current{_LEASE_CURRENT_DIVIDER}{_LEASE_CURRENT_PREFIX})\s+{_LEASE_CURRENT_NOUN}\b",
+)
+_LEASE_CURRENT_PORTION = re.compile(
+    rf"\bcurrent\s+portion\s+of\s+(?:the\s+)?"
+    rf"(?:(?:{_LEASE_CURRENT_PREFIX}|long[-‐‑– ]term)\s+)?"
+    rf"(?:{_LEASE_CURRENT_NOUN}|(?:lease\s+)?debt|borrowings)\b",
+)
+
 _CONFLICT = object()
 _UNIT_CONFLICT = object()
 _BORROWING_SPLIT = frozenset({"borrowings_lt", "borrowings_st"})
@@ -338,7 +354,9 @@ def _basis(row: dict) -> str:
     return str(_evidence(row).get("period_basis") or "period")
 
 
-def _row_measure(row: dict, fact: dict | None = None) -> tuple[set[str], set[Decimal], bool]:
+def _row_measure(
+    row: dict, fact: dict | None = None, *, explicit_currency: bool = False,
+) -> tuple[set[str], set[Decimal], bool]:
     """Explicit units must agree; missing metadata is not evidence against money."""
 
     currencies: set[str] = set()
@@ -346,7 +364,7 @@ def _row_measure(row: dict, fact: dict | None = None) -> tuple[set[str], set[Dec
     valid = True
     for source in (row, row.get("debt_row_metadata") or {}, _evidence(row), fact or {}):
         currency = str(source.get("currency") or "").strip().casefold()
-        if currency:
+        if currency and not (explicit_currency and source.get("currency_source") == "book_single"):
             currencies.add("rub" if currency == "rur" else currency)
         if source.get("unit_per"):
             valid = False
@@ -484,19 +502,70 @@ def _disclosure_identity_mismatch(row, alias, *, definitive: bool = False) -> bo
 
 
 def _disclosure_raw(fact):
-    raw = fact.get("value_raw")
-    return _decimal(fact.get("value_dec") if raw in (None, "") else raw)
+    for field in ("value_dec", "value_raw", "value"):
+        if (value := _decimal(fact.get(field))) is not None:
+            return value
+    return None
 
 
-def _verified_disclosure_amount(fact, factor):
+def _raw_for_normalization(fact: dict) -> Decimal | None:
+    saved = _disclosure_raw(fact)
+    original = parse_decimal_text(fact.get("value_raw"))
+    if saved is None or original is None or not saved.is_finite() or not original.is_finite():
+        return saved
+    if original == saved:
+        # No precision was lost; preserve the typed value's published exponent.
+        return saved
+    # On read from Parquet, value_dec has at most ten fractional digits.
+    # Recover additional digits only if the original (including localised
+    # decimals) round-trips to that exact typed value.
+    with localcontext() as context:
+        context.prec = 38
+        try:
+            return original if original.quantize(Decimal("0.0000000001"), rounding=ROUND_HALF_EVEN) == saved else saved
+        except InvalidOperation:
+            return saved
+
+
+def _normalized_amount_agrees(raw, factor, normalized) -> bool:
+    if not raw.is_finite() or not normalized.is_finite():
+        return False
+    # Match decimal128(38,6) storage rounding, not the generic relative tolerance.
+    with localcontext() as context:
+        context.prec = 38
+        try:
+            expected = raw * factor
+            return normalized == expected or normalized == expected.quantize(
+                Decimal("0.000001"), rounding=ROUND_HALF_EVEN,
+            )
+        except InvalidOperation:
+            return False
+
+
+def _is_raw_fallback(fact, raw, normalized) -> bool:
+    supplied = fact.get("normalized_value_supplied")
+    return supplied is False or (supplied is None and normalized == raw)
+
+
+def _verified_disclosure_amount(fact, factor, *, locally_unscaled=False):
+    raw = _raw_for_normalization(fact)
+    if raw is None or not raw.is_finite():
+        return None
     normalized = _decimal(fact.get("normalized_value"))
-    if normalized is not None and not normalized.is_finite():
+    factor = factor or Decimal(1)
+    # FCB also publishes an identity value for a row with no denomination.
+    # It becomes a normalized amount only once this copy proves a factor.
+    identity = locally_unscaled and normalized is not None and _normalized_amount_agrees(
+        raw, Decimal(1), normalized,
+    )
+    if (normalized is not None and not identity and not _is_raw_fallback(fact, _disclosure_raw(fact), normalized)
+            and not _normalized_amount_agrees(raw, factor, normalized)):
         return None
-    raw = _disclosure_raw(fact)
-    amount = _figure_taken(_measurement_fact(fact, factor))[0]
-    if raw is None or not raw.is_finite() or amount is None or not amount.is_finite():
+    if normalized is None and fact.get("normalized_value_supplied") is True:
         return None
-    return amount if _close(amount, raw * (factor or 1)) else None
+    with localcontext() as context:
+        context.prec = 38
+        return raw * factor
 
 
 def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
@@ -504,13 +573,13 @@ def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
     if len(aliases) != 1:
         return fact
     alias = aliases[0]
-    currency, local_scales, valid = _row_measure(alias, fact)
+    currency, local_scales, valid = _row_measure(alias, fact, explicit_currency=True)
     scales = set(local_scales)
     conflict = {**fact, "disclosure_unit_conflict": True}
     if not valid:
         return conflict
     seen = {fact.get("cell_id")}
-    proof = [fact]
+    proof = [(fact, local_scales)]
     source_scale = None
     amount_unit_proved = False
     source, row = fact, alias
@@ -537,8 +606,8 @@ def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
             return fact
         source, row = edge
         seen.add(target)
-        proof.append(source)
-        known, factors, source_valid = _row_measure(row, source)
+        known, factors, source_valid = _row_measure(row, source, explicit_currency=True)
+        proof.append((source, factors))
         currency.update(known)
         scales.update(factors)
         if not source_valid or len(currency) > 1 or len(scales) > 1:
@@ -555,8 +624,11 @@ def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
     if not scales and len(proof) == 2:
         return measured
     factor = next(iter(scales), None)
-    amount = _verified_disclosure_amount(fact, factor)
-    if amount is None or any(_verified_disclosure_amount(item, factor) != amount for item in proof[1:]):
+    amount = _verified_disclosure_amount(fact, factor, locally_unscaled=not local_scales)
+    if amount is None or any(
+        _verified_disclosure_amount(item, factor, locally_unscaled=not local_factors) != amount
+        for item, local_factors in proof[1:]
+    ):
         return conflict
     if source_scale is None:
         return measured
@@ -567,7 +639,11 @@ def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
             return conflict
         return measured
     if _unit_scale(alias) is None and amount_unit_proved:
-        return {**_measurement_fact(measured, source_scale), "disclosure_scale": source_scale}
+        return {
+            **_measurement_fact(measured, source_scale),
+            "normalized_value": amount,
+            "disclosure_scale": source_scale,
+        }
     # A generic x1 does not make an otherwise unscaled component scaled.
     return measured
 
@@ -615,7 +691,7 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bo
             return _UNIT_CONFLICT
         number = _figure_taken(_measurement_fact(fact, scale))[0]
         if number is not None:
-            if _invalid_base_money_amount(row, fact, number):
+            if _invalid_normalized_amount(row, fact):
                 return _UNIT_CONFLICT
             found.append(number)
     if len(set(found)) > 1:
@@ -928,6 +1004,19 @@ def _historical_lease_rows(present, currencies, *, require_maturities=False):
     for row, amount in present:
         grouped[_historical_lease_kind(row)].append((row, amount))
 
+    # Prefer a complete, scale-evidenced disclosure over a fallback with an
+    # unknown denomination. Zero totals do not require a multiplier.
+    measured = {
+        key: [(row, amount) for row, amount in options
+              if _has_known_amount_unit(row) or amount == 0]
+        for key, options in grouped.items()
+    }
+    disclosure_keys = (_LEASE_MATURITIES,) if require_maturities else (
+        ("total",), _LEASE_MATURITIES, _REQUIRED_SUBACCOUNTS,
+    )
+    if any(all(measured.get(key) for key in keys) for keys in disclosure_keys):
+        grouped = {key: rows for key, rows in measured.items() if rows}
+
     complete = [
         keys for keys in (("total",), _LEASE_MATURITIES, _REQUIRED_SUBACCOUNTS)
         if all(key in grouped for key in keys)
@@ -967,13 +1056,48 @@ def _historical_lease_kind(row: dict) -> str:
         return key
     metadata = row.get("debt_row_metadata") or {}
     label = str(row.get("label") or metadata.get("label") or "").casefold()
-    long = "долгосроч" in label or re.search(r"\blong[- ]term\b", label)
-    short = "краткосроч" in label or re.search(r"\bshort[- ]term\b", label)
+    maturity = _lease_maturity(label)
+    if maturity in _LEASE_MATURITIES:
+        return maturity
+    if _evidence(row).get("role") == "total" or re.search(
+        r"\b(?:итог[о]?|всего|total)\b", label,
+    ):
+        return "total"
+    if maturity == "ambiguous":
+        return maturity
+    hierarchy = {**row, **metadata} if metadata else row
+    parent = hierarchy.get("parent_label") or row.get("parent_label")
+    ancestors = _report_headings(hierarchy)
+    if parent:
+        ancestors = (*ancestors, str(parent))
+    for heading in reversed(ancestors):
+        if heading.strip().casefold() == label.strip():
+            continue
+        maturity = _lease_maturity(heading.casefold())
+        if maturity and maturity != "ambiguous":
+            return maturity
+    return "total"
+
+
+def _lease_maturity(text: str) -> str | None:
+    if _LEASE_BOTH_CURRENT.search(text):
+        return "ambiguous"
+    # In "current portion of non-current lease liabilities", the maturity of
+    # the underlying liability does not classify the portion. Secondary
+    # mentions (e.g. "excluding current portion ...") don't classify it either.
+    portion = _LEASE_CURRENT_PORTION.match(text.lstrip())
+    text = _LEASE_CURRENT_PORTION.sub(" ", text)
+    liability_terms = {
+        "long" if match["term"].startswith("non") else "short"
+        for match in _LEASE_CURRENT.finditer(text)
+    }
+    long = "long" in liability_terms or "долгосроч" in text or re.search(r"\blong[-‐‑– ]term\b", text)
+    short = portion or "short" in liability_terms or "краткосроч" in text or re.search(r"\bshort[-‐‑– ]term\b", text)
     if long and short:
         return "ambiguous"
     if long:
         return "long"
-    return "short" if short else "total"
+    return "short" if short else None
 
 
 def _borrowings(period, periods, facts, bindings):
@@ -1284,7 +1408,7 @@ def _stock(period, periods, facts, rows):
             number = _figure_taken(measured)[0]
             if number is None:
                 continue
-            if not monetary or _invalid_base_money_amount(row, fact, number):
+            if not monetary or _invalid_normalized_amount(row, fact):
                 return None, "unit", False, [], False
             display = str(fact.get("display") or "")
             anomaly = number < 0 or display.strip().startswith(("(", "-"))
@@ -1361,26 +1485,24 @@ def _explicit_base_money(row: dict) -> bool:
     )
 
 
-def _invalid_base_money_amount(row: dict, fact: dict, amount: Decimal) -> bool:
-    if not _explicit_base_money(row):
-        return False
+def _invalid_normalized_amount(row: dict, fact: dict) -> bool:
     _, scales, valid = _row_measure(row, fact)
-    raw = _disclosure_raw(fact)
-    if raw is None:
-        raw = _decimal(fact.get("value"))
-    if not valid or scales != {Decimal(1)} or raw is None or not raw.is_finite() or not amount.is_finite():
-        return True
-    if raw == amount:
+    if not valid:
+        # Nonmonetary fallback rows are filtered by the component selector.
+        # A selected monetary row with conflicting fact metadata is not usable.
+        return _row_measure(row)[2]
+    if not scales:
         return False
-    # fact_observation stores the normalized amount as decimal128(38,6).
-    # Unlike a relative tolerance, the exact storage rounding cannot excuse
-    # a changed amount or a second scale conversion.
-    with localcontext() as context:
-        context.prec = 38
-        try:
-            return raw.quantize(Decimal("0.000001"), rounding=ROUND_HALF_EVEN) != amount
-        except InvalidOperation:
-            return True
+    normalized = _decimal(fact.get("normalized_value"))
+    raw = _raw_for_normalization(fact)
+    # Legacy direct fixtures/inputs may contain only a sheet value. Once
+    # projection declares the supplied normalization, missing raw is not proof.
+    if raw is None or normalized is None:
+        return fact.get("normalized_value_supplied") is True
+    return not (raw.is_finite() and normalized.is_finite() and (
+        _is_raw_fallback(fact, _disclosure_raw(fact), normalized)
+        or _normalized_amount_agrees(raw, next(iter(scales)), normalized)
+    ))
 
 
 def _any_unit(rows: list[dict]) -> bool:
@@ -1395,7 +1517,11 @@ def _unit_scale(row: dict) -> Decimal | None:
 def _measurement_fact(fact: dict, scale: Decimal | None) -> dict:
     """Treat a unit scale like a projected multiplier, never as a second conversion."""
 
-    if scale is None or fact.get("scale_factor") not in (None, ""):
+    if scale is None:
+        return fact
+    if fact.get("normalized_value_supplied") is False and (raw := _raw_for_normalization(fact)) is not None:
+        return {**fact, "scale_factor": scale, "value_dec": raw, "normalized_value": None}
+    if fact.get("scale_factor") not in (None, ""):
         return fact
     if fact.get("value_dec") in (None, "") and fact.get("value") in (None, ""):
         # Historical direct inputs may supply only the number on the sheet.

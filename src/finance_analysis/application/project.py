@@ -188,6 +188,7 @@ def project(
                         "value": value_dec,
                         "value_dec": value_dec,
                         "normalized_value": normalized if normalized is not None else value_dec,
+                        "normalized_value_supplied": normalized_raw is not None,
                         "value_status": status or "empty",
                     }
                 )

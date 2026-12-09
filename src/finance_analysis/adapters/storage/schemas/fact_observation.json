@@ -1,6 +1,6 @@
 {
   "dataset": "fact_observation",
-  "version": "1.1",
+  "version": "1.2",
   "title": "Значения ячеек",
   "columns": [
     {
@@ -90,6 +90,14 @@
       "unit": "",
       "description": "Нормализованное значение",
       "since": "1.0"
+    },
+    {
+      "name": "normalized_value_supplied",
+      "type": "bool",
+      "nullable": true,
+      "unit": "",
+      "description": "Нормализация предоставлена в исходном экспорте, а не скопирована из сырого значения",
+      "since": "1.2"
     },
     {
       "name": "value_status",
