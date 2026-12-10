@@ -931,6 +931,110 @@ def test_schedule_without_a_bound_repayment_is_not_dropped():
     assert _codes(result, BREAK) == []
 
 
+def test_fixed_asset_balances_are_not_a_debt_check():
+    """Остатки основных средств не дают сверку долга и не дают пропуск."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "ОСНОВНЫЕ СРЕДСТВА"
+    _line(data, "opening_balance", "100", 399, "Остаток на начало периода", parent=parent, sheet="Предпосылки")
+    _line(data, "closing_balance", "80", 404, "Остаток на конец периода", parent=parent, sheet="Предпосылки")
+    for item in data.rows:
+        item["unit"] = None
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()
+
+
+def test_fixed_assets_with_a_money_unit_are_not_a_debt_check():
+    """Денежная единица не превращает основные средства в график долга."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(
+        data, "opening_balance", "100", 5, "Остаток на начало периода",
+        parent="Fixed assets", sheet="Баланс",
+    )
+    _line(
+        data, "closing_balance", "80", 8, "Остаток на конец периода",
+        parent="Fixed assets", sheet="Баланс",
+    )
+    result = _run(data)
+    assert not result.findings
+
+
+def test_fixed_asset_path_without_that_parent_is_not_a_debt_check():
+    """Раздел в пути строки снимает сверку, даже если родитель называется иначе."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "100", 399, "Остаток на начало периода", parent="Шапка", sheet="Предпосылки")
+    _line(data, "closing_balance", "80", 404, "Остаток на конец периода", parent="Шапка", sheet="Предпосылки")
+    for item in data.rows:
+        item["label_path_json"] = '["ОСНОВНЫЕ СРЕДСТВА"]'
+    result = _run(data)
+    assert not result.findings
+
+
+def test_a_debt_repayment_that_mentions_fixed_assets_stays_in_the_check():
+    """Упоминание основных средств в подписи погашения график долга не снимает."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "Кредит 1"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent)
+    _line(
+        data, "principal", "20", 6,
+        "Погашение кредита на приобретение основных средств", parent=parent,
+    )
+    _line(data, "closing_balance", "80", 7, "Остаток на конец периода", parent=parent)
+    result = _run(data)
+    assert result.findings
+
+
+def test_blank_unit_outside_a_debt_schedule_is_not_a_debt_check():
+    """Пустая единица у неденежных остатков вне долга не даёт пропуск."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "Запасы"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent, sheet="Баланс")
+    _line(data, "closing_balance", "80", 8, "Остаток на конец периода", parent=parent, sheet="Баланс")
+    for item in data.rows:
+        item["unit"] = None
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()
+
+
+def test_blank_unit_on_a_debt_path_stays_in_the_check():
+    """Пустая единица графика, который долг только по пути, сверку не снимает."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent="Шапка", sheet="Предпосылки")
+    _line(data, "closing_balance", "80", 8, "Остаток на конец периода", parent="Шапка", sheet="Предпосылки")
+    for item in data.rows:
+        item["unit"] = None
+        item["label_path_json"] = '["Кредит 1"]'
+    result = _run(data)
+    [finding] = _codes(result, UNCHECKED)
+    assert {"role": "draw", "reason": "missing_row"} in finding.params["issues"]
+    assert "delta" not in finding.params
+
+
+def test_blank_unit_on_a_debt_movement_schedule_stays_unit_mismatch():
+    """Пустая единица настоящего графика долга остаётся несовпадением единицы."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "Блок"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent, sheet="Предпосылки")
+    _line(data, "financing_inflows", "50", 6, "Получено займов и кредитов", parent=parent, sheet="Предпосылки")
+    _line(data, "principal", "20", 7, "Погашено займов и кредитов", parent=parent, sheet="Предпосылки")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец периода", parent=parent, sheet="Предпосылки")
+    for item in data.rows:
+        item["unit"] = None
+    result = _run(data)
+    [finding] = _codes(result, UNCHECKED)
+    assert {"role": "opening", "reason": "unit_mismatch"} in finding.params["issues"]
+    assert "delta" not in finding.params
+    assert _codes(result, BREAK) == []
+
+
 def test_empty_unit_on_a_plain_parent_is_still_unit_mismatch():
     """Однозначная группа без money доходит до проверки единицы и на обычном родителе."""
 

@@ -23,7 +23,7 @@ from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.cash_formula import condition_only_refs, signed_refs
 from finance_analysis.domain.components import debt_instrument, scenario_of
-from finance_analysis.domain.glossary import normalize_label
+from finance_analysis.domain.glossary import label_scan, normalize_label
 from finance_analysis.domain.gross_margin_pair import _eligible
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.metrics import HUMAN_SOURCES, _binding_evidence
@@ -249,6 +249,44 @@ def _interest_label(row: dict) -> bool:
     return accrued and interest
 
 
+def _section_texts(row: dict) -> list[str]:
+    """Раздел строки, без её собственной подписи."""
+
+    return [str(row.get("parent_label") or ""), str(row.get("sheet") or ""), _parent_group(row)]
+
+
+def _fixed_asset_text(text: str) -> bool:
+    folded = label_scan(text)
+    if "fixed asset" in folded:
+        return True
+    words = re.findall(r"[^\W\d_]+", folded)
+    if "ppe" in words:
+        return True
+    return any(word.startswith("основн") for word in words) and any(word.startswith("средств") for word in words)
+
+
+def _fixed_assets(bundle: list[_Line]) -> bool:
+    return any(_fixed_asset_text(text) for line in bundle for text in _section_texts(line.row))
+
+
+def _blank_unit(row: dict) -> bool:
+    return row.get("unit") in (None, "")
+
+
+def _debt_home(bundle: list[_Line]) -> bool:
+    if any(line.role in {"draw", "repayment"} for line in bundle):
+        return True
+    for line in bundle:
+        row = line.row
+        if debt_instrument(str(row.get("parent_label") or "")) or debt_instrument(_parent_group(row)):
+            return True
+        sheet = label_scan(str(row.get("sheet") or ""))
+        words = set(re.findall(r"[^\W\d_]+", sheet))
+        if words & {"debt", "долг"} or debt_instrument(str(row.get("sheet") or "")):
+            return True
+    return False
+
+
 def _active(bundle: list[_Line]) -> bool:
     roles = {line.role for line in bundle}
     parent = str(bundle[0].row.get("parent_label") or "")
@@ -257,6 +295,11 @@ def _active(bundle: list[_Line]) -> bool:
         return False
     # График начисленных процентов — не сверка тела кредита.
     if all(_interest_label(line.row) for line in balance_lines):
+        return False
+    # Основные средства и неденежные остатки с пустой единицей вне долга — не график тела.
+    if _fixed_assets(bundle):
+        return False
+    if not _debt_home(bundle) and all(_blank_unit(line.row) for line in bundle):
         return False
     return bool(debt_instrument(parent) or {"opening", "closing"} <= roles)
 
