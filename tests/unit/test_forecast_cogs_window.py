@@ -13,6 +13,7 @@ from finance_analysis.application.analyses import _composed_definitions
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.covenant import composed_ratio
+from finance_analysis.domain.cover_metrics import ratio_cells
 from finance_analysis.domain.execution_contract import slots_for
 from finance_analysis.domain.semantic_input import resolve_metric_plan
 
@@ -590,6 +591,89 @@ def test_the_next_window_does_not_cite_the_previous_alternative():
     assert first["components"]["numerator"] == [f"forecast-cost!cash-{index}" for index in range(1, 5)]
     assert second["status"] == "computed"
     assert second["components"]["numerator"] == [f"history-cost!balance-{index}" for index in (2, 3, 4, 5)]
+
+
+def test_a_repeated_physical_quarter_is_counted_once():
+    """Два столбца одного квартала на одной оси не входят в числитель дважды."""
+
+    periods, bindings, facts = _window()
+    duplicate = _period(CASH, 1, date(2024, 1, 1), date(2024, 3, 31), marker="plan")
+    duplicate["period_id"] = "cash-1b"
+    periods.append(duplicate)
+    facts.extend(_forecast_facts("10"))
+    facts.append(_fact("forecast-cost", CASH, 1, "10", period_id="cash-1b", cell_id="forecast-cost!cash-1b"))
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["numerator"] == [f"forecast-cost!cash-{index}" for index in range(1, 5)]
+    assert "forecast-cost!cash-1b" not in ratio_cells(row, facts, bindings, periods, frozenset())
+
+
+def test_named_scenario_does_not_take_another_scenarios_cogs():
+    """Совпадение дат не подставляет себестоимость другого именованного сценария."""
+
+    def tagged(axis, index, start, end, scenario, marker="plan"):
+        period = _period(axis, index, start, end, marker=marker)
+        period["period_id"] = f"2024Q{index}@{scenario}" if index else f"2023Q4@{scenario}"
+        period["period_key_base"] = period["period_id"].split("@", 1)[0]
+        period["period_marker"] = scenario
+        return period
+
+    optimistic = "оптимистичный"
+    pessimistic = "пессимистичный"
+    periods = [
+        tagged("opt", 0, date(2023, 10, 1), date(2023, 12, 31), optimistic, marker="actual"),
+        tagged("opt", 1, date(2024, 1, 1), date(2024, 3, 31), optimistic),
+        tagged("opt", 2, date(2024, 4, 1), date(2024, 6, 30), optimistic),
+        tagged("opt", 3, date(2024, 7, 1), date(2024, 9, 30), optimistic),
+        tagged("opt", 4, date(2024, 10, 1), date(2024, 12, 31), optimistic),
+        tagged("pes", 1, date(2024, 1, 1), date(2024, 3, 31), pessimistic),
+        tagged("pes", 2, date(2024, 4, 1), date(2024, 6, 30), pessimistic),
+        tagged("pes", 3, date(2024, 7, 1), date(2024, 9, 30), pessimistic),
+        tagged("pes", 4, date(2024, 10, 1), date(2024, 12, 31), pessimistic),
+    ]
+    bindings = [_bind("inventory", "stock"), _bind("cogs", "pessimistic-cost")]
+    facts = [
+        _fact("stock", "opt", 0, "30", period_id=f"2023Q4@{optimistic}", cell_id="stock!opt-0"),
+        _fact("stock", "opt", 4, "50", period_id=f"2024Q4@{optimistic}", cell_id="stock!opt-4"),
+        *[
+            _fact(
+                "pessimistic-cost", "pes", index, "10",
+                period_id=f"2024Q{index}@{pessimistic}",
+                cell_id=f"pessimistic-cost!pes-{index}",
+            )
+            for index in range(1, 5)
+        ],
+    ]
+    _plan, row = _run(bindings, facts, periods, period_id=f"2024Q4@{optimistic}")
+
+    assert row["value"] is None
+    assert (row["status"], row["reason"]) == ("missing_input", "no_binding")
+
+
+def test_ytd_predecessor_stays_in_the_trace():
+    """Предшественник YTD, который меняет итог окна, остаётся в ссылках числителя."""
+
+    periods = [
+        *_quarters(BALANCE, 2024, "plan"),
+        _period(BALANCE, 5, date(2025, 1, 1), date(2025, 3, 31), marker="plan"),
+    ]
+    bindings = [_bind("inventory", "stock"), _bind("cogs", "cost")]
+    bindings[1]["evidence"] = {**bindings[1]["evidence"], "period_basis": "ytd"}
+    facts = [
+        _fact("stock", BALANCE, 1, "30"),
+        _fact("stock", BALANCE, 5, "50"),
+    ]
+    for index, amount in {1: "10", 2: "20", 3: "30", 4: "40", 5: "10"}.items():
+        facts.append(_fact("cost", BALANCE, index, amount))
+    _plan, row = _run(bindings, facts, periods, period_id="balance-5")
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+    assert "cost!balance-1" in row["components"]["numerator"]
+    cited = {fact["cell_id"] for fact in ratio_cells(row, facts, bindings, periods, frozenset())}
+    assert "cost!balance-1" in cited
 
 
 def test_revenue_turnover_keeps_its_primary_series():

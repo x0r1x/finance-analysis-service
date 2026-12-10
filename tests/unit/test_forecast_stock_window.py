@@ -280,6 +280,45 @@ def test_replacement_stock_keeps_a_boundary_the_primary_already_has():
     assert row["value"] == Decimal("1.0000000000")
 
 
+def test_primary_stock_keeps_its_cells_after_an_earlier_replacement():
+    """Следующее окно основного остатка не теряет ячейки знаменателя."""
+
+    periods = [
+        _period(BALANCE, 0, date(2014, 7, 1), date(2014, 9, 30)),
+        _period(BALANCE, 1, date(2014, 10, 1), date(2014, 12, 31)),
+        _period(BALANCE, 2, date(2015, 1, 1), date(2015, 3, 31)),
+        _period(BALANCE, 3, date(2015, 4, 1), date(2015, 6, 30)),
+        _period(BALANCE, 4, date(2015, 7, 1), date(2015, 9, 30)),
+        _period(BALANCE, 8, date(2017, 10, 1), date(2017, 12, 31)),
+        _period(BALANCE, 9, date(2018, 1, 1), date(2018, 3, 31)),
+        _period(BALANCE, 10, date(2018, 4, 1), date(2018, 6, 30)),
+        _period(BALANCE, 11, date(2018, 7, 1), date(2018, 9, 30)),
+        _period(BALANCE, 12, date(2018, 10, 1), date(2018, 12, 31)),
+        _period(HISTORY, 0, date(2014, 7, 1), date(2014, 9, 30)),
+        _period(HISTORY, 4, date(2015, 7, 1), date(2015, 9, 30)),
+    ]
+    bindings = [
+        _bind("inventory", "balance-stock"),
+        _bind("inventory", "history-stock", is_primary=False),
+        _bind("cogs", "balance-cost"),
+    ]
+    facts = [
+        _fact("history-stock", HISTORY, 0, "20"),
+        _fact("history-stock", HISTORY, 4, "20"),
+        _fact("balance-stock", BALANCE, 8, "30"),
+        _fact("balance-stock", BALANCE, 12, "50"),
+        *[_fact("balance-cost", BALANCE, index, "10") for index in (1, 2, 3, 4, 9, 10, 11, 12)],
+    ]
+    early = _turnover(bindings, facts, periods, (BALANCE, "balance-4"))
+    later = _turnover(bindings, facts, periods, (BALANCE, "balance-12"))
+
+    assert early["status"] == "computed"
+    assert early["components"]["denominator"] == ["history-stock!history-0", "history-stock!history-4"]
+    assert later["status"] == "computed"
+    assert later["value"] == Decimal("1.0000000000")
+    assert later["components"]["denominator"] == ["balance-stock!balance-8", "balance-stock!balance-12"]
+
+
 def test_two_stocks_that_cover_one_window_are_not_a_number():
     periods, bindings, facts = _early_window()
     bindings.append(_bind("inventory", "other-stock", is_primary=False))

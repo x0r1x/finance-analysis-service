@@ -986,6 +986,7 @@ def composed_ratio(
             den_owners = opening_owners
             den_rows = borrowed_rows
             den_periods = ordered if before_primary is not None else periods
+            cited_stock = stock_binding_key
             if single_average and num_names == ("cogs",):
                 span_periods = [item for item in ordered if item["period_id"] in set(window or [])]
                 chosen, flow_problem = _select_cogs_window(
@@ -1125,7 +1126,7 @@ def composed_ratio(
                 if picked is not None:
                     den_series = {**den_series, home_name: picked[0]}
                     if picked[1] is not None:
-                        stock_binding_key = picked[1]
+                        cited_stock = picked[1]
                     den_owners = {**den_owners, **picked[2]}
                     den_rows = {**den_rows, **picked[3]}
                     den_periods = periods
@@ -1212,7 +1213,7 @@ def composed_ratio(
             numerator_step = steps[-1].step_id
             den_refs = _assembly_refs(
                 steps, book, period, aligned, den_used, "denominator",
-                binding_key=stock_binding_key, binding_by_key=den_owners,
+                binding_key=cited_stock, binding_by_key=den_owners,
             )
             _step(steps, "denominator_assembly", den_refs, denominator, terms=den_terms)
             if denominator == 0:
@@ -1688,11 +1689,17 @@ def _aligned_period(period: dict, aligned: dict):
 
 
 def _calendar_token(period: dict):
+    """Даты, зерно и имя сценария. Пустое имя совпадает только с пустым."""
+
     start = period.get("period_start")
     end = period.get("period_end")
     if start is None or end is None:
         return None
-    return start, end, period.get("grain")
+    marker = period.get("period_marker")
+    if not isinstance(marker, str) or not marker.strip():
+        period_id = period.get("period_id")
+        marker = period_id.split("@", 1)[1] if isinstance(period_id, str) and "@" in period_id else ""
+    return start, end, period.get("grain"), marker.strip().casefold()
 
 
 def _named_currencies(row: dict, facts: list[dict]) -> set[str]:
@@ -4254,8 +4261,15 @@ def _assembly_refs(
     if book is None:
         return ()
     if book.metric not in STATEMENT_TRACE_METRICS:
+        sources = list(used)
+        for concept, key in used:
+            wanted = key_alias.get(key, key) if key_alias else key
+            note = _note(book, concept, wanted)
+            previous = None if note is None or note.get("reason") is not None else note.get("previous_key")
+            if previous is not None:
+                sources.append((concept, previous))
         _cite_used(
-            book, period, aligned, used, operand,
+            book, period, aligned, tuple(sources), operand,
             binding_key=binding_key, binding_by_key=binding_by_key, key_alias=key_alias,
         )
         return _operand_refs(book, period, operand)

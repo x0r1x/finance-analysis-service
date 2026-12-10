@@ -2672,16 +2672,27 @@ def _sums(
     row_key = binding["row_key"]
     aligned = aligned or {}
     located = {(period.get("axis_id"), period.get("period_id")): period for period in periods or []}
+    # Повтор того же физического периода на одном ключе шкалы не складывается.
+    seen_period: dict[tuple, Decimal] = {}
     for fact in facts:
         if fact.get("row_key") != row_key:
             continue
         number, field, raw = _figure_taken(fact, sheet=sheet)
         if number is None or field is None or raw is None:
             continue
-        note_fact(fact)
         own = (fact["axis_id"], fact["period_id"])
         key = aligned.get(own, own)
-        totals[key] = totals.get(key, Decimal(0)) + Decimal(number)
+        period = located.get(own) or {}
+        start, end = period.get("period_start"), period.get("period_end")
+        amount = Decimal(number)
+        if start is not None and end is not None:
+            token = (key, start, end, period.get("grain"))
+            previous = seen_period.get(token)
+            if previous == amount:
+                continue
+            seen_period.setdefault(token, amount)
+        note_fact(fact)
+        totals[key] = totals.get(key, Decimal(0)) + amount
         if book is not None:
             book.sums_additions += 1
             # Наблюдение отказа не становится использованием.
