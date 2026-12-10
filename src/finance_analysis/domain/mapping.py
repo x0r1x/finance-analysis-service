@@ -300,7 +300,7 @@ def _schedule_inside(body: str) -> tuple[str, str] | None:
         and word.startswith(("заем", "займ", "кредит"))
         for word in words
     )
-    if receipt and borrowing and not _interest_amount(words):
+    if receipt and borrowing and not _interest_amount(words) and not _charge_object(words):
         return "financing_inflows", "draw"
     return None
 
@@ -378,11 +378,25 @@ def _interest_amount(words: list[str]) -> bool:
     return False
 
 
-def _movement_fee(words: list[str]) -> bool:
-    return any(
-        word.startswith(("комисс", "штраф")) or word in {"fee", "fees", "commission", "commissions"}
-        for word in words
-    )
+def _charge_word(word: str) -> bool:
+    return word.startswith(("комисс", "штраф")) or word in {"fee", "fees", "commission", "commissions"}
+
+
+def _set_aside(word: str) -> bool:
+    return word in {"без", "excluding", "without"} or word.startswith("исключа")
+
+
+def _charge_object(words: list[str]) -> bool:
+    """Комиссия или штраф как объект движения. «Без комиссии» сюда не входит."""
+
+    for index, word in enumerate(words):
+        if not _charge_word(word):
+            continue
+        prev = words[index - 1] if index else ""
+        if _set_aside(prev):
+            continue
+        return True
+    return False
 
 
 def _repaid_borrowings(label: str) -> bool:
@@ -392,7 +406,7 @@ def _repaid_borrowings(label: str) -> bool:
     if not body or body in _SCHEDULE_LABELS:
         return False
     words = re.findall(r"[^\W\d_]+", body)
-    if _interest_amount(words) or _movement_fee(words):
+    if _interest_amount(words) or _charge_object(words):
         return False
     repaid = any(word.startswith("погаш") for word in words)
     borrowing = any(

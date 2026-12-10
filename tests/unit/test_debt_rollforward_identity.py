@@ -759,6 +759,17 @@ def test_interest_word_in_a_principal_balance_keeps_the_break(opening_label, clo
     assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
 
 
+def test_exclusively_accrued_interest_is_not_a_principal_check():
+    """«Исключительно начисленные проценты» — график процентов, не пропуск тела."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "10", 10, "Остаток исключительно начисленных процентов на начало периода")
+    _line(data, "closing_balance", "6", 13, "Остаток исключительно начисленных процентов на конец периода")
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()
+
+
 def test_principal_balance_excluding_accrued_interest_keeps_the_break():
     """«Без начисленных процентов» оставляет остаток тела в сверке."""
 

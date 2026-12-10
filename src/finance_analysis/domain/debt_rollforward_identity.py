@@ -223,7 +223,7 @@ def _interest_set_aside(words: list[str]) -> bool:
     """«Без начисленных процентов» оставляет в подписи остаток тела."""
 
     for index, word in enumerate(words):
-        if word not in {"без", "excluding"} and not word.startswith("искл"):
+        if word not in {"без", "excluding"} and not word.startswith("исключа"):
             continue
         tail = words[index + 1:index + 6]
         if any(
