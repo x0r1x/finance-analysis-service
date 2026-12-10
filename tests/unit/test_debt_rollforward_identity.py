@@ -650,6 +650,91 @@ def test_plan_column_between_actuals_does_not_hide_the_carry():
     assert "2025@plan" not in {item.period_id for item in finding.locations}
 
 
+def test_year_column_does_not_hide_the_quarter_carry():
+    """Годовой столбец между 2025Q1 и 2025Q2 не прячет перенос 130 → 100."""
+
+    periods = [
+        {"axis_id": AXIS, "period_id": "2025Q1", "period_index": 0, "grain": "quarter"},
+        {"axis_id": AXIS, "period_id": "2025", "period_index": 1, "grain": "year"},
+        {"axis_id": AXIS, "period_id": "2025Q2", "period_index": 2, "grain": "quarter"},
+        {"axis_id": AXIS, "period_id": "2025Q3", "period_index": 3, "grain": "quarter"},
+        {"axis_id": AXIS, "period_id": "2025Q4", "period_index": 4, "grain": "quarter"},
+    ]
+    data = AuditInput(periods=periods)
+    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025Q1")
+    _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025Q1")
+    _line(data, "principal", "20", 7, "Погашение", period="2025Q1")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025Q1", cell="Debt!D8")
+    data.facts.append(fact(opening, "Debt!E5", "2025Q2", "100", "cached", AXIS))
+    result = _run(data)
+    [finding] = _codes(result, CARRY)
+    assert finding.params["expected"] == "130"
+    assert finding.params["published"] == "100"
+    assert finding.params["delta"] == "30"
+    assert finding.params["periods"] == ["2025Q2"]
+    assert "2025" not in {item.period_id for item in finding.locations}
+
+
+@pytest.mark.parametrize("marker", ["actual", None])
+def test_actual_year_carries_to_the_next_plan_year(marker):
+    """Конец 2025 и начало 2026 плана — перенос, даже если у 2025 нет класса маркера."""
+
+    prior = {
+        "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
+        "period_start": "2025-01-01", "period_end": "2025-12-31",
+    }
+    if marker is not None:
+        prior["marker_class"] = marker
+    periods = [
+        prior,
+        {
+            "axis_id": AXIS, "period_id": "2026@план", "period_index": 1, "grain": "year",
+            "marker_class": "plan", "period_start": "2026-01-01", "period_end": "2026-12-31",
+        },
+    ]
+    data = AuditInput(periods=periods)
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
+    _line(data, "principal", "20", 7, "Погашение", period="2025")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    opening = data.rows[0]["row_key"]
+    data.facts.append(fact(opening, "Debt!E5", "2026@план", "100", "cached", AXIS))
+    result = _run(data)
+    [finding] = _codes(result, CARRY)
+    assert finding.params["expected"] == "130"
+    assert finding.params["published"] == "100"
+    assert finding.params["delta"] == "30"
+    assert finding.params["inputs"]["closing"] == "Debt!D8"
+    assert finding.params["inputs"]["opening"] == "Debt!E5"
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        ("closing_balance", "opening_balance", "financing_inflows", "principal"),
+        ("opening_balance", "closing_balance", "financing_inflows", "principal"),
+    ],
+)
+def test_balances_before_movement_stay_one_break(order):
+    """Остатки перед движением — один график и разрыв −10, не два пропуска."""
+
+    labels = {
+        "opening_balance": ("100", "Остаток на начало"),
+        "financing_inflows": ("50", "Привлечение"),
+        "principal": ("20", "Погашение"),
+        "closing_balance": ("140", "Остаток на конец"),
+    }
+    data = AuditInput(periods=_periods(PERIOD))
+    for offset, concept in enumerate(order):
+        value, label = labels[concept]
+        _line(data, concept, value, 5 + offset, label)
+    result = _run(data)
+    assert _codes(result, UNCHECKED) == []
+    [finding] = _codes(result, BREAK)
+    assert finding.params["delta"] == "-10"
+    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+
+
 def test_schedule_without_a_bound_repayment_is_not_dropped():
     """Родитель не инструмент, погашение без роли: группа даёт пропуск, а не молчание."""
 

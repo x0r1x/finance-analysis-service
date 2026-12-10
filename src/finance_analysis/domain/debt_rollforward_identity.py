@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import itertools
 import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -192,24 +191,28 @@ def _row_num(row: dict) -> int:
 
 
 def _runs(bundle: list[_Line]) -> list[list[_Line]]:
-    """Привлечение или открытие после уже увиденного конца — следующий график.
+    """Новый график начинается, когда закрытый прогон уже содержит движение.
 
-    Вторая строка той же роли до конца остаётся в этом графике: это неоднозначность,
-    а не новый инструмент.
+    Остатки, записанные раньше привлечения и погашения, остаются одним графиком.
+    Вторая строка той же роли до конца — неоднозначность, а не новый инструмент.
     """
 
     ordered = sorted(bundle, key=lambda line: (_row_num(line.row), line.role))
     runs: list[list[_Line]] = []
     current: list[_Line] = []
     closed = False
+    moved = False
     for line in ordered:
-        if current and closed and line.role in {"opening", "draw"}:
+        if current and closed and moved and line.role in {"opening", "draw"}:
             runs.append(current)
             current = []
             closed = False
+            moved = False
         current.append(line)
         if line.role == "closing":
             closed = True
+        if line.role in {"draw", "repayment"}:
+            moved = True
     if current:
         runs.append(current)
     return runs
@@ -336,13 +339,36 @@ def _variant(period: dict) -> str:
 
 
 def _successor_pairs(periods: list[dict]):
-    """Следующий период того же варианта. Чужая колонка между ними не разрывает ряд."""
+    """Следующий период того же зерна.
+
+    Колонка другого зерна и тот же срок другого варианта в ряд не встают.
+    Если на следующем сроке есть свой вариант, берётся он.
+    """
 
     grouped: dict[str, list[dict]] = {}
     for period in periods:
-        grouped.setdefault(_variant(period), []).append(period)
+        grouped.setdefault(str(period.get("grain") or ""), []).append(period)
     for series in grouped.values():
-        yield from itertools.pairwise(series)
+        for index, prior in enumerate(series):
+            nxt = _following(prior, series[index + 1 :])
+            if nxt is not None:
+                yield prior, nxt
+
+
+def _following(prior: dict, rest: list[dict]) -> dict | None:
+    chosen: dict | None = None
+    for nxt in rest:
+        relation = _relation(prior, nxt)
+        if relation in {"same", "other"}:
+            continue
+        if chosen is None:
+            chosen = nxt
+            continue
+        if _relation(chosen, nxt) != "same":
+            break
+        if _variant(nxt) == _variant(prior) and _variant(chosen) != _variant(prior):
+            chosen = nxt
+    return chosen
 
 
 def _period_rows(data: AuditInput, axis: str) -> list[dict]:
