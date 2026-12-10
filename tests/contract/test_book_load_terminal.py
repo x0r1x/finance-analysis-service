@@ -1,0 +1,309 @@
+"""Терминал book.load остаётся за опубликованным снимком, если запись статуса сбойнула один раз."""
+
+# ruff: noqa: F811
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+from finance_analysis.application import keys
+from finance_analysis.application import service as service_module
+from finance_analysis.application.operations import dumps, is_terminal, read_events
+from finance_analysis.domain.errors import DependencyUnavailable
+from tests.conftest import JOB
+from tests.contract.test_decisions_deadline import BOOK, HEADERS, http, operation  # noqa: F401
+
+
+def other_derive(value: str) -> str:
+    return value[:-1] + ("0" if value[-1] != "0" else "1")
+
+
+async def stream_events(http, op_id: str) -> list[dict]:
+    headers = {**HEADERS, "Accept": "text/event-stream"}
+    async with http.stream("GET", f"/v1/operations/{op_id}/events", headers=headers) as response:
+        assert response.status_code == 200, response.headers
+        raw = (await response.aread()).decode()
+    return [json.loads(line[6:]) for line in raw.splitlines() if line.startswith("data: ")]
+
+
+async def terminal_statuses(service, op_id: str) -> list[str]:
+    events = await read_events(service.store, op_id)
+    return [event["status"] for event in events if is_terminal(event.get("status", ""))]
+
+
+async def post_load(http, *, entry: str, started: asyncio.Event, release: asyncio.Event, key: str):
+    headers = {**HEADERS, "Idempotency-Key": key}
+    if entry == "respond-async":
+        accepted = await http.post(f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"})
+        assert accepted.status_code == 202, accepted.text
+        return accepted
+    sent = asyncio.create_task(
+        http.post(f"{BOOK}:load", headers={**headers, "X-FAS-Deadline-Ms": "2500"}),
+    )
+    await asyncio.wait_for(started.wait(), 5)
+    accepted = await sent
+    assert accepted.status_code == 202, accepted.text
+    release.set()
+    return accepted
+
+
+@pytest.mark.parametrize("entry", ["respond-async", "deadline"])
+@pytest.mark.parametrize("fault", ["before-write", "after-write", "newer-head"])
+async def test_published_load_retries_the_same_terminal_result(
+    http, local_service, monkeypatch, entry, fault,
+):
+    loads = 0
+    attempts = []
+    pinned = {}
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original_append = service_module.append_event
+    original_load = local_service.perform_load
+
+    async def counted_load(*args, **kwargs):
+        nonlocal loads
+        loads += 1
+        if entry == "deadline":
+            started.set()
+            await release.wait()
+        return await original_load(*args, **kwargs)
+
+    async def flaky_append(store, op_id, event):
+        status = event.get("status")
+        if not (status and is_terminal(status)):
+            return await original_append(store, op_id, event)
+        attempts.append(status)
+        if len(attempts) == 1:
+            assert status == "succeeded"
+            if fault == "newer-head":
+                head, token = await local_service._read_head(JOB)
+                pinned["build_key"] = head.build_key
+                pinned["derive_key"] = head.derive_key
+                pinned["state_seq"] = head.state_seq
+                body = head.as_dict()
+                body["derive_key"] = other_derive(head.derive_key)
+                body["fence"] = head.fence + 1
+                await local_service._publish_head(JOB, body, token, body["fence"])
+            if fault != "after-write":
+                raise DependencyUnavailable("test: terminal write failed before the event")
+            await original_append(store, op_id, event)
+            raise DependencyUnavailable("test: terminal write was not acknowledged")
+        return await original_append(store, op_id, event)
+
+    monkeypatch.setattr(local_service, "perform_load", counted_load)
+    monkeypatch.setattr(service_module, "append_event", flaky_append)
+    accepted = await post_load(http, entry=entry, started=started, release=release, key=f"{entry}-{fault}")
+    status = await operation(http, accepted, wait_ms=10000)
+    again = await http.get(f"/v1/operations/{status['id']}", headers=HEADERS)
+    published, _token = await local_service._read_head(JOB)
+    book = await http.get(BOOK, headers=HEADERS)
+    streamed = await stream_events(http, status["id"])
+    stored = await terminal_statuses(local_service, status["id"])
+    assert again.status_code == 200, again.text
+    assert published is not None
+    assert book.status_code == 200, book.text
+    assert loads == 1
+    assert status["id"] == again.json()["id"] == accepted.json()["id"]
+    assert status["kind"] == "book.load"
+    assert status["status"] == "succeeded"
+    assert stored == ["succeeded"]
+    assert [event["status"] for event in streamed if is_terminal(event.get("status", ""))] == ["succeeded"]
+    result = status["result"]
+    replay = again.json()["result"]
+    assert replay == result
+    if fault == "newer-head":
+        assert result == pinned
+        assert published.derive_key == other_derive(pinned["derive_key"])
+        assert published.build_key == pinned["build_key"]
+        assert book.json()["build_key"]
+    else:
+        assert result["build_key"] == published.build_key == book.json()["build_key"]
+        assert result["derive_key"] == published.derive_key == book.json()["derive_key"]
+        assert result["state_seq"] == published.state_seq == book.json()["state_seq"]
+    print(json.dumps({
+        "entry": entry,
+        "fault": fault,
+        "op_id": status["id"],
+        "loads": loads,
+        "operation": status["status"],
+        "terminal_events": stored,
+        "append_attempts": attempts,
+        "result": result,
+        "book_derive_key": published.derive_key,
+        "sse": [event.get("status") for event in streamed],
+    }))
+
+
+@pytest.mark.parametrize("entry", ["respond-async", "deadline"])
+async def test_load_failure_before_publish_stays_failed(http, local_service, monkeypatch, entry):
+    loads = 0
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def broken_load(*args, **kwargs):
+        nonlocal loads
+        loads += 1
+        if entry == "deadline":
+            started.set()
+            await release.wait()
+        raise DependencyUnavailable("сборщик недоступен до публикации")
+
+    monkeypatch.setattr(local_service, "perform_load", broken_load)
+    accepted = await post_load(http, entry=entry, started=started, release=release, key=f"fail-{entry}")
+    status = await operation(http, accepted, wait_ms=10000)
+    stored = await terminal_statuses(local_service, status["id"])
+    head, _token = await local_service._read_head(JOB)
+    assert loads == 1
+    assert head is None
+    assert status["kind"] == "book.load"
+    assert status["status"] == "failed"
+    assert status["error"]["code"] == "dependency_unavailable"
+    assert "до публикации" in status["error"]["detail"]
+    assert stored == ["failed"]
+    print(json.dumps({
+        "entry": entry,
+        "fault": "before-publish",
+        "op_id": status["id"],
+        "loads": loads,
+        "operation": status["status"],
+        "terminal_events": stored,
+        "error": status["error"]["code"],
+    }))
+
+
+async def test_cancel_before_publish_is_not_overwritten(http, local_service, monkeypatch):
+    loads = 0
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original_load = local_service.perform_load
+
+    async def gated_load(*args, **kwargs):
+        nonlocal loads
+        loads += 1
+        started.set()
+        await release.wait()
+        return await original_load(*args, **kwargs)
+
+    monkeypatch.setattr(local_service, "perform_load", gated_load)
+    accepted = await http.post(
+        f"{BOOK}:load",
+        headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "cancel-load"},
+    )
+    assert accepted.status_code == 202, accepted.text
+    await asyncio.wait_for(started.wait(), 5)
+    cancelled = await http.post(f"/v1/operations/{accepted.json()['id']}:cancel", headers=HEADERS)
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+    release.set()
+    await asyncio.wait_for(local_service.settle(), 10)
+    status = await operation(http, accepted, wait_ms=10000)
+    stored = await terminal_statuses(local_service, status["id"])
+    book = await http.get(BOOK, headers=HEADERS)
+    assert loads == 1
+    assert book.status_code == 200, book.text
+    assert status["status"] == "cancelled"
+    assert stored == ["cancelled"]
+    print(json.dumps({
+        "fault": "cancel",
+        "op_id": status["id"],
+        "loads": loads,
+        "operation": status["status"],
+        "terminal_events": stored,
+        "book_http": book.status_code,
+    }))
+
+
+async def test_live_foreign_owner_keeps_the_open_load(http, local_service, redis_runtime, monkeypatch):
+    loads = 0
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original_load = local_service.perform_load
+
+    async def gated_load(*args, **kwargs):
+        nonlocal loads
+        loads += 1
+        started.set()
+        await release.wait()
+        return await original_load(*args, **kwargs)
+
+    monkeypatch.setattr(local_service, "perform_load", gated_load)
+    accepted = await http.post(
+        f"{BOOK}:load",
+        headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "foreign-owner"},
+    )
+    assert accepted.status_code == 202, accepted.text
+    op_id = accepted.json()["id"]
+    await asyncio.wait_for(started.wait(), 5)
+    key = keys.operation_key(op_id)
+    meta = await local_service.store.stat(key)
+    body = json.loads(await local_service.store.get(key))
+    body["owner"] = "other-api"
+    await local_service.store.put_if_match(key, dumps(body), meta.etag)
+    await redis_runtime.cache_set("fas:api:other-api", b"1", 60)
+    release.set()
+    await asyncio.wait_for(local_service.settle(), 10)
+    status = await http.get(f"/v1/operations/{op_id}", headers=HEADERS)
+    stored = await terminal_statuses(local_service, op_id)
+    book = await http.get(BOOK, headers=HEADERS)
+    assert status.status_code == 200, status.text
+    assert loads == 1
+    assert book.status_code == 200, book.text
+    assert status.json()["status"] == "running"
+    assert stored == []
+    print(json.dumps({
+        "fault": "foreign-owner",
+        "op_id": op_id,
+        "loads": loads,
+        "operation": status.json()["status"],
+        "terminal_events": stored,
+        "book_http": book.status_code,
+    }))
+
+
+async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
+    loads = 0
+    original_append = service_module.append_event
+    original_load = local_service.perform_load
+
+    async def counted_load(*args, **kwargs):
+        nonlocal loads
+        loads += 1
+        return await original_load(*args, **kwargs)
+
+    async def raced_append(store, op_id, event):
+        status = event.get("status")
+        if status == "succeeded":
+            await original_append(store, op_id, {"status": "failed", "error": {"code": "interrupted", "detail": "сторож"}})
+            raise DependencyUnavailable("test: watcher closed the operation during the write")
+        return await original_append(store, op_id, event)
+
+    monkeypatch.setattr(local_service, "perform_load", counted_load)
+    monkeypatch.setattr(service_module, "append_event", raced_append)
+    accepted = await http.post(
+        f"{BOOK}:load",
+        headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "watcher"},
+    )
+    assert accepted.status_code == 202, accepted.text
+    status = await operation(http, accepted, wait_ms=10000)
+    again = await http.get(f"/v1/operations/{status['id']}", headers=HEADERS)
+    book = await http.get(BOOK, headers=HEADERS)
+    stored = await terminal_statuses(local_service, status["id"])
+    streamed = await stream_events(http, status["id"])
+    assert loads == 1
+    assert book.status_code == 200, book.text
+    assert status["status"] == "failed"
+    assert again.json()["status"] == "failed"
+    assert stored == ["failed"]
+    assert [event["status"] for event in streamed if is_terminal(event.get("status", ""))] == ["failed"]
+    assert status["error"]["code"] == "interrupted"
+    print(json.dumps({
+        "fault": "competing-terminal",
+        "op_id": status["id"],
+        "loads": loads,
+        "operation": status["status"],
+        "terminal_events": stored,
+        "book_http": book.status_code,
+    }))

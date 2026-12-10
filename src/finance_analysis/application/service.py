@@ -202,6 +202,24 @@ def _operation_problem(exc: BaseException) -> dict:
     return body
 
 
+def _published_load_result(head: Head) -> dict:
+    """Ключи снимка, который опубликовала эта загрузка.
+
+    Повтор записи статуса использует тот же набор, даже если к этому моменту
+    голова книги уже сменилась.
+    """
+
+    return {
+        "build_key": head.build_key,
+        "derive_key": head.derive_key,
+        "state_seq": head.state_seq,
+    }
+
+
+def _load_failure(exc: BaseException) -> dict:
+    return {"code": getattr(exc, "code", "failed"), "detail": str(exc)}
+
+
 class _LockTimeout(Exception):
     """Замок книги не взят за отведённое время."""
 
@@ -981,7 +999,6 @@ class FasService:
         *,
         actor: Actor,
         fence: int,
-        op_id: str | None = None,
         summary: Summary | None = None,
     ) -> Head:
         check_job(job_id)
@@ -992,17 +1009,9 @@ class FasService:
             if isinstance(loaded, NotModified):
                 assert head is not None
                 fresh = await self._fold_derived(job_id, head, token, fence)
-                if op_id:
-                    await self.finish_op(
-                        op_id,
-                        "succeeded",
-                        result={"build_key": fresh.build_key, "derive_key": fresh.derive_key},
-                    )
                 return fresh
             if not isinstance(loaded, tuple):
                 if head is not None:
-                    if op_id:
-                        await self.finish_op(op_id, "succeeded", result={"build_key": head.build_key})
                     return head
                 raise NotFound("книга не загружена")
             summary, snapshot = loaded
@@ -1014,8 +1023,6 @@ class FasService:
         state_seq = int(events[-1]["seq"]) if events else (head.state_seq if head else 0)
         derive = versions.derive(state_seq)
         if head and head.build_key == build and head.derive_key == derive:
-            if op_id:
-                await self.finish_op(op_id, "succeeded", result={"build_key": build})
             return head
         attempt = str(ULID())
 
@@ -1111,13 +1118,9 @@ class FasService:
             fresh, _token = await self._read_head(job_id)
             if fresh is None or fresh.build_key != build:
                 raise
-            if op_id:
-                await self.finish_op(op_id, "succeeded", result={"build_key": fresh.build_key})
             return fresh
         fresh, _token = await self._read_head(job_id)
         assert fresh is not None
-        if op_id:
-            await self.finish_op(op_id, "succeeded", result={"build_key": fresh.build_key})
         return fresh
 
     async def ensure(
@@ -1284,12 +1287,11 @@ class FasService:
 
     async def _attach(self, task: asyncio.Task, op_id: str) -> None:
         try:
-            await task
-            current = await self.get_op(op_id)
-            if current["status"] in {"queued", "running"}:
-                await self.finish_op(op_id, "succeeded", result={})
-        except Exception as exc:  # noqa: BLE001 — любая ошибка фоновой задачи закрывает операцию
-            await self.finish_op(op_id, "failed", error={"detail": str(exc)})
+            head = await task
+        except Exception as exc:  # noqa: BLE001 — ошибка загрузки не есть ошибка записи её статуса
+            await self._complete_load_op(op_id, "failed", error=_load_failure(exc))
+            return
+        await self._complete_load_op(op_id, "succeeded", result=_published_load_result(head))
 
     async def _defer_load(self, job_id: str, actor: Actor) -> Accepted:
         op = await self.create_op("book.load", job_id, actor, {})
@@ -1297,12 +1299,75 @@ class FasService:
         async def _run() -> None:
             try:
                 async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as fence:
-                    await self.perform_load(job_id, actor=actor, fence=fence.fence, op_id=op["id"])
-            except Exception as exc:  # noqa: BLE001 — любая ошибка отложенной загрузки закрывает операцию
-                await self.finish_op(op["id"], "failed", error={"code": getattr(exc, "code", "failed"), "detail": str(exc)})
+                    head = await self.perform_load(job_id, actor=actor, fence=fence.fence)
+            except Exception as exc:  # noqa: BLE001 — ошибка загрузки не есть ошибка записи её статуса
+                await self._complete_load_op(op["id"], "failed", error=_load_failure(exc))
+                return
+            await self._complete_load_op(op["id"], "succeeded", result=_published_load_result(head))
 
         self.spawn(_run())
         return Accepted(op)
+
+    async def _complete_load_op(self, op_id: str, status: str, **fields) -> dict | None:
+        """Пишет известный исход загрузки в исходную операцию, без новой загрузки.
+
+        Сначала одна попытка. Если хранилище не подтвердило её, операция
+        перечитывается по тому же ID. Уже записанный терминал остаётся.
+        Открытую операцию эта попытка закрывает тем же результатом, только
+        пока её не забрали отмена, живой чужой владелец или другой исход.
+        Когда и повтор не подтверждён, статус загрузки не подменяется на
+        `failed`: операцию закроет штатное восстановление.
+        """
+
+        for _attempt in (1, 2):
+            try:
+                current = await self.get_op(op_id)
+            except Exception:  # сбой чтения не подменяет известный исход
+                LOG.warning("не удалось прочитать операцию загрузки %s", op_id, exc_info=True)
+                continue
+            if is_terminal(current["status"]):
+                await self._wake_operation(op_id, str(current["status"]))
+                return current
+            try:
+                allowed = await self._load_attempt_may_finish(op_id, current, status)
+            except Exception:  # сбой печати исхода повторяется один раз
+                LOG.warning("не удалось закрепить исход загрузки %s", op_id, exc_info=True)
+                continue
+            if not allowed:
+                try:
+                    return await self.get_op(op_id)
+                except Exception:  # уже прочитанное состояние достаточно
+                    LOG.warning("не удалось перечитать операцию загрузки %s", op_id, exc_info=True)
+                    return current
+            try:
+                return await self.finish_op(op_id, status, **fields)
+            except Exception:  # потеря подтверждения приводит к одной повторной записи
+                LOG.warning("не удалось сохранить статус загрузки %s", op_id, exc_info=True)
+        return None
+
+    async def _load_attempt_may_finish(self, op_id: str, current: dict, status: str) -> bool:
+        """Эта попытка закрывает операцию, только если исход ещё не занят."""
+
+        if current.get("status") not in {"queued", "running"}:
+            return False
+        owner = current.get("owner")
+        if (
+            isinstance(owner, str)
+            and owner
+            and owner != self.instance_id
+            and await self.support.cache_get(f"fas:api:{owner}")
+        ):
+            return False
+        if status == "succeeded" and await self.support.cache_get(f"fas:op:{op_id}:cancel"):
+            return False
+        outcome = "commit" if status == "succeeded" else "fail"
+        return await claim_outcome(self.store, op_id, outcome) == outcome
+
+    async def _wake_operation(self, op_id: str, status: str) -> None:
+        try:
+            await self.support.publish(f"fas:op:{op_id}", status)
+        except Exception:  # журнал уже содержит терминал, сигнал только будит подписчика
+            LOG.warning("не удалось опубликовать статус загрузки %s", op_id, exc_info=True)
 
     async def ensure_for_read(
         self,
