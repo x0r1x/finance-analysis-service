@@ -564,3 +564,62 @@ async def test_seal_can_finish_load_when_staging_ack_fails(http, local_service, 
     assert observed == 1 and outcome["status"] == "succeeded"
     assert outcome["result"] == {"build_key": head.build_key, "derive_key": head.derive_key, "state_seq": head.state_seq}
     assert await terminal_statuses(local_service, outcome["id"]) == ["succeeded"]
+
+
+@pytest.mark.parametrize("watch", ["startup", "scheduled"])
+@pytest.mark.parametrize(("record", "raw"), [
+    ("staged", b'{"status":"succeeded"}'),
+    ("staged", b'{"status":"succeeded","result":{"build_key":"a","derive_key":"b","state_seq":true}}'),
+    ("staged", b'{"status":"unknown"}'),
+    ("staged", b'{"not_valid_json":'),
+    ("staged", b'{"status":"failed","error":{"code":1}}'),
+    ("seal", b'{"outcome":"commit","terminal":{"status":"succeeded"}}'),
+    ("seal", b'{"outcome":"commit","terminal":{"status":"unknown"}}'),
+    ("seal", b'{"outcome":"fail","terminal":{"status":"failed","error":null}}'),
+    ("seal", b'{"not_valid_json":'),
+])
+async def test_incomplete_load_record_is_not_terminal_evidence(
+    http, local_service, redis_runtime, monkeypatch, watch, record, raw,
+):
+    from finance_analysis.adapters.queue import runtime as runtime_mod
+    from finance_analysis.adapters.queue.runtime import WorkerRuntime
+    from finance_analysis.adapters.queue.tasks import reconcile_operations
+
+    async def orphan() -> str:
+        op = await create_op(local_service.store, "book.load", JOB, Actor(), {}, owner="missing-api")
+        key = keys.operation_key(op["id"])
+        meta = await local_service.store.stat(key)
+        await local_service.store.put_if_match(key, dumps({**op, "created_at": "2020-01-01T00:00:00Z"}), meta.etag)
+        return op["id"]
+
+    op_id = await orphan()
+    key = (
+        keys.operation_load_terminal_key(op_id) if record == "staged"
+        else keys.operation_seal_key(op_id)
+    )
+    await local_service.store.put_if_absent(key, raw)
+    control = await orphan()
+    await claim_outcome(local_service.store, control, "cancel")
+    monkeypatch.setattr(runtime_mod, "RUNTIME", WorkerRuntime(
+        settings=local_service.settings, redis=redis_runtime.redis, store=local_service.store,
+        schedule=None, broker=None, locks=redis_runtime,
+    ))
+    if watch == "startup":
+        await local_service.sweep_orphans()
+    else:
+        await reconcile_operations()
+    response = await http.get(f"/v1/operations/{op_id}", headers=HEADERS)
+    assert response.status_code == 200
+    actual = response.json()
+    assert actual["result"] is None
+    if record == "staged":
+        assert actual["status"] == "failed" and actual["error"]["code"] == "interrupted"
+        assert await terminal_statuses(local_service, op_id) == ["failed"]
+    else:
+        # An invalid already-occupied seal cannot safely be replaced by a new outcome.
+        assert actual["status"] == "running"
+        assert await terminal_statuses(local_service, op_id) == []
+    assert await local_service.store.get(key) == raw
+    assert (await http.get(f"/v1/operations/{control}", headers=HEADERS)).json()["status"] == "cancelled"
+    assert await terminal_statuses(local_service, control) == ["cancelled"]
+    assert (await local_service._read_head(JOB))[0] is None

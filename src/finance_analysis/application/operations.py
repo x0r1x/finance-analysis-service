@@ -86,34 +86,75 @@ def api_book_load(operation: Mapping) -> bool:
     return operation.get("kind") == "book.load" and not (payload.get("stage") or payload.get("queue"))
 
 
-def _load_terminal(seal: dict) -> dict | None:
-    terminal = seal.get("terminal")
-    if isinstance(terminal, dict):
-        status = terminal.get("status")
-        if isinstance(status, str) and status in _LOAD_OUTCOME and _LOAD_OUTCOME[status] == seal.get("outcome"):
-            return terminal
+def _nonempty_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _terminal_record(document: object) -> dict | None:
+    """Only these fields of a persisted API book.load may become a terminal event."""
+
+    if not isinstance(document, dict):
+        return None
+    status = document.get("status")
+    if status == "succeeded":
+        result = document.get("result")
+        if not isinstance(result, dict):
+            return None
+        build, derive, seq = (result.get(key) for key in ("build_key", "derive_key", "state_seq"))
+        if _nonempty_text(build) and _nonempty_text(derive) and type(seq) is int and seq >= 0:
+            return {"status": status, "result": {"build_key": build, "derive_key": derive, "state_seq": seq}}
+    elif status == "failed":
+        error = document.get("error")
+        if not isinstance(error, dict) or not _nonempty_text(error.get("code")):
+            return None
+        if any(key in error and not isinstance(error[key], str) for key in ("type", "title", "detail")):
+            return None
+        if ("status" in error and type(error["status"]) is not int) or (
+            "retryable" in error and type(error["retryable"]) is not bool
+        ):
+            return None
+        return {"status": status, "error": error}
+    elif status == "cancelled":
+        result = document.get("result")
+        if isinstance(result, dict) and _nonempty_text(result.get("actor")):
+            return {"status": status, "result": {"actor": result["actor"]}}
+    return None
+
+
+def _load_terminal(seal: object) -> dict | None:
+    if not isinstance(seal, dict):
+        return None
+    terminal = _terminal_record(seal.get("terminal"))
+    if terminal is not None and _LOAD_OUTCOME[terminal["status"]] == seal.get("outcome"):
+        return terminal
     if seal.get("outcome") == "cancel":
         # A pre-upgrade seal proves cancellation but has no requester metadata.
         return {"status": "cancelled"}
     return None
 
 
-async def stage_load_terminal(store, op_id: str, status: str, **fields) -> dict:
+async def stage_load_terminal(store, op_id: str, status: str, **fields) -> dict | None:
     """Keep the proven outcome even when the separate seal write is unavailable."""
 
-    terminal = {"status": status, **fields}
+    terminal = _terminal_record({"status": status, **fields})
+    if terminal is None or terminal["status"] == "cancelled":
+        raise ValueError("invalid staged book.load terminal")
     key = keys.operation_load_terminal_key(op_id)
     try:
         await store.put_if_absent(key, dumps(terminal))
     except AlreadyExists:
-        return json.loads(await store.get(key))
+        previous = _terminal_record(json.loads(await store.get(key)))
+        return previous if previous is not None and previous["status"] != "cancelled" else None
     return terminal
 
 
 async def claim_load_terminal(store, op_id: str, status: str, **fields) -> dict | None:
     """Seal the exact publication or failure/cancellation, respecting the first claim."""
 
-    seal = {"outcome": _LOAD_OUTCOME[status], "terminal": {"status": status, **fields}}
+    terminal = _terminal_record({"status": status, **fields})
+    if terminal is None:
+        raise ValueError("invalid book.load terminal")
+    seal = {"outcome": _LOAD_OUTCOME[status], "terminal": terminal}
     return _load_terminal(await _claim_seal(store, op_id, seal))
 
 
@@ -123,8 +164,10 @@ async def recover_load_terminal(store, op_id: str) -> dict | None:
     except NotFound:
         pass
     try:
-        terminal = json.loads(await store.get(keys.operation_load_terminal_key(op_id)))
-    except NotFound:
+        terminal = _terminal_record(json.loads(await store.get(keys.operation_load_terminal_key(op_id))))
+    except (NotFound, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if terminal is None or terminal["status"] == "cancelled":
         return None
     # Cancellation may have won after staging and before the seal. The staged
     # result alone is not permission to overwrite it.
