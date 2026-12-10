@@ -219,11 +219,19 @@ def _runs(bundle: list[_Line]) -> list[list[_Line]]:
     return runs
 
 
+def _exclusion_word(word: str) -> bool:
+    """«Без» и «за исключением». «Исключительно» сюда не входит."""
+
+    if word in {"без", "excluding"} or word.startswith("исключа"):
+        return True
+    return word.startswith("исключени") and not word.startswith("исключитель")
+
+
 def _interest_set_aside(words: list[str]) -> bool:
     """«Без начисленных процентов» оставляет в подписи остаток тела."""
 
     for index, word in enumerate(words):
-        if word not in {"без", "excluding"} and not word.startswith("исключа"):
+        if not _exclusion_word(word):
             continue
         tail = words[index + 1:index + 6]
         if any(
@@ -273,17 +281,41 @@ def _blank_unit(row: dict) -> bool:
     return row.get("unit") in (None, "")
 
 
+def _debt_text(text: str) -> bool:
+    if debt_instrument(text):
+        return True
+    words = re.findall(r"[^\W\d_]+", label_scan(text))
+    if set(words) & {"debt", "долг"}:
+        return True
+    return any(word.startswith("долгов") for word in words)
+
+
 def _debt_home(bundle: list[_Line]) -> bool:
     if any(line.role in {"draw", "repayment"} for line in bundle):
         return True
     for line in bundle:
         row = line.row
-        if debt_instrument(str(row.get("parent_label") or "")) or debt_instrument(_parent_group(row)):
+        if any(_debt_text(text) for text in (
+            str(row.get("parent_label") or ""),
+            str(row.get("sheet") or ""),
+            _parent_group(row),
+        )):
             return True
-        sheet = label_scan(str(row.get("sheet") or ""))
-        words = set(re.findall(r"[^\W\d_]+", sheet))
-        if words & {"debt", "долг"} or debt_instrument(str(row.get("sheet") or "")):
-            return True
+    return False
+
+
+def _lease_text(text: str) -> bool:
+    words = re.findall(r"[^\W\d_]+", label_scan(text))
+    return any(word.startswith(("лизинг", "lease")) for word in words)
+
+
+def _lease_only(bundle: list[_Line]) -> bool:
+    """Лизинг не входит в сверку тела. Кредит в том же разделе её оставляет."""
+
+    for line in bundle:
+        for text in _section_texts(line.row):
+            if _lease_text(text) and not _debt_text(text):
+                return True
     return False
 
 
@@ -296,8 +328,10 @@ def _active(bundle: list[_Line]) -> bool:
     # График начисленных процентов — не сверка тела кредита.
     if all(_interest_label(line.row) for line in balance_lines):
         return False
-    # Основные средства и неденежные остатки с пустой единицей вне долга — не график тела.
-    if _fixed_assets(bundle):
+    # Лизинг — отдельное обязательство. Основные средства и пустая единица вне долга — тоже.
+    if _lease_only(bundle):
+        return False
+    if _fixed_assets(bundle) and not _debt_home(bundle):
         return False
     if not _debt_home(bundle) and all(_blank_unit(line.row) for line in bundle):
         return False

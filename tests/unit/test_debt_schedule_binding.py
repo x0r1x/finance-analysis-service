@@ -216,6 +216,20 @@ def test_principal_repayment_without_a_fee_stays_repayment():
     assert got["pay"].evidence["schedule_role"] == "repayment"
 
 
+def test_a_loan_received_without_a_bank_fee_stays_a_draw():
+    """«Без» доходит до комиссии через «банковской»: это привлечение кредита."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Долг", parent_label="Кредит 1"),
+        _row("draw", "Получение кредита без банковской комиссии", sheet="Долг", parent_label="Кредит 1"),
+        _row("pay", "Погашение", sheet="Долг", parent_label="Кредит 1"),
+        _row("close", "Остаток на конец периода", sheet="Долг", parent_label="Кредит 1"),
+    ])
+    assert got["draw"].concept == "financing_inflows"
+    assert got["draw"].status == "bound"
+    assert got["draw"].evidence["schedule_role"] == "draw"
+
+
 def test_fee_or_penalty_received_is_not_a_draw():
     """Комиссия и штраф не заполняют привлечение. Получение кредитов остаётся им."""
 

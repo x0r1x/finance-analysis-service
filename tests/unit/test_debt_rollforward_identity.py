@@ -1090,3 +1090,94 @@ def test_linked_carry_stays_with_the_existing_rollforward_rule():
     assert _codes(result, CARRY) == []
     found = _codes(result, "rollforward_break")
     assert [(item.locations[0].cell_id, item.params["reason"]) for item in found] == [("S!E5", "value_differs")]
+
+
+@pytest.mark.parametrize(("sheet", "parent"), [
+    ("Основные средства и кредиты", "Кредит 1"),
+    ("Долг", "Кредиты на приобретение основных средств"),
+])
+def test_a_credit_named_beside_fixed_assets_keeps_the_break(sheet, parent):
+    """Имя листа или назначение кредита не снимает разрыв тела."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=parent, sheet=sheet)
+    _line(data, "financing_inflows", "50", 6, "Привлечение", parent=parent, sheet=sheet)
+    _line(data, "principal", "20", 7, "Погашение", parent=parent, sheet=sheet)
+    _line(data, "closing_balance", "140", 8, "Остаток на конец", parent=parent, sheet=sheet)
+    result = _run(data)
+    [finding] = _codes(result, BREAK)
+    assert finding.params["expected"] == "130"
+    assert finding.params["delta"] == "-10"
+    assert {item.cell_id for item in finding.locations} == {f"{sheet}!C{number}" for number in (5, 6, 7, 8)}
+
+
+def test_principal_excepting_accrued_interest_keeps_the_break():
+    """«За исключением начисленных процентов» оставляет остаток тела в сверке."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(
+        data, "opening_balance", "100", 5,
+        "Остаток основного долга на начало периода за исключением начисленных процентов",
+    )
+    _line(data, "financing_inflows", "50", 6, "Привлечение")
+    _line(data, "principal", "20", 7, "Погашение")
+    _line(
+        data, "closing_balance", "140", 8,
+        "Остаток основного долга на конец периода за исключением начисленных процентов",
+    )
+    result = _run(data)
+    [finding] = _codes(result, BREAK)
+    assert finding.params["expected"] == "130"
+    assert finding.params["delta"] == "-10"
+    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+
+
+def test_a_lease_section_is_not_a_principal_check():
+    """Лизинг вне сверки тела. Пустая единица тут ни при чём: единица денежная."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "Обязательства по лизинговым платежам"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=parent, sheet="Предпосылки")
+    _line(data, "financing_inflows", "50", 6, "Привлечение", parent=parent, sheet="Предпосылки")
+    _line(data, "principal", "20", 7, "Погашение", parent=parent, sheet="Предпосылки")
+    _line(data, "closing_balance", "140", 8, "Остаток на конец", parent=parent, sheet="Предпосылки")
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()
+
+
+def test_issued_debt_with_a_blank_unit_stays_a_diagnostic_skip():
+    """Выпущенный долг с пустой единицей даёт пропуск переноса, не число и не молчание."""
+
+    data = AuditInput(periods=_periods(PERIOD, NEXT))
+    parent = "Выпущенные торгуемые долговые инструменты"
+    sheet = "Предпосылки"
+    opening = _line(
+        data, "opening_balance", "100", 490, "Остаток на начало периода", parent=parent, sheet=sheet,
+    )
+    _line(data, "closing_balance", "100", 494, "Остаток на конец периода", parent=parent, sheet=sheet)
+    data.facts.append(fact(opening, f"{sheet}!D490", NEXT, "100", "cached", AXIS))
+    for item in data.rows:
+        item["unit"] = None
+    result = _run(data)
+    carry = [item for item in _codes(result, UNCHECKED) if item.params.get("gap") == "carry_forward"]
+    [finding] = carry
+    assert {"role": "opening", "reason": "unit_mismatch"} in finding.params["issues"]
+    assert {"role": "closing", "reason": "unit_mismatch"} in finding.params["issues"]
+    assert "delta" not in finding.params
+    assert _codes(result, BREAK) == []
+    assert _codes(result, CARRY) == []
+
+
+def test_blank_unit_financial_investments_are_not_a_debt_check():
+    """Финансовые вложения с пустой единицей в сверку тела не возвращаются."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "Долгосрочные финансовые вложения"
+    _line(data, "opening_balance", "100", 500, "Остаток на начало периода", parent=parent, sheet="Предпосылки")
+    _line(data, "closing_balance", "80", 503, "Остаток на конец периода", parent=parent, sheet="Предпосылки")
+    for item in data.rows:
+        item["unit"] = None
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()

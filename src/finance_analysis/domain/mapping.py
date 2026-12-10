@@ -387,13 +387,12 @@ def _set_aside(word: str) -> bool:
 
 
 def _charge_object(words: list[str]) -> bool:
-    """Комиссия или штраф как объект движения. «Без комиссии» сюда не входит."""
+    """Комиссия или штраф как объект движения. «Без … комиссии» сюда не входит."""
 
     for index, word in enumerate(words):
         if not _charge_word(word):
             continue
-        prev = words[index - 1] if index else ""
-        if _set_aside(prev):
+        if any(_set_aside(item) for item in words[max(0, index - 3):index]):
             continue
         return True
     return False
