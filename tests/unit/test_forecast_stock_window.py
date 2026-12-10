@@ -222,6 +222,64 @@ def test_opening_stays_when_the_other_row_covers_a_different_window():
     ]
 
 
+def _year_window():
+    return [
+        _period(BALANCE, 0, date(2023, 10, 1), date(2023, 12, 31)),
+        _period(BALANCE, 1, date(2024, 1, 1), date(2024, 3, 31)),
+        _period(BALANCE, 2, date(2024, 4, 1), date(2024, 6, 30)),
+        _period(BALANCE, 3, date(2024, 7, 1), date(2024, 9, 30)),
+        _period(BALANCE, 4, date(2024, 10, 1), date(2024, 12, 31)),
+        _period(HISTORY, 0, date(2023, 10, 1), date(2023, 12, 31)),
+        _period(HISTORY, 4, date(2024, 10, 1), date(2024, 12, 31)),
+    ]
+
+
+def _bound_turnover(primary_facts, other_facts):
+    bindings = [
+        _bind("inventory", "balance-stock"),
+        _bind("inventory", "history-stock", is_primary=False),
+        _bind("cogs", "balance-cost"),
+    ]
+    facts = [
+        *primary_facts,
+        *other_facts,
+        *[_fact("balance-cost", BALANCE, index, "10") for index in range(1, 5)],
+    ]
+    return _turnover(bindings, facts, _year_window(), (BALANCE, "balance-4"))
+
+
+def test_replacement_stock_that_disagrees_on_the_shared_close_is_not_a_number():
+    row = _bound_turnover(
+        [_fact("balance-stock", BALANCE, 4, "50")],
+        [_fact("history-stock", HISTORY, 0, "30"), _fact("history-stock", HISTORY, 4, "60")],
+    )
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["reason"] == "incomparable_inputs"
+
+
+def test_replacement_stock_that_disagrees_on_the_shared_open_is_not_a_number():
+    row = _bound_turnover(
+        [_fact("balance-stock", BALANCE, 0, "31")],
+        [_fact("history-stock", HISTORY, 0, "30"), _fact("history-stock", HISTORY, 4, "50")],
+    )
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["reason"] == "incomparable_inputs"
+
+
+def test_replacement_stock_keeps_a_boundary_the_primary_already_has():
+    row = _bound_turnover(
+        [_fact("balance-stock", BALANCE, 4, "50")],
+        [_fact("history-stock", HISTORY, 0, "30"), _fact("history-stock", HISTORY, 4, "50")],
+    )
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+
+
 def test_two_stocks_that_cover_one_window_are_not_a_number():
     periods, bindings, facts = _early_window()
     bindings.append(_bind("inventory", "other-stock", is_primary=False))

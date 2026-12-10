@@ -1100,6 +1100,7 @@ def composed_ratio(
                     chosen[3] if chosen is not None else primaries["cogs"],
                     numerator_alias or {key: key for key in keys},
                     active_key=stock_row.get("row_key"),
+                    primary_key=primaries[home_name].get("row_key"),
                     active_binding=_binding_id(stock_row),
                     allow_opening=(
                         first_forecast is not None
@@ -1985,12 +1986,15 @@ def _other_stock_window(facts, located, row, opening_end, period) -> bool:
 
 def _select_stock_window(
     facts, periods, aligned, period, opening_end, active_values, candidates, flow_row, flow_alias, *,
-    active_key, active_binding, allow_opening, sheet, book, concept,
+    active_key, primary_key, active_binding, allow_opening, sheet, book, concept,
 ):
     """Ряд остатка, который закрывает обе границы окна. Свой ряд, если он уже закрывает.
 
     Другой ряд того же понятия не делает окно неоднозначным, пока сам эти
-    границы не закрывает. Ряд другого окна не забирает чужое начальное сальдо.
+    границы не закрывает. На границе, где факт уже есть у своего ряда, чужое
+    значение должно совпасть, иначе это `incomparable_inputs`. Факт другого
+    ряда, уже попавший на ось, этой границей не считается. Ряд другого окна
+    не забирает чужое начальное сальдо.
     """
 
     closing = _stock_choice(period, periods, aligned, active_values)
@@ -2034,6 +2038,14 @@ def _select_stock_window(
         covers.append((row, values, row_open[0], row_close[0]))
     if covers:
         if len({(item[2], item[3]) for item in covers}) != 1:
+            return None, "incomparable_inputs"
+        own = _sums(facts, {"row_key": primary_key}, aligned, periods, sheet=sheet)
+        own_open = _stock_choice(period, periods, aligned, own, as_of=opening_end)
+        own_close = _stock_choice(period, periods, aligned, own)
+        row_open, row_close = covers[0][2], covers[0][3]
+        if (own_open[1] is None and own_open[0] is not None and row_open != own_open[0]) or (
+            own_close[1] is None and own_close[0] is not None and row_close != own_close[0]
+        ):
             return None, "incomparable_inputs"
         row = min(covers, key=_stock_rank(facts, period))[0]
         values = _sums(facts, row, aligned, periods, sheet=sheet, book=book, concept=concept)
