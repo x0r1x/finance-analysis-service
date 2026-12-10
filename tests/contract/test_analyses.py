@@ -771,12 +771,14 @@ async def test_analyses_keep_actual_and_plan_debt_on_their_own_columns(phased_de
         assert classified.status_code == 200, classified.text
         mapping = await client.get(f"/v1/books/{book}/mapping", headers=HEADERS)
         assert mapping.status_code == 200, mapping.text
-        by_label = {(row.get("sheet"), row.get("label")): row for row in mapping.json()["rows"]}
-        allowed = [
-            (by_label["Факт", "Заемные средства"]["binding_key"], "borrowings_lt"),
-            (by_label["Факт", "в том числе обязательства по аренде"]["binding_key"], "lease_liability"),
-            (by_label["План", "Заемные средства"]["binding_key"], "borrowings_st"),
-        ]
+        by_key = {row["row_key"]: row for row in mapping.json()["rows"]}
+        wanted = {
+            f"Факт|2|{fact_axis}": "borrowings_lt",
+            f"Факт|3|{fact_axis}": "lease_liability",
+            f"План|2|{plan_axis}": "borrowings_st",
+        }
+        assert set(wanted) <= set(by_key)
+        allowed = [(by_key[key]["binding_key"], concept) for key, concept in wanted.items()]
         decided = await client.post(
             f"/v1/books/{book}/decisions",
             headers=HEADERS,
@@ -809,3 +811,123 @@ async def test_analyses_keep_actual_and_plan_debt_on_their_own_columns(phased_de
     assert (planned["status"], planned["reason"], planned["value"]) == ("not_computed", "missing_component", None)
     assert "Факт!C2" not in planned["cell_ids"]
     assert "Факт!C3" not in planned["cell_ids"]
+
+
+@pytest.fixture
+def split_alternative_book(builder, tmp_path):
+    """База 10+5+4 и альтернатива, у которой ни один периметр не собран."""
+
+    book = tmp_path / JOB
+    book.mkdir()
+    axis_id = "План!r1"
+    group = "Консолидированный отчёт о финансовом положении"
+    separate = "Бухгалтерский баланс (отдельный)"
+    specs = [
+        ("Долгосрочные займы", "1410", "10", ["Базовый сценарий"], 2),
+        ("Краткосрочные займы", "1510", "5", ["Базовый сценарий"], 3),
+        ("Итого обязательства по аренде", None, "4", ["Базовый сценарий"], 4),
+        ("Долгосрочные займы", "1410", "20", ["Оптимистичный сценарий", group], 5),
+        ("Краткосрочные займы", "1510", "7", ["Оптимистичный сценарий", separate], 6),
+    ]
+    rows = []
+    for label, code, value, path, index in specs:
+        rows.append({
+            "row_key": f"План|{index}|{axis_id}",
+            "sheet": "План",
+            "row": index,
+            "kind": "fact",
+            "label": label,
+            "parent_label": path[-1],
+            "label_path": path,
+            "unit": "money",
+            "cells": [{"col": 2, "cached_value": code}] if code else [],
+            "series": [{
+                "axis_id": axis_id,
+                "values": [value],
+                "value_statuses": ["cached"],
+            }],
+        })
+    context = {
+        "schema_version": "1.15.0",
+        "axes": [{
+            "id": axis_id, "timeline_id": axis_id, "sheet": "План", "grain": "quarter",
+            "periods": [{"col": 3, "period_key": "2015Q4@план", "text": "2015Q4@план", "index": 0}],
+        }],
+        "blocks": [{
+            "block_id": axis_id, "sheet": "План", "kind": "timeline", "label_col": 1, "rows": rows,
+        }],
+    }
+    (book / "context.json").write_text(json.dumps(context), encoding="utf-8")
+    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    builder.root = tmp_path
+    return JOB, axis_id
+
+
+async def test_analyses_keep_base_debt_when_the_alternative_is_not_a_complete_set(
+    split_alternative_book, app, task_workers,
+):
+    book, axis_id = split_alternative_book
+    concepts = {
+        f"План|2|{axis_id}": "borrowings_lt",
+        f"План|3|{axis_id}": "borrowings_st",
+        f"План|4|{axis_id}": "lease_liability",
+        f"План|5|{axis_id}": "borrowings_lt",
+        f"План|6|{axis_id}": "borrowings_st",
+    }
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        classified = await client.post(
+            f"/v1/books/{book}/decisions",
+            headers=HEADERS,
+            json={"decisions": [{
+                "kind": "model_type.set",
+                "target": "book",
+                "value": {"labels": ["corporate"], "primary": "corporate"},
+                "expected_seq": None,
+            }]},
+        )
+        assert classified.status_code == 200, classified.text
+        mapping = await client.get(f"/v1/books/{book}/mapping", headers=HEADERS)
+        assert mapping.status_code == 200, mapping.text
+        by_key = {row["row_key"]: row for row in mapping.json()["rows"]}
+        assert set(concepts) <= set(by_key)
+        pending = [
+            (key, concept)
+            for key, concept in concepts.items()
+            if (by_key[key].get("effective_concept") or by_key[key].get("concept")) != concept
+        ]
+        for key, concept in pending:
+            decided = await client.post(
+                f"/v1/books/{book}/decisions",
+                headers=HEADERS,
+                json={"decisions": [{
+                    "kind": "concept.set",
+                    "target": by_key[key]["binding_key"],
+                    "value": concept,
+                    "expected_seq": None,
+                }]},
+            )
+            assert decided.status_code == 200, decided.text
+            assert decided.json()["results"][0]["status"] == "accepted", decided.text
+        accepted = await client.post(
+            f"/v1/books/{book}/analyses",
+            headers={**HEADERS, "Prefer": "respond-async"},
+            json={"type": "ratios", "metrics": ["total_debt"]},
+        )
+        assert accepted.status_code == 202, accepted.text
+        operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+        assert operation.status_code == 200, operation.text
+        assert operation.json()["status"] == "succeeded", operation.text
+        fetched = await client.get(operation.json()["result"]["resource"], headers=HEADERS)
+        assert fetched.status_code == 200, fetched.text
+        ratios = [
+            row for row in fetched.json()["result_data"]["ratios"]
+            if row["metric"] == "total_debt" and row["axis_id"] == axis_id
+        ]
+    assert len(ratios) == 1
+    row = ratios[0]
+    assert (row["status"], row["reason"], row["value"]) == ("computed", None, "19")
+    assert set(row["cell_ids"]) == {"План!C2", "План!C3", "План!C4"}
+    assert "План!C5" not in row["cell_ids"]
+    assert "План!C6" not in row["cell_ids"]

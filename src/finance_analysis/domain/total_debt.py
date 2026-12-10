@@ -123,6 +123,8 @@ _RU_LEASE_PORTION = re.compile(
     r"(?:\s+обязательств\w+)?"
     r"(?:\s+по\s+аренд\w+)?"
 )
+# Вводные слова перед названием части не задают её срок и не снимают его.
+_LEASE_INTRO = re.compile(r"^(?:из\s+них|в\s+том\s+числе)\s*:?\s*")
 
 
 def debt_standard_error(value) -> str | None:
@@ -219,22 +221,9 @@ def total_debt_result(
         marker = period.get("marker_class")
         if marker_class and marker and marker != marker_class:
             continue
-        currencies: dict[str, set[str]] = defaultdict(set)
-        for fact in disclosures:
-            if _on_date(fact, period, ends):
-                currencies[fact["row_key"]].add(fact["disclosure_currency"])
-        if plan is None:
-            by_row, ends, _ = pool
-            present = [
-                (row, amount) for row in selected if declared_concept(row) in active
-                and row.get("status") in _BOUND and (amount := _dated_amount(row, period, by_row, ends)) is not None
-            ]
-            if any(amount is _UNIT_CONFLICT for _, amount in present) or not _compatible_units([row for row, _ in present], currencies):
-                rows.append(_row(period, None, "not_computed", "unit_unknown", [], standard, flag, [], [], False, {}))
-            else:
-                rows.append(_one_period(period, periods, facts, selected, standard, flag))
-        else:
-            rows.append(_planned_period(period, periods, facts, selected, pool, active, standard, flag, currencies))
+        rows.append(_debt_on_period(
+            period, periods, facts, bindings, selected, pool, active, standard, flag, disclosures, ends, plan,
+        ))
     if not rows:
         return {"metric": "total_debt", "rows": [], "needs_input": [], "warnings": [], "status": "missing_input"}
     if any(row["status"] == "computed" for row in rows):
@@ -247,6 +236,81 @@ def total_debt_result(
     if status != "succeeded":
         result["message"] = rows[0].get("message")
     return result
+
+
+def _debt_on_period(
+    period, periods, facts, bindings, selected, pool, active, standard, flag, disclosures, ends, plan,
+):
+    """Один состав на дату. Разные явные фазы входов не сшиваются, даже без маркера оси."""
+
+    markers = _input_markers(period, facts, bindings, ends, active)
+    if not markers:
+        return _debt_for_period(
+            period, periods, facts, selected, pool, active, standard, flag, disclosures, ends, plan,
+        )
+    results = []
+    computed = []
+    blocking = False
+    for marker in sorted(markers):
+        stamped = {**period, "marker_class": marker}
+        counts = []
+        result = _debt_for_period(
+            stamped, periods, facts, selected, pool, active, standard, flag, disclosures, ends, plan,
+            complete_counts=counts,
+        )
+        results.append(result)
+        if result["status"] == "computed" and result not in computed:
+            computed.append(result)
+        blocking = blocking or any(count >= 2 for count in counts)
+    return _chosen_lane(period, results, computed, standard, flag, blocking=blocking)
+
+
+def _debt_for_period(
+    period, periods, facts, selected, pool, active, standard, flag, disclosures, ends, plan,
+    *, complete_counts=None,
+):
+    currencies: dict[str, set[str]] = defaultdict(set)
+    for fact in disclosures:
+        if _on_date(fact, period, ends):
+            currencies[fact["row_key"]].add(fact["disclosure_currency"])
+    if plan is None:
+        by_row, _ends, _pools = pool
+        present = [
+            (row, amount) for row in selected if declared_concept(row) in active
+            and row.get("status") in _BOUND and (amount := _dated_amount(row, period, by_row, ends)) is not None
+        ]
+        if (
+            any(amount is _UNIT_CONFLICT for _, amount in present)
+            or not _compatible_units([row for row, _ in present], currencies)
+        ):
+            return _row(period, None, "not_computed", "unit_unknown", [], standard, flag, [], [], False, {})
+        return _one_period(period, periods, facts, selected, standard, flag)
+    return _planned_period(
+        period, periods, facts, selected, pool, active, standard, flag, currencies,
+        complete_counts=complete_counts,
+    )
+
+
+def _chosen_lane(period, results, computed, standard, flag, *, blocking=False):
+    """Один полный состав остаётся. Несколько полных — отказ, неполный набор — тоже.
+
+    Фаза с несколькими полными составами закрывает число и на оси без маркера.
+    Конфликт строк, в котором ни один состав не собран, полный состав другой фазы не скрывает.
+    """
+
+    if blocking or len(computed) > 1:
+        reason = "ambiguous_composition"
+    elif len(computed) == 1:
+        return computed[0]
+    elif any(item["reason"] == "ambiguous_composition" for item in results):
+        reason = "ambiguous_composition"
+    elif any(item["reason"] == "unit_unknown" for item in results):
+        reason = "unit_unknown"
+    elif results and all(item["reason"] == "no_binding" for item in results):
+        return results[0]
+    else:
+        reason = "missing_component"
+    return _row(period, None, "not_computed", reason, [], standard, flag, [], [], False, {})
 
 
 def _blocked(message: str) -> dict:
@@ -767,20 +831,53 @@ def _foreign_phase_candidates(fact, candidates, ends) -> bool:
     return True
 
 
+def _same_end(fact: dict, period: dict, ends: dict) -> bool:
+    fact_period = _period_record(ends, fact)
+    end = period.get("period_end")
+    if end is None:
+        return fact.get("axis_id") == period.get("axis_id") and fact.get("period_id") == period.get("period_id")
+    fact_end = None if fact_period is None else fact_period.get("period_end")
+    return fact_end == end
+
+
+def _input_markers(period, facts, bindings, ends, active) -> list[str]:
+    """Явные фазы входов одной даты, если их больше одной, а у оси маркера нет."""
+
+    if _explicit_marker(period) is not None:
+        return []
+    keys = {
+        row.get("row_key") for row in bindings
+        if declared_concept(row) in active and row.get("status") in _BOUND and not row.get("stale")
+    }
+    found: list[str] = []
+    for fact in facts:
+        if fact.get("row_key") not in keys or not _same_end(fact, period, ends):
+            continue
+        markers = set()
+        own = _explicit_marker(_period_record(ends, fact))
+        if own:
+            markers.add(own)
+        for marker in fact.get("source_markers") or ():
+            if marker in _EXPLICIT_MARKERS:
+                markers.add(marker)
+        for marker in markers:
+            if marker not in found:
+                found.append(marker)
+    return found if len(found) > 1 else []
+
+
 def _on_date(fact: dict, period: dict, ends: dict) -> bool:
     """Та же дата окончания. Явные actual, plan и estimate между собой не смешиваются.
 
-    Неизвестный маркер старого экспорта дату не делит.
+    Неизвестный маркер старого экспорта дату не делит. Ось без маркера фазу не задаёт:
+    разные явные фазы её входов разбираются по отдельности.
     """
 
-    fact_period = _period_record(ends, fact)
-    end = period.get("period_end")
-    fact_end = None if fact_period is None else fact_period.get("period_end")
-    if end is None:
-        same = fact.get("axis_id") == period.get("axis_id") and fact.get("period_id") == period.get("period_id")
-    else:
-        same = fact_end == end
-    return bool(same) and _markers_compatible(period, fact_period) and not _foreign_source(fact, period)
+    return (
+        _same_end(fact, period, ends)
+        and _markers_compatible(period, _period_record(ends, fact))
+        and not _foreign_source(fact, period)
+    )
 
 
 def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bool = True):
@@ -863,46 +960,67 @@ def _scope_matches(row: dict, scope: tuple[str, str]) -> bool:
                for value, expected in zip(_reporting_scope(row), scope, strict=True))
 
 
-def _planned_period(period, periods, facts, planned, pool, active, standard, flag, currencies):
+def _planned_period(
+    period, periods, facts, planned, pool, active, standard, flag, currencies, *, complete_counts=None,
+):
     """Общий итог заимствований проверяется только в ветке его использования."""
 
     by_row, ends, pools = pool
     if "borrowings_total" in pools or any(declared_concept(row) == "borrowings_total" for row in planned):
         split_pool = by_row, ends, {concept: rows for concept, rows in pools.items() if concept != "borrowings_total"}
         split_rows = [row for row in planned if declared_concept(row) != "borrowings_total"]
-        split = _evaluate_compositions(period, periods, facts, split_rows, split_pool, active, standard, flag, currencies)
+        split = _evaluate_compositions(
+            period, periods, facts, split_rows, split_pool, active, standard, flag, currencies,
+            complete_counts=complete_counts,
+        )
         if split["reason"] not in {"missing_component", "no_binding"} or not _BORROWING_SPLIT.issubset(split["missing_inputs"]):
             return split
-    return _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag, currencies)
+    return _evaluate_compositions(
+        period, periods, facts, planned, pool, active, standard, flag, currencies,
+        complete_counts=complete_counts,
+    )
 
 
-def _compatible_lanes(period, periods, facts, planned, pool, active, standard, flag, currencies, lanes):
+def _compatible_lanes(
+    period, periods, facts, planned, pool, active, standard, flag, currencies, lanes, *, complete_counts=None,
+):
     """Один сценарий и одна основа периода на весь состав.
 
     Неполный состав — ``missing_component``. Несколько полных несовместимых
-    составов — ``ambiguous_composition``.
+    составов — ``ambiguous_composition``. Такой отказ закрывает число и у другой
+    группы. Конфликт строк без единого полного состава его не закрывает.
     """
 
     def refused(reason):
         return _row(period, None, "not_computed", reason, [], standard, flag, [], [], False, {})
 
+    def remember(count):
+        if complete_counts is not None:
+            complete_counts.append(count)
+
     results = []
     computed = []
+    blocking = False
     for scenario, basis in lanes:
         lane_plan = [
             row for row in planned
             if declared_concept(row) not in active or (_scenario(row), _basis(row)) == (scenario, basis)
         ]
+        counts = []
         result = _evaluate_compositions(
             period, periods, facts, lane_plan, pool, active, standard, flag, currencies,
-            lane=(scenario, basis),
+            lane=(scenario, basis), complete_counts=counts,
         )
         results.append(result)
         if result["status"] == "computed" and result not in computed:
             computed.append(result)
+        blocking = blocking or any(count >= 2 for count in counts)
+    if blocking or len(computed) > 1:
+        remember(max(len(computed), 2))
+        return refused("ambiguous_composition")
     if len(computed) == 1:
         return computed[0]
-    if len(computed) > 1 or any(item["reason"] == "ambiguous_composition" for item in results):
+    if any(item["reason"] == "ambiguous_composition" for item in results):
         return refused("ambiguous_composition")
     if any(item["reason"] == "unit_unknown" for item in results):
         return refused("unit_unknown")
@@ -911,7 +1029,10 @@ def _compatible_lanes(period, periods, facts, planned, pool, active, standard, f
     return refused("missing_component")
 
 
-def _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag, currencies, *, lane=None):
+def _evaluate_compositions(
+    period, periods, facts, planned, pool, active, standard, flag, currencies,
+    *, lane=None, complete_counts=None,
+):
     """На дату добирается один полный состав, не смесь разных отчётностей.
 
     Сценарий и основа периода общие для основных и добранных строк. Неполный
@@ -930,6 +1051,7 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         if len(lanes) > 1:
             return _compatible_lanes(
                 period, periods, facts, planned, pool, active, standard, flag, currencies, lanes,
+                complete_counts=complete_counts,
             )
         lane = lanes[0] if lanes else ("base", "period")
     scenario, basis = lane
@@ -998,16 +1120,20 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
 
     scope_values = []
     mixed_perimeters = False
+    # Конфликт закреплённых охватов ещё не значит, что собраны два полных состава.
+    conflicted = False
     for index in range(2):
         pinned = {scope[index] for row in anchor if (scope := _reporting_scope(row))[index]}
-        if len(pinned) > 1:
-            return refused("ambiguous_composition")
         available = {
             scope[index] for present in candidates.values() for row, _ in present
             if (scope := _reporting_scope(row))[index]
         }
         if index == 0:
             mixed_perimeters = len(pinned | available) > 1
+        if len(pinned) > 1:
+            conflicted = True
+            scope_values.append(sorted(pinned))
+            continue
         scope_values.append(sorted(pinned or available or {""}))
 
     selected_plan = [row for row in planned if row.get("row_key") not in invalid]
@@ -1015,8 +1141,12 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
     results = []
     computed = []
     for scope in product(*scope_values):
+        plan_rows, anchor_rows = selected_plan, anchor
+        if conflicted:
+            plan_rows = [row for row in selected_plan if _scope_matches(row, scope)]
+            anchor_rows = [row for row in anchor if _scope_matches(row, scope)]
         dated = _bindings_for_date(
-            selected_plan, candidates, anchor, scope, currencies,
+            plan_rows, candidates, anchor_rows, scope, currencies,
             require_lease_maturities=require_lease_maturities, mixed_perimeters=mixed_perimeters,
         )
         if isinstance(dated, str):
@@ -1032,9 +1162,17 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
         if result["status"] == "computed" and result not in computed:
             computed.append(result)
 
+    def remember(count):
+        if complete_counts is not None:
+            complete_counts.append(count)
+
+    if conflicted:
+        remember(len(computed))
+        return refused("ambiguous_composition")
     if len(computed) == 1:
         return computed[0]
     if len(computed) > 1 or (len(results) > 1 and any(item != results[0] for item in results[1:])):
+        remember(len(computed))
         return refused("ambiguous_composition")
     return results[0]
 
@@ -1240,16 +1378,28 @@ def _historical_lease_kind(row: dict) -> str:
     return "total"
 
 
+def _without_lease_intro(text: str) -> str:
+    current = text.lstrip()
+    while True:
+        cleared = _LEASE_INTRO.sub("", current, count=1)
+        if cleared == current:
+            return current
+        current = cleared.lstrip()
+
+
 def _lease_maturity(text: str) -> str | None:
     # «Долгосрочные» в имени исходного обязательства не задают срок части.
     # «За вычетом текущей части» и excluding current portion — вторичные упоминания.
+    # Фразу части вырезаем только когда она сама классифицировала строку.
     text = _LEASE_EXCLUDED_PORTION.sub(" ", text)
     if _LEASE_BOTH_CURRENT.search(text):
         return "ambiguous"
     portion = _LEASE_CURRENT_PORTION.match(text.lstrip())
     text = _LEASE_CURRENT_PORTION.sub(" ", text)
+    text = _without_lease_intro(text)
     russian = _RU_LEASE_PORTION.match(text.lstrip())
-    text = _RU_LEASE_PORTION.sub(" ", text)
+    if russian:
+        text = _RU_LEASE_PORTION.sub(" ", text)
     portion_long = bool(russian and russian["term"].startswith("долгосроч"))
     liability_terms = {
         "long" if match["term"].startswith("non") else "short"

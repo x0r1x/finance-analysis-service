@@ -13,8 +13,10 @@ from finance_analysis.application.analyses import Analyses, Target, _ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import Head
+from finance_analysis.domain.mapping import assign_rows
 from finance_analysis.domain.model_type import Effective
-from finance_analysis.domain.resolved_plan import ResolvedInput
+from finance_analysis.domain.resolved_plan import ResolvedInput, bindings_for_plan
+from finance_analysis.domain.semantic_input import resolve_metric_plan
 from finance_analysis.domain.total_debt import total_debt_result
 
 END_OLD = "2015-12-31"
@@ -2223,6 +2225,335 @@ def test_period_basis_is_one_lane_for_the_whole_composition():
     assert "Actual!D6" not in _citations(filled, bindings, facts, periods)
 
 
+def _lane_row(scenario, basis, concept, row, label, amount, cell, heading=None):
+    path = [heading] if heading else []
+    return (
+        _bind(
+            concept, row, label, is_primary=True, currency="RUB", unit="руб.",
+            source="confirmed" if concept == "lease_liability" else "inferred",
+            evidence={"scenario": scenario, "period_basis": basis},
+            label_path=path,
+            label_path_text=" › ".join([*path, label]) if path else label,
+        ),
+        _fact(row, "2015Q4", amount, cell, "План"),
+    )
+
+
+def _lane_composition(scenario, basis, heading, amounts, keys, cells):
+    labels = ("Долгосрочные займы", "Краткосрочные займы", "Итого обязательства по аренде")
+    concepts = ("borrowings_lt", "borrowings_st", "lease_liability")
+    bindings, facts = [], []
+    for concept, label, key, amount, cell in zip(concepts, labels, keys, amounts, cells, strict=True):
+        binding, fact = _lane_row(scenario, basis, concept, key, label, amount, cell, heading)
+        bindings.append(binding)
+        facts.append(fact)
+    return bindings, facts
+
+
+def _plan_axis_book(parts):
+    bindings, facts = [], []
+    for part in parts:
+        more_bindings, more_facts = part
+        bindings.extend(more_bindings)
+        facts.extend(more_facts)
+    return bindings, facts, [_marked("План", "plan")]
+
+
+def _assert_lane_published(bindings, facts, periods, value, cells):
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    published, citations = _published(row, bindings, facts, periods)
+    assert (row["status"], row["value"]) == ("computed", value)
+    assert set(citations) == set(cells)
+    assert published["value"] == format(value, "f")
+    assert published["cell_ids"] == citations
+    return row
+
+
+def _assert_lane_ambiguous(bindings, facts, periods):
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    published, citations = _published(row, bindings, facts, periods)
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert row["components"] == []
+    assert (published["status"], published["reason"], published["value"]) == (
+        "not_computed", "ambiguous_composition", None,
+    )
+    assert published["components"] == []
+    assert published["cell_ids"] == citations == []
+
+
+_SCENARIO_CELLS = (
+    {
+        "base": ("План!K92", "План!K97", "План!E118"),
+        "group": ("План!C580", "План!C586", "План!C590"),
+        "separate": ("План!H10", "План!H11", "План!H12"),
+    },
+    {
+        "base": ("Ledger!B4", "Ledger!B8", "Ledger!B12"),
+        "group": ("Group!N12", "Group!N18", "Group!N20"),
+        "separate": ("Standalone!P3", "Standalone!P9", "Standalone!P15"),
+    },
+)
+_GROUP_HEADING = "Консолидированный отчёт о финансовом положении"
+_SEPARATE_HEADING = "Бухгалтерский баланс (отдельный)"
+
+
+def _scenario_parts(cells):
+    return (
+        _lane_composition("base", "period", None, ("10", "5", "4"), ("base-lt", "base-st", "base-lease"), cells["base"]),
+        _lane_composition("alt", "period", _GROUP_HEADING, ("20", "6", "4"), ("group-lt", "group-st", "group-lease"), cells["group"]),
+        _lane_composition(
+            "alt", "period", _SEPARATE_HEADING, ("30", "7", "4"),
+            ("separate-lt", "separate-st", "separate-lease"), cells["separate"],
+        ),
+    )
+
+
+@pytest.mark.parametrize("cells", _SCENARIO_CELLS)
+@pytest.mark.parametrize("reversed_order", [False, True])
+def test_one_phase_does_not_hide_an_ambiguous_scenario(cells, reversed_order):
+    base, group, separate = _scenario_parts(cells)
+    for part, cited, value in (
+        (base, cells["base"], Decimal(19)),
+        (group, cells["group"], Decimal(30)),
+        (separate, cells["separate"], Decimal(41)),
+    ):
+        kept = _plan_axis_book([part])
+        if reversed_order:
+            kept[0].reverse()
+            kept[1].reverse()
+        _assert_lane_published(*kept, value, cited)
+    alternatives = _plan_axis_book([group, separate])
+    if reversed_order:
+        alternatives[0].reverse()
+        alternatives[1].reverse()
+    _assert_lane_ambiguous(*alternatives)
+    whole = _plan_axis_book([base, group, separate])
+    if reversed_order:
+        whole[0].reverse()
+        whole[1].reverse()
+    _assert_lane_ambiguous(*whole)
+
+
+def test_complete_base_keeps_its_addresses_when_the_alternative_is_incomplete():
+    cells = _SCENARIO_CELLS[0]
+    base, _group, _separate = _scenario_parts(cells)
+    binding, fact = _lane_row(
+        "alt", "period", "borrowings_st", "alt-st", "Краткосрочные займы", "9", "План!C586",
+        _GROUP_HEADING,
+    )
+    bindings, facts, periods = _plan_axis_book([base, ([binding], [fact])])
+    row = _assert_lane_published(bindings, facts, periods, Decimal(19), cells["base"])
+    assert "План!C586" not in _citations(row, bindings, facts, periods)
+
+
+def _inferred_rows(specs):
+    """Одна строка: концепт, ключ, подпись, сумма, адрес, ось, сценарий, основа, заголовок, primary."""
+
+    bindings, facts, periods = [], [], []
+    seen = set()
+    markers = {}
+    for concept, key, label, amount, cell, axis, scenario, basis, heading, primary in specs:
+        path = [heading] if heading else []
+        bindings.append(_bind(
+            concept, key, label, is_primary=primary, currency="RUB", unit="руб.", source="inferred",
+            evidence={"scenario": scenario, "period_basis": basis},
+            label_path=path,
+            label_path_text=" › ".join([*path, label]) if path else label,
+        ))
+        if amount is not None:
+            facts.append(_fact(key, "2015Q4", amount, cell, axis))
+        if axis not in seen:
+            markers[axis] = None
+            seen.add(axis)
+        if axis == "Факт":
+            markers[axis] = "actual"
+        elif axis == "План":
+            markers[axis] = "plan"
+    for axis in seen:
+        periods.append(_marked(axis, markers[axis]))
+    return bindings, facts, periods
+
+
+def _maybe_reverse(bindings, facts, periods, reversed_order):
+    if reversed_order:
+        bindings.reverse()
+        facts.reverse()
+        periods.reverse()
+    return bindings, facts, periods
+
+
+def _assert_axis(bindings, facts, periods, axis, value, cells):
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == axis)
+    published, citations = _published(row, bindings, facts, periods)
+    if value is None:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+        assert row["components"] == []
+        assert published["components"] == []
+        assert published["cell_ids"] == citations == []
+        assert published["value"] is None
+        return row
+    assert (row["status"], row["value"]) == ("computed", value)
+    assert set(citations) == set(cells)
+    assert published["cell_ids"] == citations
+    assert published["value"] == format(value, "f")
+    return row
+
+
+_CONFLICT_CELLS = (
+    {
+        "base_lt": "План!K92", "base_st": "План!K97", "base_lease": "План!E118",
+        "alt_lt": "План!C580", "alt_st": "План!H11",
+        "hist_lt": "План!B3", "hist_st": "План!B6", "hist_lease": "План!B9",
+    },
+    {
+        "base_lt": "Ledger!D4", "base_st": "Ledger!D8", "base_lease": "Ledger!D12",
+        "alt_lt": "Group!N3", "alt_st": "Standalone!P7",
+        "hist_lt": "Ledger!E4", "hist_st": "Ledger!E8", "hist_lease": "Ledger!E12",
+    },
+)
+
+
+def _base_and_split_alternative(cells, *, basis="period", alt_basis="period"):
+    group = _GROUP_HEADING
+    separate = _SEPARATE_HEADING
+    return _inferred_rows([
+        ("borrowings_lt", "base-lt", "Долгосрочные займы", "10", cells["base_lt"], "План", "base", basis, None, True),
+        ("borrowings_st", "base-st", "Краткосрочные займы", "5", cells["base_st"], "План", "base", basis, None, True),
+        ("lease_liability", "base-lease", "Итого обязательства по аренде", "4", cells["base_lease"], "План", "base", basis, None, True),
+        ("borrowings_lt", "alt-lt", "Долгосрочные займы", "20", cells["alt_lt"], "План", "alt", alt_basis, group, True),
+        ("borrowings_st", "alt-st", "Краткосрочные займы", "7", cells["alt_st"], "План", "alt", alt_basis, separate, True),
+    ])
+
+
+@pytest.mark.parametrize("cells", _CONFLICT_CELLS)
+@pytest.mark.parametrize("reversed_order", [False, True])
+def test_split_alternative_without_a_complete_set_keeps_the_base(cells, reversed_order):
+    bindings, facts, periods = _maybe_reverse(*_base_and_split_alternative(cells), reversed_order)
+    cited = (cells["base_lt"], cells["base_st"], cells["base_lease"])
+    _assert_axis(bindings, facts, periods, "План", Decimal(19), cited)
+    alt_only = (
+        [row for row in bindings if row["row_key"].startswith("alt-")],
+        [row for row in facts if row["row_key"].startswith("alt-")],
+        periods,
+    )
+    _assert_axis(*alt_only, "План", None, ())
+
+
+@pytest.mark.parametrize("cells", _CONFLICT_CELLS)
+@pytest.mark.parametrize("reversed_order", [False, True])
+def test_split_period_basis_without_a_complete_set_keeps_the_other(cells, reversed_order):
+    bindings, facts, periods = _maybe_reverse(
+        *_base_and_split_alternative(cells, alt_basis="ytd"), reversed_order,
+    )
+    for row in bindings:
+        if row["row_key"].startswith("alt-"):
+            row["evidence"]["scenario"] = "base"
+    cited = (cells["base_lt"], cells["base_st"], cells["base_lease"])
+    _assert_axis(bindings, facts, periods, "План", Decimal(19), cited)
+
+
+def test_candidate_rows_supply_the_base_when_primaries_have_no_date():
+    cells = _CONFLICT_CELLS[1]
+    bindings, facts, periods = _inferred_rows([
+        ("borrowings_lt", "primary-lt", "Долгосрочные займы", None, None, "План", "base", "period", None, True),
+        ("borrowings_st", "primary-st", "Краткосрочные займы", None, None, "План", "base", "period", None, True),
+        ("lease_liability", "primary-lease", "Итого обязательства по аренде", None, None, "План", "base", "period", None, True),
+        ("borrowings_lt", "hist-lt", "Долгосрочные займы", "10", cells["hist_lt"], "План", "base", "period", None, False),
+        ("borrowings_st", "hist-st", "Краткосрочные займы", "5", cells["hist_st"], "План", "base", "period", None, False),
+        ("lease_liability", "hist-lease", "Итого обязательства по аренде", "4", cells["hist_lease"], "План", "base", "period", None, False),
+        ("borrowings_lt", "alt-lt", "Долгосрочные займы", "20", cells["alt_lt"], "План", "alt", "period", _GROUP_HEADING, True),
+        ("borrowings_st", "alt-st", "Краткосрочные займы", "7", cells["alt_st"], "План", "alt", "period", _SEPARATE_HEADING, True),
+    ])
+    facts.reverse()
+    bindings.reverse()
+    cited = (cells["hist_lt"], cells["hist_st"], cells["hist_lease"])
+    _assert_axis(bindings, facts, periods, "План", Decimal(19), cited)
+    for cell in (cells["alt_lt"], cells["alt_st"]):
+        assert cell not in _citations(
+            next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "План"),
+            bindings, facts, periods,
+        )
+
+
+_ARCHIVE_CELLS = (
+    {
+        "fact_lt": "Факт!K92", "fact_st": "Факт!K97", "lease": "Архив!E118",
+        "plan_lt": "План!C580", "plan_st": "План!H11",
+    },
+    {
+        "fact_lt": "Actual!B4", "fact_st": "Actual!B8", "lease": "Store!F2",
+        "plan_lt": "Plan!N12", "plan_st": "Plan!P9",
+    },
+)
+
+
+@pytest.mark.parametrize("cells", _ARCHIVE_CELLS)
+@pytest.mark.parametrize("reversed_order", [False, True])
+def test_archive_keeps_complete_fact_when_plan_perimeters_do_not_form_a_set(cells, reversed_order):
+    bindings, facts, periods = _maybe_reverse(*_inferred_rows([
+        ("borrowings_lt", "fact-lt", "Долгосрочные займы", "10", cells["fact_lt"], "Факт", "base", "period", None, True),
+        ("borrowings_st", "fact-st", "Краткосрочные займы", "5", cells["fact_st"], "Факт", "base", "period", None, True),
+        ("lease_liability", "lease", "Итого обязательства по аренде", "4", cells["lease"], "Архив", "base", "period", None, True),
+        ("borrowings_lt", "plan-lt", "Долгосрочные займы", "20", cells["plan_lt"], "План", "base", "period", _GROUP_HEADING, True),
+        ("borrowings_st", "plan-st", "Краткосрочные займы", "7", cells["plan_st"], "План", "base", "period", _SEPARATE_HEADING, True),
+    ]), reversed_order)
+    cited = (cells["fact_lt"], cells["fact_st"], cells["lease"])
+    _assert_axis(bindings, facts, periods, "Архив", Decimal(19), cited)
+    _assert_axis(bindings, facts, periods, "Факт", Decimal(19), cited)
+    _assert_axis(bindings, facts, periods, "План", None, ())
+
+
+def _basis_parts(cells):
+    return (
+        _lane_composition("base", "period", None, ("10", "5", "4"), ("period-lt", "period-st", "period-lease"), cells["period"]),
+        _lane_composition(
+            "base", "ytd", _GROUP_HEADING, ("20", "6", "4"),
+            ("ytd-group-lt", "ytd-group-st", "ytd-group-lease"), cells["group"],
+        ),
+        _lane_composition(
+            "base", "ytd", _SEPARATE_HEADING, ("30", "7", "4"),
+            ("ytd-separate-lt", "ytd-separate-st", "ytd-separate-lease"), cells["separate"],
+        ),
+    )
+
+
+@pytest.mark.parametrize("cells", (
+    {
+        "period": ("План!A3", "План!A6", "План!A9"),
+        "group": ("План!G3", "План!G6", "План!G9"),
+        "separate": ("План!S3", "План!S6", "План!S9"),
+    },
+    {
+        "period": ("Ledger!C4", "Ledger!C8", "Ledger!C12"),
+        "group": ("Group!Q12", "Group!Q18", "Group!Q20"),
+        "separate": ("Standalone!R3", "Standalone!R9", "Standalone!R15"),
+    },
+))
+@pytest.mark.parametrize("reversed_order", [False, True])
+def test_one_scenario_does_not_hide_an_ambiguous_period_basis(cells, reversed_order):
+    period, group, separate = _basis_parts(cells)
+    for part, cited, value in (
+        (period, cells["period"], Decimal(19)),
+        (group, cells["group"], Decimal(30)),
+        (separate, cells["separate"], Decimal(41)),
+    ):
+        kept = _plan_axis_book([part])
+        if reversed_order:
+            kept[0].reverse()
+            kept[1].reverse()
+        _assert_lane_published(*kept, value, cited)
+    conflicting = _plan_axis_book([group, separate])
+    if reversed_order:
+        conflicting[0].reverse()
+        conflicting[1].reverse()
+    _assert_lane_ambiguous(*conflicting)
+    whole = _plan_axis_book([period, group, separate])
+    if reversed_order:
+        whole[0].reverse()
+        whole[1].reverse()
+    _assert_lane_ambiguous(*whole)
+
+
 def _marked(axis, marker):
     period = _period(axis, "2015Q4", END_OLD)
     if marker is not None:
@@ -2302,6 +2633,228 @@ def test_estimate_column_is_not_an_actual_component():
     assert "Estimate!D6" not in _citations(actual, bindings, facts, periods)
 
 
+def _phased_inputs(components):
+    """Строки одной даты на разных осях. marker=None — ось без явной фазы."""
+
+    bindings = []
+    facts = []
+    periods = []
+    seen = set()
+    for row, concept, label, axis, marker, amount, cell in components:
+        bindings.append(_bind(
+            concept, row, label, is_primary=True,
+            source="confirmed" if concept == "lease_liability" else "inferred",
+        ))
+        facts.append(_fact(row, "2015Q4", amount, cell, axis))
+        if axis not in seen:
+            periods.append(_marked(axis, marker))
+            seen.add(axis)
+    return bindings, facts, periods
+
+
+@pytest.mark.parametrize(("other_sheet", "other_marker"), [("План", "plan"), ("Прогноз", "estimate")])
+def test_unmarked_axis_does_not_sum_different_explicit_phases(other_sheet, other_marker):
+    bindings, facts, periods = _phased_inputs([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "Факт", "actual", "10", "Факт!D3"),
+        ("st", "borrowings_st", "Краткосрочные займы", other_sheet, other_marker, "5", f"{other_sheet}!D6"),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "Архив", None, "4", "Архив!D9"),
+    ])
+    rows = _debt(bindings, facts, periods)["rows"]
+    archive = next(row for row in rows if row["axis_id"] == "Архив")
+    assert (archive["status"], archive["reason"], archive["value"]) == ("not_computed", "missing_component", None)
+    assert _citations(archive, bindings, facts, periods) == []
+    for axis in ("Факт", other_sheet):
+        row = next(item for item in rows if item["axis_id"] == axis)
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "missing_component", None)
+        assert _citations(row, bindings, facts, periods) == []
+
+
+def test_unmarked_axis_keeps_a_single_explicit_phase():
+    bindings, facts, periods = _phased_inputs([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "Факт", "actual", "10", "Факт!D3"),
+        ("st", "borrowings_st", "Краткосрочные займы", "Факт2", "actual", "5", "Факт2!D6"),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "Архив", None, "4", "Архив!D9"),
+    ])
+    rows = _debt(bindings, facts, periods)["rows"]
+    cited = {"Факт!D3", "Факт2!D6", "Архив!D9"}
+    for axis in ("Факт", "Факт2", "Архив"):
+        row = next(item for item in rows if item["axis_id"] == axis)
+        assert (row["status"], row["value"]) == ("computed", Decimal(19))
+        assert set(_citations(row, bindings, facts, periods)) == cited
+
+
+def test_unmarked_axis_uses_the_one_complete_phase_and_drops_the_other():
+    bindings, facts, periods = _phased_inputs([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "Факт", "actual", "10", "Факт!D3"),
+        ("st", "borrowings_st", "Краткосрочные займы", "Факт2", "actual", "5", "Факт2!D6"),
+        ("st-plan", "borrowings_st", "Краткосрочные займы", "План", "plan", "9", "План!D6"),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "Архив", None, "4", "Архив!D9"),
+    ])
+    archive = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "Архив")
+    assert (archive["status"], archive["value"]) == ("computed", Decimal(19))
+    cited = set(_citations(archive, bindings, facts, periods))
+    assert cited == {"Факт!D3", "Факт2!D6", "Архив!D9"}
+    assert "План!D6" not in cited
+
+
+def test_unmarked_axis_does_not_pick_between_two_complete_phases():
+    bindings, facts, periods = _phased_inputs([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "Факт", "actual", "10", "Факт!D3"),
+        ("st", "borrowings_st", "Краткосрочные займы", "Факт", "actual", "5", "Факт!D6"),
+        ("lt-plan", "borrowings_lt", "Долгосрочные займы", "План", "plan", "20", "План!D3"),
+        ("st-plan", "borrowings_st", "Краткосрочные займы", "План", "plan", "6", "План!D6"),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "Архив", None, "4", "Архив!D9"),
+    ])
+    archive = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "Архив")
+    assert (archive["status"], archive["reason"], archive["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert _citations(archive, bindings, facts, periods) == []
+
+
+def _neutral_phase_book(cells):
+    """Факт и два полных плана одной даты. Аренда на «Архиве» без фазы и периметра."""
+
+    group = "Консолидированная отчётность"
+    separate = "Отдельная отчётность"
+    rows = [
+        ("fact-lt", "borrowings_lt", "Долгосрочные займы", None, "Факт", "actual", "10", cells["fact_lt"]),
+        ("fact-st", "borrowings_st", "Краткосрочные займы", None, "Факт", "actual", "5", cells["fact_st"]),
+        ("group-lt", "borrowings_lt", "Долгосрочные займы", group, "Консолидация", "plan", "20", cells["group_lt"]),
+        ("group-st", "borrowings_st", "Краткосрочные займы", group, "Консолидация", "plan", "6", cells["group_st"]),
+        ("separate-lt", "borrowings_lt", "Долгосрочные займы", separate, "Отдельный", "plan", "30", cells["separate_lt"]),
+        ("separate-st", "borrowings_st", "Краткосрочные займы", separate, "Отдельный", "plan", "7", cells["separate_st"]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "Архив", "Архив", None, "4", cells["lease"]),
+    ]
+    bindings, facts, periods = [], [], []
+    seen = set()
+    for row, concept, label, heading, axis, marker, amount, cell in rows:
+        path = [heading] if heading else []
+        bindings.append(_bind(
+            concept, row, label, is_primary=True, currency="RUB", unit="руб.",
+            source="confirmed" if concept == "lease_liability" else "inferred",
+            label_path=path,
+            label_path_text=" › ".join([*path, label]) if path else label,
+        ))
+        facts.append(_fact(row, "2015Q4", amount, cell, axis))
+        if axis not in seen:
+            periods.append(_marked(axis, marker))
+            seen.add(axis)
+    return bindings, facts, periods
+
+
+def _kept(bindings, facts, periods, keys, axes):
+    return (
+        [row for row in bindings if row["row_key"] in keys],
+        [row for row in facts if row["row_key"] in keys],
+        [row for row in periods if row["axis_id"] in axes],
+    )
+
+
+def _assert_published(bindings, facts, periods, axis, value, cells):
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == axis)
+    published, citations = _published(row, bindings, facts, periods)
+    assert (row["status"], row["value"]) == ("computed", value)
+    assert set(_citations(row, bindings, facts, periods)) == set(cells)
+    assert published["value"] == format(value, "f")
+    assert published["cell_ids"] == citations
+    assert set(citations) == set(cells)
+    return row
+
+
+_PHASE_CELLS = (
+    {
+        "fact_lt": "Факт!K92", "fact_st": "Факт!K97",
+        "group_lt": "Консолидация!C580", "group_st": "Консолидация!C586",
+        "separate_lt": "Отдельный!H10", "separate_st": "Отдельный!H11",
+        "lease": "Архив!E118",
+    },
+    {
+        "fact_lt": "Ledger!B4", "fact_st": "Ledger!B8",
+        "group_lt": "Group!N12", "group_st": "Group!N18",
+        "separate_lt": "Standalone!P3", "separate_st": "Standalone!P9",
+        "lease": "Archive!F2",
+    },
+)
+
+
+@pytest.mark.parametrize("cells", _PHASE_CELLS)
+@pytest.mark.parametrize("reversed_order", [False, True])
+def test_unmarked_axis_does_not_hide_an_ambiguous_phase(cells, reversed_order):
+    bindings, facts, periods = _neutral_phase_book(cells)
+    if reversed_order:
+        bindings.reverse()
+        facts.reverse()
+        periods.reverse()
+    alone = (
+        ("Факт", Decimal(19), ("fact-lt", "fact-st", "lease"), ("Факт", "Архив"),
+         (cells["fact_lt"], cells["fact_st"], cells["lease"])),
+        ("Консолидация", Decimal(30), ("group-lt", "group-st", "lease"), ("Консолидация", "Архив"),
+         (cells["group_lt"], cells["group_st"], cells["lease"])),
+        ("Отдельный", Decimal(41), ("separate-lt", "separate-st", "lease"), ("Отдельный", "Архив"),
+         (cells["separate_lt"], cells["separate_st"], cells["lease"])),
+    )
+    for axis, value, keys, axes, cited in alone:
+        kept = _kept(bindings, facts, periods, set(keys), set(axes))
+        _assert_published(*kept, axis, value, cited)
+
+    rows = _debt(bindings, facts, periods)["rows"]
+    fact = next(row for row in rows if row["axis_id"] == "Факт")
+    assert (fact["status"], fact["value"]) == ("computed", Decimal(19))
+    fact_cells = {cells["fact_lt"], cells["fact_st"], cells["lease"]}
+    assert set(_citations(fact, bindings, facts, periods)) == fact_cells
+    cited_components = {cell for part in fact["components"] for cell in part.get("cells", [])}
+    assert cited_components == fact_cells
+
+    archive = next(row for row in rows if row["axis_id"] == "Архив")
+    assert (archive["status"], archive["reason"], archive["value"]) == (
+        "not_computed", "ambiguous_composition", None,
+    )
+    assert archive["components"] == []
+    published, citations = _published(archive, bindings, facts, periods)
+    assert (published["status"], published["reason"], published["value"]) == (
+        "not_computed", "ambiguous_composition", None,
+    )
+    assert published["components"] == []
+    assert published["cell_ids"] == citations == []
+    for axis in ("Консолидация", "Отдельный"):
+        plan = next(row for row in rows if row["axis_id"] == axis)
+        assert (plan["status"], plan["reason"], plan["value"]) == (
+            "not_computed", "ambiguous_composition", None,
+        )
+        assert plan["components"] == []
+        assert _citations(plan, bindings, facts, periods) == []
+
+
+@pytest.mark.parametrize("prefix", ["Из них: ", "В том числе: ", "в том числе "])
+def test_lease_portion_after_an_introductory_phrase_stays_short(prefix):
+    bindings, facts, periods = _review_debt_book()
+    short_label = prefix + "Текущая часть долгосрочных обязательств по аренде"
+    for key, label, amount in (
+        ("long", "Долгосрочные обязательства по аренде", "60"),
+        ("short", short_label, "40"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert lease["value"] == "100"
+    assert set(lease["cells"]) == {"review-ledger!long", "review-ledger!short"}
+
+
+def test_introductory_phrase_inside_a_long_lease_label_does_not_drop_its_term():
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("long", "Долгосрочные обязательства по аренде (из них: текущая часть долгосрочных обязательств по аренде)", "60"),
+        ("short", "Краткосрочные обязательства по аренде", "40"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert set(lease["cells"]) == {"review-ledger!long", "review-ledger!short"}
+
+
 def test_formula_sourced_from_another_phase_is_not_short_term_debt():
     bindings, _facts, _periods = _lane_book()
     facts = [
@@ -2317,3 +2870,109 @@ def test_formula_sourced_from_another_phase_is_not_short_term_debt():
     cited = _citations(actual, bindings, facts, periods)
     assert "Plan!D6" not in cited
     assert "Actual!D6" not in cited
+
+
+_DEBT_CONCEPTS = ("borrowings_lt", "borrowings_st", "lease_liability")
+
+
+def _mapped_debt_book():
+    """База 10+5+4, полный альтернативный 20+6+4 и лишние краткосрочные 7."""
+
+    group = "Консолидированный отчёт о финансовом положении"
+    separate = "Бухгалтерский баланс (отдельный)"
+    specs = [
+        ("base-lt", "Долгосрочные займы", "1410", ["Базовый сценарий"], "10", "План!K92"),
+        ("base-st", "Краткосрочные займы", "1510", ["Базовый сценарий"], "5", "План!K97"),
+        ("base-lease", "Итого обязательства по аренде", None, ["Базовый сценарий"], "4", "План!E118"),
+        ("alt-lt", "Долгосрочные займы", "1410", ["Оптимистичный сценарий", group], "20", "План!C20"),
+        ("alt-st", "Краткосрочные займы", "1510", ["Оптимистичный сценарий", group], "6", "План!C26"),
+        ("alt-lease", "Итого обязательства по аренде", None, ["Оптимистичный сценарий", group], "4", "План!C30"),
+        ("alt-st-sep", "Краткосрочные займы", "1510", ["Оптимистичный сценарий", separate], "7", "План!H11"),
+    ]
+    rows = []
+    periods = {}
+    for key, label, code, path, amount, _cell in specs:
+        rows.append({
+            "kind": "fact",
+            "binding_key": key,
+            "row_key": key,
+            "label": label,
+            "line_code": code,
+            "label_path": path,
+            "parent_label": path[-1],
+            "sheet": "План",
+            "unit": "money",
+        })
+        periods[key] = {("План", "2015Q4"): Decimal(amount)}
+    return specs, rows, periods
+
+
+def test_standard_mapping_excludes_a_second_complete_debt_alternative_from_the_plan():
+    """Полный состав 30 внутри альтернативы не попадает в план рядом с базой.
+
+    `_without_parts` снимает `is_primary` со сценария alt. Для займов и аренды
+    `many_primaries_ok` ложно, поэтому `_settle_remaining_primaries` не оставляет
+    две основные строки одного понятия. План берёт одну строку понятия.
+    """
+
+    specs, rows, series = _mapped_debt_book()
+    assigned = assign_rows(rows, [], load_catalog(), periods=series)
+    primaries: dict[str, list[str]] = {name: [] for name in _DEBT_CONCEPTS}
+    for row in rows:
+        item = assigned[row["binding_key"]]
+        if item.is_primary and item.concept in primaries:
+            primaries[item.concept].append(row["binding_key"])
+    for concept, keys in primaries.items():
+        assert len(keys) <= 1, (concept, keys)
+    for key in ("alt-lt", "alt-st", "alt-lease", "alt-st-sep"):
+        item = assigned[key]
+        if item.concept in _DEBT_CONCEPTS:
+            assert item.evidence.get("scenario") == "alt"
+            assert item.is_primary is False
+
+    bindings = []
+    for row in rows:
+        item = assigned[row["binding_key"]]
+        bindings.append({
+            **row,
+            "concept": item.concept,
+            "effective_concept": item.concept,
+            "status": item.status,
+            "is_primary": item.is_primary,
+            "source": item.source,
+            "evidence": dict(item.evidence),
+            "label_path_text": " › ".join([*row["label_path"], row["label"]]),
+        })
+    plan = resolve_metric_plan(
+        "total_debt",
+        bindings,
+        None,
+        inputs={"all_of": _DEBT_CONCEPTS},
+    )
+    assert plan is not None
+    owned = [item.concept for item in plan.inputs]
+    assert len(owned) == len(set(owned))
+    assert "alt-lt" not in {item.row_key for item in plan.inputs}
+    kept = {row["row_key"] for row in bindings_for_plan(bindings, plan)}
+    assert "base-lt" not in kept or "alt-lt" not in kept
+    assert not {"alt-lt", "alt-st", "alt-lease"} <= kept
+    facts = [
+        _fact(key, "2015Q4", amount, cell, "План")
+        for key, _label, _code, _path, amount, cell in specs
+        if key in kept
+    ]
+    result = total_debt_result(
+        facts=facts,
+        bindings=[row for row in bindings if row["row_key"] in kept],
+        periods=[_marked("План", "plan")],
+        plan=plan,
+    )
+    cited = {
+        cell
+        for row in result["rows"]
+        for part in row.get("components") or []
+        for cell in part.get("cells") or []
+    }
+    assert "План!C20" not in cited
+    assert "План!C26" not in cited
+    assert "План!C30" not in cited
