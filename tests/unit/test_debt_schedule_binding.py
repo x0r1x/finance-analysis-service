@@ -216,6 +216,22 @@ def test_principal_repayment_without_a_fee_stays_repayment():
     assert got["pay"].evidence["schedule_role"] == "repayment"
 
 
+def test_a_fee_included_after_without_collateral_is_not_a_draw():
+    """«Без залога» не отменяет «комиссия включена»: это не чистое привлечение."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Долг", parent_label="Кредит 1"),
+        _row(
+            "draw", "Получение кредита без залога, банковская комиссия включена",
+            sheet="Долг", parent_label="Кредит 1",
+        ),
+        _row("pay", "Погашение", sheet="Долг", parent_label="Кредит 1"),
+        _row("close", "Остаток на конец периода", sheet="Долг", parent_label="Кредит 1"),
+    ])
+    assert got["draw"].concept != "financing_inflows"
+    assert got["draw"].evidence.get("schedule_role") != "draw"
+
+
 def test_a_loan_received_without_a_bank_fee_stays_a_draw():
     """«Без» доходит до комиссии через «банковской»: это привлечение кредита."""
 

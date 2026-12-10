@@ -257,10 +257,10 @@ def _interest_label(row: dict) -> bool:
     return accrued and interest
 
 
-def _section_texts(row: dict) -> list[str]:
-    """Раздел строки, без её собственной подписи."""
+def _named_sections(row: dict) -> list[str]:
+    """Родитель и путь графика. Общее название листа сюда не входит."""
 
-    return [str(row.get("parent_label") or ""), str(row.get("sheet") or ""), _parent_group(row)]
+    return [str(row.get("parent_label") or ""), _parent_group(row)]
 
 
 def _fixed_asset_text(text: str) -> bool:
@@ -274,7 +274,7 @@ def _fixed_asset_text(text: str) -> bool:
 
 
 def _fixed_assets(bundle: list[_Line]) -> bool:
-    return any(_fixed_asset_text(text) for line in bundle for text in _section_texts(line.row))
+    return any(_fixed_asset_text(text) for line in bundle for text in _named_sections(line.row))
 
 
 def _blank_unit(row: dict) -> bool:
@@ -309,11 +309,15 @@ def _lease_text(text: str) -> bool:
     return any(word.startswith(("лизинг", "lease")) for word in words)
 
 
+def _named_debt(bundle: list[_Line]) -> bool:
+    return any(_debt_text(text) for line in bundle for text in _named_sections(line.row))
+
+
 def _lease_only(bundle: list[_Line]) -> bool:
     """Лизинг не входит в сверку тела. Кредит в том же разделе её оставляет."""
 
     for line in bundle:
-        for text in _section_texts(line.row):
+        for text in _named_sections(line.row):
             if _lease_text(text) and not _debt_text(text):
                 return True
     return False
@@ -331,7 +335,7 @@ def _active(bundle: list[_Line]) -> bool:
     # Лизинг — отдельное обязательство. Основные средства и пустая единица вне долга — тоже.
     if _lease_only(bundle):
         return False
-    if _fixed_assets(bundle) and not _debt_home(bundle):
+    if _fixed_assets(bundle) and not _named_debt(bundle):
         return False
     if not _debt_home(bundle) and all(_blank_unit(line.row) for line in bundle):
         return False

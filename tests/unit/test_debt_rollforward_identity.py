@@ -1169,6 +1169,45 @@ def test_issued_debt_with_a_blank_unit_stays_a_diagnostic_skip():
     assert _codes(result, CARRY) == []
 
 
+def test_a_bank_credit_on_a_lease_sheet_keeps_the_break():
+    """Лист лизинга не прячет банковский кредит. Чистый лизинг остаётся вне сверки."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    sheet = "Лизинговый портфель"
+    credit = "Банковский кредит на финансирование портфеля"
+    lease = "Обязательства по лизингу"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=credit, sheet=sheet)
+    _line(data, "financing_inflows", "50", 6, "Привлечение", parent=credit, sheet=sheet)
+    _line(data, "principal", "20", 7, "Погашение", parent=credit, sheet=sheet)
+    _line(data, "closing_balance", "140", 8, "Остаток на конец", parent=credit, sheet=sheet)
+    _line(data, "opening_balance", "30", 15, "Остаток на начало", parent=lease, sheet=sheet)
+    _line(data, "financing_inflows", "10", 16, "Платёж", parent=lease, sheet=sheet)
+    _line(data, "principal", "5", 17, "Платёж тела", parent=lease, sheet=sheet)
+    _line(data, "closing_balance", "20", 18, "Остаток на конец", parent=lease, sheet=sheet)
+    result = _run(data)
+    [finding] = _codes(result, BREAK)
+    assert finding.params["expected"] == "130"
+    assert finding.params["delta"] == "-10"
+    assert {item.cell_id for item in finding.locations} == {f"{sheet}!C{number}" for number in (5, 6, 7, 8)}
+    assert result.calculation_evidence[0].fact_uses
+    assert {item.cell_id for item in result.calculation_evidence[0].fact_uses} == {
+        f"{sheet}!C{number}" for number in (5, 6, 7, 8)
+    }
+
+
+def test_fixed_assets_on_a_debt_named_sheet_are_not_a_debt_check():
+    """Название листа со словом «долг» не делает раздел основных средств графиком долга."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "Основные средства"
+    sheet = "Долг и активы"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent, sheet=sheet)
+    _line(data, "closing_balance", "80", 8, "Остаток на конец периода", parent=parent, sheet=sheet)
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()
+
+
 def test_blank_unit_financial_investments_are_not_a_debt_check():
     """Финансовые вложения с пустой единицей в сверку тела не возвращаются."""
 

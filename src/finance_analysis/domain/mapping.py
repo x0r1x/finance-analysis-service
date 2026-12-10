@@ -386,13 +386,40 @@ def _set_aside(word: str) -> bool:
     return word in {"без", "excluding", "without"} or word.startswith("исключа")
 
 
+def _modifier(word: str) -> bool:
+    """Определение при комиссии. Следующее существительное «без» уже не покрывает."""
+
+    if word in {"a", "an", "the"}:
+        return True
+    return word.endswith((
+        "ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие",
+        "ого", "его", "ую", "юю", "ым", "им", "ых", "их", "ому", "ему", "ою", "ею",
+    ))
+
+
+def _charge_set_aside(words: list[str], index: int) -> bool:
+    """«Без» покрывает ближайшее слово, не позднюю «комиссия включена»."""
+
+    nxt = words[index + 1] if index + 1 < len(words) else ""
+    if nxt.startswith(("включ", "includ")):
+        return False
+    for back in range(index - 1, -1, -1):
+        word = words[back]
+        if _set_aside(word):
+            return True
+        if _modifier(word):
+            continue
+        return False
+    return False
+
+
 def _charge_object(words: list[str]) -> bool:
     """Комиссия или штраф как объект движения. «Без … комиссии» сюда не входит."""
 
     for index, word in enumerate(words):
         if not _charge_word(word):
             continue
-        if any(_set_aside(item) for item in words[max(0, index - 3):index]):
+        if _charge_set_aside(words, index):
             continue
         return True
     return False
