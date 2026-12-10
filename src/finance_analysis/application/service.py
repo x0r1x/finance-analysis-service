@@ -52,8 +52,9 @@ from finance_analysis.application.operations import (
     create_op,
     decision_orphan_evidence,
     is_terminal,
-    read_load_terminal,
     read_op,
+    recover_load_terminal,
+    stage_load_terminal,
 )
 from finance_analysis.application.ports import Models
 from finance_analysis.application.project import (
@@ -1312,8 +1313,9 @@ class FasService:
         return Accepted(op)
 
     async def _complete_load_op(self, op_id: str, status: str, **fields) -> dict | None:
-        """Save a finished load; a durable seal lets reconciliation repeat only this write."""
+        """Save a finished load; reconciliation never repeats the load itself."""
 
+        staged = None
         for _attempt in range(2):
             try:
                 current = await self.get_op(op_id)
@@ -1323,7 +1325,16 @@ class FasService:
                 owner = current.get("owner")
                 if owner and owner != self.instance_id and await self.support.cache_get(f"fas:api:{owner}"):
                     return current
-                terminal = await claim_load_terminal(self.store, op_id, status, **fields)
+                if staged is None:
+                    try:
+                        staged = await stage_load_terminal(self.store, op_id, status, **fields)
+                    except (FasError, OSError, ValueError, TypeError):
+                        # A failed staging write is not a reason to skip sealing
+                        # the same known outcome if the seal key is still writable.
+                        LOG.warning("не удалось отложить исход загрузки %s", op_id, exc_info=True)
+                terminal = await claim_load_terminal(
+                    self.store, op_id, **(staged if staged is not None else {"status": status, **fields}),
+                )
                 if terminal is None or terminal["status"] != status:
                     return await self.get_op(op_id)
                 return await self.finish_op(op_id, **terminal)
@@ -2208,7 +2219,7 @@ class FasService:
                 continue
             if api_book_load(op):
                 try:
-                    terminal = await read_load_terminal(self.store, op["id"])
+                    terminal = await recover_load_terminal(self.store, op["id"])
                     if terminal is None and not await self._worker_or_live_owner(op):
                         terminal = await claim_load_terminal(
                             self.store, op["id"], "failed", error=_operation_problem(Interrupted()),
@@ -2291,15 +2302,15 @@ class FasService:
         if current["kind"] == "book.decisions" or current["status"] in {"succeeded", "failed", "cancelled"}:
             return current
         result = {"actor": actor.user_id}
+        terminal = {"status": "cancelled", "result": result}
         if api_book_load(current):
-            terminal = await claim_load_terminal(self.store, op_id, "cancelled", result=result)
+            terminal = await claim_load_terminal(self.store, op_id, **terminal)
             if terminal is None or terminal["status"] != "cancelled":
                 return await self.get_op(op_id)
-            result = terminal["result"]
         elif await claim_outcome(self.store, op_id, "cancel") != "cancel":
             return await self.get_op(op_id)
         await self.support.cache_set(f"fas:op:{op_id}:cancel", b"1", 86_400)
-        return await self.finish_op(op_id, "cancelled", result=result)
+        return await self.finish_op(op_id, **terminal)
 
     async def list_ops(self, *, kind: str | None, job_id: str | None, status: str | None) -> list[dict]:
         found = []

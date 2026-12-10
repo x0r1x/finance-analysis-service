@@ -27,8 +27,8 @@ from finance_analysis.application.operations import (
     claim_load_terminal,
     decision_orphan_evidence,
     is_terminal,
-    read_load_terminal,
     read_op,
+    recover_load_terminal,
 )
 from finance_analysis.domain.errors import FasError
 
@@ -548,7 +548,7 @@ async def reconcile_operations() -> dict:
             continue
         if api_book_load(operation):
             try:
-                terminal = await read_load_terminal(rt.store, op_id)
+                terminal = await recover_load_terminal(rt.store, op_id)
                 if terminal is None and not await _lease_live(rt, operation):
                     terminal = await claim_load_terminal(
                         rt.store, op_id, "failed", error=_operation_problem(Interrupted()),

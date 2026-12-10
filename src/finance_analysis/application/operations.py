@@ -88,23 +88,47 @@ def api_book_load(operation: Mapping) -> bool:
 
 def _load_terminal(seal: dict) -> dict | None:
     terminal = seal.get("terminal")
-    if isinstance(terminal, dict) and _LOAD_OUTCOME.get(terminal.get("status")) == seal.get("outcome"):
-        return terminal
+    if isinstance(terminal, dict):
+        status = terminal.get("status")
+        if isinstance(status, str) and status in _LOAD_OUTCOME and _LOAD_OUTCOME[status] == seal.get("outcome"):
+            return terminal
+    if seal.get("outcome") == "cancel":
+        # A pre-upgrade seal proves cancellation but has no requester metadata.
+        return {"status": "cancelled"}
     return None
 
 
-async def read_load_terminal(store, op_id: str) -> dict | None:
+async def stage_load_terminal(store, op_id: str, status: str, **fields) -> dict:
+    """Keep the proven outcome even when the separate seal write is unavailable."""
+
+    terminal = {"status": status, **fields}
+    key = keys.operation_load_terminal_key(op_id)
     try:
-        return _load_terminal(json.loads(await store.get(keys.operation_seal_key(op_id))))
-    except NotFound:
-        return None
+        await store.put_if_absent(key, dumps(terminal))
+    except AlreadyExists:
+        return json.loads(await store.get(key))
+    return terminal
 
 
 async def claim_load_terminal(store, op_id: str, status: str, **fields) -> dict | None:
-    """Pin the exact publication (or failure/cancellation) in the same CAS as the outcome."""
+    """Seal the exact publication or failure/cancellation, respecting the first claim."""
 
     seal = {"outcome": _LOAD_OUTCOME[status], "terminal": {"status": status, **fields}}
     return _load_terminal(await _claim_seal(store, op_id, seal))
+
+
+async def recover_load_terminal(store, op_id: str) -> dict | None:
+    try:
+        return _load_terminal(json.loads(await store.get(keys.operation_seal_key(op_id))))
+    except NotFound:
+        pass
+    try:
+        terminal = json.loads(await store.get(keys.operation_load_terminal_key(op_id)))
+    except NotFound:
+        return None
+    # Cancellation may have won after staging and before the seal. The staged
+    # result alone is not permission to overwrite it.
+    return await claim_load_terminal(store, op_id, **terminal)
 
 
 async def append_event(store, op_id: str, event: dict, *, terminal_once: bool = False) -> dict:
