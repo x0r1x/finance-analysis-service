@@ -218,11 +218,19 @@ def _runs(bundle: list[_Line]) -> list[list[_Line]]:
     return runs
 
 
+def _interest_label(row: dict) -> bool:
+    text = str(row.get("label") or "").casefold()
+    return "процент" in text or "interest" in text
+
+
 def _active(bundle: list[_Line]) -> bool:
     roles = {line.role for line in bundle}
     parent = str(bundle[0].row.get("parent_label") or "")
-    balances = roles & {"opening", "closing"}
-    if not balances:
+    balance_lines = [line for line in bundle if line.role in {"opening", "closing"}]
+    if not balance_lines:
+        return False
+    # График начисленных процентов — не сверка тела кредита.
+    if all(_interest_label(line.row) for line in balance_lines):
         return False
     return bool(debt_instrument(parent) or {"opening", "closing"} <= roles)
 
@@ -342,7 +350,8 @@ def _successor_pairs(periods: list[dict]):
     """Следующий период того же зерна.
 
     Колонка другого зерна и тот же срок другого варианта в ряд не встают.
-    Если на следующем сроке есть свой вариант, берётся он.
+    Свой вариант на следующем сроке важнее чужого. Чужой вариант даёт
+    числовой перенос только с факта на план.
     """
 
     grouped: dict[str, list[dict]] = {}
@@ -355,11 +364,22 @@ def _successor_pairs(periods: list[dict]):
                 yield prior, nxt
 
 
+def _fact_side(variant: str) -> bool:
+    return variant in {"", "actual"}
+
+
+def _carry_variant(prior: dict, nxt: dict) -> bool:
+    left, right = _variant(prior), _variant(nxt)
+    if left == right:
+        return True
+    return _fact_side(left) and right == "plan"
+
+
 def _following(prior: dict, rest: list[dict]) -> dict | None:
     chosen: dict | None = None
     for nxt in rest:
         relation = _relation(prior, nxt)
-        if relation in {"same", "other"}:
+        if relation in {"same", "other"} or not _carry_variant(prior, nxt):
             continue
         if chosen is None:
             chosen = nxt

@@ -363,6 +363,67 @@ def _schedule_assignment(row: dict, glossary: GlossaryPackage, *, home: bool) ->
     return Assignment(concept, "bound", "inferred", False, label, "normal", None, evidence)
 
 
+def _repaid_borrowings(label: str) -> bool:
+    """Погашение займов или кредитов внутри длинной подписи. Точное «погашение» — отдельно."""
+
+    body = normalize_label(label)
+    if not body or body in _SCHEDULE_LABELS:
+        return False
+    words = re.findall(r"[^\W\d_]+", body)
+    repaid = any(word.startswith("погаш") for word in words)
+    borrowing = any(
+        not word.startswith(("кредитор", "kreditor"))
+        and word.startswith(("заем", "займ", "кредит"))
+        for word in words
+    )
+    return repaid and borrowing
+
+
+def _bind_schedule_repayments(draft: list[tuple[dict, Assignment]], glossary: GlossaryPackage) -> None:
+    """Погашение займов между остатками своего блока. Отрицательная метка глоссария роль не снимает."""
+
+    blocks: dict[tuple[str, str, str], set[str]] = {}
+    for row, item in draft:
+        if item.status not in {"bound", "bound_with_warning"}:
+            continue
+        kind = {"opening_balance": "opening", "closing_balance": "closing"}.get(item.concept or "")
+        if kind:
+            blocks.setdefault(_schedule_block(row), set()).add(kind)
+    for index, (row, item) in enumerate(draft):
+        if item.status != "unknown":
+            continue
+        label = str(row.get("label") or "")
+        if not _repaid_borrowings(label):
+            continue
+        if {"opening", "closing"} <= blocks.get(_schedule_block(row), set()):
+            assigned = _schedule_repayment(row, glossary)
+            if assigned is not None:
+                draft[index] = (row, assigned)
+
+
+def _schedule_repayment(row: dict, glossary: GlossaryPackage) -> Assignment | None:
+    spec = glossary.concepts.get("principal")
+    label = str(row.get("label") or "")
+    if spec is None:
+        return None
+    failures = structure_failures(row, spec, label=label)
+    if any(code != "negative_label" for code in failures):
+        return None
+    evidence = _stamp_compatibility(
+        row,
+        glossary,
+        "principal",
+        {
+            "schedule_role": "repayment",
+            "match_strength": "schedule",
+            "label": {"kind": "schedule", "text": label},
+        },
+        probability=None,
+        lexical=True,
+    )
+    return Assignment("principal", "bound", "inferred", False, label, "normal", None, evidence)
+
+
 def _bind_schedule_draws(draft: list[tuple[dict, Assignment]], glossary: GlossaryPackage) -> None:
     """Привлечение между остатками своего блока, даже без инструмента в родителе."""
 
@@ -473,6 +534,7 @@ def assign_rows(
                 item = replace(item, evidence={**item.evidence, **flow})
         draft.append((row, item))
     _bind_schedule_draws(draft, glossary)
+    _bind_schedule_repayments(draft, glossary)
     _mark_references(draft, links, periods, roles)
     _mark_facets(draft, links)
     _mark_basis(draft, periods, calendar, links, facts)

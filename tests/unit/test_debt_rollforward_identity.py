@@ -735,6 +735,86 @@ def test_balances_before_movement_stay_one_break(order):
     assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
 
 
+def test_interest_schedule_is_not_a_principal_check():
+    """Остатки начисленных процентов не дают сверку и не дают пропуск тела."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "100", 5, "Остаток на начало")
+    _line(data, "financing_inflows", "50", 6, "Привлечение")
+    _line(data, "principal", "20", 7, "Погашение")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец")
+    _line(data, "opening_balance", "10", 10, "Остаток начисленных процентов на начало периода")
+    _line(data, "principal", "4", 12, "Погашение")
+    _line(data, "closing_balance", "6", 13, "Остаток начисленных процентов на конец периода")
+    result = _run(data)
+    assert not result.findings
+    [evidence] = result.calculation_evidence
+    assert {item.cell_id for item in evidence.fact_uses} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+
+
+def test_interest_schedule_alone_publishes_nothing():
+    """График только из процентных остатков молчит."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "10", 10, "Остаток начисленных процентов на начало периода")
+    _line(data, "principal", "4", 12, "Погашение")
+    _line(data, "closing_balance", "6", 13, "Остаток начисленных процентов на конец периода")
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()
+
+
+def test_plan_carries_to_the_next_plan():
+    """План 130 и следующий план 90 дают разрыв 40."""
+
+    periods = [
+        {
+            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
+            "marker_class": "plan", "period_start": "2025-01-01", "period_end": "2025-12-31",
+        },
+        {
+            "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
+            "marker_class": "plan", "period_start": "2026-01-01", "period_end": "2026-12-31",
+        },
+    ]
+    data = AuditInput(periods=periods)
+    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
+    _line(data, "principal", "20", 7, "Погашение", period="2025")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    data.facts.append(fact(opening, "Debt!E5", "2026", "90", "cached", AXIS))
+    result = _run(data)
+    [finding] = _codes(result, CARRY)
+    assert finding.params["delta"] == "40"
+
+
+@pytest.mark.parametrize("marker", ["actual", "other", None])
+def test_plan_does_not_carry_into_another_variant(marker):
+    """План не даёт числовой разрыв в факт, другой сценарий или колонку без маркера."""
+
+    nxt = {
+        "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
+        "period_start": "2026-01-01", "period_end": "2026-12-31",
+    }
+    if marker is not None:
+        nxt["marker_class"] = marker
+    periods = [
+        {
+            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
+            "marker_class": "plan", "period_start": "2025-01-01", "period_end": "2025-12-31",
+        },
+        nxt,
+    ]
+    data = AuditInput(periods=periods)
+    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
+    _line(data, "principal", "20", 7, "Погашение", period="2025")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    data.facts.append(fact(opening, "Debt!E5", "2026", "90", "cached", AXIS))
+    result = _run(data)
+    assert _codes(result, CARRY) == []
+
+
 def test_schedule_without_a_bound_repayment_is_not_dropped():
     """Родитель не инструмент, погашение без роли: группа даёт пропуск, а не молчание."""
 

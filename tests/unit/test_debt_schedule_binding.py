@@ -186,6 +186,22 @@ def test_same_parent_in_another_block_does_not_take_the_draw():
     assert got["repay"].evidence.get("schedule_role") != "draw"
 
 
+def test_repaid_existing_borrowings_count_as_the_schedule_repayment():
+    """«Погашено существующих займов и кредитов» между остатками — погашение графика."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Предпосылки", parent_label="График 1"),
+        _row("repay", "Погашено существующих займов и кредитов", sheet="Предпосылки", parent_label="График 1"),
+        _row("close", "Остаток на конец периода", sheet="Предпосылки", parent_label="График 1"),
+        _row("loose", "Погашено существующих займов и кредитов", sheet="ОДДС", parent_label="Финансовая деятельность"),
+    ])
+    assert got["repay"].concept == "principal"
+    assert got["repay"].status == "bound"
+    assert got["repay"].is_primary is False
+    assert got["repay"].evidence["schedule_role"] == "repayment"
+    assert got["loose"].evidence.get("schedule_role") != "repayment"
+
+
 def test_unrelated_row_on_a_debt_sheet_is_not_a_schedule_role():
     got = _assigned([_row("fee", "Комиссия банка")])
     assert got["fee"].evidence.get("schedule_role") is None
