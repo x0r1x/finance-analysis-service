@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from finance_analysis.application import keys
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import AlreadyExists, PreconditionFailed
+from finance_analysis.domain.errors import AlreadyExists, NotFound, PreconditionFailed
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
+_LOAD_OUTCOME = {"succeeded": "commit", "failed": "fail", "cancelled": "cancel"}
 # 0.2, 0.4, 0.6, 0.8, 0.9 — позиция стадии в конвейере, не доля сделанной работы.
 # evaluating может занять почти всё время и остаться 0.8. 1 — только succeeded.
 _STAGE_AT = {
@@ -64,22 +66,61 @@ async def claim_outcome(store, op_id: str, outcome: str) -> str:
     Повтор не переписывает первое решение и не добавляет поле в `op.json`.
     """
 
-    key = keys.operation_seal_key(op_id)
-    try:
-        await store.put_if_absent(key, dumps({"outcome": outcome}))
-    except AlreadyExists:
-        pass
-    stored = json.loads(await store.get(key))
+    stored = await _claim_seal(store, op_id, {"outcome": outcome})
     return str(stored.get("outcome") or "")
 
 
-async def append_event(store, op_id: str, event: dict) -> dict:
+async def _claim_seal(store, op_id: str, seal: dict) -> dict:
+    key = keys.operation_seal_key(op_id)
+    try:
+        await store.put_if_absent(key, dumps(seal))
+    except AlreadyExists:
+        return json.loads(await store.get(key))
+    return seal
+
+
+def api_book_load(operation: Mapping) -> bool:
+    """API-owned preparation has no Taskiq stage to reschedule."""
+
+    payload = operation.get("payload") or {}
+    return operation.get("kind") == "book.load" and not (payload.get("stage") or payload.get("queue"))
+
+
+def _load_terminal(seal: dict) -> dict | None:
+    terminal = seal.get("terminal")
+    if isinstance(terminal, dict) and _LOAD_OUTCOME.get(terminal.get("status")) == seal.get("outcome"):
+        return terminal
+    return None
+
+
+async def read_load_terminal(store, op_id: str) -> dict | None:
+    try:
+        return _load_terminal(json.loads(await store.get(keys.operation_seal_key(op_id))))
+    except NotFound:
+        return None
+
+
+async def claim_load_terminal(store, op_id: str, status: str, **fields) -> dict | None:
+    """Pin the exact publication (or failure/cancellation) in the same CAS as the outcome."""
+
+    seal = {"outcome": _LOAD_OUTCOME[status], "terminal": {"status": status, **fields}}
+    return _load_terminal(await _claim_seal(store, op_id, seal))
+
+
+async def append_event(store, op_id: str, event: dict, *, terminal_once: bool = False) -> dict:
     stamp = _now()
     for seq in range(1, 64):
         body = {"seq": seq, "at": stamp, **event}
+        key = keys.operation_event_key(op_id, seq)
         try:
-            await store.put_if_absent(keys.operation_event_key(op_id, seq), dumps(body))
+            await store.put_if_absent(key, dumps(body))
         except AlreadyExists:
+            if terminal_once:
+                # Stageless API book.load never requeues. Other operations may
+                # legitimately have more than one terminal separated by requeue.
+                previous = json.loads(await store.get(key))
+                if previous.get("status") in _TERMINAL:
+                    return previous
             continue
         return body
     raise PreconditionFailed("слишком много событий операции")

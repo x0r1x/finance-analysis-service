@@ -45,11 +45,14 @@ from finance_analysis.application.metrics import (
 )
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.operations import (
+    api_book_load,
     append_event,
+    claim_load_terminal,
     claim_outcome,
     create_op,
     decision_orphan_evidence,
     is_terminal,
+    read_load_terminal,
     read_op,
 )
 from finance_analysis.application.ports import Models
@@ -1224,9 +1227,9 @@ class FasService:
         try:
             head = await prepare()
         except Exception as exc:  # noqa: BLE001 — операция должна сохранить ошибку фоновой подготовки
-            await self.finish_op(op_id, "failed", error=_operation_problem(exc))
+            await self._complete_load_op(op_id, "failed", error=_operation_problem(exc))
         else:
-            await self.finish_op(op_id, "succeeded", result={"build_key": head.build_key})
+            await self._complete_load_op(op_id, "succeeded", result=_published_load_result(head))
 
     async def _wait_preparation(
         self, job_id: str, actor: Actor, task: asyncio.Task, wait_sec: float,
@@ -1309,59 +1312,24 @@ class FasService:
         return Accepted(op)
 
     async def _complete_load_op(self, op_id: str, status: str, **fields) -> dict | None:
-        """Пишет известный исход загрузки в исходную операцию, без новой загрузки.
+        """Save a finished load; a durable seal lets reconciliation repeat only this write."""
 
-        Сначала одна попытка. Если хранилище не подтвердило её, операция
-        перечитывается по тому же ID. Уже записанный терминал остаётся.
-        Открытую операцию эта попытка закрывает тем же результатом, только
-        пока её не забрали отмена, живой чужой владелец или другой исход.
-        Когда и повтор не подтверждён, статус загрузки не подменяется на
-        `failed`: операцию закроет штатное восстановление.
-        """
-
-        for _attempt in (1, 2):
+        for _attempt in range(2):
             try:
                 current = await self.get_op(op_id)
-            except Exception:  # сбой чтения не подменяет известный исход
-                LOG.warning("не удалось прочитать операцию загрузки %s", op_id, exc_info=True)
-                continue
-            if is_terminal(current["status"]):
-                await self._wake_operation(op_id, str(current["status"]))
-                return current
-            try:
-                allowed = await self._load_attempt_may_finish(op_id, current, status)
-            except Exception:  # сбой печати исхода повторяется один раз
-                LOG.warning("не удалось закрепить исход загрузки %s", op_id, exc_info=True)
-                continue
-            if not allowed:
-                try:
-                    return await self.get_op(op_id)
-                except Exception:  # уже прочитанное состояние достаточно
-                    LOG.warning("не удалось перечитать операцию загрузки %s", op_id, exc_info=True)
+                if is_terminal(current["status"]):
+                    await self._wake_operation(op_id, current["status"])
                     return current
-            try:
-                return await self.finish_op(op_id, status, **fields)
-            except Exception:  # потеря подтверждения приводит к одной повторной записи
+                owner = current.get("owner")
+                if owner and owner != self.instance_id and await self.support.cache_get(f"fas:api:{owner}"):
+                    return current
+                terminal = await claim_load_terminal(self.store, op_id, status, **fields)
+                if terminal is None or terminal["status"] != status:
+                    return await self.get_op(op_id)
+                return await self.finish_op(op_id, **terminal)
+            except Exception:  # loss of storage/notification ACK cannot change the outcome
                 LOG.warning("не удалось сохранить статус загрузки %s", op_id, exc_info=True)
         return None
-
-    async def _load_attempt_may_finish(self, op_id: str, current: dict, status: str) -> bool:
-        """Эта попытка закрывает операцию, только если исход ещё не занят."""
-
-        if current.get("status") not in {"queued", "running"}:
-            return False
-        owner = current.get("owner")
-        if (
-            isinstance(owner, str)
-            and owner
-            and owner != self.instance_id
-            and await self.support.cache_get(f"fas:api:{owner}")
-        ):
-            return False
-        if status == "succeeded" and await self.support.cache_get(f"fas:op:{op_id}:cancel"):
-            return False
-        outcome = "commit" if status == "succeeded" else "fail"
-        return await claim_outcome(self.store, op_id, outcome) == outcome
 
     async def _wake_operation(self, op_id: str, status: str) -> None:
         try:
@@ -2238,6 +2206,19 @@ class FasService:
         for op in await self.list_ops(kind=None, job_id=None, status=None):
             if op.get("status") in {"succeeded", "failed", "cancelled"}:
                 continue
+            if api_book_load(op):
+                try:
+                    terminal = await read_load_terminal(self.store, op["id"])
+                    if terminal is None and not await self._worker_or_live_owner(op):
+                        terminal = await claim_load_terminal(
+                            self.store, op["id"], "failed", error=_operation_problem(Interrupted()),
+                        )
+                    if terminal is not None:
+                        await self.finish_op(op["id"], **terminal)
+                        closed += 1
+                except (FasError, OSError, ValueError, TypeError):
+                    LOG.warning("не удалось восстановить исход загрузки %s", op["id"], exc_info=True)
+                continue
             if await self._worker_or_live_owner(op):
                 continue
             error = _operation_problem(Interrupted())
@@ -2272,8 +2253,12 @@ class FasService:
             return current
         if status == "succeeded" and await self.support.cache_get(f"fas:op:{op_id}:cancel"):
             return current
-        await append_event(self.store, op_id, {"status": status, **fields})
-        await self.support.publish(f"fas:op:{op_id}", status)
+        event = {"status": status, **fields}
+        if api_book_load(current):
+            event = await append_event(self.store, op_id, event, terminal_once=True)
+        else:
+            await append_event(self.store, op_id, event)
+        await self.support.publish(f"fas:op:{op_id}", event["status"])
         return await self.get_op(op_id)
 
     async def get_op(self, op_id: str) -> dict:
@@ -2305,10 +2290,16 @@ class FasService:
         # Операция решения появляется после запуска записи, которая может уже быть в журнале.
         if current["kind"] == "book.decisions" or current["status"] in {"succeeded", "failed", "cancelled"}:
             return current
-        if await claim_outcome(self.store, op_id, "cancel") != "cancel":
+        result = {"actor": actor.user_id}
+        if api_book_load(current):
+            terminal = await claim_load_terminal(self.store, op_id, "cancelled", result=result)
+            if terminal is None or terminal["status"] != "cancelled":
+                return await self.get_op(op_id)
+            result = terminal["result"]
+        elif await claim_outcome(self.store, op_id, "cancel") != "cancel":
             return await self.get_op(op_id)
         await self.support.cache_set(f"fas:op:{op_id}:cancel", b"1", 86_400)
-        return await self.finish_op(op_id, "cancelled", result={"actor": actor.user_id})
+        return await self.finish_op(op_id, "cancelled", result=result)
 
     async def list_ops(self, *, kind: str | None, job_id: str | None, status: str | None) -> list[dict]:
         found = []

@@ -71,10 +71,10 @@ async def test_published_load_retries_the_same_terminal_result(
             await release.wait()
         return await original_load(*args, **kwargs)
 
-    async def flaky_append(store, op_id, event):
+    async def flaky_append(store, op_id, event, **kwargs):
         status = event.get("status")
         if not (status and is_terminal(status)):
-            return await original_append(store, op_id, event)
+            return await original_append(store, op_id, event, **kwargs)
         attempts.append(status)
         if len(attempts) == 1:
             assert status == "succeeded"
@@ -89,9 +89,9 @@ async def test_published_load_retries_the_same_terminal_result(
                 await local_service._publish_head(JOB, body, token, body["fence"])
             if fault != "after-write":
                 raise DependencyUnavailable("test: terminal write failed before the event")
-            await original_append(store, op_id, event)
+            await original_append(store, op_id, event, **kwargs)
             raise DependencyUnavailable("test: terminal write was not acknowledged")
-        return await original_append(store, op_id, event)
+        return await original_append(store, op_id, event, **kwargs)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
     monkeypatch.setattr(service_module, "append_event", flaky_append)
@@ -273,12 +273,12 @@ async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
         loads += 1
         return await original_load(*args, **kwargs)
 
-    async def raced_append(store, op_id, event):
+    async def raced_append(store, op_id, event, **kwargs):
         status = event.get("status")
         if status == "succeeded":
             await original_append(store, op_id, {"status": "failed", "error": {"code": "interrupted", "detail": "сторож"}})
             raise DependencyUnavailable("test: watcher closed the operation during the write")
-        return await original_append(store, op_id, event)
+        return await original_append(store, op_id, event, **kwargs)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
     monkeypatch.setattr(service_module, "append_event", raced_append)
@@ -307,3 +307,139 @@ async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
         "terminal_events": stored,
         "book_http": book.status_code,
     }))
+
+
+@pytest.mark.parametrize(
+    ("entry", "watch"),
+    [("respond-async", "live"), ("deadline", "dead"), ("shared-analysis", "restart")],
+)
+async def test_reconcile_published_load_after_two_failures(
+    http, local_service, redis_runtime, monkeypatch, entry, watch,
+):
+    from finance_analysis.adapters.queue import runtime as runtime_mod
+    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue.runtime import WorkerRuntime
+    from finance_analysis.adapters.queue.tasks import reconcile_operations
+
+    calls = 0
+    attempts = 0
+    expected = {}
+    held, release, race = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    put = local_service.store.put_if_absent
+    load = local_service.perform_load
+
+    async def counted_load(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        held.set()
+        if entry != "respond-async":
+            await release.wait()
+        return await load(*args, **kwargs)
+
+    async def fault(key, content, *args, **kwargs):
+        nonlocal attempts
+        if key.startswith("operations/") and "/events/" in key and json.loads(content).get("status") == "succeeded":
+            attempts += 1
+            if attempts == 1:
+                head, token = await local_service._read_head(JOB)
+                expected.update(build_key=head.build_key, derive_key=head.derive_key, state_seq=head.state_seq)
+                changed = {**head.as_dict(), "derive_key": other_derive(head.derive_key), "fence": head.fence + 1}
+                await local_service._publish_head(JOB, changed, token, changed["fence"])
+            if attempts <= 2:
+                raise DependencyUnavailable("test: temporary terminal write failure")
+            if watch == "restart":
+                # Make both recovery paths try to append the same first terminal slot.
+                if attempts == 3:
+                    await asyncio.wait_for(race.wait(), 5)
+                else:
+                    race.set()
+        return await put(key, content, *args, **kwargs)
+
+    monkeypatch.setattr(local_service, "perform_load", counted_load)
+    monkeypatch.setattr(local_service.store, "put_if_absent", fault)
+    job_transport = None
+    if entry == "shared-analysis":
+        job_transport = await TaskiqJobs.open(local_service.settings)
+        await job_transport.startup()
+        local_service.jobs = job_transport
+    try:
+        if entry == "shared-analysis":
+            calls_http = [
+                http.post(
+                    f"{BOOK}/analyses", json={"type": "ratios", "metrics": ["gross_margin"]},
+                    headers={
+                        **HEADERS, "Idempotency-Key": f"shared-load-{i}", "Prefer": "respond-async",
+                        "X-FAS-Deadline-Ms": "1000",
+                    },
+                )
+                for i in range(3)
+            ]
+            accepted, *followers = await asyncio.gather(*calls_http)
+            assert all(x.status_code == 202 and x.json()["kind"] == "book.load" for x in (accepted, *followers))
+            assert len({x.headers["operation-location"] for x in (accepted, *followers)}) == 1
+            release.set()
+        else:
+            accepted = await post_load(http, entry=entry, started=held, release=release, key=f"recover-{entry}")
+        await asyncio.wait_for(local_service.settle(), 15)
+        op_id = accepted.json()["id"]
+        before = await operation(http, accepted)
+        assert before["status"] == "running"
+        assert attempts == 2 and calls == 1
+        assert expected
+        # GET book can refresh its derive key; verify our update did not restore
+        # the old head before deliberately performing that independent API read.
+        head, _ = await local_service._read_head(JOB)
+        assert head.derive_key == other_derive(expected["derive_key"])
+        refused = await http.post(f"/v1/operations/{op_id}:cancel", headers=HEADERS)
+        assert refused.status_code == 200 and refused.json()["status"] == "running"
+
+        # Mark the op old enough for the normal reconciler to see it.
+        key = keys.operation_key(op_id)
+        stored = json.loads(await local_service.store.get(key))
+        meta = await local_service.store.stat(key)
+        await local_service.store.put_if_match(key, dumps({**stored, "created_at": "2020-01-01T00:00:00Z"}), meta.etag)
+        if watch == "live":
+            await redis_runtime.cache_set(f"fas:api:{stored['owner']}", b"1", 60)
+        else:
+            await redis_runtime.cache_delete(f"fas:api:{stored['owner']}")
+
+        monkeypatch.setattr(runtime_mod, "RUNTIME", WorkerRuntime(
+            settings=local_service.settings, redis=redis_runtime.redis, store=local_service.store,
+            schedule=None, broker=None, locks=redis_runtime,
+        ))
+        stream = asyncio.create_task(stream_events(http, op_id))
+        try:
+            if watch == "restart":
+                # Startup sweep and scheduled worker are allowed to race.
+                await asyncio.gather(local_service.sweep_orphans(), reconcile_operations())
+            else:
+                await reconcile_operations()
+            after = await operation(http, accepted)
+            assert after["status"] == "succeeded"
+            assert after["result"] == expected
+            observed = await asyncio.wait_for(stream, 5)
+            assert [e["status"] for e in observed if is_terminal(e.get("status", ""))] == ["succeeded"]
+        finally:
+            if not stream.done():
+                stream.cancel()
+                await asyncio.gather(stream, return_exceptions=True)
+        assert await terminal_statuses(local_service, op_id) == ["succeeded"]
+        assert calls == 1
+        head, _ = await local_service._read_head(JOB)
+        assert head.derive_key == other_derive(expected["derive_key"])
+        if watch == "restart":
+            assert attempts == 4
+        if entry in {"respond-async", "deadline"}:
+            mode = {"Prefer": "respond-async"} if entry == "respond-async" else {"X-FAS-Deadline-Ms": "2500"}
+            replay = await http.post(
+                f"{BOOK}:load", headers={**HEADERS, **mode, "Idempotency-Key": f"recover-{entry}"},
+            )
+            assert replay.status_code == 202
+            assert replay.headers["operation-location"] == accepted.headers["operation-location"]
+            assert calls == 1
+        assert (await http.get(BOOK, headers=HEADERS)).status_code == 200
+    finally:
+        release.set()
+        if job_transport:
+            local_service.jobs = None
+            await job_transport.shutdown()
