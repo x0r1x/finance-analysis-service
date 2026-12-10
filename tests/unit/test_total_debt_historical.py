@@ -2007,3 +2007,313 @@ def test_equal_raw_does_not_change_existing_copied_component_rendering():
     result = _debt(bindings, read_table(stored), periods)["rows"][0]
     part = next(part for part in result["components"] if part["role"] == "borrowings_lt")
     assert part["value"] == "2000.0000000000"
+
+
+def _citations(row, bindings, facts, periods):
+    published, citations = _published(row, bindings, facts, periods)
+    assert published["cell_ids"] == citations
+    return citations
+
+
+def _scope_book(group, separate, *, neighbor=False):
+    bindings, facts, periods = _review_debt_book()
+    headings = (group, separate)
+    for row in bindings:
+        if row["row_key"] == "review-ledger-lt":
+            path = [group]
+        elif row["row_key"] == "review-ledger-st":
+            path = [separate]
+        else:
+            continue
+        if neighbor:
+            path = [*path, "Показатели соседнего блока"]
+        row["label_path"] = path
+        row["label_path_text"] = " › ".join([*path, row["label"]])
+    bindings.append(_bind(
+        "lease_liability", "lease", "Итого по аренде",
+        label_path=[group, "Итого по аренде"],
+        label_path_text=f"{group} › Итого по аренде",
+    ))
+    facts.append(_fact("lease", "2015Q4", "4", "review-ledger!K20", "review-ledger"))
+    return bindings, facts, periods, headings
+
+
+@pytest.mark.parametrize(("group", "separate"), [
+    ("Консолидированный отчёт о финансовом положении", "Отдельный отчет о финансовом положении"),
+    ("Бухгалтерский баланс (консолидированный)", "Бухгалтерский баланс (отдельный)"),
+    ("Отчёт о финансовом положении (консолидированный)", "Отчет о финансовом положении (отдельный)"),
+    ("Бухгалтерский баланс (индивидуальный)", "Консолидированный бухгалтерский баланс"),
+    ("Бухгалтерский баланс (неконсолидированный)", "Консолидированный отчёт о финансовом положении"),
+    ("Бухгалтерский баланс (не-консолидированный)", "Консолидированная финансовая отчётность"),
+    ("Consolidated statement of financial position", "Separate statement of financial position"),
+])
+@pytest.mark.parametrize("neighbor", [False, True])
+def test_report_qualifier_around_the_statement_name_keeps_perimeters_apart(group, separate, neighbor):
+    bindings, facts, periods, _headings = _scope_book(group, separate, neighbor=neighbor)
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert _citations(row, bindings, facts, periods) == []
+    bindings.reverse()
+    facts.reverse()
+    again = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (again["status"], again["reason"], again["value"]) == (row["status"], row["reason"], row["value"])
+
+
+@pytest.mark.parametrize("heading", [
+    "Консолидированный отчёт о финансовом положении",
+    "Бухгалтерский баланс (консолидированный)",
+    "Отчёт о финансовом положении",
+    "Бухгалтерский баланс",
+])
+def test_one_detected_perimeter_or_a_plain_heading_still_sums_three_addresses(heading):
+    bindings, facts, periods, _headings = _scope_book(heading, heading)
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert _citations(row, bindings, facts, periods) == [
+        "review-ledger!K20", "review-ledger!K92", "review-ledger!K97",
+    ]
+
+
+def test_explicit_perimeter_still_wins_over_a_russian_statement_heading():
+    bindings, facts, periods, _headings = _scope_book(
+        "Отдельный отчет о финансовом положении",
+        "Отдельный отчет о финансовом положении",
+    )
+    for row in bindings:
+        if row["row_key"] in {"review-ledger-lt", "review-ledger-st", "lease"}:
+            row["evidence"] = {"perimeter": "group"}
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+
+
+@pytest.mark.parametrize(("long_label", "short_label"), [
+    ("Долгосрочные обязательства по аренде", "Краткосрочная часть долгосрочных обязательств по аренде"),
+    ("Долгосрочные обязательства по аренде за вычетом текущей части",
+     "Текущая часть долгосрочных обязательств по аренде"),
+    ("Long-term lease liabilities excluding current portion",
+     "Current portion of non-current lease liabilities"),
+])
+def test_current_portion_is_short_even_when_the_underlying_debt_is_long(long_label, short_label):
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (("long", long_label, "60"), ("short", short_label, "40")):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    bindings.reverse()
+    facts.reverse()
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert lease["value"] == "100"
+    assert set(lease["cells"]) == {"review-ledger!long", "review-ledger!short"}
+
+
+def test_two_short_lease_disclosures_are_not_a_long_and_short_pair():
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("portion", "Текущая часть долгосрочных обязательств по аренде", "40"),
+        ("short", "Краткосрочные обязательства по аренде", "15"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert _citations(row, bindings, facts, periods) == []
+
+
+@pytest.mark.parametrize("total", ["100", "90"])
+def test_lease_total_is_counted_once_against_the_current_portion_breakdown(total):
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("long", "Долгосрочные обязательства по аренде за вычетом текущей части", "60"),
+        ("short", "Краткосрочная часть долгосрочных обязательств по аренде", "40"),
+        ("total", "Итого обязательства по аренде", total),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    if total == "100":
+        assert (row["status"], row["value"]) == ("computed", Decimal(115))
+        lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+        assert lease["value"] == "100"
+        assert lease["cells"] == ["review-ledger!total"]
+    else:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+        assert _citations(row, bindings, facts, periods) == []
+
+
+def _lane_book(*, short_scenario="base", short_basis="period", short_source="inferred", extra_short=None):
+    bindings = [
+        _bind("borrowings_lt", "lt", "Долгосрочные займы", is_primary=True,
+              evidence={"scenario": "base", "period_basis": "period"}),
+        _bind("borrowings_st", "st", "Краткосрочные займы", is_primary=True, source=short_source,
+              evidence={"scenario": short_scenario, "period_basis": short_basis}),
+        _bind("lease_liability", "lease", "Итого обязательства по аренде", is_primary=True,
+              source="confirmed", evidence={"scenario": "base", "period_basis": "period"}),
+    ]
+    facts = [
+        _fact("lt", "2015Q4", "10", "Actual!D3", "Actual"),
+        _fact("st", "2015Q4", "5", "Actual!D6", "Actual"),
+        _fact("lease", "2015Q4", "4", "Actual!D9", "Actual"),
+    ]
+    if extra_short is not None:
+        scenario, basis, amount = extra_short
+        bindings.append(_bind(
+            "borrowings_st", "st-alt", "Краткосрочные займы",
+            evidence={"scenario": scenario, "period_basis": basis},
+        ))
+        facts.append(_fact("st-alt", "2015Q4", amount, "Actual!D7", "Actual"))
+    periods = [_period("Actual", "2015Q4", END_OLD)]
+    return bindings, facts, periods
+
+
+def test_one_scenario_and_basis_still_sums_historical_debt():
+    bindings, facts, periods = _lane_book()
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert _citations(row, bindings, facts, periods) == ["Actual!D3", "Actual!D6", "Actual!D9"]
+
+
+def test_mixed_primary_scenarios_do_not_publish_a_sum_or_citations():
+    bindings, facts, periods = _lane_book(short_scenario="alt")
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "missing_component", None)
+    assert _citations(row, bindings, facts, periods) == []
+
+
+def test_one_complete_target_scenario_uses_the_matching_alternative_row():
+    bindings, facts, periods = _lane_book(short_scenario="alt", extra_short=("base", "period", "7"))
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(21))
+    assert _citations(row, bindings, facts, periods) == ["Actual!D3", "Actual!D7", "Actual!D9"]
+
+
+def test_confirmed_binding_is_kept_and_automatic_rows_match_its_scenario():
+    bindings, facts, periods = _lane_book(
+        short_scenario="alt", short_source="confirmed", extra_short=("base", "period", "7"),
+    )
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(21))
+    cited = _citations(row, bindings, facts, periods)
+    assert "Actual!D9" in cited
+    assert "Actual!D6" not in cited
+
+
+def test_two_complete_scenarios_stay_ambiguous():
+    bindings, facts, periods = _lane_book()
+    for concept, row, label, amount, cell in (
+        ("borrowings_lt", "alt-lt", "Долгосрочные займы", "20", "Actual!E3"),
+        ("borrowings_st", "alt-st", "Краткосрочные займы", "6", "Actual!E6"),
+        ("lease_liability", "alt-lease", "Итого обязательства по аренде", "1", "Actual!E9"),
+    ):
+        bindings.append(_bind(concept, row, label, is_primary=True, evidence={"scenario": "alt"}))
+        facts.append(_fact(row, "2015Q4", amount, cell, "Actual"))
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert _citations(row, bindings, facts, periods) == []
+
+
+def test_period_basis_is_one_lane_for_the_whole_composition():
+    bindings, facts, periods = _lane_book(short_basis="ytd")
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "missing_component", None)
+    assert _citations(row, bindings, facts, periods) == []
+    bindings, facts, periods = _lane_book(short_basis="ytd", extra_short=("base", "period", "7"))
+    filled = _debt(bindings, facts, periods)["rows"][0]
+    assert (filled["status"], filled["value"]) == ("computed", Decimal(21))
+    assert "Actual!D6" not in _citations(filled, bindings, facts, periods)
+
+
+def _marked(axis, marker):
+    period = _period(axis, "2015Q4", END_OLD)
+    if marker is not None:
+        period["marker_class"] = marker
+    return period
+
+
+def test_actual_and_plan_on_one_date_do_not_share_components():
+    bindings, _facts, _periods = _lane_book()
+    facts = [
+        _fact("lt", "2015Q4", "10", "Actual!D3", "Actual"),
+        _fact("st", "2015Q4", "5", "Plan!D6", "Plan"),
+        _fact("lease", "2015Q4", "4", "Actual!D9", "Actual"),
+    ]
+    periods = [_marked("Actual", "actual"), _marked("Plan", "plan")]
+    rows = _debt(bindings, facts, periods)["rows"]
+    actual = next(row for row in rows if row["axis_id"] == "Actual")
+    plan = next(row for row in rows if row["axis_id"] == "Plan")
+    assert (actual["status"], actual["reason"], actual["value"]) == ("not_computed", "missing_component", None)
+    assert "Plan!D6" not in _citations(actual, bindings, facts, periods)
+    assert (plan["status"], plan["reason"], plan["value"]) == ("not_computed", "missing_component", None)
+    plan_cells = _citations(plan, bindings, facts, periods)
+    assert "Actual!D3" not in plan_cells and "Actual!D9" not in plan_cells
+
+
+def test_two_actual_sheets_with_one_date_still_compose():
+    bindings, _facts, _periods = _lane_book()
+    bindings.append(_bind("borrowings_st", "st-2", "Краткосрочные займы", sheet="Ledger"))
+    facts = [
+        _fact("lt", "2015Q4", "10", "Actual!D3", "Actual"),
+        _fact("st-2", "2015Q4", "5", "Ledger!D6", "Ledger"),
+        _fact("lease", "2015Q4", "4", "Actual!D9", "Actual"),
+    ]
+    periods = [_marked("Actual", "actual"), _marked("Ledger", "actual")]
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "Actual")
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert set(_citations(row, bindings, facts, periods)) == {"Actual!D3", "Ledger!D6", "Actual!D9"}
+
+
+@pytest.mark.parametrize("marker", ["other", "legacy", None])
+def test_unknown_column_marker_does_not_split_an_old_export(marker):
+    bindings, _facts, _periods = _lane_book()
+    facts = [
+        _fact("lt", "2015Q4", "10", "Actual!D3", "Actual"),
+        _fact("st", "2015Q4", "5", "Legacy!D6", "Legacy"),
+        _fact("lease", "2015Q4", "4", "Actual!D9", "Actual"),
+    ]
+    periods = [_marked("Actual", marker), _marked("Legacy", "other" if marker is None else marker)]
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "Actual")
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert "Legacy!D6" in _citations(row, bindings, facts, periods)
+
+
+def test_equal_actual_and_plan_amounts_are_not_glued_together():
+    bindings, facts, periods = _lane_book()
+    periods = [_marked("Actual", "actual"), _marked("Plan", "plan")]
+    facts.append(_fact("st", "2015Q4", "5", "Plan!D6", "Plan"))
+    rows = _debt(bindings, facts, periods)["rows"]
+    actual = next(row for row in rows if row["axis_id"] == "Actual")
+    plan = next(row for row in rows if row["axis_id"] == "Plan")
+    assert (actual["status"], actual["value"]) == ("computed", Decimal(19))
+    assert "Plan!D6" not in _citations(actual, bindings, facts, periods)
+    assert plan["value"] != Decimal(19)
+    assert "Actual!D3" not in _citations(plan, bindings, facts, periods)
+
+
+def test_estimate_column_is_not_an_actual_component():
+    bindings, _facts, _periods = _lane_book()
+    facts = [
+        _fact("lt", "2015Q4", "10", "Actual!D3", "Actual"),
+        _fact("st", "2015Q4", "5", "Estimate!D6", "Estimate"),
+        _fact("lease", "2015Q4", "4", "Actual!D9", "Actual"),
+    ]
+    periods = [_marked("Actual", "actual"), _marked("Estimate", "estimate")]
+    actual = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "Actual")
+    assert (actual["status"], actual["reason"], actual["value"]) == ("not_computed", "missing_component", None)
+    assert "Estimate!D6" not in _citations(actual, bindings, facts, periods)
+
+
+def test_formula_sourced_from_another_phase_is_not_short_term_debt():
+    bindings, _facts, _periods = _lane_book()
+    facts = [
+        _fact("lt", "2015Q4", "10", "Actual!D3", "Actual"),
+        _fact("st", "2015Q4", "5", "Actual!D6", "Actual", value_source_cell="Plan!D6"),
+        _fact("lease", "2015Q4", "4", "Actual!D9", "Actual"),
+        _fact("st-plan", "2015Q4", "5", "Plan!D6", "Plan"),
+    ]
+    bindings.append(_bind("borrowings_st", "st-plan", "Краткосрочные займы"))
+    periods = [_marked("Actual", "actual"), _marked("Plan", "plan")]
+    actual = next(row for row in _debt(bindings, facts, periods)["rows"] if row["axis_id"] == "Actual")
+    assert (actual["status"], actual["reason"], actual["value"]) == ("not_computed", "missing_component", None)
+    cited = _citations(actual, bindings, facts, periods)
+    assert "Plan!D6" not in cited
+    assert "Actual!D6" not in cited

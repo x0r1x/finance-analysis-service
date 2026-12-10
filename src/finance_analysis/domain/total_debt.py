@@ -85,21 +85,43 @@ _EN_REPORT = (
     r"\s+(?:(?:interim|condensed|unaudited|audited)\s+){0,4}"
     r"(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b"
 )
-_RU_REPORT = (
-    r"(?:\s+\(?(?:бухгалтерск|финансов|промежуточн|сокращенн|(?:не)?аудированн)\w+\)?){0,4}"
-    r"\s+(?:отчетност|баланс)\w*\b"
-)
+_RU_MODIFIER = r"\s+\(?(?:бухгалтерск|финансов|промежуточн|сокращенн|(?:не)?аудированн)\w+\)?"
+_RU_REPORT_NOUN = r"(?:отчетност\w*|баланс\w*|отчет\w*\s+о\s+финансовом\s+положении)"
+# Квалификатор стоит перед именем отчёта. Между ними могут быть уточнения.
+_RU_REPORT = rf"(?:{_RU_MODIFIER}){{0,4}}\s+{_RU_REPORT_NOUN}"
+# Имя отчёта может открывать заголовок, а квалификатор — следовать за ним.
+_RU_REPORT_HEAD = rf"(?:{_RU_MODIFIER}){{0,4}}\s*\b{_RU_REPORT_NOUN}"
+_RU_GROUP_WORD = r"консолидированн\w*"
+_RU_QUALIFIER_TAIL = r"\s*(?:\(\s*{word}\s*\)|(?:[-‐‑‒–—−,:]\s*){word}\b)"
 _NEGATION_JOIN = r"\s*(?:[-‐‑‒–—−]\s*)?"
 _EN_NEGATED_GROUP = rf"(?:non{_NEGATION_JOIN}consolidated|unconsolidated)"
 _RU_NEGATED_GROUP = rf"не{_NEGATION_JOIN}консолидированн\w*"
+_RU_SEPARATE_WORD = rf"(?:отдельн\w+|индивидуальн\w+|{_RU_NEGATED_GROUP})"
 _NEGATED_GROUP = re.compile(rf"\b(?:{_EN_NEGATED_GROUP}|{_RU_NEGATED_GROUP})\b")
 _GROUP_REPORT = re.compile(
-    rf"(?:^consolidated$|\bconsolidated{_EN_REPORT}|\bконсолидированн\w*{_RU_REPORT})"
+    rf"(?:^consolidated$"
+    rf"|\bconsolidated{_EN_REPORT}"
+    rf"|\b{_RU_GROUP_WORD}{_RU_REPORT}"
+    rf"|{_RU_REPORT_HEAD}{_RU_QUALIFIER_TAIL.format(word=_RU_GROUP_WORD)})"
 )
 _SEPARATE_REPORT = re.compile(
     rf"(?:^(?:standalone|separate|{_EN_NEGATED_GROUP}|{_RU_NEGATED_GROUP})$"
     rf"|\b(?:standalone|separate|individual|{_EN_NEGATED_GROUP}){_EN_REPORT}"
-    rf"|\b(?:отдельн\w+|индивидуальн\w+|{_RU_NEGATED_GROUP}){_RU_REPORT})"
+    rf"|\b{_RU_SEPARATE_WORD}{_RU_REPORT}"
+    rf"|{_RU_REPORT_HEAD}{_RU_QUALIFIER_TAIL.format(word=_RU_SEPARATE_WORD)})"
+)
+_EXPLICIT_MARKERS = frozenset({"actual", "plan", "estimate"})
+_LEASE_EXCLUDED_PORTION = re.compile(
+    r"(?:"
+    r"\bexcluding\s+current\s+portion\b(?!\s+of\b)"
+    r"|за\s+вычетом\s+(?:текущ\w+|краткосрочн\w+)\s+част\w+"
+    r")"
+)
+_RU_LEASE_PORTION = re.compile(
+    r"\b(?P<term>краткосрочн\w*|текущ\w*|долгосрочн\w*)\s+част\w+"
+    r"(?:\s+(?:долгосрочн\w+|краткосрочн\w+))?"
+    r"(?:\s+обязательств\w+)?"
+    r"(?:\s+по\s+аренд\w+)?"
 )
 
 
@@ -185,8 +207,9 @@ def total_debt_result(
             active |= {"operating_lease_liability"}
     else:
         active |= {"lease_liability"}
-    ends = {(item.get("axis_id"), item.get("period_id")): item.get("period_end") for item in periods}
+    ends = {(item.get("axis_id"), item.get("period_id")): item for item in periods}
     facts = _disclosure_measurements(facts, bindings, ends)
+    facts = _note_source_markers(facts, ends)
     disclosures = [fact for fact in facts if fact.get("disclosure_currency")]
     pool = _dated_pool(facts, bindings, ends, owned & active)
     if standard == "invalid" or flag is None:
@@ -433,8 +456,11 @@ def _disclosure_measurements(facts, bindings, ends):
 
 
 def _disclosure_source(fact, alias, candidates, by_row, ends):
-    key = fact.get("axis_id"), fact.get("period_id")
-    date = {"axis_id": key[0], "period_id": key[1], "period_end": ends.get(key)}
+    date = _period_record(ends, fact) or {
+        "axis_id": fact.get("axis_id"),
+        "period_id": fact.get("period_id"),
+        "period_end": None,
+    }
     sources = [source for source in candidates if _on_date(source, date, ends)]
     if len(sources) != 1:
         return None
@@ -460,8 +486,8 @@ def _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)
     if len(rows) != 1 or source.get("row_key") == fact.get("row_key"):
         return False
     row = rows[0]
-    own_end = ends.get((fact.get("axis_id"), fact.get("period_id")))
-    source_end = ends.get((source.get("axis_id"), source.get("period_id")))
+    own_end = _period_end(ends, fact.get("axis_id"), fact.get("period_id"))
+    source_end = _period_end(ends, source.get("axis_id"), source.get("period_id"))
     return (
         (own_end is not None and source_end is not None and own_end != source_end)
         or _disclosure_identity_mismatch(row, alias, definitive=True)
@@ -589,6 +615,9 @@ def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
         candidates = by_cell.get(target, ())
         edge = _disclosure_source(source, row, candidates, by_row, ends)
         if edge is None:
+            if _foreign_phase_candidates(fact, candidates, ends):
+                # Формула из другой явной фазы не доказывает единицы этого компонента.
+                return fact
             if (len(proof) == 1 and currency and local_scales
                     and _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)):
                 # Do not borrow anything from the unrelated branch. Local
@@ -668,11 +697,90 @@ def _dated_pool(facts, bindings, ends, owned: frozenset[str]):
     return by_row, ends, pools
 
 
+def _period_record(ends: dict, axis, period_id=None) -> dict | None:
+    """Период по оси. Старый вызов передавал только дату окончания."""
+
+    if period_id is None:
+        key = (axis.get("axis_id"), axis.get("period_id"))
+    else:
+        key = (axis, period_id)
+    if key not in ends:
+        return None
+    found = ends[key]
+    if isinstance(found, dict):
+        return found
+    return {"axis_id": key[0], "period_id": key[1], "period_end": found}
+
+
+def _period_end(ends: dict, axis, period_id):
+    record = _period_record(ends, axis, period_id)
+    return None if record is None else record.get("period_end")
+
+
+def _explicit_marker(period: dict | None) -> str | None:
+    if not period:
+        return None
+    marker = str(period.get("marker_class") or "").strip().casefold()
+    return marker if marker in _EXPLICIT_MARKERS else None
+
+
+def _markers_compatible(left: dict | None, right: dict | None) -> bool:
+    one, other = _explicit_marker(left), _explicit_marker(right)
+    return one is None or other is None or one == other
+
+
+def _note_source_markers(facts, ends):
+    located: dict[str, set[str]] = defaultdict(set)
+    for fact in facts:
+        cell = fact.get("cell_id")
+        marker = _explicit_marker(_period_record(ends, fact))
+        if cell and marker:
+            located[cell].add(marker)
+    marked = []
+    for fact in facts:
+        markers = located.get(fact.get("value_source_cell"))
+        if markers:
+            marked.append({**fact, "source_markers": frozenset(markers)})
+        else:
+            marked.append(fact)
+    return marked
+
+
+def _foreign_source(fact: dict, period: dict) -> bool:
+    """Формула, чей источник лежит в другой явной фазе, в этот состав не входит."""
+
+    markers = fact.get("source_markers")
+    target = _explicit_marker(period)
+    if not markers or target is None:
+        return False
+    return any(marker != target for marker in markers)
+
+
+def _foreign_phase_candidates(fact, candidates, ends) -> bool:
+    own = _explicit_marker(_period_record(ends, fact))
+    if own is None or not candidates:
+        return False
+    for source in candidates:
+        marker = _explicit_marker(_period_record(ends, source))
+        if marker is None or marker == own:
+            return False
+    return True
+
+
 def _on_date(fact: dict, period: dict, ends: dict) -> bool:
+    """Та же дата окончания. Явные actual, plan и estimate между собой не смешиваются.
+
+    Неизвестный маркер старого экспорта дату не делит.
+    """
+
+    fact_period = _period_record(ends, fact)
     end = period.get("period_end")
+    fact_end = None if fact_period is None else fact_period.get("period_end")
     if end is None:
-        return fact.get("axis_id") == period.get("axis_id") and fact.get("period_id") == period.get("period_id")
-    return ends.get((fact.get("axis_id"), fact.get("period_id"))) == end
+        same = fact.get("axis_id") == period.get("axis_id") and fact.get("period_id") == period.get("period_id")
+    else:
+        same = fact_end == end
+    return bool(same) and _markers_compatible(period, fact_period) and not _foreign_source(fact, period)
 
 
 def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bool = True):
@@ -685,7 +793,7 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bo
     scale = _unit_scale(row)
     own = by_row.get(row.get("row_key"), ())
     for fact in own:
-        if not _on_date(fact, period, ends):
+        if not _on_date(fact, period, ends) or _foreign_source(fact, period):
             continue
         if fact.get("disclosure_unit_conflict"):
             return _UNIT_CONFLICT
@@ -701,7 +809,7 @@ def _dated_amount(row: dict, period: dict, by_row, ends: dict, *, lease_dash: bo
     if not lease_dash or declared_concept(row) not in _LEASE_CONCEPTS:
         return None
     for fact in own:
-        if not _on_date(fact, period, ends):
+        if not _on_date(fact, period, ends) or _foreign_source(fact, period):
             continue
         if str(fact.get("display") or "").strip() in _DASH:
             return Decimal(0)
@@ -768,8 +876,63 @@ def _planned_period(period, periods, facts, planned, pool, active, standard, fla
     return _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag, currencies)
 
 
-def _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag, currencies):
-    """На дату добирается один полный состав, не смесь разных отчётностей."""
+def _compatible_lanes(period, periods, facts, planned, pool, active, standard, flag, currencies, lanes):
+    """Один сценарий и одна основа периода на весь состав.
+
+    Неполный состав — ``missing_component``. Несколько полных несовместимых
+    составов — ``ambiguous_composition``.
+    """
+
+    def refused(reason):
+        return _row(period, None, "not_computed", reason, [], standard, flag, [], [], False, {})
+
+    results = []
+    computed = []
+    for scenario, basis in lanes:
+        lane_plan = [
+            row for row in planned
+            if declared_concept(row) not in active or (_scenario(row), _basis(row)) == (scenario, basis)
+        ]
+        result = _evaluate_compositions(
+            period, periods, facts, lane_plan, pool, active, standard, flag, currencies,
+            lane=(scenario, basis),
+        )
+        results.append(result)
+        if result["status"] == "computed" and result not in computed:
+            computed.append(result)
+    if len(computed) == 1:
+        return computed[0]
+    if len(computed) > 1 or any(item["reason"] == "ambiguous_composition" for item in results):
+        return refused("ambiguous_composition")
+    if any(item["reason"] == "unit_unknown" for item in results):
+        return refused("unit_unknown")
+    if results and all(item["reason"] == "no_binding" for item in results):
+        return results[0]
+    return refused("missing_component")
+
+
+def _evaluate_compositions(period, periods, facts, planned, pool, active, standard, flag, currencies, *, lane=None):
+    """На дату добирается один полный состав, не смесь разных отчётностей.
+
+    Сценарий и основа периода общие для основных и добранных строк. Неполный
+    состав — ``missing_component``. Несколько полных несовместимых составов —
+    ``ambiguous_composition``.
+    """
+
+    if lane is None:
+        lanes = []
+        for row in planned:
+            if declared_concept(row) not in active:
+                continue
+            item = (_scenario(row), _basis(row))
+            if item not in lanes:
+                lanes.append(item)
+        if len(lanes) > 1:
+            return _compatible_lanes(
+                period, periods, facts, planned, pool, active, standard, flag, currencies, lanes,
+            )
+        lane = lanes[0] if lanes else ("base", "period")
+    scenario, basis = lane
 
     def refused(reason):
         return _row(period, None, "not_computed", reason, [], standard, flag, [], [], False, {})
@@ -821,8 +984,6 @@ def _evaluate_compositions(period, periods, facts, planned, pool, active, standa
             continue
         if is_auto_maturity:
             require_lease_maturities = True
-        scenario = _scenario(current[0]) if current else "base"
-        basis = _basis(current[0]) if current else "period"
         present = [] if replacing_dash else list(measured)
         for row in pools[concept]:
             if row.get("row_key") in taken or _scenario(row) != scenario or _basis(row) != basis:
@@ -1080,19 +1241,33 @@ def _historical_lease_kind(row: dict) -> str:
 
 
 def _lease_maturity(text: str) -> str | None:
+    # «Долгосрочные» в имени исходного обязательства не задают срок части.
+    # «За вычетом текущей части» и excluding current portion — вторичные упоминания.
+    text = _LEASE_EXCLUDED_PORTION.sub(" ", text)
     if _LEASE_BOTH_CURRENT.search(text):
         return "ambiguous"
-    # In "current portion of non-current lease liabilities", the maturity of
-    # the underlying liability does not classify the portion. Secondary
-    # mentions (e.g. "excluding current portion ...") don't classify it either.
     portion = _LEASE_CURRENT_PORTION.match(text.lstrip())
     text = _LEASE_CURRENT_PORTION.sub(" ", text)
+    russian = _RU_LEASE_PORTION.match(text.lstrip())
+    text = _RU_LEASE_PORTION.sub(" ", text)
+    portion_long = bool(russian and russian["term"].startswith("долгосроч"))
     liability_terms = {
         "long" if match["term"].startswith("non") else "short"
         for match in _LEASE_CURRENT.finditer(text)
     }
-    long = "long" in liability_terms or "долгосроч" in text or re.search(r"\blong[-‐‑– ]term\b", text)
-    short = portion or "short" in liability_terms or "краткосроч" in text or re.search(r"\bshort[-‐‑– ]term\b", text)
+    long = (
+        portion_long
+        or "long" in liability_terms
+        or "долгосроч" in text
+        or re.search(r"\blong[-‐‑– ]term\b", text)
+    )
+    short = (
+        bool(portion)
+        or bool(russian and not portion_long)
+        or "short" in liability_terms
+        or "краткосроч" in text
+        or re.search(r"\bshort[-‐‑– ]term\b", text)
+    )
     if long and short:
         return "ambiguous"
     if long:
@@ -1431,12 +1606,18 @@ def _stock(period, periods, facts, rows):
 
 def _same_date(fact: dict, period: dict, periods: list[dict], end) -> bool:
     own = fact.get("axis_id") == period.get("axis_id") and fact.get("period_id") == period.get("period_id")
-    if end is None:
-        return own
+    fact_period = None
     for item in periods:
         if item.get("axis_id") == fact.get("axis_id") and item.get("period_id") == fact.get("period_id"):
-            return item.get("period_end") == end
-    return own
+            fact_period = item
+            break
+    if end is None:
+        same = own
+    elif fact_period is not None:
+        same = fact_period.get("period_end") == end
+    else:
+        same = own
+    return bool(same) and _markers_compatible(period, fact_period) and not _foreign_source(fact, period)
 
 
 def _mixed_units(components: list[dict]) -> bool:

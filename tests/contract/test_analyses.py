@@ -682,3 +682,130 @@ async def test_scope_periods_concepts_and_trace_fallback(app, local_service, tas
         assert detail.status_code == 200, detail.text
         assert detail.json()["trace"]["source"] == "graph_links"
         assert detail.json()["trace"]["warnings"][0]["code"] == "trace_unavailable"
+
+
+@pytest.fixture
+def phased_debt_book(builder, tmp_path):
+    book = tmp_path / JOB
+    book.mkdir()
+
+    def axis(sheet, period_key):
+        axis_id = f"{sheet}!r1"
+        return axis_id, {
+            "id": axis_id, "timeline_id": axis_id, "sheet": sheet, "grain": "quarter",
+            "periods": [{"col": 3, "period_key": period_key, "text": period_key, "index": 0}],
+        }
+
+    def lines(sheet, axis_id, specs):
+        built = []
+        for index, (label, code, value, section) in enumerate(specs, start=2):
+            built.append({
+                "row_key": f"{sheet}|{index}|{axis_id}",
+                "sheet": sheet,
+                "row": index,
+                "kind": "fact",
+                "label": label,
+                "parent_label": section,
+                "label_path": [section] if section else [],
+                "unit": "money",
+                "cells": [{"col": 2, "cached_value": code}] if code else [],
+                "series": [{
+                    "axis_id": axis_id,
+                    "values": [value],
+                    "value_statuses": ["cached"],
+                }],
+            })
+        return built
+
+    fact_axis, fact_def = axis("Факт", "2015Q4@факт")
+    plan_axis, plan_def = axis("План", "2015Q4@план")
+    context = {
+        "schema_version": "1.15.0",
+        "axes": [fact_def, plan_def],
+        "blocks": [
+            {
+                "block_id": fact_axis, "sheet": "Факт", "kind": "timeline", "label_col": 1,
+                "rows": lines("Факт", fact_axis, [
+                    ("Заемные средства", "1410", "10", "Долгосрочные обязательства"),
+                    ("в том числе обязательства по аренде", None, "4", None),
+                ]),
+            },
+            {
+                "block_id": plan_axis, "sheet": "План", "kind": "timeline", "label_col": 1,
+                "rows": lines("План", plan_axis, [
+                    ("Заемные средства", "1510", "5", "Краткосрочные обязательства"),
+                ]),
+            },
+        ],
+    }
+    (book / "context.json").write_text(json.dumps(context), encoding="utf-8")
+    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    builder.root = tmp_path
+    return JOB, fact_axis, plan_axis
+
+
+async def test_analyses_keep_actual_and_plan_debt_on_their_own_columns(phased_debt_book, app, task_workers):
+    book, fact_axis, plan_axis = phased_debt_book
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        semantics = await client.get(f"/v1/books/{book}/semantics", headers=HEADERS)
+        assert semantics.status_code == 200, semantics.text
+        markers = {
+            (row["axis_id"], row["period_id"]): row["marker_class"]
+            for row in semantics.json()["periods"]
+        }
+        assert markers[fact_axis, "2015Q4@факт"] == "actual"
+        assert markers[plan_axis, "2015Q4@план"] == "plan"
+
+        classified = await client.post(
+            f"/v1/books/{book}/decisions",
+            headers=HEADERS,
+            json={"decisions": [{
+                "kind": "model_type.set",
+                "target": "book",
+                "value": {"labels": ["corporate"], "primary": "corporate"},
+                "expected_seq": None,
+            }]},
+        )
+        assert classified.status_code == 200, classified.text
+        mapping = await client.get(f"/v1/books/{book}/mapping", headers=HEADERS)
+        assert mapping.status_code == 200, mapping.text
+        by_label = {(row.get("sheet"), row.get("label")): row for row in mapping.json()["rows"]}
+        allowed = [
+            (by_label["Факт", "Заемные средства"]["binding_key"], "borrowings_lt"),
+            (by_label["Факт", "в том числе обязательства по аренде"]["binding_key"], "lease_liability"),
+            (by_label["План", "Заемные средства"]["binding_key"], "borrowings_st"),
+        ]
+        decided = await client.post(
+            f"/v1/books/{book}/decisions",
+            headers=HEADERS,
+            json={"decisions": [
+                {"kind": "concept.set", "target": key, "value": concept, "expected_seq": None}
+                for key, concept in allowed
+            ]},
+        )
+        assert decided.status_code == 200, decided.text
+        assert [item["status"] for item in decided.json()["results"]] == ["accepted"] * 3
+
+        accepted = await client.post(
+            f"/v1/books/{book}/analyses",
+            headers={**HEADERS, "Prefer": "respond-async"},
+            json={"type": "ratios", "metrics": ["total_debt"]},
+        )
+        assert accepted.status_code == 202, accepted.text
+        operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+        assert operation.status_code == 200, operation.text
+        assert operation.json()["status"] == "succeeded", operation.text
+        fetched = await client.get(operation.json()["result"]["resource"], headers=HEADERS)
+        assert fetched.status_code == 200, fetched.text
+        ratios = fetched.json()["result_data"]["ratios"]
+
+    by_key = {(row["axis_id"], row["period_id"]): row for row in ratios if row["metric"] == "total_debt"}
+    actual = by_key[fact_axis, "2015Q4@факт"]
+    planned = by_key[plan_axis, "2015Q4@план"]
+    assert (actual["status"], actual["reason"], actual["value"]) == ("not_computed", "missing_component", None)
+    assert "План!C2" not in actual["cell_ids"]
+    assert (planned["status"], planned["reason"], planned["value"]) == ("not_computed", "missing_component", None)
+    assert "Факт!C2" not in planned["cell_ids"]
+    assert "Факт!C3" not in planned["cell_ids"]
