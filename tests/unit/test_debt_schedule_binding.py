@@ -186,6 +186,46 @@ def test_same_parent_in_another_block_does_not_take_the_draw():
     assert got["repay"].evidence.get("schedule_role") != "draw"
 
 
+def test_principal_repayment_at_a_floating_rate_stays_repayment():
+    """Ставка в подписи не снимает погашение основного долга."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Долг", parent_label="Кредит 1"),
+        _row("draw", "Привлечение", sheet="Долг", parent_label="Кредит 1"),
+        _row("pay", "Погашение основного долга по кредиту с плавающей процентной ставкой", sheet="Долг", parent_label="Кредит 1"),
+        _row("close", "Остаток на конец периода", sheet="Долг", parent_label="Кредит 1"),
+    ])
+    assert got["pay"].concept == "principal"
+    assert got["pay"].status == "bound"
+    assert got["pay"].is_primary is False
+    assert got["pay"].evidence["schedule_role"] == "repayment"
+
+
+def test_early_repayment_commission_is_not_principal_repayment():
+    """Комиссия за досрочное погашение не заполняет погашение тела."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Долг", parent_label="Кредит 1"),
+        _row("draw", "Привлечение", sheet="Долг", parent_label="Кредит 1"),
+        _row("fee", "Комиссия за досрочное погашение кредита", sheet="Долг", parent_label="Кредит 1"),
+        _row("close", "Остаток на конец периода", sheet="Долг", parent_label="Кредит 1"),
+    ])
+    assert got["fee"].concept != "principal"
+    assert got["fee"].evidence.get("schedule_role") != "repayment"
+
+
+def test_interest_received_on_issued_loans_is_not_a_draw():
+    """Получение процентов по выданным займам не становится привлечением тела."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Долг", parent_label="Кредит 1"),
+        _row("draw", "Получение процентов по выданным займам", sheet="Долг", parent_label="Кредит 1"),
+        _row("close", "Остаток на конец периода", sheet="Долг", parent_label="Кредит 1"),
+    ])
+    assert got["draw"].concept != "financing_inflows"
+    assert got["draw"].evidence.get("schedule_role") != "draw"
+
+
 def test_interest_repayment_is_not_principal_repayment():
     """«Погашение процентов по банковским кредитам» не становится погашением тела."""
 

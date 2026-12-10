@@ -300,7 +300,7 @@ def _schedule_inside(body: str) -> tuple[str, str] | None:
         and word.startswith(("заем", "займ", "кредит"))
         for word in words
     )
-    if receipt and borrowing:
+    if receipt and borrowing and not _interest_amount(words):
         return "financing_inflows", "draw"
     return None
 
@@ -363,6 +363,28 @@ def _schedule_assignment(row: dict, glossary: GlossaryPackage, *, home: bool) ->
     return Assignment(concept, "bound", "inferred", False, label, "normal", None, evidence)
 
 
+def _interest_amount(words: list[str]) -> bool:
+    """Проценты как объект движения. «Процентная ставка» сюда не входит."""
+
+    for index, word in enumerate(words):
+        if word.startswith("беспроцент"):
+            continue
+        if word.startswith("процент") and not word.startswith("процентн"):
+            return True
+        if word in {"interest", "interests"}:
+            nxt = words[index + 1] if index + 1 < len(words) else ""
+            if not nxt.startswith("rate"):
+                return True
+    return False
+
+
+def _movement_fee(words: list[str]) -> bool:
+    return any(
+        word.startswith(("комисс", "штраф")) or word in {"fee", "fees", "commission", "commissions"}
+        for word in words
+    )
+
+
 def _repaid_borrowings(label: str) -> bool:
     """Погашение займов или кредитов внутри длинной подписи. Точное «погашение» — отдельно."""
 
@@ -370,10 +392,7 @@ def _repaid_borrowings(label: str) -> bool:
     if not body or body in _SCHEDULE_LABELS:
         return False
     words = re.findall(r"[^\W\d_]+", body)
-    if any(
-        word.startswith(("процент", "interest")) and not word.startswith("беспроцент")
-        for word in words
-    ):
+    if _interest_amount(words) or _movement_fee(words):
         return False
     repaid = any(word.startswith("погаш") for word in words)
     borrowing = any(

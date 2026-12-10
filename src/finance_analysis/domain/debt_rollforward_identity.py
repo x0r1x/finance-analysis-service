@@ -219,10 +219,28 @@ def _runs(bundle: list[_Line]) -> list[list[_Line]]:
     return runs
 
 
+def _interest_set_aside(words: list[str]) -> bool:
+    """«Без начисленных процентов» оставляет в подписи остаток тела."""
+
+    for index, word in enumerate(words):
+        if word not in {"без", "excluding"} and not word.startswith("искл"):
+            continue
+        tail = words[index + 1:index + 6]
+        if any(
+            item.startswith(("начислен", "accrued", "процент", "interest"))
+            and not item.startswith("беспроцент")
+            for item in tail
+        ):
+            return True
+    return False
+
+
 def _interest_label(row: dict) -> bool:
-    """Остаток начисленных процентов. Ставка и беспроцентный заём сюда не входят."""
+    """Остаток начисленных процентов. Ставка, беспроцентный заём и исключение процентов сюда не входят."""
 
     words = re.findall(r"[^\W\d_]+", str(row.get("label") or "").casefold())
+    if _interest_set_aside(words):
+        return False
     accrued = any(word.startswith(("начислен", "accrued")) for word in words)
     interest = any(
         word.startswith(("процент", "interest")) and not word.startswith("беспроцент")
