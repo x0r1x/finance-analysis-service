@@ -186,6 +186,19 @@ def test_same_parent_in_another_block_does_not_take_the_draw():
     assert got["repay"].evidence.get("schedule_role") != "draw"
 
 
+def test_interest_repayment_is_not_principal_repayment():
+    """«Погашение процентов по банковским кредитам» не становится погашением тела."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Долг", parent_label="Кредит 1"),
+        _row("draw", "Привлечение", sheet="Долг", parent_label="Кредит 1"),
+        _row("pay", "Погашение процентов по банковским кредитам", sheet="Долг", parent_label="Кредит 1"),
+        _row("close", "Остаток на конец периода", sheet="Долг", parent_label="Кредит 1"),
+    ])
+    assert got["pay"].concept != "principal"
+    assert got["pay"].evidence.get("schedule_role") != "repayment"
+
+
 def test_repaid_existing_borrowings_count_as_the_schedule_repayment():
     """«Погашено существующих займов и кредитов» между остатками — погашение графика."""
 

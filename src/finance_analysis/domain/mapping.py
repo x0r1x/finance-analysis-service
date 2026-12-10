@@ -370,6 +370,11 @@ def _repaid_borrowings(label: str) -> bool:
     if not body or body in _SCHEDULE_LABELS:
         return False
     words = re.findall(r"[^\W\d_]+", body)
+    if any(
+        word.startswith(("процент", "interest")) and not word.startswith("беспроцент")
+        for word in words
+    ):
+        return False
     repaid = any(word.startswith("погаш") for word in words)
     borrowing = any(
         not word.startswith(("кредитор", "kreditor"))

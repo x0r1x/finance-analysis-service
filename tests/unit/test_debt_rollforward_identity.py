@@ -735,6 +735,30 @@ def test_balances_before_movement_stay_one_break(order):
     assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
 
 
+@pytest.mark.parametrize(("opening_label", "closing_label"), [
+    (
+        "Остаток основного долга по беспроцентному займу на начало периода",
+        "Остаток основного долга по беспроцентному займу на конец периода",
+    ),
+    (
+        "Остаток основного долга по займу с плавающей процентной ставкой на начало периода",
+        "Остаток основного долга по займу с плавающей процентной ставкой на конец периода",
+    ),
+])
+def test_interest_word_in_a_principal_balance_keeps_the_break(opening_label, closing_label):
+    """Характеристика займа со словом «процент» не отменяет разрыв тела."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    _line(data, "opening_balance", "100", 5, opening_label)
+    _line(data, "financing_inflows", "50", 6, "Привлечение")
+    _line(data, "principal", "20", 7, "Погашение")
+    _line(data, "closing_balance", "140", 8, closing_label)
+    result = _run(data)
+    [finding] = _codes(result, BREAK)
+    assert finding.params["delta"] == "-10"
+    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+
+
 def test_interest_schedule_is_not_a_principal_check():
     """Остатки начисленных процентов не дают сверку и не дают пропуск тела."""
 
@@ -762,6 +786,57 @@ def test_interest_schedule_alone_publishes_nothing():
     result = _run(data)
     assert not result.findings
     assert result.calculation_evidence == ()
+
+
+def test_the_same_named_scenario_carries():
+    """Два года одного имени дают разрыв, даже если класс маркера общий."""
+
+    periods = [
+        {
+            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
+            "marker_class": "other", "period_marker": "оптимистичный",
+            "period_start": "2025-01-01", "period_end": "2025-12-31",
+        },
+        {
+            "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
+            "marker_class": "other", "period_marker": "Оптимистичный",
+            "period_start": "2026-01-01", "period_end": "2026-12-31",
+        },
+    ]
+    data = AuditInput(periods=periods)
+    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
+    _line(data, "principal", "20", 7, "Погашение", period="2025")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    data.facts.append(fact(opening, "Debt!E5", "2026", "90", "cached", AXIS))
+    result = _run(data)
+    [finding] = _codes(result, CARRY)
+    assert finding.params["delta"] == "40"
+
+
+def test_different_named_scenarios_do_not_carry():
+    """Общий класс other не склеивает оптимистичный и пессимистичный сценарии."""
+
+    periods = [
+        {
+            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
+            "marker_class": "other", "period_marker": "оптимистичный",
+            "period_start": "2025-01-01", "period_end": "2025-12-31",
+        },
+        {
+            "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
+            "marker_class": "other", "period_marker": "пессимистичный",
+            "period_start": "2026-01-01", "period_end": "2026-12-31",
+        },
+    ]
+    data = AuditInput(periods=periods)
+    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
+    _line(data, "principal", "20", 7, "Погашение", period="2025")
+    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    data.facts.append(fact(opening, "Debt!E5", "2026", "90", "cached", AXIS))
+    result = _run(data)
+    assert _codes(result, CARRY) == []
 
 
 def test_plan_carries_to_the_next_plan():

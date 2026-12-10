@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal, localcontext
@@ -219,8 +220,15 @@ def _runs(bundle: list[_Line]) -> list[list[_Line]]:
 
 
 def _interest_label(row: dict) -> bool:
-    text = str(row.get("label") or "").casefold()
-    return "процент" in text or "interest" in text
+    """Остаток начисленных процентов. Ставка и беспроцентный заём сюда не входят."""
+
+    words = re.findall(r"[^\W\d_]+", str(row.get("label") or "").casefold())
+    accrued = any(word.startswith(("начислен", "accrued")) for word in words)
+    interest = any(
+        word.startswith(("процент", "interest")) and not word.startswith("беспроцент")
+        for word in words
+    )
+    return accrued and interest
 
 
 def _active(bundle: list[_Line]) -> bool:
@@ -343,7 +351,11 @@ def _relation(prior: dict, nxt: dict) -> str:
 
 def _variant(period: dict) -> str:
     marker = period.get("marker_class")
-    return str(marker) if marker else ""
+    kind = str(marker) if marker else ""
+    if kind != "other":
+        return kind
+    name = str(period.get("period_marker") or "").strip().casefold()
+    return f"other:{name}" if name else kind
 
 
 def _successor_pairs(periods: list[dict]):
@@ -351,7 +363,8 @@ def _successor_pairs(periods: list[dict]):
 
     Колонка другого зерна и тот же срок другого варианта в ряд не встают.
     Свой вариант на следующем сроке важнее чужого. Чужой вариант даёт
-    числовой перенос только с факта на план.
+    числовой перенос только с факта на план. Общий класс other не склеивает
+    разные имена сценария.
     """
 
     grouped: dict[str, list[dict]] = {}
