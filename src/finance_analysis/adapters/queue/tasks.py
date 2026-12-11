@@ -483,37 +483,50 @@ async def _recover_interactive(rt, payloads: list[dict]) -> int:
     return resent
 
 
-async def _recover_user(rt, user: str, items: list[dict]) -> int:
-    redis = rt.redis
-    holding = await holder_op_ids(redis, INTERACTIVE, user)
-    _count, wait_key = fair_keys(INTERACTIVE, user)
+def _op_id(payload: dict) -> str:
+    return str(payload.get("op_id") or "")
+
+
+async def _waiting(redis, wait_key: str) -> tuple[set[str], dict | None]:
     waiting: set[str] = set()
     head = None
     for raw in await redis.lrange(wait_key, 0, -1):
         body = _wait_body(raw)
         if body is None:
             continue
-        op_id = body.get("op_id")
-        if op_id:
-            waiting.add(str(op_id))
+        if body.get("op_id"):
+            waiting.add(str(body["op_id"]))
         if head is None:
             head = body
-    claimed = await claimed_op(redis, INTERACTIVE, user)
-    lost = [
+    return waiting, head
+
+
+def _lost(items: list[dict], holding: set[str], waiting: set[str], claimed: str | None) -> list[dict]:
+    busy = claimed or ""
+    return [
         payload
         for payload in items
-        if str(payload.get("op_id") or "") not in holding
-        and str(payload.get("op_id") or "") not in waiting
-        and str(payload.get("op_id") or "") != (claimed or "")
+        if _op_id(payload) not in holding and _op_id(payload) not in waiting and _op_id(payload) != busy
     ]
+
+
+async def _park(redis, user: str, payloads: list[dict]) -> None:
+    for payload in payloads:
+        await push_waiting(redis, INTERACTIVE, user, payload)
+
+
+async def _recover_user(rt, user: str, items: list[dict]) -> int:
+    redis = rt.redis
+    holding = await holder_op_ids(redis, INTERACTIVE, user)
+    _count, wait_key = fair_keys(INTERACTIVE, user)
+    waiting, head = await _waiting(redis, wait_key)
+    lost = _lost(items, holding, waiting, await claimed_op(redis, INTERACTIVE, user))
     if holding:
-        for payload in lost:
-            await push_waiting(redis, INTERACTIVE, user, payload)
+        await _park(redis, user, lost)
         await release_if_holder_gone(redis, INTERACTIVE, user, covered=holding)
         return 0
     if head is not None:
-        for payload in lost:
-            await push_waiting(redis, INTERACTIVE, user, payload)
+        await _park(redis, user, lost)
         nxt = await release_if_holder_gone(redis, INTERACTIVE, user)
         if not nxt:
             return 0
@@ -522,8 +535,7 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
     if not lost:
         await release_if_holder_gone(redis, INTERACTIVE, user)
         return 0
-    for payload in lost[1:]:
-        await push_waiting(redis, INTERACTIVE, user, payload)
+    await _park(redis, user, lost[1:])
     await release_if_holder_gone(redis, INTERACTIVE, user, keep=1)
     await _kick(rt.broker, lost[0])
     return 1

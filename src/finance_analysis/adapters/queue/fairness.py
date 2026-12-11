@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from functools import cache
+from importlib.resources import files
 
 import redis.asyncio as redis_async
 from redis.exceptions import ResponseError
@@ -10,114 +12,18 @@ from redis.exceptions import ResponseError
 from finance_analysis.adapters.queue.names import CONSUMER_GROUP
 from finance_analysis.domain.errors import DependencyUnavailable, RateLimited
 
-_ADMIT = """
-local n = redis.call('INCR', KEYS[1])
-if n > tonumber(ARGV[1]) then
-  redis.call('DECR', KEYS[1])
-  return -1
-end
-redis.call('INCR', KEYS[2])
-return n
-"""
 
-_ROLLBACK = """
-local n = redis.call('DECR', KEYS[1])
-if n < 0 then
-  redis.call('SET', KEYS[1], '0')
-end
-local opened = redis.call('DECR', KEYS[2])
-if opened < 0 then
-  redis.call('SET', KEYS[2], '0')
-end
-return n
-"""
+@cache
+def _lua(name: str) -> str:
+    script = files("finance_analysis.adapters.queue").joinpath("lua", f"{name}.lua")
+    return script.read_text(encoding="utf-8")
 
-_SETTLE = """
-local opened = redis.call('DECR', KEYS[1])
-if opened < 0 then
-  redis.call('SET', KEYS[1], '0')
-end
-return opened
-"""
 
-_COMPLETE = """
-local nxt = redis.call('LPOP', KEYS[2])
-if nxt then
-  redis.call('SET', KEYS[3], '1')
-  return nxt
-end
-local n = redis.call('DECR', KEYS[1])
-if n < 0 then
-  redis.call('SET', KEYS[1], '0')
-end
-redis.call('SET', KEYS[3], '0')
-return false
-"""
-
-# Счётчик и список ожидания меняются только здесь. held — payload уже забран
-# из ожидания, но ещё не виден в потоке. open — допуск, который ещё не записан
-# в ожидание и не поставлен в поток.
-_RELEASE = """
-local in_stream = tonumber(ARGV[1]) or 0
-local keep = tonumber(ARGV[2]) or 0
-local count = tonumber(redis.call('GET', KEYS[1]) or '0') or 0
-local wait_len = tonumber(redis.call('LLEN', KEYS[2]) or '0') or 0
-local opened = tonumber(redis.call('GET', KEYS[3]) or '0') or 0
-local held = tonumber(redis.call('GET', KEYS[4]) or '0') or 0
-if opened < 0 then opened = 0 end
-if held < 0 then held = 0 end
-if in_stream >= held then
-  held = 0
-  redis.call('SET', KEYS[4], '0')
-end
-local claim = redis.call('GET', KEYS[5])
-if claim then
-  local claimed = tostring(claim)
-  for i = 3, #ARGV do
-    if ARGV[i] == claimed then
-      redis.call('DEL', KEYS[5])
-    end
-  end
-end
-if in_stream > 0 and wait_len > 0 then
-  local seen = {}
-  for i = 3, #ARGV do
-    seen[ARGV[i]] = true
-  end
-  local items = redis.call('LRANGE', KEYS[2], 0, -1)
-  for _, raw in ipairs(items) do
-    local ok, body = pcall(cjson.decode, raw)
-    if ok and type(body) == 'table' and body['op_id'] and seen[tostring(body['op_id'])] then
-      local removed = redis.call('LREM', KEYS[2], 1, raw)
-      if removed > 0 then
-        wait_len = wait_len - 1
-      end
-    end
-  end
-end
-local absent = count - wait_len - in_stream - keep - opened - held
-while absent > 0 do
-  local left = redis.call('DECR', KEYS[1])
-  if left < 0 then
-    redis.call('SET', KEYS[1], '0')
-    break
-  end
-  absent = absent - 1
-end
-if keep > 0 or in_stream > 0 or held > 0 or wait_len <= 0 then
-  return false
-end
-local nxt = redis.call('LPOP', KEYS[2])
-if not nxt then
-  return false
-end
-redis.call('SET', KEYS[4], '1')
-local decoded, body = pcall(cjson.decode, nxt)
-if decoded and type(body) == 'table' and body['op_id'] then
-  redis.call('SET', KEYS[5], tostring(body['op_id']), 'EX', '120')
-end
-return nxt
-"""
+_ADMIT = _lua("admit")
+_ROLLBACK = _lua("rollback")
+_SETTLE = _lua("settle")
+_COMPLETE = _lua("complete")
+_RELEASE = _lua("release")
 
 
 def fair_keys(queue: str, user_id: str) -> tuple[str, str]:
@@ -127,6 +33,18 @@ def fair_keys(queue: str, user_id: str) -> tuple[str, str]:
 def _book(queue: str, user_id: str) -> tuple[str, str, str, str]:
     count, wait = fair_keys(queue, user_id)
     return count, wait, f"fas:fair:open:{queue}:{user_id}", f"fas:fair:held:{queue}:{user_id}"
+
+
+def _kick_key(queue: str, user_id: str) -> str:
+    return f"fas:fair:kick:{queue}:{user_id}"
+
+
+def _object(raw) -> dict | None:
+    if not raw:
+        return None
+    if isinstance(raw, bytes):
+        raw = raw.decode()
+    return json.loads(raw)
 
 
 async def admit(redis, queue: str, user_id: str, limit: int) -> int:
@@ -163,12 +81,7 @@ async def settle_open(redis, queue: str, user_id: str) -> None:
 
 async def complete(redis, queue: str, user_id: str) -> dict | None:
     count_key, wait_key, _open, held_key = _book(queue, user_id)
-    nxt = await redis.eval(_COMPLETE, 3, count_key, wait_key, held_key)
-    if not nxt:
-        return None
-    if isinstance(nxt, bytes):
-        nxt = nxt.decode()
-    return json.loads(nxt)
+    return _object(await redis.eval(_COMPLETE, 3, count_key, wait_key, held_key))
 
 
 def _text(value) -> str:
@@ -257,6 +170,23 @@ def _holds(ident: tuple[int, int], last: tuple[int, int], pending: set[tuple[int
     return ident in pending or ident > last
 
 
+async def _each_holder(redis, queue: str, user_id: str):
+    """Payload пользователя, который ещё держит слот: не прочитан или не подтверждён."""
+
+    if int(await redis.xlen(queue) or 0) == 0:
+        return
+    group = await _ensure_group(redis, queue)
+    last = _stream_id(_field(group, "last-delivered-id") or "0-0")
+    pending = await _pending_ids(redis, queue)
+    for msg_id, fields in await redis.xrange(queue):
+        if not _holds(_stream_id(msg_id), last, pending):
+            continue
+        payload = _payload_of(fields)
+        user = payload.get("user_id") if payload else None
+        if user and str(user) == user_id:
+            yield payload
+
+
 async def holders_in_stream(redis, queue: str, user_id: str) -> int:
     """Сколько задач пользователя ещё в потоке: не прочитаны или не подтверждены.
 
@@ -265,50 +195,29 @@ async def holders_in_stream(redis, queue: str, user_id: str) -> int:
     не требует. Если поток не пуст, а группы нет, метод её восстанавливает.
     """
 
-    if int(await redis.xlen(queue) or 0) == 0:
-        return 0
-    group = await _ensure_group(redis, queue)
-    last = _stream_id(_field(group, "last-delivered-id") or "0-0")
-    pending = await _pending_ids(redis, queue)
     found = 0
-    for msg_id, fields in await redis.xrange(queue):
-        if not _holds(_stream_id(msg_id), last, pending):
-            continue
-        payload = _payload_of(fields)
-        user = payload.get("user_id") if payload else None
-        if user and str(user) == user_id:
-            found += 1
+    async for _payload in _each_holder(redis, queue, user_id):
+        found += 1
     return found
 
 
 async def claimed_op(redis, queue: str, user_id: str) -> str | None:
     """Операция, которую сверка уже забрала из ожидания и ещё ставит в поток."""
 
-    raw = await redis.get(f"fas:fair:kick:{queue}:{user_id}")
+    raw = await redis.get(_kick_key(queue, user_id))
     if not raw:
         return None
-    text = raw.decode() if isinstance(raw, bytes) else str(raw)
+    text = _text(raw)
     return text or None
 
 
 async def holder_op_ids(redis, queue: str, user_id: str) -> set[str]:
     """Идентификаторы операций пользователя, которые ещё держат слот в потоке."""
 
-    if int(await redis.xlen(queue) or 0) == 0:
-        return set()
-    group = await _ensure_group(redis, queue)
-    last = _stream_id(_field(group, "last-delivered-id") or "0-0")
-    pending = await _pending_ids(redis, queue)
     found: set[str] = set()
-    for msg_id, fields in await redis.xrange(queue):
-        if not _holds(_stream_id(msg_id), last, pending):
-            continue
-        payload = _payload_of(fields)
-        if not payload:
-            continue
-        user = payload.get("user_id")
+    async for payload in _each_holder(redis, queue, user_id):
         op_id = payload.get("op_id")
-        if user and str(user) == user_id and op_id:
+        if op_id:
             found.add(str(op_id))
     return found
 
@@ -363,13 +272,9 @@ async def release_if_holder_gone(
         wait_key,
         open_key,
         held_key,
-        f"fas:fair:kick:{queue}:{user_id}",
+        _kick_key(queue, user_id),
         str(in_stream),
         str(keep),
         *sorted(covered or ()),
     )
-    if not nxt:
-        return None
-    if isinstance(nxt, bytes):
-        nxt = nxt.decode()
-    return json.loads(nxt)
+    return _object(nxt)
