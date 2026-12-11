@@ -1195,6 +1195,33 @@ def test_a_bank_credit_on_a_lease_sheet_keeps_the_break():
     }
 
 
+def test_a_lease_sheet_without_a_subsection_is_not_a_debt_check():
+    """Чистый лист лизинга без своего подраздела в сверку тела не входит."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    sheet = "Лизинговые обязательства"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent="График", sheet=sheet)
+    _line(data, "closing_balance", "80", 8, "Остаток на конец", parent="График", sheet=sheet)
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()
+
+
+def test_fixed_assets_under_a_credit_portfolio_are_not_a_debt_check():
+    """Старший «Кредитный портфель» не делает раздел основных средств графиком долга."""
+
+    data = AuditInput(periods=_periods(PERIOD))
+    parent = "Основные средства"
+    sheet = "Долг и активы"
+    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent, sheet=sheet)
+    _line(data, "closing_balance", "80", 8, "Остаток на конец периода", parent=parent, sheet=sheet)
+    for item in data.rows:
+        item["label_path_json"] = '["Кредитный портфель", "Основные средства"]'
+    result = _run(data)
+    assert not result.findings
+    assert result.calculation_evidence == ()
+
+
 def test_fixed_assets_on_a_debt_named_sheet_are_not_a_debt_check():
     """Название листа со словом «долг» не делает раздел основных средств графиком долга."""
 

@@ -216,6 +216,36 @@ def test_principal_repayment_without_a_fee_stays_repayment():
     assert got["pay"].evidence["schedule_role"] == "repayment"
 
 
+def test_a_paid_bank_fee_after_without_guarantees_is_not_a_draw():
+    """«Без гарантий» не делает оплаченную комиссию чистым привлечением."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Долг", parent_label="Кредит 1"),
+        _row(
+            "draw", "Получение кредита без гарантий, обязательная банковская комиссия оплачена",
+            sheet="Долг", parent_label="Кредит 1",
+        ),
+        _row("pay", "Погашение", sheet="Долг", parent_label="Кредит 1"),
+        _row("close", "Остаток на конец периода", sheet="Долг", parent_label="Кредит 1"),
+    ])
+    assert got["draw"].concept != "financing_inflows"
+    assert got["draw"].evidence.get("schedule_role") != "draw"
+
+
+def test_without_collateral_and_a_fee_stays_a_draw():
+    """«Без» покрывает и залог, и комиссию, соединённые «и»."""
+
+    got = _assigned([
+        _row("open", "Остаток на начало периода", sheet="Долг", parent_label="Кредит 1"),
+        _row("draw", "Получение кредита без залога и комиссии", sheet="Долг", parent_label="Кредит 1"),
+        _row("pay", "Погашение", sheet="Долг", parent_label="Кредит 1"),
+        _row("close", "Остаток на конец периода", sheet="Долг", parent_label="Кредит 1"),
+    ])
+    assert got["draw"].concept == "financing_inflows"
+    assert got["draw"].status == "bound"
+    assert got["draw"].evidence["schedule_role"] == "draw"
+
+
 def test_a_fee_included_after_without_collateral_is_not_a_draw():
     """«Без залога» не отменяет «комиссия включена»: это не чистое привлечение."""
 

@@ -257,10 +257,13 @@ def _interest_label(row: dict) -> bool:
     return accrued and interest
 
 
-def _named_sections(row: dict) -> list[str]:
-    """Родитель и путь графика. Общее название листа сюда не входит."""
+def _path_parts(row: dict) -> list[str]:
+    """Сегменты пути по отдельности. Старший раздел не сливается с младшим."""
 
-    return [str(row.get("parent_label") or ""), _parent_group(row)]
+    group = _parent_group(row)
+    if " › " in group:
+        return [part.strip() for part in group.split(" › ") if part.strip()]
+    return [group] if group else []
 
 
 def _fixed_asset_text(text: str) -> bool:
@@ -274,7 +277,11 @@ def _fixed_asset_text(text: str) -> bool:
 
 
 def _fixed_assets(bundle: list[_Line]) -> bool:
-    return any(_fixed_asset_text(text) for line in bundle for text in _named_sections(line.row))
+    return any(
+        _fixed_asset_text(part) and not _debt_text(part)
+        for line in bundle
+        for part in _path_parts(line.row)
+    )
 
 
 def _blank_unit(row: dict) -> bool:
@@ -309,17 +316,19 @@ def _lease_text(text: str) -> bool:
     return any(word.startswith(("лизинг", "lease")) for word in words)
 
 
-def _named_debt(bundle: list[_Line]) -> bool:
-    return any(_debt_text(text) for line in bundle for text in _named_sections(line.row))
-
-
 def _lease_only(bundle: list[_Line]) -> bool:
-    """Лизинг не входит в сверку тела. Кредит в том же разделе её оставляет."""
+    """Лизинг не входит в сверку тела. Кредит в своём разделе её оставляет.
+
+    Название листа считается, только когда ни один сегмент пути не называет долг.
+    """
 
     for line in bundle:
-        for text in _named_sections(line.row):
-            if _lease_text(text) and not _debt_text(text):
-                return True
+        parts = _path_parts(line.row)
+        if any(_lease_text(part) and not _debt_text(part) for part in parts):
+            return True
+        sheet = str(line.row.get("sheet") or "")
+        if _lease_text(sheet) and not _debt_text(sheet) and not any(_debt_text(part) for part in parts):
+            return True
     return False
 
 
@@ -335,7 +344,7 @@ def _active(bundle: list[_Line]) -> bool:
     # Лизинг — отдельное обязательство. Основные средства и пустая единица вне долга — тоже.
     if _lease_only(bundle):
         return False
-    if _fixed_assets(bundle) and not _named_debt(bundle):
+    if _fixed_assets(bundle):
         return False
     if not _debt_home(bundle) and all(_blank_unit(line.row) for line in bundle):
         return False

@@ -391,23 +391,31 @@ def _modifier(word: str) -> bool:
 
     if word in {"a", "an", "the"}:
         return True
+    # «ий» не берём: так кончается и «банковский», и родительный «гарантий».
     return word.endswith((
-        "ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие",
+        "ый", "ой", "ая", "яя", "ое", "ее", "ые", "ие",
         "ого", "его", "ую", "юю", "ым", "им", "ых", "их", "ому", "ему", "ою", "ею",
     ))
 
 
 def _charge_set_aside(words: list[str], index: int) -> bool:
-    """«Без» покрывает ближайшее слово, не позднюю «комиссия включена»."""
+    """«Без» покрывает ближайшее слово и однородное через «и», не позднюю комиссию."""
 
     nxt = words[index + 1] if index + 1 < len(words) else ""
-    if nxt.startswith(("включ", "includ")):
+    if nxt.startswith(("включ", "includ", "оплач", "paid")):
         return False
+    linked = False
     for back in range(index - 1, -1, -1):
         word = words[back]
         if _set_aside(word):
             return True
+        if word in {"и", "или", "and", "or"}:
+            linked = True
+            continue
         if _modifier(word):
+            continue
+        if linked:
+            linked = False
             continue
         return False
     return False
