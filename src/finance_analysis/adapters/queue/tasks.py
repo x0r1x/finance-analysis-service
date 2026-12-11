@@ -16,15 +16,17 @@ import redis.asyncio as redis_async
 from taskiq.kicker import AsyncKicker
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.fairness import (
+    claim_delivery,
     deliver_once,
     fair_keys,
     held_op,
     holder_op_ids,
     park_once,
+    release_claim,
     release_if_holder_gone,
 )
+from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.isolated import run_isolated
 from finance_analysis.adapters.queue.names import BATCH, DLQ, INTERACTIVE, MAINTENANCE
 from finance_analysis.adapters.queue.retry import full_jitter
@@ -561,10 +563,21 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
     if not lost:
         await release_if_holder_gone(redis, INTERACTIVE, user, resolving=resolving)
         return 0
-    await _park(redis, user, lost[1:])
-    await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
-    if await _deliver(rt, user, lost[0]):
+    target = lost[0]
+    op_id = _op_id(target)
+    if not await claim_delivery(redis, INTERACTIVE, user, op_id):
+        await _park(redis, user, lost[1:])
+        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+        return 0
+    try:
+        await _park(redis, user, lost[1:])
+        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+    except Exception:
+        await release_claim(redis, INTERACTIVE, user, op_id, delivered=False)
+        raise
+    if await _deliver(rt, user, target):
         return 1
+    await release_claim(redis, INTERACTIVE, user, op_id, delivered=False)
     return 0
 
 

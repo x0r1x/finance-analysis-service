@@ -27,8 +27,13 @@ if held_raw and held_raw ~= '0' and held_raw ~= '' then
   end
 end
 local owned = redis.call('GET', KEYS[7])
-if owned and covered(owned) then
-  redis.call('DEL', KEYS[7])
+local own_active = false
+if owned and tostring(owned) ~= '' then
+  if covered(owned) then
+    redis.call('DEL', KEYS[7])
+  else
+    own_active = true
+  end
 end
 local resolve_count_at = 4 + n_covered
 local n_resolve = tonumber(ARGV[resolve_count_at]) or 0
@@ -58,6 +63,9 @@ if in_stream > 0 and wait_len > 0 then
       end
     end
   end
+end
+if own_active and keep < 1 then
+  keep = 1
 end
 local absent = count - wait_len - in_stream - keep - opened - held
 while absent > 0 do

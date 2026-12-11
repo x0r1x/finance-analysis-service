@@ -455,6 +455,7 @@ async def test_two_recovers_share_one_lost_without_duplicates(settings, redis_ru
     """Два _recover_user видят один lost. Это не waiter из test_concurrent_reconcile.
 
     Резерв op_id стоит до _kick. Кикает один процесс, в wait нет второй копии.
+    Вторая сверка читает ожидание только после кика первой.
     """
 
     async with _bound(settings, redis_runtime) as jobs:
@@ -467,8 +468,11 @@ async def test_two_recovers_share_one_lost_without_duplicates(settings, redis_ru
         arrived: set[int] = set()
         both = asyncio.Event()
         real_xlen = redis.xlen
+        real_lrange = redis.lrange
         kicks: list[tuple[str, str]] = []
         real_kick = tasks_mod._kick
+        kicked = asyncio.Event()
+        wait_reads = 0
 
         async def xlen(key):
             result = await real_xlen(key)
@@ -480,17 +484,28 @@ async def test_two_recovers_share_one_lost_without_duplicates(settings, redis_ru
                     await both.wait()
             return result
 
+        async def lrange(key, start, stop):
+            nonlocal wait_reads
+            if key == wait_key:
+                wait_reads += 1
+                if wait_reads >= 2:
+                    await kicked.wait()
+            return await real_lrange(key, start, stop)
+
         async def spy(broker, payload):
             claim = await redis.get(f"fas:fair:kick:{INTERACTIVE}:anonymous")
             kicks.append((payload["op_id"], _text(claim)))
             await real_kick(broker, payload)
+            kicked.set()
 
         redis.xlen = xlen
+        redis.lrange = lrange
         tasks_mod._kick = spy
         try:
             await asyncio.gather(reconcile_operations(), reconcile_operations())
         finally:
             redis.xlen = real_xlen
+            redis.lrange = real_lrange
             tasks_mod._kick = real_kick
         streamed = _op_ids(await redis.xrange(INTERACTIVE))
         waiting = _wait_ids(await redis.lrange(wait_key, 0, -1))

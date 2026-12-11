@@ -1,5 +1,8 @@
 local own = redis.call('GET', KEYS[1])
 if own and tostring(own) ~= '' then
+  if tostring(own) == ARGV[1] then
+    return 1
+  end
   return 0
 end
 local claim = redis.call('GET', KEYS[2])

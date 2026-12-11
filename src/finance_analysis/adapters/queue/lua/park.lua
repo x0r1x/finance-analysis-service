@@ -4,6 +4,10 @@ if not parsed or type(body) ~= 'table' or not body['op_id'] then
   return 1
 end
 local op = tostring(body['op_id'])
+local claim = redis.call('GET', KEYS[2])
+if claim and tostring(claim) == op then
+  return 0
+end
 local items = redis.call('LRANGE', KEYS[1], 0, -1)
 for _, raw in ipairs(items) do
   local ok, row = pcall(cjson.decode, raw)

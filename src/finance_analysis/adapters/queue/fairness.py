@@ -157,7 +157,13 @@ async def park_once(redis, queue: str, user_id: str, payload: dict) -> None:
     """Кладёт payload в wait, если этой операции там ещё нет."""
 
     _count, wait_key = fair_keys(queue, user_id)
-    await redis.eval(_PARK, 1, wait_key, json.dumps(payload, ensure_ascii=False))
+    await redis.eval(
+        _PARK,
+        2,
+        wait_key,
+        _kick_key(queue, user_id),
+        json.dumps(payload, ensure_ascii=False),
+    )
 
 
 async def complete(redis, queue: str, user_id: str) -> dict | None:
