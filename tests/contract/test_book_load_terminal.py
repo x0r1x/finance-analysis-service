@@ -717,7 +717,7 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
         seal = key.endswith("/seal.json") and json.loads(data).get("outcome") == "commit"
         if key.startswith("operations/") and (stage or seal):
             times.append(asyncio.get_running_loop().time())
-            if mode == "hang":
+            if mode == "hang" and len(times) == 5:
                 await asyncio.Event().wait()
             if mode == "permanent":
                 raise DependencyUnavailable("test: permanent load result persistence outage")
@@ -731,7 +731,7 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
     monkeypatch.setattr(local_service, "perform_load", counted_load)
     monkeypatch.setattr(local_service.store, "put_if_absent", fail_persistence)
     if mode in {"permanent", "hang"}:
-        monkeypatch.setattr(service_module, "_LOAD_TERMINAL_WRITE_TIMEOUT_SEC", 0.5)
+        monkeypatch.setattr(service_module, "_LOAD_TERMINAL_RETRY_TIMEOUT_SEC", 0.5)
     accepted = await http.post(
         f"{BOOK}:load", headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": mode},
     )
@@ -769,4 +769,58 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
         assert 6 <= len(times) <= 2 * len(service_module._LOAD_TERMINAL_WRITE_DELAYS)
         assert times[-1] - times[0] >= 0.045
     else:
-        assert len(times) == 1
+        assert len(times) == 5
+
+
+@pytest.mark.parametrize("entry", ["respond-async", "analyses"])
+async def test_slow_initial_stage_keeps_native_storage_budget(
+    http, local_service, redis_runtime, monkeypatch, entry,
+):
+    """An initial stage write slower than the extra retry budget still succeeds."""
+    put = local_service.store.put_if_absent
+    original_load = local_service.perform_load
+    loads = []
+    stages = []
+    published = {}
+    release = asyncio.Event()
+
+    async def counted_load(*args, **kwargs):
+        loads.append(1)
+        await release.wait()
+        head = await original_load(*args, **kwargs)
+        published.update(build_key=head.build_key, derive_key=head.derive_key, state_seq=head.state_seq)
+        return head
+
+    async def slow_stage(key, data):
+        if key.startswith("operations/") and key.endswith("/load-terminal.json"):
+            stages.append(key)
+            await asyncio.sleep(5.3)
+        return await put(key, data)
+
+    monkeypatch.setattr(local_service, "perform_load", counted_load)
+    monkeypatch.setattr(local_service.store, "put_if_absent", slow_stage)
+    await local_service.refresh_owner_lease()
+    headers = {**HEADERS, "Idempotency-Key": "slow-initial-stage"}
+    try:
+        if entry == "respond-async":
+            accepted = await http.post(f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"})
+        else:
+            accepted = await http.post(
+                f"{BOOK}/analyses",
+                headers={**headers, "X-FAS-Deadline-Ms": "800"},
+                json={"type": "ratios", "metrics": ["total_debt"]},
+            )
+        assert accepted.status_code == 202, accepted.text
+        assert accepted.json()["kind"] == "book.load"
+    finally:
+        release.set()
+
+    await asyncio.wait_for(local_service.settle(), 10)
+    current = await operation(http, accepted)
+    assert await redis_runtime.cache_get(f"fas:api:{local_service.instance_id}")
+    assert (await http.get(BOOK, headers=HEADERS)).status_code == 200
+    assert loads == [1]
+    assert stages == [keys.operation_load_terminal_key(current["id"])]
+    assert current["status"] == "succeeded", current
+    assert current["result"] == published
+    assert await terminal_statuses(local_service, current["id"]) == ["succeeded"]

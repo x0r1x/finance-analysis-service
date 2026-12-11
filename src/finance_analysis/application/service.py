@@ -155,7 +155,7 @@ from finance_analysis.settings import Settings
 
 LOG = logging.getLogger("fas.service")
 # Only for persisting a known API book.load result, never for running the load.
-_LOAD_TERMINAL_WRITE_TIMEOUT_SEC = 5.0
+_LOAD_TERMINAL_RETRY_TIMEOUT_SEC = 5.0
 _LOAD_TERMINAL_WRITE_DELAYS = (0, 0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 
 _YEAR_RANGE = re.compile(r"^(\d{4})\s*[-–—]\s*(\d{4})$")
@@ -1322,11 +1322,15 @@ class FasService:
         staged = None
         durable = False
         try:
-            async with asyncio.timeout(_LOAD_TERMINAL_WRITE_TIMEOUT_SEC):
+            # Preserve the storage client's own timeouts for the original two writes.
+            # Only the extra recovery phase has a separate wall-clock budget.
+            async with asyncio.timeout(None) as retry_budget:
                 for attempt, delay in enumerate(_LOAD_TERMINAL_WRITE_DELAYS):
-                    if attempt >= 2 and durable:
-                        # A watcher can already recover from object storage.
-                        break
+                    if attempt == 2:
+                        if durable:
+                            # A watcher can already recover from object storage.
+                            break
+                        retry_budget.reschedule(asyncio.get_running_loop().time() + _LOAD_TERMINAL_RETRY_TIMEOUT_SEC)
                     if delay:
                         await asyncio.sleep(delay)
                     try:
