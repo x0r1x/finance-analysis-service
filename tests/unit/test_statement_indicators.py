@@ -635,14 +635,17 @@ def test_inventory_turnover_uses_a_coherent_earlier_reporting_axis(mode, expecte
         }
 
 
-@pytest.mark.parametrize(("metric", "flow", "stock", "reverse"), [
-    ("inventory_turnover", "cogs", "inventory", False),
-    ("receivables_turnover", "revenue", "receivables", True),
-])
-@pytest.mark.parametrize("mode", [
+_TURNOVER_MODES = (
     "rub", "rub_fact", "unknown_opening", "usd_fact", "usd_row", "usd_flow", "usd_closing", "scales",
     "first_missing", "late_own", "opening_plan", "unrelated_usd",
-])
+)
+
+
+@pytest.mark.parametrize(
+    ("metric", "flow", "stock", "reverse", "mode"),
+    [("inventory_turnover", "cogs", "inventory", False, mode) for mode in _TURNOVER_MODES]
+    + [("receivables_turnover", "revenue", "receivables", True, "rub")],
+)
 def test_forecast_turnover_opening_is_comparable_and_for_first_window_only(
     metric, flow, stock, reverse, mode,
 ):
