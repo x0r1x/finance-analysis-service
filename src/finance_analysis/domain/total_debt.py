@@ -86,7 +86,9 @@ _EN_REPORT = (
     r"(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b"
 )
 _RU_MODIFIER = r"\s+\(?(?:бухгалтерск|финансов|промежуточн|сокращенн|(?:не)?аудированн)\w+\)?"
-_RU_REPORT_NOUN = r"(?:отчетност\w*|баланс\w*|отчет\w*\s+о\s+финансовом\s+положении)"
+# «Балансовый» — прилагательное, не имя отчёта «баланс». Склонения баланса остаются.
+_RU_BALANCE = r"баланс(?:ами|ах|ом|ов|а|у|е|ы)?(?!\w)"
+_RU_REPORT_NOUN = rf"(?:отчетност\w*|{_RU_BALANCE}|отчет\w*\s+о\s+финансовом\s+положении)"
 # Квалификатор стоит перед именем отчёта. Между ними могут быть уточнения.
 _RU_REPORT = rf"(?:{_RU_MODIFIER}){{0,4}}\s+{_RU_REPORT_NOUN}"
 # Имя отчёта может открывать заголовок, а квалификатор — следовать за ним.
@@ -123,8 +125,22 @@ _RU_LEASE_PORTION = re.compile(
     r"(?:\s+обязательств\w+)?"
     r"(?:\s+по\s+аренд\w+)?"
 )
-# Вводные слова перед названием части не задают её срок и не снимают его.
-_LEASE_INTRO = re.compile(r"^(?:из\s+них|в\s+том\s+числе)\s*:?\s*")
+# Вводные слова и тире перед названием части не задают её срок и не снимают его.
+_LEASE_INTRO = re.compile(
+    r"^(?:"
+    r"[-‐‑‒–—−]\s*"
+    r"|включая\s*:?\s*"
+    r"|из\s+них\s*:?\s*"
+    r"|в\s+том\s+числе\s*:?\s*"
+    r"|в\s+т\.\s*ч\.\s*"
+    r")"
+)
+_RU_HAS_REPORT = re.compile(rf"\b{_RU_REPORT_NOUN}")
+_EN_HAS_REPORT = re.compile(r"\b(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b")
+_RU_GROUP_TAG = re.compile(rf"\b{_RU_GROUP_WORD}\b")
+_RU_SEPARATE_TAG = re.compile(rf"\b{_RU_SEPARATE_WORD}\b")
+_EN_GROUP_TAG = re.compile(r"\bconsolidated\b")
+_EN_SEPARATE_TAG = re.compile(r"\b(?:standalone|separate|individual|non-consolidated|unconsolidated)\b")
 
 
 def debt_standard_error(value) -> str | None:
@@ -935,6 +951,27 @@ def _report_headings(row: dict) -> tuple[str, ...]:
     return tuple(prefix[:-1].split("›")) if prefix.endswith("›") else ()
 
 
+def _heading_scope(heading: str) -> str | None:
+    """Периметр одного заголовка. Смешанный заголовок не пустой и не один отчёт."""
+
+    folded = heading.strip().casefold().replace("ё", "е")
+    cleaned = _NEGATED_GROUP.sub(" ", folded)
+    has_report = bool(_RU_HAS_REPORT.search(folded) or _EN_HAS_REPORT.search(folded))
+    group_tag = bool(_RU_GROUP_TAG.search(cleaned) or _EN_GROUP_TAG.search(cleaned))
+    separate_tag = bool(_RU_SEPARATE_TAG.search(folded) or _EN_SEPARATE_TAG.search(folded))
+    if has_report and group_tag and separate_tag:
+        return "mixed"
+    group = bool(_GROUP_REPORT.search(cleaned))
+    separate = bool(_SEPARATE_REPORT.search(folded))
+    if group and separate:
+        return "mixed"
+    if group:
+        return "consolidated"
+    if separate:
+        return "standalone"
+    return None
+
+
 def _reporting_scope(row: dict) -> tuple[str, str]:
     """Явный охват отчётности; произвольное имя листа не является периметром."""
 
@@ -946,18 +983,69 @@ def _reporting_scope(row: dict) -> tuple[str, str]:
     metadata = row.get("debt_row_metadata")
     hierarchy = {**row, **metadata} if metadata else row
     for heading in reversed(_report_headings(hierarchy)):
-        heading = heading.strip().casefold().replace("ё", "е")
-        # Дефис в «non-consolidated» — не граница самостоятельного positive-тега.
-        group = bool(_GROUP_REPORT.search(_NEGATED_GROUP.sub(" ", heading)))
-        separate = bool(_SEPARATE_REPORT.search(heading))
-        if group != separate:
-            return ("consolidated" if group else "standalone"), company
+        kind = _heading_scope(heading)
+        if kind:
+            return kind, company
     return "", company
 
 
+def _mixed_scope_heading(row: dict) -> str | None:
+    metadata = row.get("debt_row_metadata")
+    hierarchy = {**row, **metadata} if metadata else row
+    for heading in reversed(_report_headings(hierarchy)):
+        if _heading_scope(heading) == "mixed":
+            return heading.strip().casefold().replace("ё", "е")
+    return None
+
+
+def _representative_debt_rows(bindings: list[dict], active: frozenset[str]) -> list[dict]:
+    """Один представитель на роль; при дублях берётся строка с доказанным охватом."""
+
+    by_concept: dict[str, list[dict]] = defaultdict(list)
+    for row in bindings:
+        concept = declared_concept(row)
+        if concept in active:
+            by_concept[concept].append(row)
+    reps: list[dict] = []
+    for group in by_concept.values():
+        if len(group) == 1:
+            reps.append(group[0])
+            continue
+        proven = [row for row in group if _reporting_scope(row)[0] not in ("", "mixed")]
+        if len(proven) == 1:
+            reps.append(proven[0])
+    return reps
+
+
+def _unproven_mixed_composition_reason(bindings: list[dict], active: frozenset[str]) -> str | None:
+    """Смешанный охват не доказывает один отчёт и не склеивает разные смешанные заголовки."""
+
+    reps = _representative_debt_rows(bindings, active)
+    if not reps:
+        return None
+    mixed_heads = {
+        heading for row in reps if (heading := _mixed_scope_heading(row)) is not None
+        and _reporting_scope(row)[0] == "mixed"
+    }
+    if len(mixed_heads) > 1:
+        return "ambiguous_composition"
+    kinds = {kind for row in reps if (kind := _reporting_scope(row)[0])}
+    if "mixed" in kinds and kinds - {"mixed"}:
+        return "ambiguous_composition"
+    if kinds == {"mixed"} and len(reps) >= 2:
+        return "ambiguous_composition"
+    return None
+
+
 def _scope_matches(row: dict, scope: tuple[str, str]) -> bool:
-    return all(not (value and expected) or value == expected
-               for value, expected in zip(_reporting_scope(row), scope, strict=True))
+    value, company = _reporting_scope(row)
+    expected, expected_company = scope
+    # Смешанный охват не доказывает периметр и не совместим ни с пустым, ни с другим отчётом.
+    if value == "mixed" or expected == "mixed":
+        return False
+    if value and expected and value != expected:
+        return False
+    return not (company and expected_company and company != expected_company)
 
 
 def _planned_period(
@@ -1153,6 +1241,9 @@ def _evaluate_compositions(
             results.append(refused(dated))
             continue
         selected, historical_lease = dated
+        if reason := _unproven_mixed_composition_reason(selected, active):
+            results.append(refused(reason))
+            continue
         result = _one_period(
             period, periods, facts, selected, standard, flag, historical_lease=historical_lease,
         )
@@ -1166,12 +1257,9 @@ def _evaluate_compositions(
         if complete_counts is not None:
             complete_counts.append(count)
 
-    if conflicted:
-        remember(len(computed))
-        return refused("ambiguous_composition")
     if len(computed) == 1:
         return computed[0]
-    if len(computed) > 1 or (len(results) > 1 and any(item != results[0] for item in results[1:])):
+    if conflicted or len(computed) > 1 or (len(results) > 1 and any(item != results[0] for item in results[1:])):
         remember(len(computed))
         return refused("ambiguous_composition")
     return results[0]

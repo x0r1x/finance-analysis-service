@@ -931,3 +931,144 @@ async def test_analyses_keep_base_debt_when_the_alternative_is_not_a_complete_se
     assert set(row["cell_ids"]) == {"План!C2", "План!C3", "План!C4"}
     assert "План!C5" not in row["cell_ids"]
     assert "План!C6" not in row["cell_ids"]
+
+
+def _timeline_book(builder, tmp_path, specs):
+    book = tmp_path / JOB
+    book.mkdir()
+    axis_id = "План!r1"
+    rows = []
+    for index, (label, code, value, path) in enumerate(specs, start=2):
+        rows.append({
+            "row_key": f"План|{index}|{axis_id}",
+            "sheet": "План",
+            "row": index,
+            "kind": "fact",
+            "label": label,
+            "parent_label": path[-1],
+            "label_path": path,
+            "unit": "money",
+            "cells": [{"col": 2, "cached_value": code}] if code else [],
+            "series": [{
+                "axis_id": axis_id,
+                "values": [value],
+                "value_statuses": ["cached"],
+            }],
+        })
+    context = {
+        "schema_version": "1.15.0",
+        "axes": [{
+            "id": axis_id, "timeline_id": axis_id, "sheet": "План", "grain": "quarter",
+            "periods": [{"col": 3, "period_key": "2015Q4@план", "text": "2015Q4@план", "index": 0}],
+        }],
+        "blocks": [{
+            "block_id": axis_id, "sheet": "План", "kind": "timeline", "label_col": 1, "rows": rows,
+        }],
+    }
+    (book / "context.json").write_text(json.dumps(context, ensure_ascii=False), encoding="utf-8")
+    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    builder.root = tmp_path
+    return JOB, axis_id
+
+
+async def _posted_debt(client, book, axis_id):
+    classified = await client.post(
+        f"/v1/books/{book}/decisions",
+        headers=HEADERS,
+        json={"decisions": [{
+            "kind": "model_type.set",
+            "target": "book",
+            "value": {"labels": ["corporate"], "primary": "corporate"},
+            "expected_seq": None,
+        }]},
+    )
+    assert classified.status_code == 200, classified.text
+    accepted = await client.post(
+        f"/v1/books/{book}/analyses",
+        headers={**HEADERS, "Prefer": "respond-async"},
+        json={"type": "ratios", "metrics": ["total_debt"]},
+    )
+    assert accepted.status_code == 202, accepted.text
+    operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+    assert operation.status_code == 200, operation.text
+    assert operation.json()["status"] == "succeeded", operation.text
+    fetched = await client.get(operation.json()["result"]["resource"], headers=HEADERS)
+    assert fetched.status_code == 200, fetched.text
+    rows = [
+        row for row in fetched.json()["result_data"]["ratios"]
+        if row["metric"] == "total_debt" and row["axis_id"] == axis_id
+    ]
+    assert len(rows) == 1
+    return rows[0]
+
+
+@pytest.mark.parametrize("reversed_order", [False, True])
+async def test_analyses_do_not_merge_two_unproven_mixed_headings(
+    builder, tmp_path, app, task_workers, reversed_order,
+):
+    first = "Консолидированная и отдельная финансовая отчётность"
+    second = "Отдельная и консолидированная финансовая отчётность"
+    specs = [
+        ("Долгосрочные займы", "1410", "10", [first]),
+        ("Остаток долга по финансовому лизингу", None, "4", [first]),
+        ("Краткосрочные займы", "1510", "5", [second]),
+    ]
+    if reversed_order:
+        specs.reverse()
+    book, axis_id = _timeline_book(builder, tmp_path, specs)
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row.get("reason") == "ambiguous_composition"
+    assert row["cell_ids"] == []
+
+
+@pytest.mark.parametrize("heading", [
+    "Консолидированная и отдельная финансовая отчётность",
+    "Отдельная и консолидированная финансовая отчётность",
+])
+@pytest.mark.parametrize("reversed_order", [False, True])
+async def test_analyses_do_not_add_a_mixed_heading_to_a_marked_report(
+    builder, tmp_path, app, task_workers, heading, reversed_order,
+):
+    group = "Консолидированный отчёт о финансовом положении"
+    specs = [
+        ("Долгосрочные займы", "1410", "10", [heading]),
+        ("Краткосрочные займы", "1510", "5", [heading]),
+        ("Остаток долга по финансовому лизингу", None, "4", [group]),
+    ]
+    if reversed_order:
+        specs.reverse()
+    book, axis_id = _timeline_book(builder, tmp_path, specs)
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["cell_ids"] == []
+
+
+@pytest.mark.parametrize("false_heading", [
+    "Отдельный балансовый счёт",
+    "Консолидированная балансовая стоимость",
+])
+async def test_analyses_ignore_balance_adjectives_under_a_real_statement(
+    builder, tmp_path, app, task_workers, false_heading,
+):
+    parent = "Бухгалтерский баланс"
+    specs = [
+        ("Долгосрочные займы", "1410", "10", [parent, false_heading]),
+        ("Краткосрочные займы", "1510", "5", [parent, false_heading]),
+        ("Остаток долга по финансовому лизингу", None, "4", [parent, false_heading]),
+    ]
+    book, axis_id = _timeline_book(builder, tmp_path, specs)
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+    assert (row["status"], row["value"]) == ("computed", "19")
+    assert set(row["cell_ids"]) == {"План!C2", "План!C3", "План!C4"}

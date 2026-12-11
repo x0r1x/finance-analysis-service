@@ -2872,6 +2872,177 @@ def test_formula_sourced_from_another_phase_is_not_short_term_debt():
     assert "Actual!D6" not in cited
 
 
+def _path_rows(items):
+    """items: key, concept, label, amount, cell, path."""
+
+    bindings, facts = [], []
+    for key, concept, label, amount, cell, path in items:
+        bindings.append(_bind(
+            concept, key, label, is_primary=True, currency="RUB", unit="руб.", source="inferred",
+            label_path=path,
+            label_path_text=" › ".join([*path, label]),
+        ))
+        facts.append(_fact(key, "2015Q4", amount, cell, "План"))
+    return bindings, facts, [_marked("План", "plan")]
+
+
+@pytest.mark.parametrize("heading", [
+    "Консолидированная и отдельная финансовая отчётность",
+    "Отдельная и консолидированная финансовая отчётность",
+    "Consolidated and separate financial statements",
+    "Separate and consolidated financial statements",
+])
+@pytest.mark.parametrize("reversed_order", [False, True])
+def test_mixed_report_heading_does_not_join_a_marked_neighbor(heading, reversed_order):
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!K92", [heading]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!K97", [heading]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!E118",
+         ["Консолидированный отчёт о финансовом положении"]),
+    ])
+    if reversed_order:
+        bindings.reverse()
+        facts.reverse()
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert _citations(row, bindings, facts, periods) == []
+
+
+@pytest.mark.parametrize("reversed_order", [False, True])
+def test_two_mixed_headings_do_not_form_one_report(reversed_order):
+    first = "Консолидированная и отдельная финансовая отчётность"
+    second = "Отдельная и консолидированная финансовая отчётность"
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!K92", [first]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!E118", [first]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!K97", [second]),
+    ])
+    if reversed_order:
+        bindings.reverse()
+        facts.reverse()
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["reason"] == "ambiguous_composition"
+    assert _citations(row, bindings, facts, periods) == []
+
+
+def test_child_section_still_proves_perimeter_under_a_mixed_parent():
+    parent = "Консолидированная и отдельная финансовая отчётность"
+    child = "Консолидированный отчёт о финансовом положении"
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!K92", [parent, child]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!K97", [parent, child]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!E118", [parent, child]),
+    ])
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert set(_citations(row, bindings, facts, periods)) == {"План!K92", "План!K97", "План!E118"}
+
+
+def test_complete_report_survives_a_neighboring_incomplete_mixed_row():
+    mixed = "Консолидированная и отдельная финансовая отчётность"
+    group = "Консолидированный отчёт о финансовом положении"
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!K92", [group]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!K97", [group]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!E118", [group]),
+        ("extra", "borrowings_st", "Краткосрочные займы", "9", "План!H11", [mixed]),
+    ])
+    facts.reverse()
+    bindings.reverse()
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert set(_citations(row, bindings, facts, periods)) == {"План!K92", "План!K97", "План!E118"}
+
+
+@pytest.mark.parametrize("false_heading", [
+    "Отдельный балансовый счёт",
+    "Консолидированная балансовая стоимость",
+])
+def test_balance_adjective_does_not_override_the_parent_report(false_heading):
+    parent = "Бухгалтерский баланс"
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!K92", [parent, false_heading]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!K97", [parent, false_heading]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!E118", [parent, false_heading]),
+    ])
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert set(_citations(row, bindings, facts, periods)) == {"План!K92", "План!K97", "План!E118"}
+
+
+@pytest.mark.parametrize(("group", "separate"), [
+    ("Бухгалтерский баланс (отдельный)", "Консолидированный отчёт о финансовом положении"),
+    ("Отчёт о финансовом положении (отдельный)", "Consolidated statement of financial position"),
+    ("Separate statement of financial position", "Consolidated balance sheet"),
+])
+def test_real_statement_names_still_keep_perimeters_apart(group, separate):
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!K92", [group]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!K97", [separate]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!E118", [group]),
+    ])
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert _citations(row, bindings, facts, periods) == []
+
+
+@pytest.mark.parametrize("prefix", [
+    "в т.ч. ",
+    "в т. ч. ",
+    "— ",
+    "- ",
+    "включая ",
+    "в том числе ",
+    "Из них: ",
+])
+def test_prefixed_current_portion_stays_short_term(prefix):
+    bindings, facts, periods = _review_debt_book()
+    short = prefix + "Текущая часть долгосрочных обязательств по аренде"
+    for key, label, amount in (
+        ("long", "Долгосрочные обязательства по аренде", "60"),
+        ("short", short, "40"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    bindings.reverse()
+    facts.reverse()
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert lease["value"] == "100"
+    assert set(lease["cells"]) == {"review-ledger!long", "review-ledger!short"}
+
+
+def test_two_prefixed_short_lease_amounts_do_not_sum_with_the_long_total():
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("portion", "в т.ч. Текущая часть долгосрочных обязательств по аренде", "40"),
+        ("short", "включая Краткосрочные обязательства по аренде", "15"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert row["value"] != Decimal(70)
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+
+
+def test_excluding_current_portion_stays_long_after_intro_prefixes():
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("long", "Долгосрочные обязательства по аренде за вычетом текущей части", "60"),
+        ("short", "Краткосрочные обязательства по аренде", "40"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert set(lease["cells"]) == {"review-ledger!long", "review-ledger!short"}
+
+
 _DEBT_CONCEPTS = ("borrowings_lt", "borrowings_st", "lease_liability")
 
 
