@@ -610,17 +610,29 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
         assert (await local_service._read_head(JOB))[0].state_seq == before.state_seq == 0
 
         monkeypatch.setattr(local_service.builder, "summary", offline_builder)
+
+        async def blocked(key, *, prefer_async=False, explicit_floor=False):
+            payload = {"type": "ratios", "metrics": ["gross_margin"]}
+            if explicit_floor:
+                payload["min_state_seq"] = 1
+            hdrs = {**SHORT, "Idempotency-Key": key}
+            if prefer_async:
+                hdrs["Prefer"] = "respond-async"
+            checked = await http.post(f"{BOOK}/analyses", json=payload, headers=hdrs)
+            if checked.status_code == 202:
+                print("unexpected analysis pin:", checked.json()["payload"].get("stage_args"))
+            assert checked.status_code == 409, checked.text
+            assert checked.json()["code"] == "request_in_progress"
+            assert checked.json()["min_state_seq"] == 1
+            assert checked.json()["state_seq"] == 0
+            assert checked.headers["retry-after"] == "1"
+
+        await blocked("floor-sync")
+        await blocked("floor-async", prefer_async=True)
+        await blocked("floor-explicit", explicit_floor=True)
+        assert await local_service.list_ops(kind="analysis", job_id=JOB, status=None) == []
         data = {"type": "ratios", "metrics": ["gross_margin"]}
         headers = {**SHORT, "Idempotency-Key": "floor-analysis"}
-        checked = await http.post(f"{BOOK}/analyses", json=data, headers=headers)
-        if checked.status_code == 202:
-            print("unexpected analysis pin:", checked.json()["payload"].get("stage_args"))
-        assert checked.status_code == 409, checked.text
-        assert checked.json()["code"] == "request_in_progress"
-        assert checked.json()["min_state_seq"] == 1
-        assert checked.json()["state_seq"] == 0
-        assert checked.headers["retry-after"] == "1"
-        assert await local_service.list_ops(kind="analysis", job_id=JOB, status=None) == []
 
         resume.set()
         monkeypatch.setattr(local_service.builder, "summary", original_summary)
@@ -633,6 +645,13 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
         now, _ = await local_service._read_head(JOB)
         assert args["state_seq"] == now.state_seq == 1
         assert args["derive_key"] == now.derive_key != before.derive_key
+        explicit = await http.post(
+            f"{BOOK}/analyses",
+            json={**data, "min_state_seq": 1},
+            headers={**SHORT, "Idempotency-Key": "floor-explicit-ready", "Prefer": "respond-async"},
+        )
+        assert explicit.status_code == 202, explicit.text
+        assert explicit.json()["payload"]["stage_args"]["state_seq"] == 1
     finally:
         resume.set()
         await local_service.settle()

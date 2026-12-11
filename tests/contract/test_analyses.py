@@ -1002,8 +1002,9 @@ async def _posted_debt(client, book, axis_id, *, period_id="2015Q4@план"):
     return rows[0]
 
 
+@pytest.mark.parametrize("reversed_order", [False, True])
 async def test_analyses_do_not_merge_two_unproven_mixed_headings(
-    builder, tmp_path, app, task_workers,
+    builder, tmp_path, app, task_workers, reversed_order,
 ):
     first = "Консолидированная и отдельная финансовая отчётность"
     second = "Отдельная и консолидированная финансовая отчётность"
@@ -1012,6 +1013,8 @@ async def test_analyses_do_not_merge_two_unproven_mixed_headings(
         ("Остаток долга по финансовому лизингу", None, "4", [first]),
         ("Краткосрочные займы", "1510", "5", [second]),
     ]
+    if reversed_order:
+        specs.reverse()
     book, axis_id = _timeline_book(builder, tmp_path, specs)
     async with _client(app) as client:
         loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)

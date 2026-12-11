@@ -2320,17 +2320,41 @@ def _scenario_parts(cells):
     )
 
 
-@pytest.mark.parametrize("cells", _SCENARIO_CELLS)
-def test_one_phase_does_not_hide_an_ambiguous_scenario(cells):
+def _reverse_rows(bindings, facts, periods, reversed_order, *, periods_too=False):
+    if reversed_order:
+        bindings.reverse()
+        facts.reverse()
+        if periods_too:
+            periods.reverse()
+    return bindings, facts, periods
+
+
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _SCENARIO_CELLS ), (_SCENARIO_CELLS[0], True)],
+)
+def test_one_phase_does_not_hide_an_ambiguous_scenario(cells, reversed_order):
     base, group, separate = _scenario_parts(cells)
     for part, cited, value in (
         (base, cells["base"], Decimal(19)),
         (group, cells["group"], Decimal(30)),
         (separate, cells["separate"], Decimal(41)),
     ):
-        _assert_lane_published(*_plan_axis_book([part]), value, cited)
-    _assert_lane_ambiguous(*_plan_axis_book([group, separate]))
-    _assert_lane_ambiguous(*_plan_axis_book([base, group, separate]))
+        kept = _plan_axis_book([part])
+        if reversed_order:
+            kept[0].reverse()
+            kept[1].reverse()
+        _assert_lane_published(*kept, value, cited)
+    alternatives = _plan_axis_book([group, separate])
+    if reversed_order:
+        alternatives[0].reverse()
+        alternatives[1].reverse()
+    _assert_lane_ambiguous(*alternatives)
+    whole = _plan_axis_book([base, group, separate])
+    if reversed_order:
+        whole[0].reverse()
+        whole[1].reverse()
+    _assert_lane_ambiguous(*whole)
 
 
 def test_complete_base_keeps_its_addresses_when_the_alternative_is_incomplete():
@@ -2416,9 +2440,12 @@ def _base_and_split_alternative(cells, *, basis="period", alt_basis="period"):
     ])
 
 
-@pytest.mark.parametrize("cells", _CONFLICT_CELLS)
-def test_split_alternative_without_a_complete_set_keeps_the_base(cells):
-    bindings, facts, periods = _base_and_split_alternative(cells)
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _CONFLICT_CELLS ), (_CONFLICT_CELLS[0], True)],
+)
+def test_split_alternative_without_a_complete_set_keeps_the_base(cells, reversed_order):
+    bindings, facts, periods = _reverse_rows(*_base_and_split_alternative(cells), reversed_order)
     cited = (cells["base_lt"], cells["base_st"], cells["base_lease"])
     _assert_axis(bindings, facts, periods, "План", Decimal(19), cited)
     alt_only = (
@@ -2429,9 +2456,14 @@ def test_split_alternative_without_a_complete_set_keeps_the_base(cells):
     _assert_axis(*alt_only, "План", None, ())
 
 
-@pytest.mark.parametrize("cells", _CONFLICT_CELLS)
-def test_split_period_basis_without_a_complete_set_keeps_the_other(cells):
-    bindings, facts, periods = _base_and_split_alternative(cells, alt_basis="ytd")
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _CONFLICT_CELLS ), (_CONFLICT_CELLS[0], True)],
+)
+def test_split_period_basis_without_a_complete_set_keeps_the_other(cells, reversed_order):
+    bindings, facts, periods = _reverse_rows(
+        *_base_and_split_alternative(cells, alt_basis="ytd"), reversed_order,
+    )
     for row in bindings:
         if row["row_key"].startswith("alt-"):
             row["evidence"]["scenario"] = "base"
@@ -2474,15 +2506,18 @@ _ARCHIVE_CELLS = (
 )
 
 
-@pytest.mark.parametrize("cells", _ARCHIVE_CELLS)
-def test_archive_keeps_complete_fact_when_plan_perimeters_do_not_form_a_set(cells):
-    bindings, facts, periods = _inferred_rows([
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _ARCHIVE_CELLS ), (_ARCHIVE_CELLS[0], True)],
+)
+def test_archive_keeps_complete_fact_when_plan_perimeters_do_not_form_a_set(cells, reversed_order):
+    bindings, facts, periods = _reverse_rows(*_inferred_rows([
         ("borrowings_lt", "fact-lt", "Долгосрочные займы", "10", cells["fact_lt"], "Факт", "base", "period", None, True),
         ("borrowings_st", "fact-st", "Краткосрочные займы", "5", cells["fact_st"], "Факт", "base", "period", None, True),
         ("lease_liability", "lease", "Итого обязательства по аренде", "4", cells["lease"], "Архив", "base", "period", None, True),
         ("borrowings_lt", "plan-lt", "Долгосрочные займы", "20", cells["plan_lt"], "План", "base", "period", _GROUP_HEADING, True),
         ("borrowings_st", "plan-st", "Краткосрочные займы", "7", cells["plan_st"], "План", "base", "period", _SEPARATE_HEADING, True),
-    ])
+    ]), reversed_order)
     cited = (cells["fact_lt"], cells["fact_st"], cells["lease"])
     _assert_axis(bindings, facts, periods, "Архив", Decimal(19), cited)
     _assert_axis(bindings, facts, periods, "Факт", Decimal(19), cited)
@@ -2503,7 +2538,7 @@ def _basis_parts(cells):
     )
 
 
-@pytest.mark.parametrize("cells", (
+_BASIS_CELLS = (
     {
         "period": ("План!A3", "План!A6", "План!A9"),
         "group": ("План!G3", "План!G6", "План!G9"),
@@ -2514,17 +2549,35 @@ def _basis_parts(cells):
         "group": ("Group!Q12", "Group!Q18", "Group!Q20"),
         "separate": ("Standalone!R3", "Standalone!R9", "Standalone!R15"),
     },
-))
-def test_one_scenario_does_not_hide_an_ambiguous_period_basis(cells):
+)
+
+
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _BASIS_CELLS ), (_BASIS_CELLS[0], True)],
+)
+def test_one_scenario_does_not_hide_an_ambiguous_period_basis(cells, reversed_order):
     period, group, separate = _basis_parts(cells)
     for part, cited, value in (
         (period, cells["period"], Decimal(19)),
         (group, cells["group"], Decimal(30)),
         (separate, cells["separate"], Decimal(41)),
     ):
-        _assert_lane_published(*_plan_axis_book([part]), value, cited)
-    _assert_lane_ambiguous(*_plan_axis_book([group, separate]))
-    _assert_lane_ambiguous(*_plan_axis_book([period, group, separate]))
+        kept = _plan_axis_book([part])
+        if reversed_order:
+            kept[0].reverse()
+            kept[1].reverse()
+        _assert_lane_published(*kept, value, cited)
+    conflicting = _plan_axis_book([group, separate])
+    if reversed_order:
+        conflicting[0].reverse()
+        conflicting[1].reverse()
+    _assert_lane_ambiguous(*conflicting)
+    whole = _plan_axis_book([period, group, separate])
+    if reversed_order:
+        whole[0].reverse()
+        whole[1].reverse()
+    _assert_lane_ambiguous(*whole)
 
 
 def _marked(axis, marker):
@@ -2749,9 +2802,12 @@ _PHASE_CELLS = (
 )
 
 
-@pytest.mark.parametrize("cells", _PHASE_CELLS)
-def test_unmarked_axis_does_not_hide_an_ambiguous_phase(cells):
-    bindings, facts, periods = _neutral_phase_book(cells)
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _PHASE_CELLS ), (_PHASE_CELLS[0], True)],
+)
+def test_unmarked_axis_does_not_hide_an_ambiguous_phase(cells, reversed_order):
+    bindings, facts, periods = _reverse_rows(*_neutral_phase_book(cells), reversed_order, periods_too=True)
     alone = (
         ("Факт", Decimal(19), ("fact-lt", "fact-st", "lease"), ("Факт", "Архив"),
          (cells["fact_lt"], cells["fact_st"], cells["lease"])),
@@ -2854,17 +2910,24 @@ def _path_rows(items):
     return bindings, facts, [_marked("План", "plan")]
 
 
-@pytest.mark.parametrize("heading", [
-    "Консолидированная и отдельная финансовая отчётность",
-    "Consolidated and separate financial statements",
-])
-def test_mixed_report_heading_does_not_join_a_marked_neighbor(heading):
+@pytest.mark.parametrize(
+    ("heading", "reversed_order"),
+    [
+        ("Консолидированная и отдельная финансовая отчётность", False),
+        ("Consolidated and separate financial statements", False),
+        ("Консолидированная и отдельная финансовая отчётность", True),
+    ],
+)
+def test_mixed_report_heading_does_not_join_a_marked_neighbor(heading, reversed_order):
     bindings, facts, periods = _path_rows([
         ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!K92", [heading]),
         ("st", "borrowings_st", "Краткосрочные займы", "5", "План!K97", [heading]),
         ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!E118",
          ["Консолидированный отчёт о финансовом положении"]),
     ])
+    if reversed_order:
+        bindings.reverse()
+        facts.reverse()
     row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
     assert row["value"] is None
     assert row["status"] == "not_computed"
