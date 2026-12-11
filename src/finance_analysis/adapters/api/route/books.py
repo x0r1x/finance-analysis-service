@@ -130,4 +130,4 @@ def register(app, settings, *, actor, limited, svc, support, calc) -> None:
         async def method(checked, body, who, *, wait_sec: float):
             return await svc().submit_decisions(checked, body, who, wait_sec=wait_sec, if_match=header)
 
-        return await calc(job_id, request, method)
+        return await calc(job_id, request, method, mutating=True)
