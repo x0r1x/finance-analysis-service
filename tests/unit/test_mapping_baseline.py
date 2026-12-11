@@ -60,8 +60,8 @@ def test_derive_key_matches_the_recorded_inputs():
     assert load_model_types().version == inputs["model_types_version"]
     assert sheet_roles_version() == inputs["sheet_roles_version"]
     by_id = {book["id"]: book for book in manifest["books"]}
-    assert by_id["packt"]["counts"] == {"ambiguous": 2, "bound": 13, "not_applicable": 4, "unknown": 78}
-    assert by_id["rvi"]["counts"] == {"ambiguous": 10, "bound": 13, "not_applicable": 9, "unknown": 206}
+    assert by_id["packt"]["counts"] == {"ambiguous": 2, "bound": 14, "not_applicable": 4, "unknown": 77}
+    assert by_id["rvi"]["counts"] == {"ambiguous": 10, "bound": 14, "not_applicable": 9, "unknown": 205}
     assert {book["derive_key"] for book in manifest["books"]} == {manifest["derive_key"]}
 
 

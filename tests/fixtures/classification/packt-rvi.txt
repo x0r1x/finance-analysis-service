@@ -1,6 +1,6 @@
-packt	bound	13
+packt	bound	14
 packt	ambiguous	2
-packt	unknown	78
+packt	unknown	77
 packt	not_applicable	4
 packt	ambiguous	capex	0	58a5a22ce9a3af3081b95333e24283e6d81af30e
 packt	ambiguous	capex	0	8618b63c3e101803552471c5ee91744ec8b276f3
@@ -9,6 +9,7 @@ packt	bound	closing_balance	0	58b6df918ee2469b2506ef6965dc110aa561d89f
 packt	bound	debt_service	1	195cdf44f6a06be7c87e5fa8265a3b40970f79bc
 packt	bound	ebit	1	60705176a78faaec7e8e55c16f3fcf6152a5d863
 packt	bound	ebitda	1	919dbfb47142fba14217d1857515e9fdde8006e2
+packt	bound	financing_inflows	0	689de0a2f7140966e480027fdf3dda19441e8998
 packt	bound	interest	0	6e22fbc7c7107ec96cfef9efb0e605ac64121300
 packt	bound	interest	0	bdfbc6da164589a3af16846dbbedbc7e58929b80
 packt	bound	interest	1	cb2753e64746c5d7e1523da9d59ecce6c4f13f43
@@ -54,7 +55,6 @@ packt	unknown	-	0	5cd916e536d35f87e6587e05d145821ec8283a4d
 packt	unknown	-	0	6410c74ad3e618e80d3f0ef25790457ab159561b
 packt	unknown	-	0	65bdda92e13107b03e7aae47bb10ce69018afb40
 packt	unknown	-	0	67c759d0b1ccad7c85bd661976b99e02550eeefc
-packt	unknown	-	0	689de0a2f7140966e480027fdf3dda19441e8998
 packt	unknown	-	0	6f89eabac84f0c96d8c3cc1a656379da39b9f7ce
 packt	unknown	-	0	7122045be1eacc898305638b7e1edcc698d14a24
 packt	unknown	-	0	7a087f5409bddcf2044e9c0dda6e014d337d0e86
@@ -99,9 +99,9 @@ packt	unknown	-	0	fd6090330385bfada8a68a7cf1d1e26785cff76c
 packt	unknown	-	0	ffe9e41786b466b18ce6880a635f59cfa84b64d8
 packt	unknown	-	0	ffed3727bcab6eb319420a2b8954ef9d4815556e
 packt	unknown	-	0	fff8316aaeabdc54ab10034e528df10bcbd89646
-rvi	bound	13
+rvi	bound	14
 rvi	ambiguous	10
-rvi	unknown	206
+rvi	unknown	205
 rvi	not_applicable	9
 rvi	ambiguous	interest	0	0a6b4aa07a3801c87f3d3a57125dfacb86530f6c
 rvi	ambiguous	interest	0	747473cfb8a5d71300fcd5bf391c5351c0dcc5a7
@@ -121,6 +121,7 @@ rvi	bound	dscr	1	8d4b1c8b863bf40e90acb3487a343ede423ae0f7
 rvi	bound	ebit	1	a545291425036a4380125527908a6bcbe7a0f39a
 rvi	bound	ebitda	1	5e0e14b7380651e34e48db615e37bdfe1cc23feb
 rvi	bound	equity_total	1	6dde43ebecf3cf725f256da37aa0c13ded1192a6
+rvi	bound	financing_inflows	0	02654c98b50b78f7c8d479e702e0f867bbf6fafd
 rvi	bound	forecast_energy_tariff	0	278f52b5bc30786273b48f9f8315a0f3797b3a5c
 rvi	bound	forecast_energy_tariff	0	297b1e5c267acf2ae6004c641c10d9d279a2ea0b
 rvi	bound	forecast_energy_tariff	0	9bdbb54ab57641204c8a364c54baf9778a5dd5f1
@@ -136,7 +137,6 @@ rvi	not_applicable	-	0	ac3fd633b66de6e9bb2f1e8d58f91901593f8151
 rvi	not_applicable	-	0	da49fca332c3d283697992e3a8c9bcedbafdabdc
 rvi	not_applicable	-	0	e318c0a4b7f6db69e09a34d09e2b8072f303c260
 rvi	unknown	-	0	0049e4c45c7c16411aa5ff48a38c3a84e70286f3
-rvi	unknown	-	0	02654c98b50b78f7c8d479e702e0f867bbf6fafd
 rvi	unknown	-	0	068e85af7f90f3200d449568bc7786e9934e8639
 rvi	unknown	-	0	09218e812522aa0d8303451b912db5b9b8a1d411
 rvi	unknown	-	0	0a9d77e35aeb6fbcff5f2aa6c1b868693db9a9fb

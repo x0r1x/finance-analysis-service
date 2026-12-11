@@ -219,6 +219,14 @@ class AuditInput:
         return check_gross_profit(self)
 
     @cached_property
+    def debt_rollforward_checks(self):
+        from finance_analysis.domain.debt_rollforward_identity import (
+            check_debt_rollforward,
+        )
+
+        return check_debt_rollforward(self)
+
+    @cached_property
     def rows_by_key(self) -> dict[str, dict]:
         return {row["row_key"]: row for row in self.rows}
 

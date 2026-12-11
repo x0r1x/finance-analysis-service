@@ -58,6 +58,9 @@ PHASE2 = {
     "cash_section_identity_unchecked",
     "gross_profit_identity_break",
     "gross_profit_identity_unchecked",
+    "debt_rollforward_identity_break",
+    "debt_rollforward_carry_break",
+    "debt_rollforward_identity_unchecked",
 }
 PHASE3 = {"sculpting_deviation", "period_grain_mismatch", "missing_total_row"}
 

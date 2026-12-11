@@ -33,14 +33,15 @@ RVI = job_id("rvi")
 # ncf_period связывает приток и отток Packt и одну строку RVI.
 # 5/6/218 — счёт RVI на main после решения 42, не текущий инвариант.
 _COUNTS = {
-    "packt": {"bound": 13, "ambiguous": 2, "unknown": 78, "not_applicable": 4},
-    "rvi": {"bound": 13, "ambiguous": 10, "unknown": 206, "not_applicable": 9},
+    "packt": {"bound": 14, "ambiguous": 2, "unknown": 77, "not_applicable": 4},
+    "rvi": {"bound": 14, "ambiguous": 10, "unknown": 205, "not_applicable": 9},
 }
 # Неизвестные и неоднозначные строки минус входы метрик, которые тип модели не спрашивает.
 # Четыре Share premium в пуле вопросов: понятие не вход метрики, поэтому 209 + 4.
 # Packt: Opening Balance и Closing Balance вышли из unknown в opening_balance и closing_balance.
 # Это не входы метрик, тип их не спрашивает. Пул 80+2 стал 78+2.
-_OPEN = {"packt": 80, "rvi": 213}
+# Drawdowns графика долга ушли из unknown в financing_inflows и вопросом не были.
+_OPEN = {"packt": 79, "rvi": 212}
 # У Packt interest уже основная строка. У RVI три неоднозначные строки interest остаются.
 _DROPPED = {"packt": (0, []), "rvi": (3, ["interest"])}
 # У Packt interest связан, поэтому ICR считается. LLCR и PLCR по-прежнему пропущены.
