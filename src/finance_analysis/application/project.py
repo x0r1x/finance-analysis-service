@@ -49,6 +49,10 @@ def project(
     dim_rows: list[dict] = []
     dim_periods: list[dict] = []
     facts: list[dict] = []
+    value_sources = {
+        link.cell: link.value_source_cell for link in snapshot.links
+        if link.value_source_cell and link.value_source_cell in link.refs
+    }
     seen_periods: set[tuple[str, str]] = set()
     previous_end: dict[str, object] = {}
     copied, warnings = _timeline_flags(snapshot.axes)
@@ -169,6 +173,7 @@ def project(
                 normalized = parse_decimal_text(None if normalized_raw is None else str(normalized_raw))
                 # scale_factor остаётся на dim_row. В число факта он не входит:
                 # нет normalized_values — в поле копируется value_dec.
+                cell = _fact_cell(row, axis, period)
                 facts.append(
                     {
                         "model_id": model_id,
@@ -177,11 +182,13 @@ def project(
                         "axis_id": series.axis_id,
                         "axis_kind": axis.axis_kind,
                         "period_id": period.period_key,
-                        "cell_id": _fact_cell(row, axis, period),
+                        "cell_id": cell,
+                        "value_source_cell": value_sources.get(cell),
                         "value_raw": None if raw is None else str(raw),
                         "value": value_dec,
                         "value_dec": value_dec,
                         "normalized_value": normalized if normalized is not None else value_dec,
+                        "normalized_value_supplied": normalized_raw is not None,
                         "value_status": status or "empty",
                     }
                 )

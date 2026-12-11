@@ -45,12 +45,16 @@ def test_build_key_uses_job_etag_and_projection():
     assert len(left) == 16
 
 
-def test_fact_observation_keeps_schema_1_and_axis_kind():
+def test_fact_observation_keeps_existing_columns_and_appends_normalization_provenance():
     path = Path("src/finance_analysis/adapters/storage/schemas/fact_observation.json")
     doc = json.loads(path.read_text(encoding="utf-8"))
     names = [column["name"] for column in doc["columns"]]
-    assert doc["version"] == "1.0"
+    assert doc["version"] == "1.2"
     assert names[names.index("axis_id") + 1] == "axis_kind"
+    assert names[-3:] == ["value_status", "value_source_cell", "normalized_value_supplied"]
+    source, supplied = doc["columns"][-2:]
+    assert (source["type"], source["nullable"], source["since"]) == ("string", True, "1.1")
+    assert (supplied["type"], supplied["nullable"], supplied["since"]) == ("bool", True, "1.2")
 
 
 def test_dim_period_schema_has_timeline_fields():
