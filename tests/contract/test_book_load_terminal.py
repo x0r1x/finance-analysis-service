@@ -623,3 +623,150 @@ async def test_incomplete_load_record_is_not_terminal_evidence(
     assert (await http.get(f"/v1/operations/{control}", headers=HEADERS)).json()["status"] == "cancelled"
     assert await terminal_statuses(local_service, control) == ["cancelled"]
     assert (await local_service._read_head(JOB))[0] is None
+
+
+@pytest.mark.parametrize("entry", ["respond-async", "analyses"])
+async def test_recovers_when_first_two_passes_save_no_load_evidence(
+    http, local_service, redis_runtime, monkeypatch, entry,
+):
+    """The original 202 must resolve, without a reconciler, reload or new POST."""
+    original_load = local_service.perform_load
+    put = local_service.store.put_if_absent
+    loads = []
+    writes = []
+    published = {}
+    release = asyncio.Event()
+
+    async def counted_load(*args, **kwargs):
+        loads.append(1)
+        await release.wait()
+        head = await original_load(*args, **kwargs)
+        published.update(
+            build_key=head.build_key, derive_key=head.derive_key, state_seq=head.state_seq,
+        )
+        return head
+
+    async def no_evidence_twice(key, data):
+        if key.startswith("operations/") and key.endswith(("/load-terminal.json", "/seal.json")):
+            writes.append(key.rsplit("/", 1)[-1])
+            if len(writes) <= 4:
+                if len(writes) == 4:
+                    # Verify both initially empty keys, then change the published
+                    # head while the known terminal is still only in memory.
+                    op_prefix = key.rsplit("/", 1)[0]
+                    assert await local_service.store.stat(f"{op_prefix}/load-terminal.json") is None
+                    assert await local_service.store.stat(f"{op_prefix}/seal.json") is None
+                    head, token = await local_service._read_head(JOB)
+                    changed = {
+                        **head.as_dict(), "derive_key": other_derive(head.derive_key),
+                        "state_seq": head.state_seq + 1, "fence": head.fence + 1,
+                    }
+                    await local_service._publish_head(JOB, changed, token, changed["fence"])
+                raise DependencyUnavailable("test: both durable load writes unavailable")
+        return await put(key, data)
+
+    monkeypatch.setattr(local_service, "perform_load", counted_load)
+    monkeypatch.setattr(local_service.store, "put_if_absent", no_evidence_twice)
+    await local_service.refresh_owner_lease()
+    headers = {**HEADERS, "Idempotency-Key": "complete-after-dual-outage"}
+    try:
+        if entry == "respond-async":
+            accepted = await http.post(f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"})
+        else:
+            accepted = await http.post(
+                f"{BOOK}/analyses",
+                headers={**headers, "X-FAS-Deadline-Ms": "800"},
+                json={"type": "ratios", "metrics": ["total_debt"]},
+            )
+        assert accepted.status_code == 202, accepted.text
+        assert accepted.json()["kind"] == "book.load"
+    finally:
+        release.set()
+
+    # Settle the known operation's background completion, not queue/sweep work.
+    await asyncio.wait_for(local_service.settle(), 10)
+    current = await operation(http, accepted)
+    head, _ = await local_service._read_head(JOB)
+    assert await redis_runtime.cache_get(f"fas:api:{local_service.instance_id}")
+    assert head.derive_key != published["derive_key"]
+    assert head.state_seq != published["state_seq"]
+    assert loads == [1]
+    assert writes[:4] == ["load-terminal.json", "seal.json"] * 2
+    assert current["status"] == "succeeded", current
+    assert current["result"] == published
+    assert await terminal_statuses(local_service, current["id"]) == ["succeeded"]
+
+
+@pytest.mark.parametrize("mode", ["cancel", "foreign", "permanent", "hang"])
+async def test_known_load_recovery_respects_the_winner_and_time_budget(
+    http, local_service, redis_runtime, monkeypatch, mode,
+):
+    put = local_service.store.put_if_absent
+    loads = []
+    times = []
+    exhausted = asyncio.Event()
+    release = asyncio.Event()
+    original_load = local_service.perform_load
+
+    async def counted_load(*args, **kwargs):
+        loads.append(1)
+        return await original_load(*args, **kwargs)
+
+    async def fail_persistence(key, data):
+        stage = key.endswith("/load-terminal.json")
+        seal = key.endswith("/seal.json") and json.loads(data).get("outcome") == "commit"
+        if key.startswith("operations/") and (stage or seal):
+            times.append(asyncio.get_running_loop().time())
+            if mode == "hang":
+                await asyncio.Event().wait()
+            if mode == "permanent":
+                raise DependencyUnavailable("test: permanent load result persistence outage")
+            if len(times) == 4:
+                exhausted.set()
+                await release.wait()
+            if len(times) <= 4:
+                raise DependencyUnavailable("test: load completion awaiting storage recovery")
+        return await put(key, data)
+
+    monkeypatch.setattr(local_service, "perform_load", counted_load)
+    monkeypatch.setattr(local_service.store, "put_if_absent", fail_persistence)
+    if mode in {"permanent", "hang"}:
+        monkeypatch.setattr(service_module, "_LOAD_TERMINAL_WRITE_TIMEOUT_SEC", 0.5)
+    accepted = await http.post(
+        f"{BOOK}:load", headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": mode},
+    )
+    assert accepted.status_code == 202, accepted.text
+    op_id = accepted.json()["id"]
+    try:
+        if mode in {"foreign", "cancel"}:
+            await asyncio.wait_for(exhausted.wait(), 5)
+            if mode == "foreign":
+                key = keys.operation_key(op_id)
+                meta = await local_service.store.stat(key)
+                body = json.loads(await local_service.store.get(key))
+                body["owner"] = "another-api"
+                await local_service.store.put_if_match(key, dumps(body), meta.etag)
+                await redis_runtime.cache_set("fas:api:another-api", b"1", 60)
+            else:
+                cancelled = await http.post(f"/v1/operations/{op_id}:cancel", headers=HEADERS)
+                assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+    finally:
+        release.set()
+
+    await asyncio.wait_for(local_service.settle(), 5)
+    current = await operation(http, accepted)
+    assert loads == [1]
+    assert (await local_service._read_head(JOB))[0] is not None
+    if mode == "cancel":
+        assert current["status"] == "cancelled" and current["result"] == {"actor": "alex"}
+        assert await terminal_statuses(local_service, op_id) == ["cancelled"]
+    else:
+        assert current["status"] == "running" and current["result"] is None
+        assert await terminal_statuses(local_service, op_id) == []
+    if mode in {"cancel", "foreign"}:
+        assert len(times) == 4
+    elif mode == "permanent":
+        assert 6 <= len(times) <= 2 * len(service_module._LOAD_TERMINAL_WRITE_DELAYS)
+        assert times[-1] - times[0] >= 0.045
+    else:
+        assert len(times) == 1

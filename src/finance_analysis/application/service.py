@@ -154,6 +154,10 @@ from finance_analysis.domain.state import fold
 from finance_analysis.settings import Settings
 
 LOG = logging.getLogger("fas.service")
+# Only for persisting a known API book.load result, never for running the load.
+_LOAD_TERMINAL_WRITE_TIMEOUT_SEC = 5.0
+_LOAD_TERMINAL_WRITE_DELAYS = (0, 0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
+
 _YEAR_RANGE = re.compile(r"^(\d{4})\s*[-–—]\s*(\d{4})$")
 _MARKED_YEAR = re.compile(r"^(факт|план|прогноз|actual|plan|estimate)\s+(\d{4})$", re.IGNORECASE)
 _YEAR_ONLY = re.compile(r"^(\d{4})$")
@@ -1316,30 +1320,42 @@ class FasService:
         """Save a finished load; reconciliation never repeats the load itself."""
 
         staged = None
-        for _attempt in range(2):
-            try:
-                current = await self.get_op(op_id)
-                if is_terminal(current["status"]):
-                    await self._wake_operation(op_id, current["status"])
-                    return current
-                owner = current.get("owner")
-                if owner and owner != self.instance_id and await self.support.cache_get(f"fas:api:{owner}"):
-                    return current
-                if staged is None:
+        durable = False
+        try:
+            async with asyncio.timeout(_LOAD_TERMINAL_WRITE_TIMEOUT_SEC):
+                for attempt, delay in enumerate(_LOAD_TERMINAL_WRITE_DELAYS):
+                    if attempt >= 2 and durable:
+                        # A watcher can already recover from object storage.
+                        break
+                    if delay:
+                        await asyncio.sleep(delay)
                     try:
-                        staged = await stage_load_terminal(self.store, op_id, status, **fields)
-                    except (FasError, OSError, ValueError, TypeError):
-                        # A failed staging write is not a reason to skip sealing
-                        # the same known outcome if the seal key is still writable.
-                        LOG.warning("не удалось отложить исход загрузки %s", op_id, exc_info=True)
-                terminal = await claim_load_terminal(
-                    self.store, op_id, **(staged if staged is not None else {"status": status, **fields}),
-                )
-                if terminal is None or terminal["status"] != status:
-                    return await self.get_op(op_id)
-                return await self.finish_op(op_id, **terminal)
-            except Exception:  # loss of storage/notification ACK cannot change the outcome
-                LOG.warning("не удалось сохранить статус загрузки %s", op_id, exc_info=True)
+                        current = await self.get_op(op_id)
+                        if is_terminal(current["status"]):
+                            await self._wake_operation(op_id, current["status"])
+                            return current
+                        owner = current.get("owner")
+                        if owner and owner != self.instance_id and await self.support.cache_get(f"fas:api:{owner}"):
+                            return current
+                        if staged is None:
+                            try:
+                                staged = await stage_load_terminal(self.store, op_id, status, **fields)
+                            except (FasError, OSError, ValueError, TypeError):
+                                # Staging failure does not preclude sealing the same outcome.
+                                LOG.warning("не удалось отложить исход загрузки %s", op_id, exc_info=True)
+                            else:
+                                durable = staged is not None
+                        terminal = await claim_load_terminal(
+                            self.store, op_id, **(staged if staged is not None else {"status": status, **fields}),
+                        )
+                        if terminal is None or terminal["status"] != status:
+                            return await self.get_op(op_id)
+                        durable = True
+                        return await self.finish_op(op_id, **terminal)
+                    except Exception:  # an unsuccessful write or lost ACK is not a new load outcome
+                        LOG.warning("не удалось сохранить статус загрузки %s", op_id, exc_info=True)
+        except TimeoutError:
+            LOG.warning("истёк срок сохранения статуса загрузки %s", op_id)
         return None
 
     async def _wake_operation(self, op_id: str, status: str) -> None:
