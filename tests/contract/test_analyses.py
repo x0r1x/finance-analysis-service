@@ -971,7 +971,7 @@ def _timeline_book(builder, tmp_path, specs):
     return JOB, axis_id
 
 
-async def _posted_debt(client, book, axis_id):
+async def _posted_debt(client, book, axis_id, *, period_id="2015Q4@план"):
     classified = await client.post(
         f"/v1/books/{book}/decisions",
         headers=HEADERS,
@@ -996,7 +996,7 @@ async def _posted_debt(client, book, axis_id):
     assert fetched.status_code == 200, fetched.text
     rows = [
         row for row in fetched.json()["result_data"]["ratios"]
-        if row["metric"] == "total_debt" and row["axis_id"] == axis_id
+        if row["metric"] == "total_debt" and row["axis_id"] == axis_id and row["period_id"] == period_id
     ]
     assert len(rows) == 1
     return rows[0]
@@ -1072,3 +1072,52 @@ async def test_analyses_ignore_balance_adjectives_under_a_real_statement(
         row = await _posted_debt(client, book, axis_id)
     assert (row["status"], row["value"]) == ("computed", "19")
     assert set(row["cell_ids"]) == {"План!C2", "План!C3", "План!C4"}
+
+
+@pytest.mark.parametrize("current", [None, "10"])
+async def test_analyses_debt_scope_uses_only_rows_with_current_facts(
+    builder, tmp_path, app, task_workers, current,
+):
+    report = "Консолидированная финансовая отчётность"
+    mixed = "Консолидированная и отдельная финансовая отчётность"
+    book, axis_id = _timeline_book(builder, tmp_path, [
+        ("Итого заемные средства", None, "100", [report]),
+        ("Остаток долга по финансовому лизингу", None, "4", [report]),
+        ("Долгосрочные займы", "1410", current, [mixed]),
+    ])
+    path = tmp_path / book / "context.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    future = "2016Q1@план"
+    data["axes"][0]["periods"].append({"col": 4, "period_key": future, "text": future, "index": 1})
+    for row in data["blocks"][0]["rows"]:
+        series = row["series"][0]
+        if row["row"] == 4:
+            series["values"].append("10")
+            series["value_statuses"] = ["blank" if current is None else "cached", "cached"]
+        else:
+            series["values"].append(None)
+            series["value_statuses"].append("blank")
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+        mapping = await client.get(f"/v1/books/{book}/mapping", headers=HEADERS)
+        assert mapping.status_code == 200, mapping.text
+
+    assert any(
+        item["row_key"] == f"План|4|{axis_id}"
+        and item["effective_concept"] == "borrowings_lt"
+        and item["is_primary"]
+        for item in mapping.json()["rows"]
+    )
+    if current is None:
+        assert row["status"] == "computed"
+        assert row["value"] == "104"
+        assert row["cell_ids"] == ["План!C2", "План!C3"]
+    else:
+        assert row["status"] == "not_computed"
+        assert row["reason"] == "ambiguous_composition"
+        assert row["value"] is None
+        assert row["cell_ids"] == []

@@ -1241,7 +1241,12 @@ def _evaluate_compositions(
             results.append(refused(dated))
             continue
         selected, historical_lease = dated
-        if reason := _unproven_mixed_composition_reason(selected, active):
+        # Книжная привязка без значения на эту дату не доказывает конфликт состава.
+        measured = [
+            row for row in selected
+            if declared_concept(row) in active and _dated_amount(row, period, by_row, ends) is not None
+        ]
+        if reason := _unproven_mixed_composition_reason(measured, active):
             results.append(refused(reason))
             continue
         result = _one_period(
