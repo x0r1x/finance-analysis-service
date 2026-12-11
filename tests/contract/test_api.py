@@ -389,6 +389,9 @@ async def test_capability_tool_card(app):
     routes = {route.path for route in fastapi.routes if hasattr(route, "path")}
     by_name = {tool["name"]: tool for tool in tools}
     assert by_name["run_analysis"]["parameters"]["properties"]["type"]["enum"] == list(ANALYSIS_TYPES)
+    assert by_name["run_analysis"]["in"]["min_state_seq"] == "body"
+    sequence = by_name["run_analysis"]["parameters"]["properties"]["min_state_seq"]
+    assert sequence["type"] == ["integer", "null"] and sequence["minimum"] == 0
     assert by_name["run_analysis"]["parameters"]["properties"]["metrics"]["items"]["enum"] == list(RATIO_METRICS)
     assert by_name["compare"]["parameters"]["properties"]["metrics"]["items"]["enum"] == list(RATIO_METRICS)
     bindings = by_name["evaluate_expression"]["parameters"]["properties"]["bindings"]

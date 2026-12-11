@@ -682,3 +682,442 @@ async def test_scope_periods_concepts_and_trace_fallback(app, local_service, tas
         assert detail.status_code == 200, detail.text
         assert detail.json()["trace"]["source"] == "graph_links"
         assert detail.json()["trace"]["warnings"][0]["code"] == "trace_unavailable"
+
+
+@pytest.fixture
+def phased_debt_book(builder, tmp_path):
+    book = tmp_path / JOB
+    book.mkdir()
+
+    def axis(sheet, period_key):
+        axis_id = f"{sheet}!r1"
+        return axis_id, {
+            "id": axis_id, "timeline_id": axis_id, "sheet": sheet, "grain": "quarter",
+            "periods": [{"col": 3, "period_key": period_key, "text": period_key, "index": 0}],
+        }
+
+    def lines(sheet, axis_id, specs):
+        built = []
+        for index, (label, code, value, section) in enumerate(specs, start=2):
+            built.append({
+                "row_key": f"{sheet}|{index}|{axis_id}",
+                "sheet": sheet,
+                "row": index,
+                "kind": "fact",
+                "label": label,
+                "parent_label": section,
+                "label_path": [section] if section else [],
+                "unit": "money",
+                "cells": [{"col": 2, "cached_value": code}] if code else [],
+                "series": [{
+                    "axis_id": axis_id,
+                    "values": [value],
+                    "value_statuses": ["cached"],
+                }],
+            })
+        return built
+
+    fact_axis, fact_def = axis("Факт", "2015Q4@факт")
+    plan_axis, plan_def = axis("План", "2015Q4@план")
+    context = {
+        "schema_version": "1.15.0",
+        "axes": [fact_def, plan_def],
+        "blocks": [
+            {
+                "block_id": fact_axis, "sheet": "Факт", "kind": "timeline", "label_col": 1,
+                "rows": lines("Факт", fact_axis, [
+                    ("Заемные средства", "1410", "10", "Долгосрочные обязательства"),
+                    ("в том числе обязательства по аренде", None, "4", None),
+                ]),
+            },
+            {
+                "block_id": plan_axis, "sheet": "План", "kind": "timeline", "label_col": 1,
+                "rows": lines("План", plan_axis, [
+                    ("Заемные средства", "1510", "5", "Краткосрочные обязательства"),
+                ]),
+            },
+        ],
+    }
+    (book / "context.json").write_text(json.dumps(context), encoding="utf-8")
+    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    builder.root = tmp_path
+    return JOB, fact_axis, plan_axis
+
+
+async def test_analyses_keep_actual_and_plan_debt_on_their_own_columns(phased_debt_book, app, task_workers):
+    book, fact_axis, plan_axis = phased_debt_book
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        semantics = await client.get(f"/v1/books/{book}/semantics", headers=HEADERS)
+        assert semantics.status_code == 200, semantics.text
+        markers = {
+            (row["axis_id"], row["period_id"]): row["marker_class"]
+            for row in semantics.json()["periods"]
+        }
+        assert markers[fact_axis, "2015Q4@факт"] == "actual"
+        assert markers[plan_axis, "2015Q4@план"] == "plan"
+
+        classified = await client.post(
+            f"/v1/books/{book}/decisions",
+            headers=HEADERS,
+            json={"decisions": [{
+                "kind": "model_type.set",
+                "target": "book",
+                "value": {"labels": ["corporate"], "primary": "corporate"},
+                "expected_seq": None,
+            }]},
+        )
+        assert classified.status_code == 200, classified.text
+        mapping = await client.get(f"/v1/books/{book}/mapping", headers=HEADERS)
+        assert mapping.status_code == 200, mapping.text
+        by_key = {row["row_key"]: row for row in mapping.json()["rows"]}
+        wanted = {
+            f"Факт|2|{fact_axis}": "borrowings_lt",
+            f"Факт|3|{fact_axis}": "lease_liability",
+            f"План|2|{plan_axis}": "borrowings_st",
+        }
+        assert set(wanted) <= set(by_key)
+        allowed = [(by_key[key]["binding_key"], concept) for key, concept in wanted.items()]
+        decided = await client.post(
+            f"/v1/books/{book}/decisions",
+            headers=HEADERS,
+            json={"decisions": [
+                {"kind": "concept.set", "target": key, "value": concept, "expected_seq": None}
+                for key, concept in allowed
+            ]},
+        )
+        assert decided.status_code == 200, decided.text
+        assert [item["status"] for item in decided.json()["results"]] == ["accepted"] * 3
+
+        accepted = await client.post(
+            f"/v1/books/{book}/analyses",
+            headers={**HEADERS, "Prefer": "respond-async"},
+            json={"type": "ratios", "metrics": ["total_debt"]},
+        )
+        assert accepted.status_code == 202, accepted.text
+        operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+        assert operation.status_code == 200, operation.text
+        assert operation.json()["status"] == "succeeded", operation.text
+        fetched = await client.get(operation.json()["result"]["resource"], headers=HEADERS)
+        assert fetched.status_code == 200, fetched.text
+        ratios = fetched.json()["result_data"]["ratios"]
+
+    by_key = {(row["axis_id"], row["period_id"]): row for row in ratios if row["metric"] == "total_debt"}
+    actual = by_key[fact_axis, "2015Q4@факт"]
+    planned = by_key[plan_axis, "2015Q4@план"]
+    assert (actual["status"], actual["reason"], actual["value"]) == ("not_computed", "missing_component", None)
+    assert "План!C2" not in actual["cell_ids"]
+    assert (planned["status"], planned["reason"], planned["value"]) == ("not_computed", "missing_component", None)
+    assert "Факт!C2" not in planned["cell_ids"]
+    assert "Факт!C3" not in planned["cell_ids"]
+
+
+@pytest.fixture
+def split_alternative_book(builder, tmp_path):
+    """База 10+5+4 и альтернатива, у которой ни один периметр не собран."""
+
+    book = tmp_path / JOB
+    book.mkdir()
+    axis_id = "План!r1"
+    group = "Консолидированный отчёт о финансовом положении"
+    separate = "Бухгалтерский баланс (отдельный)"
+    specs = [
+        ("Долгосрочные займы", "1410", "10", ["Базовый сценарий"], 2),
+        ("Краткосрочные займы", "1510", "5", ["Базовый сценарий"], 3),
+        ("Итого обязательства по аренде", None, "4", ["Базовый сценарий"], 4),
+        ("Долгосрочные займы", "1410", "20", ["Оптимистичный сценарий", group], 5),
+        ("Краткосрочные займы", "1510", "7", ["Оптимистичный сценарий", separate], 6),
+    ]
+    rows = []
+    for label, code, value, path, index in specs:
+        rows.append({
+            "row_key": f"План|{index}|{axis_id}",
+            "sheet": "План",
+            "row": index,
+            "kind": "fact",
+            "label": label,
+            "parent_label": path[-1],
+            "label_path": path,
+            "unit": "money",
+            "cells": [{"col": 2, "cached_value": code}] if code else [],
+            "series": [{
+                "axis_id": axis_id,
+                "values": [value],
+                "value_statuses": ["cached"],
+            }],
+        })
+    context = {
+        "schema_version": "1.15.0",
+        "axes": [{
+            "id": axis_id, "timeline_id": axis_id, "sheet": "План", "grain": "quarter",
+            "periods": [{"col": 3, "period_key": "2015Q4@план", "text": "2015Q4@план", "index": 0}],
+        }],
+        "blocks": [{
+            "block_id": axis_id, "sheet": "План", "kind": "timeline", "label_col": 1, "rows": rows,
+        }],
+    }
+    (book / "context.json").write_text(json.dumps(context), encoding="utf-8")
+    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    builder.root = tmp_path
+    return JOB, axis_id
+
+
+async def test_analyses_keep_base_debt_when_the_alternative_is_not_a_complete_set(
+    split_alternative_book, app, task_workers,
+):
+    book, axis_id = split_alternative_book
+    concepts = {
+        f"План|2|{axis_id}": "borrowings_lt",
+        f"План|3|{axis_id}": "borrowings_st",
+        f"План|4|{axis_id}": "lease_liability",
+        f"План|5|{axis_id}": "borrowings_lt",
+        f"План|6|{axis_id}": "borrowings_st",
+    }
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        classified = await client.post(
+            f"/v1/books/{book}/decisions",
+            headers=HEADERS,
+            json={"decisions": [{
+                "kind": "model_type.set",
+                "target": "book",
+                "value": {"labels": ["corporate"], "primary": "corporate"},
+                "expected_seq": None,
+            }]},
+        )
+        assert classified.status_code == 200, classified.text
+        mapping = await client.get(f"/v1/books/{book}/mapping", headers=HEADERS)
+        assert mapping.status_code == 200, mapping.text
+        by_key = {row["row_key"]: row for row in mapping.json()["rows"]}
+        assert set(concepts) <= set(by_key)
+        pending = [
+            (key, concept)
+            for key, concept in concepts.items()
+            if (by_key[key].get("effective_concept") or by_key[key].get("concept")) != concept
+        ]
+        for key, concept in pending:
+            decided = await client.post(
+                f"/v1/books/{book}/decisions",
+                headers=HEADERS,
+                json={"decisions": [{
+                    "kind": "concept.set",
+                    "target": by_key[key]["binding_key"],
+                    "value": concept,
+                    "expected_seq": None,
+                }]},
+            )
+            assert decided.status_code == 200, decided.text
+            assert decided.json()["results"][0]["status"] == "accepted", decided.text
+        accepted = await client.post(
+            f"/v1/books/{book}/analyses",
+            headers={**HEADERS, "Prefer": "respond-async"},
+            json={"type": "ratios", "metrics": ["total_debt"]},
+        )
+        assert accepted.status_code == 202, accepted.text
+        operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+        assert operation.status_code == 200, operation.text
+        assert operation.json()["status"] == "succeeded", operation.text
+        fetched = await client.get(operation.json()["result"]["resource"], headers=HEADERS)
+        assert fetched.status_code == 200, fetched.text
+        ratios = [
+            row for row in fetched.json()["result_data"]["ratios"]
+            if row["metric"] == "total_debt" and row["axis_id"] == axis_id
+        ]
+    assert len(ratios) == 1
+    row = ratios[0]
+    assert (row["status"], row["reason"], row["value"]) == ("computed", None, "19")
+    assert set(row["cell_ids"]) == {"План!C2", "План!C3", "План!C4"}
+    assert "План!C5" not in row["cell_ids"]
+    assert "План!C6" not in row["cell_ids"]
+
+
+def _timeline_book(builder, tmp_path, specs):
+    book = tmp_path / JOB
+    book.mkdir()
+    axis_id = "План!r1"
+    rows = []
+    for index, (label, code, value, path) in enumerate(specs, start=2):
+        rows.append({
+            "row_key": f"План|{index}|{axis_id}",
+            "sheet": "План",
+            "row": index,
+            "kind": "fact",
+            "label": label,
+            "parent_label": path[-1],
+            "label_path": path,
+            "unit": "money",
+            "cells": [{"col": 2, "cached_value": code}] if code else [],
+            "series": [{
+                "axis_id": axis_id,
+                "values": [value],
+                "value_statuses": ["cached"],
+            }],
+        })
+    context = {
+        "schema_version": "1.15.0",
+        "axes": [{
+            "id": axis_id, "timeline_id": axis_id, "sheet": "План", "grain": "quarter",
+            "periods": [{"col": 3, "period_key": "2015Q4@план", "text": "2015Q4@план", "index": 0}],
+        }],
+        "blocks": [{
+            "block_id": axis_id, "sheet": "План", "kind": "timeline", "label_col": 1, "rows": rows,
+        }],
+    }
+    (book / "context.json").write_text(json.dumps(context, ensure_ascii=False), encoding="utf-8")
+    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    builder.root = tmp_path
+    return JOB, axis_id
+
+
+async def _posted_debt(client, book, axis_id, *, period_id="2015Q4@план"):
+    classified = await client.post(
+        f"/v1/books/{book}/decisions",
+        headers=HEADERS,
+        json={"decisions": [{
+            "kind": "model_type.set",
+            "target": "book",
+            "value": {"labels": ["corporate"], "primary": "corporate"},
+            "expected_seq": None,
+        }]},
+    )
+    assert classified.status_code == 200, classified.text
+    accepted = await client.post(
+        f"/v1/books/{book}/analyses",
+        headers={**HEADERS, "Prefer": "respond-async"},
+        json={"type": "ratios", "metrics": ["total_debt"]},
+    )
+    assert accepted.status_code == 202, accepted.text
+    operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+    assert operation.status_code == 200, operation.text
+    assert operation.json()["status"] == "succeeded", operation.text
+    fetched = await client.get(operation.json()["result"]["resource"], headers=HEADERS)
+    assert fetched.status_code == 200, fetched.text
+    rows = [
+        row for row in fetched.json()["result_data"]["ratios"]
+        if row["metric"] == "total_debt" and row["axis_id"] == axis_id and row["period_id"] == period_id
+    ]
+    assert len(rows) == 1
+    return rows[0]
+
+
+@pytest.mark.parametrize("reversed_order", [False, True])
+async def test_analyses_do_not_merge_two_unproven_mixed_headings(
+    builder, tmp_path, app, task_workers, reversed_order,
+):
+    first = "Консолидированная и отдельная финансовая отчётность"
+    second = "Отдельная и консолидированная финансовая отчётность"
+    specs = [
+        ("Долгосрочные займы", "1410", "10", [first]),
+        ("Остаток долга по финансовому лизингу", None, "4", [first]),
+        ("Краткосрочные займы", "1510", "5", [second]),
+    ]
+    if reversed_order:
+        specs.reverse()
+    book, axis_id = _timeline_book(builder, tmp_path, specs)
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row.get("reason") == "ambiguous_composition"
+    assert row["cell_ids"] == []
+
+
+@pytest.mark.parametrize("heading", [
+    "Консолидированная и отдельная финансовая отчётность",
+    "Отдельная и консолидированная финансовая отчётность",
+])
+@pytest.mark.parametrize("reversed_order", [False, True])
+async def test_analyses_do_not_add_a_mixed_heading_to_a_marked_report(
+    builder, tmp_path, app, task_workers, heading, reversed_order,
+):
+    group = "Консолидированный отчёт о финансовом положении"
+    specs = [
+        ("Долгосрочные займы", "1410", "10", [heading]),
+        ("Краткосрочные займы", "1510", "5", [heading]),
+        ("Остаток долга по финансовому лизингу", None, "4", [group]),
+    ]
+    if reversed_order:
+        specs.reverse()
+    book, axis_id = _timeline_book(builder, tmp_path, specs)
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["cell_ids"] == []
+
+
+@pytest.mark.parametrize("false_heading", [
+    "Отдельный балансовый счёт",
+    "Консолидированная балансовая стоимость",
+])
+async def test_analyses_ignore_balance_adjectives_under_a_real_statement(
+    builder, tmp_path, app, task_workers, false_heading,
+):
+    parent = "Бухгалтерский баланс"
+    specs = [
+        ("Долгосрочные займы", "1410", "10", [parent, false_heading]),
+        ("Краткосрочные займы", "1510", "5", [parent, false_heading]),
+        ("Остаток долга по финансовому лизингу", None, "4", [parent, false_heading]),
+    ]
+    book, axis_id = _timeline_book(builder, tmp_path, specs)
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+    assert (row["status"], row["value"]) == ("computed", "19")
+    assert set(row["cell_ids"]) == {"План!C2", "План!C3", "План!C4"}
+
+
+@pytest.mark.parametrize("current", [None, "10"])
+async def test_analyses_debt_scope_uses_only_rows_with_current_facts(
+    builder, tmp_path, app, task_workers, current,
+):
+    report = "Консолидированная финансовая отчётность"
+    mixed = "Консолидированная и отдельная финансовая отчётность"
+    book, axis_id = _timeline_book(builder, tmp_path, [
+        ("Итого заемные средства", None, "100", [report]),
+        ("Остаток долга по финансовому лизингу", None, "4", [report]),
+        ("Долгосрочные займы", "1410", current, [mixed]),
+    ])
+    path = tmp_path / book / "context.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    future = "2016Q1@план"
+    data["axes"][0]["periods"].append({"col": 4, "period_key": future, "text": future, "index": 1})
+    for row in data["blocks"][0]["rows"]:
+        series = row["series"][0]
+        if row["row"] == 4:
+            series["values"].append("10")
+            series["value_statuses"] = ["blank" if current is None else "cached", "cached"]
+        else:
+            series["values"].append(None)
+            series["value_statuses"].append("blank")
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+        mapping = await client.get(f"/v1/books/{book}/mapping", headers=HEADERS)
+        assert mapping.status_code == 200, mapping.text
+
+    assert any(
+        item["row_key"] == f"План|4|{axis_id}"
+        and item["effective_concept"] == "borrowings_lt"
+        and item["is_primary"]
+        for item in mapping.json()["rows"]
+    )
+    if current is None:
+        assert row["status"] == "computed"
+        assert row["value"] == "104"
+        assert row["cell_ids"] == ["План!C2", "План!C3"]
+    else:
+        assert row["status"] == "not_computed"
+        assert row["reason"] == "ambiguous_composition"
+        assert row["value"] is None
+        assert row["cell_ids"] == []

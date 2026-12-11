@@ -234,7 +234,9 @@ class _Stop(Exception):
 class _Ensures:
     settings = type("Settings", (), {"load_sync_sec": 1})()
 
-    async def ensure(self, *args, **kwargs):
+    async def ensure_for_read(
+        self, job_id, actor, *, wait_sec, min_state_seq=None, latest_if_builder_unavailable=False
+    ):
         raise _Stop
 
 

@@ -11,12 +11,17 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 
 import anyio
 from ulid import ULID
 
 from finance_analysis.application import keys
-from finance_analysis.application.analyses import RATIO_METRICS, Analyses
+from finance_analysis.application.analyses import (
+    RATIO_METRICS,
+    Analyses,
+    _error_from_operation,
+)
 from finance_analysis.application.builds import (
     index_document,
     projection_of,
@@ -40,10 +45,16 @@ from finance_analysis.application.metrics import (
 )
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.operations import (
+    api_book_load,
     append_event,
+    claim_load_terminal,
     claim_outcome,
     create_op,
+    decision_orphan_evidence,
+    is_terminal,
     read_op,
+    recover_load_terminal,
+    stage_load_terminal,
 )
 from finance_analysis.application.ports import Models
 from finance_analysis.application.project import (
@@ -88,6 +99,7 @@ from finance_analysis.domain.deadline import bind_request_deadline, effective, s
 from finance_analysis.domain.errors import (
     AlreadyExists,
     BuilderUnstable,
+    DecisionApplyFailed,
     DependencyUnavailable,
     FasError,
     GlossaryBusy,
@@ -95,6 +107,7 @@ from finance_analysis.domain.errors import (
     InvalidArgument,
     NotFound,
     PreconditionFailed,
+    RequestInProgress,
 )
 from finance_analysis.domain.expression import (
     evaluate,
@@ -141,6 +154,10 @@ from finance_analysis.domain.state import fold
 from finance_analysis.settings import Settings
 
 LOG = logging.getLogger("fas.service")
+# Only for persisting a known API book.load result, never for running the load.
+_LOAD_TERMINAL_RETRY_TIMEOUT_SEC = 5.0
+_LOAD_TERMINAL_WRITE_DELAYS = (0, 0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
+
 _YEAR_RANGE = re.compile(r"^(\d{4})\s*[-–—]\s*(\d{4})$")
 _MARKED_YEAR = re.compile(r"^(факт|план|прогноз|actual|plan|estimate)\s+(\d{4})$", re.IGNORECASE)
 _YEAR_ONLY = re.compile(r"^(\d{4})$")
@@ -150,6 +167,20 @@ _YEAR_ONLY = re.compile(r"^(\d{4})$")
 class Accepted:
     operation: dict
     retry_after: int = 1
+    completion: asyncio.Task | None = None
+
+
+def _recorded_state(result: dict) -> dict:
+    fresh = [item["record_seq"] for item in result["results"] if item["status"] == "accepted" and not item["duplicate"]]
+    return {"recorded_state_seq": max(fresh)} if fresh else {}
+
+
+def _decision_state_seq(result: dict) -> int:
+    return max((record["seq"] for record in result["records"]), default=0)
+
+
+def _decisions_apply_stage(result: dict) -> dict:
+    return {"stage": "decisions.apply", **_recorded_state(result)}
 
 
 def _operation_problem(exc: BaseException) -> dict:
@@ -177,6 +208,24 @@ def _operation_problem(exc: BaseException) -> dict:
         if key not in body:
             body[key] = value
     return body
+
+
+def _published_load_result(head: Head) -> dict:
+    """Ключи снимка, который опубликовала эта загрузка.
+
+    Повтор записи статуса использует тот же набор, даже если к этому моменту
+    голова книги уже сменилась.
+    """
+
+    return {
+        "build_key": head.build_key,
+        "derive_key": head.derive_key,
+        "state_seq": head.state_seq,
+    }
+
+
+def _load_failure(exc: BaseException) -> dict:
+    return {"code": getattr(exc, "code", "failed"), "detail": str(exc)}
 
 
 class _LockTimeout(Exception):
@@ -390,16 +439,17 @@ class FasService:
         self.learning.recal_gate = self._calibrator_ok
         self.learning.on_release = self.begin_remap
 
-    def spawn(self, coro) -> asyncio.Task:
+    def spawn(self, coro, *, inherit_deadline: bool = False, log_failure: bool = True) -> asyncio.Task:
         # Фоновая работа не наследует дедлайн запроса, который её запустил.
         context = contextvars.copy_context()
-        context.run(bind_request_deadline, None)
+        if not inherit_deadline:
+            context.run(bind_request_deadline, None)
         task = asyncio.create_task(coro, context=context)
         self._tasks.add(task)
-        task.add_done_callback(self._finish_background)
+        task.add_done_callback(partial(self._finish_background, log_failure=log_failure))
         return task
 
-    def _finish_background(self, task: asyncio.Task) -> None:
+    def _finish_background(self, task: asyncio.Task, *, log_failure: bool) -> None:
         """Держит ссылку до конца и забирает исключение, чтобы цикл его не терял.
 
         https://docs.python.org/3/library/asyncio-task.html#creating-tasks
@@ -409,7 +459,7 @@ class FasService:
         if task.cancelled():
             return
         exc = task.exception()
-        if exc is not None:
+        if exc is not None and log_failure:
             LOG.error("фоновая задача завершилась с ошибкой", exc_info=exc)
 
     async def _read_head(self, job_id: str) -> tuple[Head | None, str | None]:
@@ -957,7 +1007,6 @@ class FasService:
         *,
         actor: Actor,
         fence: int,
-        op_id: str | None = None,
         summary: Summary | None = None,
     ) -> Head:
         check_job(job_id)
@@ -968,17 +1017,9 @@ class FasService:
             if isinstance(loaded, NotModified):
                 assert head is not None
                 fresh = await self._fold_derived(job_id, head, token, fence)
-                if op_id:
-                    await self.finish_op(
-                        op_id,
-                        "succeeded",
-                        result={"build_key": fresh.build_key, "derive_key": fresh.derive_key},
-                    )
                 return fresh
             if not isinstance(loaded, tuple):
                 if head is not None:
-                    if op_id:
-                        await self.finish_op(op_id, "succeeded", result={"build_key": head.build_key})
                     return head
                 raise NotFound("книга не загружена")
             summary, snapshot = loaded
@@ -990,8 +1031,6 @@ class FasService:
         state_seq = int(events[-1]["seq"]) if events else (head.state_seq if head else 0)
         derive = versions.derive(state_seq)
         if head and head.build_key == build and head.derive_key == derive:
-            if op_id:
-                await self.finish_op(op_id, "succeeded", result={"build_key": build})
             return head
         attempt = str(ULID())
 
@@ -1087,17 +1126,14 @@ class FasService:
             fresh, _token = await self._read_head(job_id)
             if fresh is None or fresh.build_key != build:
                 raise
-            if op_id:
-                await self.finish_op(op_id, "succeeded", result={"build_key": fresh.build_key})
             return fresh
         fresh, _token = await self._read_head(job_id)
         assert fresh is not None
-        if op_id:
-            await self.finish_op(op_id, "succeeded", result={"build_key": fresh.build_key})
         return fresh
 
     async def ensure(
-        self, job_id: str, actor: Actor, *, wait_sec: float, prefer_async: bool = False
+        self, job_id: str, actor: Actor, *, wait_sec: float, prefer_async: bool = False,
+        coalesce_preparation: bool = False,
     ) -> Head | Accepted | Freshness:
         if self.draining:
             raise DependencyUnavailable("сервис завершает работу")
@@ -1111,13 +1147,98 @@ class FasService:
         except DependencyUnavailable:
             return Freshness(head)
         if isinstance(probe, NotModified) and head is not None:
-            if await self._current_derive(job_id, head) == head.derive_key:
+            derive = await self._current_derive(job_id, head)
+            if derive == head.derive_key:
                 return head
-            task = self.spawn(self._rederive_under_lock(job_id))
+            target = ["rederive", head.build_key, head.state_seq, derive]
+            prepare = partial(self._rederive_under_lock, job_id)
         elif isinstance(probe, ReportNotReady) or not isinstance(probe, Summary) or probe.status != "succeeded":
             return Freshness(head)
         else:
-            task = self.spawn(self._load_under_lock(job_id, actor, probe))
+            target = [
+                "load", head.build_key if head else None, head.state_seq if head else None,
+                head.derive_key if head else None, probe.etag,
+            ]
+            prepare = partial(self._load_under_lock, job_id, actor, probe)
+        if coalesce_preparation:
+            return await self._prepare_coalesced(job_id, actor, target, prepare, wait_sec)
+        return await self._wait_preparation(job_id, actor, self.spawn(prepare()), wait_sec)
+
+    async def _prepare_coalesced(
+        self, job_id: str, actor: Actor, target: list, prepare, wait_sec: float,
+    ) -> Head | Accepted:
+        # Keep operation IDs within the caller scope. The version floor is
+        # checked by each caller after preparation, not shared by the flight.
+        scope = [job_id, actor.user_id, actor.client_id, target]
+        flight = "prepare:" + sha256_bytes(json.dumps(scope, separators=(",", ":")).encode())
+        pending_key = f"fas:{flight}:pending"
+        async def claim():
+            # The lock protects only choosing/publishing an operation ID.
+            async with self.support.lock(f"prepare:{job_id}", self.settings.lock_ttl_ms):
+                active = await self._prepared_operation(pending_key, job_id, actor)
+                if active is not None:
+                    return active
+                op = await self.create_op("book.load", job_id, actor, {})
+                try:
+                    await self.support.cache_set(
+                        pending_key, op["id"].encode(), self.settings.idempotency_ttl,
+                    )
+                except DependencyUnavailable as exc:
+                    await self.finish_op(op["id"], "failed", error=_operation_problem(exc))
+                    raise
+                self.spawn(self._finish_preparation(op["id"], prepare))
+                return op
+
+        # A request deadline must not interrupt registration after the pointer
+        # became visible but before the actual preparation was started.
+        active = await asyncio.shield(self.spawn(claim(), log_failure=False))
+        if isinstance(active, Head):
+            return active
+
+        current = await self.wait_op(active["id"], int(sync_wait(wait_sec) * 1000))
+        if current["status"] == "failed":
+            raise _error_from_operation(current.get("error") or {})
+        if current["status"] == "succeeded":
+            head, _ = await self._read_head(job_id)
+            if head is not None:
+                return head
+        return Accepted(current)
+
+    async def _prepared_operation(self, key: str, job_id: str, actor: Actor) -> dict | Head | None:
+        raw = await self.support.cache_get(key)
+        if not raw:
+            return None
+        try:
+            op = await self.get_op(raw.decode())
+        except NotFound:
+            return None
+        owner = op.get("actor") or {}
+        if (
+            op["kind"] != "book.load" or op["job_id"] != job_id
+            or owner.get("user_id") != actor.user_id or owner.get("client_id") != actor.client_id
+        ):
+            return None
+        if not is_terminal(op["status"]):
+            return op
+        if op["status"] == "succeeded":
+            # The current request may have read the previous head while the
+            # shared load was finishing. Reuse publication, not its old ID.
+            head, _ = await self._read_head(job_id)
+            if head is not None and head.build_key == (op.get("result") or {}).get("build_key"):
+                return head
+        return None
+
+    async def _finish_preparation(self, op_id: str, prepare) -> None:
+        try:
+            head = await prepare()
+        except Exception as exc:  # noqa: BLE001 — операция должна сохранить ошибку фоновой подготовки
+            await self._complete_load_op(op_id, "failed", error=_operation_problem(exc))
+        else:
+            await self._complete_load_op(op_id, "succeeded", result=_published_load_result(head))
+
+    async def _wait_preparation(
+        self, job_id: str, actor: Actor, task: asyncio.Task, wait_sec: float,
+    ) -> Head | Accepted:
         try:
             return await asyncio.wait_for(asyncio.shield(task), timeout=sync_wait(wait_sec))
         except TimeoutError:
@@ -1174,12 +1295,11 @@ class FasService:
 
     async def _attach(self, task: asyncio.Task, op_id: str) -> None:
         try:
-            await task
-            current = await self.get_op(op_id)
-            if current["status"] in {"queued", "running"}:
-                await self.finish_op(op_id, "succeeded", result={})
-        except Exception as exc:  # noqa: BLE001 — любая ошибка фоновой задачи закрывает операцию
-            await self.finish_op(op_id, "failed", error={"detail": str(exc)})
+            head = await task
+        except Exception as exc:  # noqa: BLE001 — ошибка загрузки не есть ошибка записи её статуса
+            await self._complete_load_op(op_id, "failed", error=_load_failure(exc))
+            return
+        await self._complete_load_op(op_id, "succeeded", result=_published_load_result(head))
 
     async def _defer_load(self, job_id: str, actor: Actor) -> Accepted:
         op = await self.create_op("book.load", job_id, actor, {})
@@ -1187,12 +1307,106 @@ class FasService:
         async def _run() -> None:
             try:
                 async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as fence:
-                    await self.perform_load(job_id, actor=actor, fence=fence.fence, op_id=op["id"])
-            except Exception as exc:  # noqa: BLE001 — любая ошибка отложенной загрузки закрывает операцию
-                await self.finish_op(op["id"], "failed", error={"code": getattr(exc, "code", "failed"), "detail": str(exc)})
+                    head = await self.perform_load(job_id, actor=actor, fence=fence.fence)
+            except Exception as exc:  # noqa: BLE001 — ошибка загрузки не есть ошибка записи её статуса
+                await self._complete_load_op(op["id"], "failed", error=_load_failure(exc))
+                return
+            await self._complete_load_op(op["id"], "succeeded", result=_published_load_result(head))
 
         self.spawn(_run())
         return Accepted(op)
+
+    async def _complete_load_op(self, op_id: str, status: str, **fields) -> dict | None:
+        """Save a finished load; reconciliation never repeats the load itself."""
+
+        staged = None
+        durable = False
+        try:
+            # Preserve the storage client's own timeouts for the original two writes.
+            # Only the extra recovery phase has a separate wall-clock budget.
+            async with asyncio.timeout(None) as retry_budget:
+                for attempt, delay in enumerate(_LOAD_TERMINAL_WRITE_DELAYS):
+                    if attempt == 2:
+                        if durable:
+                            # A watcher can already recover from object storage.
+                            break
+                        retry_budget.reschedule(asyncio.get_running_loop().time() + _LOAD_TERMINAL_RETRY_TIMEOUT_SEC)
+                    if delay:
+                        await asyncio.sleep(delay)
+                    try:
+                        current = await self.get_op(op_id)
+                        if is_terminal(current["status"]):
+                            await self._wake_operation(op_id, current["status"])
+                            return current
+                        owner = current.get("owner")
+                        if owner and owner != self.instance_id and await self.support.cache_get(f"fas:api:{owner}"):
+                            return current
+                        if staged is None:
+                            try:
+                                staged = await stage_load_terminal(self.store, op_id, status, **fields)
+                            except (FasError, OSError, ValueError, TypeError):
+                                # Staging failure does not preclude sealing the same outcome.
+                                LOG.warning("не удалось отложить исход загрузки %s", op_id, exc_info=True)
+                            else:
+                                durable = staged is not None
+                        terminal = await claim_load_terminal(
+                            self.store, op_id, **(staged if staged is not None else {"status": status, **fields}),
+                        )
+                        if terminal is None or terminal["status"] != status:
+                            return await self.get_op(op_id)
+                        durable = True
+                        return await self.finish_op(op_id, **terminal)
+                    except Exception:  # an unsuccessful write or lost ACK is not a new load outcome
+                        LOG.warning("не удалось сохранить статус загрузки %s", op_id, exc_info=True)
+        except TimeoutError:
+            LOG.warning("истёк срок сохранения статуса загрузки %s", op_id)
+        return None
+
+    async def _wake_operation(self, op_id: str, status: str) -> None:
+        try:
+            await self.support.publish(f"fas:op:{op_id}", status)
+        except Exception:  # журнал уже содержит терминал, сигнал только будит подписчика
+            LOG.warning("не удалось опубликовать статус загрузки %s", op_id, exc_info=True)
+
+    async def ensure_for_read(
+        self,
+        job_id: str,
+        actor: Actor,
+        *,
+        wait_sec: float,
+        min_state_seq: int | None = None,
+        latest_if_builder_unavailable: bool = False,
+    ) -> Head | Accepted | Freshness:
+        if min_state_seq is not None and (type(min_state_seq) is not int or min_state_seq < 0):
+            raise InvalidArgument("min_state_seq должен быть целым неотрицательным числом")
+        ensured = await self.ensure(job_id, actor, wait_sec=wait_sec, coalesce_preparation=True)
+        floor = min_state_seq
+        if isinstance(ensured, Accepted):
+            if floor is None:
+                return ensured
+            head, fresh = None, False
+        else:
+            head, fresh = _serve(ensured)
+        if fresh and head is not None and latest_if_builder_unavailable:
+            # Builder freshness is independent of publication of local decisions.
+            floor = max(floor or 0, await self.guard.last_seq(job_id))
+        if floor is not None and (head is None or head.state_seq < floor):
+            # Publication may have won a race with the first _head read.
+            head, _token = await self._read_head(job_id)
+            if head is None or head.state_seq < floor:
+                raise RequestInProgress(
+                    "опубликованная версия книги ещё не включает запрошенные решения",
+                    extra={"min_state_seq": floor, "state_seq": head.state_seq if head else None},
+                )
+            if isinstance(ensured, Accepted):
+                # A decision floor does not validate the file projection. Do
+                # not cache the load as an accepted analysis under this key.
+                raise RequestInProgress(
+                    "обновлённая версия файла ещё загружается",
+                    extra={"min_state_seq": floor, "state_seq": head.state_seq},
+                )
+            return Freshness(head) if fresh else head
+        return ensured
 
     async def book_view(
         self,
@@ -1481,6 +1695,121 @@ class FasService:
         ensured = await self.ensure(job_id, actor, wait_sec=min(wait_sec, self.settings.load_sync_sec))
         if isinstance(ensured, Accepted):
             return ensured
+        # Ошибку записи обработает HTTP или операция, в зависимости от дедлайна.
+        write = self.spawn(self._write_decisions(job_id, body, actor, if_match), log_failure=False)
+        done, _ = await asyncio.wait({write}, timeout=sync_wait(wait_sec))
+        if not done:
+            return await self._defer_decisions(job_id, actor, {"stage": "decisions.write"}, write)
+
+        head, result = write.result()
+        required = _decision_state_seq(result)
+        if head.state_seq >= required:
+            return {**result, "pending_state_seq": head.state_seq}
+
+        fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
+        done, _ = await asyncio.wait({fold}, timeout=sync_wait(wait_sec))
+        if done and not fold.cancelled() and fold.exception() is None and fold.result().state_seq >= required:
+            return {**result, "pending_state_seq": fold.result().state_seq}
+
+        return await self._defer_decisions(job_id, actor, _decisions_apply_stage(result), write, fold=fold)
+
+    async def _defer_decisions(
+        self, job_id: str, actor: Actor, payload: dict, write: asyncio.Task, *, fold: asyncio.Task | None = None,
+    ) -> dict | Accepted:
+        op_id = str(ULID())
+        try:
+            op = await create_op(
+                self.store, "book.decisions", job_id, actor, payload, owner=self.instance_id, op_id=op_id,
+            )
+        except Exception:
+            LOG.warning("не удалось зарегистрировать операцию решения %s", op_id, exc_info=True)
+            try:
+                # Запись op.json могла состояться, даже если ответ хранилища потерян.
+                op = await self.get_op(op_id)
+            except NotFound:
+                return await self._untracked_decisions(job_id, write, fold=fold, recover_op=None)
+            except Exception:  # noqa: BLE001 — недоступность op не должна терять начатую запись
+                return await self._untracked_decisions(job_id, write, fold=fold, recover_op=op_id)
+
+        completion = self.spawn(self._finish_decisions_op(op_id, job_id, write, fold=fold))
+        # Уведомление не владеет операцией и не задерживает ни пересчёт, ни ответ.
+        self.spawn(self.support.publish(f"fas:op:{op_id}", "running"))
+        return Accepted(op, completion=completion)
+
+    async def _untracked_decisions(
+        self, job_id: str, write: asyncio.Task, *, fold: asyncio.Task | None, recover_op: str | None,
+    ) -> dict:
+        """При недоступном реестре довести запись до проверяемого HTTP-результата."""
+        try:
+            head, result = await asyncio.shield(write)
+            pending = head.state_seq < _decision_state_seq(result)
+            if pending and fold is None:
+                fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
+            if recover_op is not None:
+                # Let polling see the durable write while HTTP still waits for
+                # publication. Both paths observe the same fold.
+                self.spawn(self._recover_decisions_op(recover_op, job_id, write, fold))
+                recover_op = None
+            if pending:
+                assert fold is not None
+                head = await self._confirm_decisions_publication(job_id, result, fold)
+            return {**result, "pending_state_seq": head.state_seq}
+        finally:
+            if recover_op is not None:
+                self.spawn(self._recover_decisions_op(recover_op, job_id, write, fold))
+
+    async def _confirm_decisions_publication(self, job_id: str, result: dict, fold: asyncio.Task) -> Head:
+        required = _decision_state_seq(result)
+        fold_error = None
+        try:
+            published = await asyncio.shield(fold)
+            if published.state_seq >= required:
+                return published
+        except Exception as exc:
+            fold_error = exc
+            LOG.warning("не удалось завершить публикацию решения %s", job_id, exc_info=True)
+
+        # A post-publication side effect can fail after the head was committed.
+        try:
+            published, _token = await self._read_head(job_id)
+        except Exception as exc:  # noqa: BLE001 — decoding or reading the head may fail
+            published = None
+            fold_error = exc
+        if published is not None and published.state_seq >= required:
+            return published
+
+        status = "failed" if published is not None and fold_error is not None else "unconfirmed"
+        detail = ("пересчёт завершился ошибкой" if status == "failed" else "состояние публикации неизвестно")
+        extra = {**_recorded_state(result), "publication_status": status}
+        if duplicates := [item for item in result["results"] if item["duplicate"]]:
+            extra["results"] = duplicates
+        raise DecisionApplyFailed(detail, extra=extra) from fold_error
+
+    async def _recover_decisions_op(
+        self, op_id: str, job_id: str, write: asyncio.Task, fold: asyncio.Task | None,
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.settings.op_stale_sec
+        while True:
+            try:
+                op = await self.get_op(op_id)
+                if is_terminal(op["status"]):
+                    return
+                report_write = op["payload"].get("stage") == "decisions.write"
+                await self._finish_decisions_op(op_id, job_id, write, fold=fold, report_write=report_write)
+                return
+            except NotFound:
+                # Достоверно отсутствующей операции не создаём задним числом.
+                return
+            except Exception:
+                if self.draining or loop.time() >= deadline:
+                    LOG.warning("не удалось восстановить операцию решения %s", op_id, exc_info=True)
+                    return
+                await asyncio.sleep(0.2)
+
+    async def _write_decisions(
+        self, job_id: str, body: dict, actor: Actor, if_match: str | None,
+    ) -> tuple[Head, dict]:
         async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms):
             head, _token = await self._read_head(job_id)
             if head is None:
@@ -1492,13 +1821,87 @@ class FasService:
                         "If-Match не совпал",
                         extra={"state_seq": head.state_seq, "etag": f"s-{head.state_seq}"},
                     )
-            result = await self._apply_decisions(job_id, head, body, actor)
-            pending = bool(result["records"])
-        if pending:
-            self.spawn(self._record_decisions(job_id, head, list(result["records"])))
-            head = await self._fold_coalesced(job_id)
-        result["pending_state_seq"] = head.state_seq
-        return result
+            return head, await self._apply_decisions(job_id, head, body, actor)
+
+    async def _publish_decisions(self, job_id: str, head: Head, result: dict) -> Head:
+        recorded = {
+            item["record_seq"] for item in result["results"]
+            if item["status"] == "accepted" and not item["duplicate"]
+        }
+        if recorded:
+            fresh = {record["seq"]: record for record in result["records"] if record["seq"] in recorded}
+            self.spawn(self._record_decisions(job_id, head, list(fresh.values())))
+        return await self._fold_coalesced(job_id)
+
+    async def _finish_decisions_op(
+        self, op_id: str, job_id: str, write: asyncio.Task, *,
+        fold: asyncio.Task | None = None, report_write: bool | None = None,
+    ) -> None:
+        stop = asyncio.Event()
+        beater = self.spawn(self._beat_op(op_id, stop))
+        try:
+            status, fields = await self._decisions_outcome(op_id, job_id, write, fold, report_write)
+            await self._save_decisions_outcome(op_id, status, fields)
+        finally:
+            stop.set()
+            beater.cancel()
+            await asyncio.gather(beater, return_exceptions=True)
+            await self.support.cache_delete(f"fas:op:{op_id}:hb")
+
+    async def _decisions_outcome(
+        self, op_id: str, job_id: str, write: asyncio.Task,
+        fold: asyncio.Task | None, report_write: bool | None,
+    ) -> tuple[str, dict]:
+        terminal_fields: dict = {}
+        if report_write is None:
+            report_write = fold is None
+        try:
+            head, result = await write
+            if head.state_seq < _decision_state_seq(result):
+                if report_write:
+                    payload = _decisions_apply_stage(result)
+                    try:
+                        await append_event(self.store, op_id, {"type": "progress", "payload": payload})
+                        await self.support.publish(f"fas:op:{op_id}", payload["stage"])
+                    except Exception:
+                        # Запись в журнале уже состоялась: сбой метаданных не отменяет пересчёт.
+                        terminal_fields["payload"] = payload
+                        LOG.warning("не удалось сохранить прогресс операции решения %s", op_id, exc_info=True)
+                if fold is None:
+                    fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
+                published = await self._confirm_decisions_publication(job_id, result, fold)
+            else:
+                published = head
+        except Exception as exc:
+            if fold is None and not isinstance(exc, FasError):
+                LOG.exception("ошибка операции решения %s", op_id)
+            return "failed", {"error": _operation_problem(exc), **terminal_fields}
+        return "succeeded", {
+            "result": {
+                **result,
+                "pending_state_seq": published.state_seq,
+                "build_key": published.build_key,
+                "derive_key": published.derive_key,
+            },
+            **terminal_fields,
+        }
+
+    async def _save_decisions_outcome(self, op_id: str, status: str, fields: dict) -> None:
+        # finish_op rereads the operation before append. If the previous PUT
+        # succeeded (or only notification failed), it will not append again.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.settings.op_stale_sec
+        while True:
+            try:
+                await self.finish_op(op_id, status, **fields)
+                return
+            except NotFound:
+                raise
+            except Exception:
+                if loop.time() >= deadline:
+                    raise
+                LOG.warning("не удалось сохранить результат операции решения %s", op_id, exc_info=True)
+                await asyncio.sleep(0.2)
 
     async def _record_decisions(self, job_id: str, head: Head, records: list[dict]) -> None:
         """Решения людей → сигналы S и examples/ по привязкам той сборки, на которой решали (§4.5)."""
@@ -1834,9 +2237,25 @@ class FasService:
         for op in await self.list_ops(kind=None, job_id=None, status=None):
             if op.get("status") in {"succeeded", "failed", "cancelled"}:
                 continue
+            if api_book_load(op):
+                try:
+                    terminal = await recover_load_terminal(self.store, op["id"])
+                    if terminal is None and not await self._worker_or_live_owner(op):
+                        terminal = await claim_load_terminal(
+                            self.store, op["id"], "failed", error=_operation_problem(Interrupted()),
+                        )
+                    if terminal is not None:
+                        await self.finish_op(op["id"], **terminal)
+                        closed += 1
+                except (FasError, OSError, ValueError, TypeError):
+                    LOG.warning("не удалось восстановить исход загрузки %s", op["id"], exc_info=True)
+                continue
             if await self._worker_or_live_owner(op):
                 continue
-            await self.finish_op(op["id"], "failed", error=_operation_problem(Interrupted()))
+            error = _operation_problem(Interrupted())
+            if op.get("kind") == "book.decisions":
+                error.update(decision_orphan_evidence(op))
+            await self.finish_op(op["id"], "failed", error=error)
             closed += 1
         return closed
 
@@ -1865,8 +2284,12 @@ class FasService:
             return current
         if status == "succeeded" and await self.support.cache_get(f"fas:op:{op_id}:cancel"):
             return current
-        await append_event(self.store, op_id, {"status": status, **fields})
-        await self.support.publish(f"fas:op:{op_id}", status)
+        event = {"status": status, **fields}
+        if api_book_load(current):
+            event = await append_event(self.store, op_id, event, terminal_once=True)
+        else:
+            await append_event(self.store, op_id, event)
+        await self.support.publish(f"fas:op:{op_id}", event["status"])
         return await self.get_op(op_id)
 
     async def get_op(self, op_id: str) -> dict:
@@ -1895,12 +2318,19 @@ class FasService:
         """
 
         current = await self.get_op(op_id)
-        if current["status"] in {"succeeded", "failed", "cancelled"}:
+        # Операция решения появляется после запуска записи, которая может уже быть в журнале.
+        if current["kind"] == "book.decisions" or current["status"] in {"succeeded", "failed", "cancelled"}:
             return current
-        if await claim_outcome(self.store, op_id, "cancel") != "cancel":
+        result = {"actor": actor.user_id}
+        terminal = {"status": "cancelled", "result": result}
+        if api_book_load(current):
+            terminal = await claim_load_terminal(self.store, op_id, **terminal)
+            if terminal is None or terminal["status"] != "cancelled":
+                return await self.get_op(op_id)
+        elif await claim_outcome(self.store, op_id, "cancel") != "cancel":
             return await self.get_op(op_id)
         await self.support.cache_set(f"fas:op:{op_id}:cancel", b"1", 86_400)
-        return await self.finish_op(op_id, "cancelled", result={"actor": actor.user_id})
+        return await self.finish_op(op_id, **terminal)
 
     async def list_ops(self, *, kind: str | None, job_id: str | None, status: str | None) -> list[dict]:
         found = []
@@ -2989,11 +3419,14 @@ class FasService:
         очередь заново. Ничего не возвращает.
         """
 
-        interval = max(float(self.settings.op_heartbeat_sec), 0.05)
+        interval = max(min(self.settings.op_heartbeat_sec, self.settings.op_stale_sec / 3), 0.05)
         ttl = max(int(interval * 2), 1)
         key = f"fas:op:{op_id}:hb"
         while not stop.is_set():
-            await self.support.cache_set(key, f"0:{time.time()}".encode(), ttl)
+            try:
+                await self.support.cache_set(key, f"0:{time.time()}".encode(), ttl)
+            except DependencyUnavailable:
+                LOG.warning("не удалось обновить heartbeat операции %s", op_id)
             try:
                 await asyncio.wait_for(stop.wait(), timeout=interval)
             except TimeoutError:
@@ -3614,6 +4047,7 @@ PROBLEM_CATALOG = [
     {"code": "interrupted", "http": 503, "retryable": True},
     {"code": "internal_error", "http": 500, "retryable": False},
     {"code": "dependency_unavailable", "http": 503, "retryable": True},
+    {"code": "decision_apply_failed", "http": 503, "retryable": False},
     {"code": "deadline_exceeded", "http": 504, "retryable": True},
 ]
 

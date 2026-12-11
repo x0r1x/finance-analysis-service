@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import signal
 import subprocess
@@ -20,8 +21,18 @@ from finance_analysis.adapters.queue.isolated import run_isolated
 from finance_analysis.adapters.queue.names import BATCH, DLQ, INTERACTIVE, MAINTENANCE
 from finance_analysis.adapters.queue.retry import full_jitter
 from finance_analysis.application.gc import gc_incomplete
-from finance_analysis.application.operations import append_event, is_terminal, read_op
+from finance_analysis.application.operations import (
+    api_book_load,
+    append_event,
+    claim_load_terminal,
+    decision_orphan_evidence,
+    is_terminal,
+    read_op,
+    recover_load_terminal,
+)
 from finance_analysis.domain.errors import FasError
+
+LOG = logging.getLogger(__name__)
 
 RUN_TASK = "fas.run"
 GC_TASK = "fas.gc_builds"
@@ -395,9 +406,13 @@ async def _finish(rt, op_id: str, attempt: int | None, status: str, **fields) ->
         return
     if is_terminal(operation.get("status", "")):
         return
-    await append_event(rt.store, op_id, {"status": status, **fields})
+    event = {"status": status, **fields}
+    if api_book_load(operation):
+        event = await append_event(rt.store, op_id, event, terminal_once=True)
+    else:
+        await append_event(rt.store, op_id, event)
     try:
-        await rt.redis.publish(f"fas:op:{op_id}", status)
+        await rt.redis.publish(f"fas:op:{op_id}", event["status"])
     except redis_async.RedisError:
         return
 
@@ -531,6 +546,19 @@ async def reconcile_operations() -> dict:
             continue
         if not await _stale(rt, op_id):
             continue
+        if api_book_load(operation):
+            try:
+                terminal = await recover_load_terminal(rt.store, op_id)
+                if terminal is None and not await _lease_live(rt, operation):
+                    terminal = await claim_load_terminal(
+                        rt.store, op_id, "failed", error=_operation_problem(Interrupted()),
+                    )
+                if terminal is not None:
+                    await _finish(rt, op_id, None, **terminal)
+                    closed += 1
+            except (FasError, OSError, ValueError, TypeError):
+                LOG.warning("не удалось восстановить исход загрузки %s", op_id, exc_info=True)
+            continue
         payload = dict(operation.get("payload") or {})
         if await _lease_live(rt, operation) and not payload.get("stage"):
             continue
@@ -546,13 +574,10 @@ async def reconcile_operations() -> dict:
             await _finish(rt, op_id, None, "failed", error=_operation_problem(Interrupted()))
             closed += 1
             continue
-        await _finish(
-            rt,
-            op_id,
-            None,
-            "failed",
-            error={"code": "dependency_unavailable", "title": "Нет heartbeat операции"},
-        )
+        error = {"code": "dependency_unavailable", "title": "Нет heartbeat операции"}
+        if operation.get("kind") == "book.decisions":
+            error.update(decision_orphan_evidence(operation))
+        await _finish(rt, op_id, None, "failed", error=error)
         closed += 1
     return {"resent": resent, "closed": closed}
 
