@@ -50,13 +50,28 @@ async def test_event_stream_is_not_acceptable_on_json_routes(app):
         assert glossary.status_code == 406, glossary.text
 
 
-async def test_operation_events_resume_after_the_first_id(app, task_workers):
+async def _ready_analysis(client, local_service) -> str:
+    """Книга уже загружена, поэтому 202 — операция анализа, а не book.load."""
+
+    await local_service.perform_load(RVI, actor=Actor(), fence=1)
+    await local_service.settle()
+    full = await client.post(
+        f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "full", "metrics": ["dscr"]},
+    )
+    assert full.status_code == 202, full.text
+    assert full.json()["kind"] == "analysis"
+    op_id = full.json()["id"]
+    done = await client.get(f"/v1/operations/{op_id}", headers=HEADERS, params={"wait_ms": 30000})
+    body = done.json()
+    assert body["status"] == "succeeded", done.text
+    assert body["kind"] == "analysis"
+    assert body["result"]["analysis_id"]
+    return op_id
+
+
+async def test_operation_events_resume_after_the_first_id(app, local_service, task_workers):
     async with _client(app) as client:
-        full = await client.post(f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "full", "metrics": ["dscr"]})
-        assert full.status_code == 202, full.text
-        op_id = full.json()["id"]
-        done = await client.get(f"/v1/operations/{op_id}", headers=HEADERS, params={"wait_ms": 30000})
-        assert done.json()["status"] == "succeeded", done.text
+        op_id = await _ready_analysis(client, local_service)
         stream = await client.get(
             f"/v1/operations/{op_id}/events",
             headers={**HEADERS, "Accept": "text/event-stream"},
@@ -75,13 +90,11 @@ async def test_operation_events_resume_after_the_first_id(app, task_workers):
         assert tail[-1][1] == "done"
 
 
-async def test_sse_disabled_hides_the_stream_and_keeps_the_operation(app, settings, task_workers):
+async def test_sse_disabled_hides_the_stream_and_keeps_the_operation(
+    app, local_service, settings, task_workers,
+):
     async with _client(app) as client:
-        full = await client.post(f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "full", "metrics": ["dscr"]})
-        assert full.status_code == 202, full.text
-        op_id = full.json()["id"]
-        done = await client.get(f"/v1/operations/{op_id}", headers=HEADERS, params={"wait_ms": 30000})
-        assert done.json()["status"] == "succeeded", done.text
+        op_id = await _ready_analysis(client, local_service)
         settings.sse_enabled = False
         try:
             off = await client.get(
