@@ -1722,9 +1722,34 @@ def _facts_on_keys(facts, row_key, aligned, keys: set) -> list[dict]:
     return found
 
 
-def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
-    """Значения ряда на ключи окна. Совпадает календарь, не имя оси."""
+_PERIOD_CONFLICT = object()
 
+
+def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
+    """Значения ряда на ключи окна. Совпадает календарь, не имя оси.
+
+    Два разных числа одного физического периода на одной оси и в одном
+    сценарии — не сумма, а отказ.
+    """
+
+    window_tokens = {
+        token for period in window_periods if (token := _calendar_token(period)) is not None
+    }
+    located = {(period.get("axis_id"), period.get("period_id")): period for period in periods}
+    seen: dict[tuple, set[Decimal]] = {}
+    for fact in facts:
+        if fact.get("row_key") != row.get("row_key"):
+            continue
+        number = _figure_taken(fact, sheet=sheet)[0]
+        if number is None:
+            continue
+        period = located.get((fact.get("axis_id"), fact.get("period_id")))
+        token = None if period is None else _calendar_token(period)
+        if token is None or token not in window_tokens:
+            continue
+        seen.setdefault((fact.get("axis_id"), token), set()).add(Decimal(number))
+    if any(len(amounts) > 1 for amounts in seen.values()):
+        return _PERIOD_CONFLICT
     values = _sums(facts, row, aligned, periods, sheet=sheet)
     own_present = {
         (fact.get("axis_id"), fact.get("period_id"))
@@ -1847,10 +1872,17 @@ def _bounds_cover(row, facts, periods, aligned, fresh, row_keys):
     if start is None or end is None:
         return None
     values = _sums(facts, row, aligned, periods, sheet=False)
+    wanted = {
+        token[3] for period in fresh if (token := _calendar_token(period)) is not None
+    }
+    if len(wanted) != 1:
+        return None
+    scenario = next(iter(wanted))
     found = []
     for period in periods:
         key = _aligned_period(period, aligned)
-        if key not in values:
+        token = _calendar_token(period)
+        if key not in values or token is None or token[3] != scenario:
             continue
         if period.get("period_start") == start and period.get("period_end") == end:
             found.append((key, values[key]))
@@ -1870,8 +1902,18 @@ def _shifted_year(row, facts, periods, aligned, fresh) -> bool:
     if start is None or end is None:
         return False
     values = _sums(facts, row, aligned, periods, sheet=False)
+    wanted = {
+        token[3] for period in fresh if (token := _calendar_token(period)) is not None
+    }
+    scenario = next(iter(wanted)) if len(wanted) == 1 else None
     for period in periods:
-        if period.get("grain") != "year" or _aligned_period(period, aligned) not in values:
+        token = _calendar_token(period)
+        if (
+            period.get("grain") != "year"
+            or token is None
+            or token[3] != scenario
+            or _aligned_period(period, aligned) not in values
+        ):
             continue
         opened, closed = period.get("period_start"), period.get("period_end")
         if opened is None or closed is None or (opened == start and closed == end):
@@ -1918,6 +1960,9 @@ def _select_cogs_window(
             problems.append("basis_mismatch")
             continue
         covered = _rekey_flow(row, facts, periods, aligned, fresh, row_keys, False)
+        if covered is _PERIOD_CONFLICT:
+            problems.append("incomparable_inputs")
+            continue
         spanned = False
         if covered is None:
             covered = _bounds_cover(row, facts, periods, aligned, fresh, row_keys)

@@ -676,6 +676,96 @@ def test_ytd_predecessor_stays_in_the_trace():
     assert "cost!balance-1" in cited
 
 
+def _q1_representations(second: str, *, duplicate_first: bool):
+    """Два id одного квартала на оси себестоимости: 2024Q1 и 2024-03-31."""
+
+    periods, bindings, facts = _window()
+    original = next(period for period in periods if period["period_id"] == "cash-1")
+    original["period_id"] = "2024Q1"
+    duplicate = _period(CASH, 1, date(2024, 1, 1), date(2024, 3, 31), marker="plan")
+    duplicate["period_id"] = "2024-03-31"
+    periods.append(duplicate)
+    quarters = []
+    for index in range(1, 5):
+        period_id = "2024Q1" if index == 1 else f"cash-{index}"
+        quarters.append(
+            _fact(
+                "forecast-cost", CASH, index, "10",
+                period_id=period_id, cell_id=f"forecast-cost!{period_id}",
+            )
+        )
+    extra = _fact(
+        "forecast-cost", CASH, 1, second,
+        period_id="2024-03-31", cell_id="forecast-cost!2024-03-31",
+    )
+    facts.extend([extra, *quarters] if duplicate_first else [*quarters, extra])
+    return periods, bindings, facts
+
+
+def test_conflicting_physical_quarter_is_not_a_number():
+    """10 и 15 за один квартал одной оси и сценария не складываются в число."""
+
+    periods, bindings, facts = _q1_representations("15", duplicate_first=False)
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+    assert row["status"] == "not_computed"
+    assert row["reason"] == "incomparable_inputs"
+    assert row.get("message")
+
+
+def test_equal_physical_duplicate_quote_does_not_depend_on_order():
+    """Равные 10 и 10 дают одну и ту же цитату при перестановке входов."""
+
+    cited = []
+    for duplicate_first in (False, True):
+        periods, bindings, facts = _q1_representations("10", duplicate_first=duplicate_first)
+        _plan, row = _run(bindings, facts, periods)
+        assert row["status"] == "computed"
+        assert row["value"] == Decimal("1.0000000000")
+        numerator = row["components"]["numerator"]
+        q1 = [cell for cell in numerator if cell in {"forecast-cost!2024Q1", "forecast-cost!2024-03-31"}]
+        assert q1 == [min(q1)]
+        assert len(numerator) == 4
+        cited.append(numerator)
+    assert cited[0] == cited[1]
+
+
+def _named_year(scenario: str):
+    periods, bindings, facts = _window()
+    for period in periods:
+        if period["axis_id"] == BALANCE and period["period_index"]:
+            period["period_marker"] = "оптимистичный"
+    year = _period("pnl", 2024, date(2024, 1, 1), date(2024, 12, 31), grain="year", marker="plan")
+    year["period_id"] = f"2024@{scenario}"
+    year["period_marker"] = scenario
+    periods.append(year)
+    bindings.append(_bind("cogs", "annual-cost", is_primary=False))
+    facts.append(_fact("annual-cost", "pnl", 2024, "40", period_id=year["period_id"], cell_id="annual-cost!2024"))
+    return periods, bindings, facts
+
+
+def test_annual_fallback_does_not_take_another_named_scenario():
+    """Год @пессимистичный не закрывает окно 2024Q4@оптимистичный."""
+
+    periods, bindings, facts = _named_year("пессимистичный")
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+    assert (row["status"], row["reason"]) == ("missing_input", "no_binding")
+
+
+def test_annual_fallback_keeps_the_matching_named_scenario():
+    """Год с тем же маркером по-прежнему даёт 1×."""
+
+    periods, bindings, facts = _named_year("оптимистичный")
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["numerator"] == ["annual-cost!2024"]
+
+
 def test_revenue_turnover_keeps_its_primary_series():
     periods, bindings, facts = _window()
     bindings[0] = _bind("receivables", "stock")
