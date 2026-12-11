@@ -11,7 +11,7 @@
         "calibrator_version": "none",
         "clm_model": "",
         "embed_model": "",
-        "glossary_version": "g-0001:e675c83bef95",
+        "glossary_version": "g-0001:f679d72dbc5b",
         "model_type_seq": 0,
         "model_types_version": "72cb233b8b7f5529",
         "profile_version": "p-0",
@@ -20,7 +20,7 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "46cf13c604105656",
+      "derive_key": "cf4ed63af20304e0",
       "id": "packt",
       "job_id": "2eca70a9acd0c7b1812adcb2e1a4aacc84092f52726d001a93b9564950e5dd5e"
     },
@@ -35,7 +35,7 @@
         "calibrator_version": "none",
         "clm_model": "",
         "embed_model": "",
-        "glossary_version": "g-0001:e675c83bef95",
+        "glossary_version": "g-0001:f679d72dbc5b",
         "model_type_seq": 0,
         "model_types_version": "72cb233b8b7f5529",
         "profile_version": "p-0",
@@ -44,7 +44,7 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "46cf13c604105656",
+      "derive_key": "cf4ed63af20304e0",
       "id": "rvi",
       "job_id": "2f180b3eec3b8557908beafa659af75dd7c2e93dab02b176f3cab1d625ee7bac"
     }
@@ -52,16 +52,19 @@
   "calibrator": "none",
   "catalog_version": "23083259ed2f42cd",
   "changed_members": [
-    "application/project.py"
+    "application/project.py",
+    "application/sheet_roles.py",
+    "domain/glossary.py",
+    "domain/mapping.py"
   ],
   "command": "uv run fas eval mapping",
-  "commit": "7028c324773bb52e6be4f3704c9bf80498691868",
+  "commit": "b2d44add77205f1b53afe68b89a9de7efc00d36b",
   "comparable_to_previous": false,
   "derive_inputs": {
     "calibrator_version": "none",
     "clm_model": "",
     "embed_model": "",
-    "glossary_version": "g-0001:e675c83bef95",
+    "glossary_version": "g-0001:f679d72dbc5b",
     "model_type_seq": 0,
     "model_types_version": "72cb233b8b7f5529",
     "profile_version": "p-0",
@@ -70,10 +73,10 @@
     "state_seq": 0,
     "taxonomy_version": "core-1"
   },
-  "derive_key": "46cf13c604105656",
-  "evaluated_tree": "clean",
-  "fas_derive_version": "2613dd3df0f12f5c641ba58c0d38fe2ee47111623eaa24cd6771b2d240eafda6",
-  "glossary": "g-0001:e675c83bef95",
+  "derive_key": "cf4ed63af20304e0",
+  "evaluated_tree": "working_copy",
+  "fas_derive_version": "8e41c47314fee0acd13388572604427cf8866eda1d2ecc9d15e0a2f85494dc1b",
+  "glossary": "g-0001:f679d72dbc5b",
   "metrics": {
     "accepted": 7,
     "books": 2,
@@ -129,14 +132,14 @@
   },
   "models": "off",
   "parent": {
-    "commit": "250829aecadf444d17a6bd2779fceb000853954e",
-    "derive_key": "57d1b06dfee3a136",
-    "fas_derive_version": "ae895a130451d2e33dc6b35a4127402e58fce68a3d723a24a3e1c3437b779432",
+    "commit": "ba65878fe29d175d758cdc5b91b54ece51bceae1",
+    "derive_key": "6cfa45b6e2d2d35f",
+    "fas_derive_version": "9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429",
     "members": {
       "application/catalog.py": "fbd6918230385ab667d473cac4921bc8363c9012d39e442642e335f8ec2e0d5d",
       "application/mapping_pipeline.py": "7c892cc3b9a0d5ee1f161551359bf2c79934ad4c22204364af7fcff75da0c3ba",
       "application/project.py": "e68d9d308a6329c816923a8496b82e109a400cbe354e3730b1007c699644a904",
-      "application/sheet_roles.py": "3f17e1c0a709a1d239a6fec55524054cbb570daa8346f9ffa9082053f1438856",
+      "application/sheet_roles.py": "e1a2ed8dc886834e21f58c7ade677202cfb4eb71a68333da1c900901f38c418b",
       "configs/concepts/core.yaml": "8f290be4009006bdd798a5fdfe43261c778e481697a85908ec0edc47895eee7f",
       "configs/glossary/dictionaries.yaml": "72b0bbeea77308c51a03e311757b4521a5f3faacc6d304c5edc7718db2a056a5",
       "configs/identities/cash_corkscrew.yaml": "46b905437528f063b67d3c3fdf5340c11b4861e1d83ed2a1309ab8212d3f69e0",
@@ -163,7 +166,7 @@
       "domain/derive_fingerprint.py": "69f2396d971b8cf0e1f6ae43b8ff4eea103d36abac3a4114f98fbf15570131d7",
       "domain/dictionaries.py": "bb5e51785b49e18c41c1fcb9ae5f8fb50b4a262b80134fc7df94fb3651dd38db",
       "domain/glossary.py": "4a1b31e2c2fe440c70eda50dab6955d5c2573c817d916a40745c4a836866fbbb",
-      "domain/mapping.py": "386bfb2eb376ac17c7e91d7d321de6f5c4c663ad5ed4ae6445578af7f9682f71",
+      "domain/mapping.py": "161d2f1d66c265ba6b0050a5c8564f285044e7bfcce5729cf30fe05fc27d943c",
       "domain/model_type.py": "ff4ce527bb1d3cbe5300156f5f1dd90fa5243ec2dfdfa725ceb434b5c5a67908",
       "domain/period_basis.py": "673a49ba502f5e83a891dd08bc53ef48c04b76d89c668690bfa02eaa29fdc558",
       "domain/periods.py": "2e831c2da3dce15ff4dccedbb02f9d77809c699c53a979249402dcd90a392d69",

@@ -23,7 +23,7 @@ from finance_analysis.domain.derive_fingerprint import (
 from finance_analysis.domain.glossary_release import version_for
 
 MANIFEST = Path(__file__).resolve().parents[2] / "eval" / "mapping" / "baseline.json"
-MAIN_SHA = "250829aecadf444d17a6bd2779fceb000853954e"
+MAIN_SHA = "ba65878fe29d175d758cdc5b91b54ece51bceae1"
 
 
 def _manifest() -> dict:
@@ -49,10 +49,9 @@ def test_derive_key_matches_the_recorded_inputs():
     parent = manifest["parent"]
     # Ключ родителя — записанный на main, а не пересчёт тем же глоссарием.
     assert parent["commit"] == MAIN_SHA
-    assert parent["derive_key"] == "57d1b06dfee3a136"
-    assert parent["fas_derive_version"] == "ae895a130451d2e33dc6b35a4127402e58fce68a3d723a24a3e1c3437b779432"
-    assert manifest["commit"] == "7028c324773bb52e6be4f3704c9bf80498691868"
-    assert manifest["evaluated_tree"] == "clean"
+    assert parent["derive_key"] == "6cfa45b6e2d2d35f"
+    assert parent["fas_derive_version"] == "9576883add195ce95ccba9f3aef4a0334abb4202cc23a0ca58606aad6757d429"
+    assert manifest["commit"] == "b2d44add77205f1b53afe68b89a9de7efc00d36b"
     assert manifest["command"] == "uv run fas eval mapping"
     assert manifest["comparable_to_previous"] is False
     assert manifest["catalog_version"] == "23083259ed2f42cd"

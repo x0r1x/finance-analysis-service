@@ -2672,16 +2672,58 @@ def _sums(
     row_key = binding["row_key"]
     aligned = aligned or {}
     located = {(period.get("axis_id"), period.get("period_id")): period for period in periods or []}
+    # Один физический период на ключе и в сценарии: равные дубли схлопываются
+    # в одну цитату, разные числа в сумму не входят.
+    buckets: dict[tuple, list[tuple[Decimal, dict]]] = {}
     for fact in facts:
         if fact.get("row_key") != row_key:
             continue
         number, field, raw = _figure_taken(fact, sheet=sheet)
         if number is None or field is None or raw is None:
             continue
-        note_fact(fact)
+        own = (fact["axis_id"], fact["period_id"])
+        period = located.get(own) or {}
+        start, end = period.get("period_start"), period.get("period_end")
+        if start is None or end is None:
+            continue
+        marker = period.get("period_marker")
+        if not isinstance(marker, str) or not marker.strip():
+            period_id = period.get("period_id")
+            marker = period_id.split("@", 1)[1] if isinstance(period_id, str) and "@" in period_id else ""
+        token = (
+            aligned.get(own, own), start, end, period.get("grain"),
+            marker.strip().casefold() if isinstance(marker, str) else "",
+        )
+        buckets.setdefault(token, []).append((Decimal(number), fact))
+    drop: set[int] = set()
+    for items in buckets.values():
+        if len({amount for amount, _fact in items}) > 1:
+            drop.update(id(item) for _amount, item in items)
+            continue
+        if len(items) < 2:
+            continue
+        kept = min(
+            items,
+            key=lambda item: (
+                "" if item[1].get("cell_id") is None else str(item[1]["cell_id"]),
+                str(item[1].get("period_id") or ""),
+                str(item[1].get("axis_id") or ""),
+            ),
+        )
+        drop.update(id(item) for _amount, item in items if item is not kept[1])
+    for fact in facts:
+        if fact.get("row_key") != row_key:
+            continue
+        number, field, raw = _figure_taken(fact, sheet=sheet)
+        if number is None or field is None or raw is None:
+            continue
+        if id(fact) in drop:
+            continue
         own = (fact["axis_id"], fact["period_id"])
         key = aligned.get(own, own)
-        totals[key] = totals.get(key, Decimal(0)) + Decimal(number)
+        amount = Decimal(number)
+        note_fact(fact)
+        totals[key] = totals.get(key, Decimal(0)) + amount
         if book is not None:
             book.sums_additions += 1
             # Наблюдение отказа не становится использованием.

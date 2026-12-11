@@ -220,6 +220,11 @@ def test_ambiguous_financial_labels_do_not_enter_the_glossary():
 
 
 def test_inventory_stock_requires_context_for_a_breakdown_total():
+    """Хвост «в т.ч.» — сам итог. Две такие строки без различия остаются ничьёй.
+
+    Строка дней в блоке оборачиваемости итогом запасов не становится.
+    """
+
     package = load_catalog()
     got = assign_rows(
         [
@@ -231,10 +236,11 @@ def test_inventory_stock_requires_context_for_a_breakdown_total():
         package,
         evidence={"days": RowEvidence(candidates=(Candidate("inventory", lexical=True),))},
     )
-    assert got["stock"].concept == "inventory" and got["stock"].is_primary
+    assert got["stock"].concept == got["no_context"].concept == "inventory"
+    assert got["stock"].status == got["no_context"].status == "ambiguous"
+    assert got["stock"].is_primary is False and got["no_context"].is_primary is False
     assert got["days"].concept is None
     assert got["days"].evidence["nil"] == "structure_filtered"
-    assert got["no_context"].concept is None
 
 
 def test_unmatched_label_binds_by_stated_line_code():
