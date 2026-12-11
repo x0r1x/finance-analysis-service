@@ -1,31 +1,52 @@
 -- Счётчик и wait меняются только здесь.
--- held: payload уже забран из ожидания, но ещё не виден в потоке.
+-- held: op_id забран из ожидания и ещё не появился в потоке. Чужой держатель его не снимает.
 -- open: допуск ещё не записан в ожидание и не поставлен в поток.
 local in_stream = tonumber(ARGV[1]) or 0
 local keep = tonumber(ARGV[2]) or 0
 local count = tonumber(redis.call('GET', KEYS[1]) or '0') or 0
 local wait_len = tonumber(redis.call('LLEN', KEYS[2]) or '0') or 0
 local opened = tonumber(redis.call('GET', KEYS[3]) or '0') or 0
-local held = tonumber(redis.call('GET', KEYS[4]) or '0') or 0
 if opened < 0 then opened = 0 end
-if held < 0 then held = 0 end
-if in_stream >= held then
-  held = 0
-  redis.call('SET', KEYS[4], '0')
+local n_covered = tonumber(ARGV[3]) or 0
+local function covered(value)
+  local text = tostring(value)
+  for i = 0, n_covered - 1 do
+    if ARGV[4 + i] == text then
+      return true
+    end
+  end
+  return false
 end
-local claim = redis.call('GET', KEYS[5])
-if claim then
-  local claimed = tostring(claim)
-  for i = 3, #ARGV do
-    if ARGV[i] == claimed then
-      redis.call('DEL', KEYS[5])
+local held_raw = redis.call('GET', KEYS[4])
+local held = 0
+if held_raw and held_raw ~= '0' and held_raw ~= '' then
+  if covered(held_raw) then
+    redis.call('SET', KEYS[4], '0')
+  else
+    held = 1
+  end
+end
+local owned = redis.call('GET', KEYS[7])
+if owned and covered(owned) then
+  redis.call('DEL', KEYS[7])
+end
+local resolve_count_at = 4 + n_covered
+local n_resolve = tonumber(ARGV[resolve_count_at]) or 0
+for i = 0, n_resolve - 1 do
+  local removed = redis.call('SREM', KEYS[6], ARGV[resolve_count_at + 1 + i])
+  if removed == 1 then
+    local left = redis.call('DECR', KEYS[3])
+    if left < 0 then
+      redis.call('SET', KEYS[3], '0')
     end
   end
 end
+opened = tonumber(redis.call('GET', KEYS[3]) or '0') or 0
+if opened < 0 then opened = 0 end
 if in_stream > 0 and wait_len > 0 then
   local seen = {}
-  for i = 3, #ARGV do
-    seen[ARGV[i]] = true
+  for i = 0, n_covered - 1 do
+    seen[ARGV[4 + i]] = true
   end
   local items = redis.call('LRANGE', KEYS[2], 0, -1)
   for _, raw in ipairs(items) do
@@ -54,9 +75,13 @@ local nxt = redis.call('LPOP', KEYS[2])
 if not nxt then
   return false
 end
-redis.call('SET', KEYS[4], '1')
 local decoded, body = pcall(cjson.decode, nxt)
+local op = nil
 if decoded and type(body) == 'table' and body['op_id'] then
-  redis.call('SET', KEYS[5], tostring(body['op_id']), 'EX', '120')
+  op = tostring(body['op_id'])
+end
+redis.call('SET', KEYS[4], op or '0')
+if op then
+  redis.call('SET', KEYS[5], op, 'EX', '120')
 end
 return nxt

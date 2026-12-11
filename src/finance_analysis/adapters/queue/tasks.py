@@ -17,11 +17,14 @@ from taskiq.kicker import AsyncKicker
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.fairness import (
-    claimed_op,
+    claim_delivery,
     fair_keys,
+    held_op,
     holder_op_ids,
-    push_waiting,
+    park_once,
+    release_claim,
     release_if_holder_gone,
+    stream_has_op,
 )
 from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.isolated import run_isolated
@@ -447,12 +450,31 @@ async def _release_fair(rt, payload: dict) -> None:
         return
     nxt = await fair_complete(rt.redis, queue, user)
     if nxt:
-        await _kick(rt.broker, nxt)
+        await _deliver(rt, user, nxt)
 
 
 async def _kick(broker, payload: dict) -> None:
     task = broker.find_task(RUN_TASK)
     await task.kicker().with_labels(queue_name=payload.get("queue") or INTERACTIVE).kiq(payload)
+
+
+async def _deliver(rt, user: str, payload: dict) -> bool:
+    """Ставит payload в поток, если эту операцию ещё не забрал другой процесс."""
+
+    op_id = _op_id(payload)
+    if not user or not op_id:
+        await _kick(rt.broker, payload)
+        return True
+    if not await claim_delivery(rt.redis, INTERACTIVE, user, op_id):
+        return False
+    try:
+        await _kick(rt.broker, payload)
+    except Exception:
+        await release_claim(rt.redis, INTERACTIVE, user, op_id, delivered=False)
+        raise
+    if await stream_has_op(rt.redis, INTERACTIVE, op_id):
+        await release_claim(rt.redis, INTERACTIVE, user, op_id, delivered=True)
+    return True
 
 
 def _wait_body(raw) -> dict | None:
@@ -501,18 +523,21 @@ async def _waiting(redis, wait_key: str) -> tuple[set[str], dict | None]:
     return waiting, head
 
 
-def _lost(items: list[dict], holding: set[str], waiting: set[str], claimed: str | None) -> list[dict]:
-    busy = claimed or ""
+def _lost(items: list[dict], holding: set[str], waiting: set[str]) -> list[dict]:
     return [
         payload
         for payload in items
-        if _op_id(payload) not in holding and _op_id(payload) not in waiting and _op_id(payload) != busy
+        if _op_id(payload) not in holding and _op_id(payload) not in waiting
     ]
 
 
 async def _park(redis, user: str, payloads: list[dict]) -> None:
     for payload in payloads:
-        await push_waiting(redis, INTERACTIVE, user, payload)
+        await park_once(redis, INTERACTIVE, user, payload)
+
+
+def _resolving(items: list[dict]) -> set[str]:
+    return {op_id for payload in items if (op_id := _op_id(payload))}
 
 
 async def _recover_user(rt, user: str, items: list[dict]) -> int:
@@ -520,25 +545,36 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
     holding = await holder_op_ids(redis, INTERACTIVE, user)
     _count, wait_key = fair_keys(INTERACTIVE, user)
     waiting, head = await _waiting(redis, wait_key)
-    lost = _lost(items, holding, waiting, await claimed_op(redis, INTERACTIVE, user))
+    lost = sorted(_lost(items, holding, waiting), key=_op_id)
+    resolving = _resolving(items)
+    reserved = await held_op(redis, INTERACTIVE, user)
+    chosen = next((payload for payload in lost if _op_id(payload) == reserved), None)
     if holding:
         await _park(redis, user, lost)
-        await release_if_holder_gone(redis, INTERACTIVE, user, covered=holding)
+        await release_if_holder_gone(redis, INTERACTIVE, user, covered=holding, resolving=resolving)
+        return 0
+    if chosen is not None:
+        await _park(redis, user, [payload for payload in lost if payload is not chosen])
+        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+        if await _deliver(rt, user, chosen):
+            return 1
         return 0
     if head is not None:
         await _park(redis, user, lost)
-        nxt = await release_if_holder_gone(redis, INTERACTIVE, user)
+        nxt = await release_if_holder_gone(redis, INTERACTIVE, user, resolving=resolving)
         if not nxt:
             return 0
-        await _kick(rt.broker, nxt)
-        return 1
+        if await _deliver(rt, user, nxt):
+            return 1
+        return 0
     if not lost:
-        await release_if_holder_gone(redis, INTERACTIVE, user)
+        await release_if_holder_gone(redis, INTERACTIVE, user, resolving=resolving)
         return 0
     await _park(redis, user, lost[1:])
-    await release_if_holder_gone(redis, INTERACTIVE, user, keep=1)
-    await _kick(rt.broker, lost[0])
-    return 1
+    await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+    if await _deliver(rt, user, lost[0]):
+        return 1
+    return 0
 
 
 async def sweep_traces(now: datetime | None = None) -> dict:

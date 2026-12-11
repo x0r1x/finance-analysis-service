@@ -24,6 +24,9 @@ _ROLLBACK = _lua("rollback")
 _SETTLE = _lua("settle")
 _COMPLETE = _lua("complete")
 _RELEASE = _lua("release")
+_CLAIM = _lua("claim")
+_PARK = _lua("park")
+_RELEASE_CLAIM = _lua("release_claim")
 
 
 def fair_keys(queue: str, user_id: str) -> tuple[str, str]:
@@ -37,6 +40,14 @@ def _book(queue: str, user_id: str) -> tuple[str, str, str, str]:
 
 def _kick_key(queue: str, user_id: str) -> str:
     return f"fas:fair:kick:{queue}:{user_id}"
+
+
+def _own_key(queue: str, user_id: str) -> str:
+    return f"fas:fair:own:{queue}:{user_id}"
+
+
+def _open_ops_key(queue: str, user_id: str) -> str:
+    return f"fas:fair:open-ops:{queue}:{user_id}"
 
 
 def _object(raw) -> dict | None:
@@ -72,16 +83,78 @@ async def rollback(redis, queue: str, user_id: str) -> None:
     await redis.eval(_ROLLBACK, 2, count_key, open_key)
 
 
-async def settle_open(redis, queue: str, user_id: str) -> None:
+async def bind_open(redis, queue: str, user_id: str, op_id: str) -> None:
+    """Незавершённый допуск принадлежит операции. Сверка снимет его, если процесс умер."""
+
+    await redis.sadd(_open_ops_key(queue, user_id), op_id)
+
+
+async def settle_open(redis, queue: str, user_id: str, op_id: str | None = None) -> None:
     """Допуск уже в ожидании или в потоке и больше не защищает слот."""
 
     _count, _wait, open_key, _held = _book(queue, user_id)
-    await redis.eval(_SETTLE, 1, open_key)
+    await redis.eval(_SETTLE, 2, open_key, _open_ops_key(queue, user_id), op_id or "")
+
+
+async def claim_delivery(redis, queue: str, user_id: str, op_id: str) -> bool:
+    """Право поставить op_id в поток есть только у одного процесса."""
+
+    _count, _wait, _open, held_key = _book(queue, user_id)
+    won = await redis.eval(
+        _CLAIM,
+        3,
+        _own_key(queue, user_id),
+        _kick_key(queue, user_id),
+        held_key,
+        op_id,
+    )
+    return bool(int(won or 0))
+
+
+async def release_claim(redis, queue: str, user_id: str, op_id: str, *, delivered: bool) -> None:
+    """Отпускает право на kick. Доставленную операцию снимает и с held, сбойный kick — нет."""
+
+    _count, _wait, _open, held_key = _book(queue, user_id)
+    await redis.eval(
+        _RELEASE_CLAIM,
+        3,
+        _own_key(queue, user_id),
+        _kick_key(queue, user_id),
+        held_key,
+        op_id,
+        "1" if delivered else "0",
+    )
+
+
+async def stream_has_op(redis, queue: str, op_id: str) -> bool:
+    """Операция уже записана в поток, подтверждена она или нет."""
+
+    for _msg_id, fields in await redis.xrange(queue):
+        payload = _payload_of(fields)
+        if payload and str(payload.get("op_id") or "") == op_id:
+            return True
+    return False
+
+
+async def park_once(redis, queue: str, user_id: str, payload: dict) -> None:
+    """Кладёт payload в wait, если этой операции там ещё нет."""
+
+    _count, wait_key = fair_keys(queue, user_id)
+    await redis.eval(_PARK, 1, wait_key, json.dumps(payload, ensure_ascii=False))
 
 
 async def complete(redis, queue: str, user_id: str) -> dict | None:
     count_key, wait_key, _open, held_key = _book(queue, user_id)
-    return _object(await redis.eval(_COMPLETE, 3, count_key, wait_key, held_key))
+    return _object(
+        await redis.eval(
+            _COMPLETE,
+            4,
+            count_key,
+            wait_key,
+            held_key,
+            _kick_key(queue, user_id),
+        )
+    )
 
 
 def _text(value) -> str:
@@ -201,6 +274,18 @@ async def holders_in_stream(redis, queue: str, user_id: str) -> int:
     return found
 
 
+async def held_op(redis, queue: str, user_id: str) -> str | None:
+    """Операция, которую забрали из ожидания и ещё не записали в поток."""
+
+    raw = await redis.get(_book(queue, user_id)[3])
+    if not raw:
+        return None
+    text = _text(raw)
+    if not text or text == "0":
+        return None
+    return text
+
+
 async def claimed_op(redis, queue: str, user_id: str) -> str | None:
     """Операция, которую сверка уже забрала из ожидания и ещё ставит в поток."""
 
@@ -225,8 +310,8 @@ async def holder_op_ids(redis, queue: str, user_id: str) -> set[str]:
 async def _pending_ids(redis, queue: str) -> set[tuple[int, int]]:
     try:
         summary = await redis.xpending(queue, CONSUMER_GROUP)
-    except ResponseError:
-        return set()
+    except ResponseError as exc:
+        raise DependencyUnavailable("ожидание группы потребителя не прочитано") from exc
     if isinstance(summary, dict):
         total = int(_field(summary, "pending") or 0)
     elif isinstance(summary, (list, tuple)) and summary:
@@ -235,7 +320,10 @@ async def _pending_ids(redis, queue: str) -> set[tuple[int, int]]:
         total = 0
     if total <= 0:
         return set()
-    rows = await redis.xpending_range(queue, CONSUMER_GROUP, min="-", max="+", count=total)
+    try:
+        rows = await redis.xpending_range(queue, CONSUMER_GROUP, min="-", max="+", count=total)
+    except ResponseError as exc:
+        raise DependencyUnavailable("ожидание группы потребителя не прочитано") from exc
     found = set()
     for row in rows:
         item = row if isinstance(row, dict) else _pairs(row)
@@ -252,6 +340,7 @@ async def release_if_holder_gone(
     *,
     keep: int = 0,
     covered: set[str] | None = None,
+    resolving: set[str] | None = None,
 ) -> dict | None:
     """Отпускает слоты, держателя которых уже нет в потоке.
 
@@ -265,16 +354,23 @@ async def release_if_holder_gone(
 
     count_key, wait_key, open_key, held_key = _book(queue, user_id)
     in_stream = await holders_in_stream(redis, queue, user_id)
+    covered_ids = sorted(covered or ())
+    resolving_ids = sorted(resolving or ())
     nxt = await redis.eval(
         _RELEASE,
-        5,
+        7,
         count_key,
         wait_key,
         open_key,
         held_key,
         _kick_key(queue, user_id),
+        _open_ops_key(queue, user_id),
+        _own_key(queue, user_id),
         str(in_stream),
         str(keep),
-        *sorted(covered or ()),
+        str(len(covered_ids)),
+        *covered_ids,
+        str(len(resolving_ids)),
+        *resolving_ids,
     )
     return _object(nxt)

@@ -4,7 +4,7 @@ from importlib.resources import files
 
 from finance_analysis.adapters.queue import fairness
 
-_NAMES = ("admit", "rollback", "settle", "complete", "release")
+_NAMES = ("admit", "rollback", "settle", "complete", "release", "claim", "park", "release_claim")
 
 
 def test_queue_lua_ships_inside_the_package():

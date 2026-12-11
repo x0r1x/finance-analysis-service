@@ -104,6 +104,8 @@ class TaskiqJobs:
                 await fairness.rollback(self.redis, queue, actor.user_id)
             raise
         body["op_id"] = operation["id"]
+        if queue == INTERACTIVE:
+            await fairness.bind_open(self.redis, queue, actor.user_id, operation["id"])
         try:
             await self.redis.publish(f"fas:op:{operation['id']}", "running")
         except redis_async.RedisError as exc:
@@ -115,7 +117,7 @@ class TaskiqJobs:
                 else:
                     await self.kick(body)
             finally:
-                await fairness.settle_open(self.redis, queue, actor.user_id)
+                await fairness.settle_open(self.redis, queue, actor.user_id, operation["id"])
             return operation
         await self.kick(body)
         return operation

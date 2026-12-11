@@ -11,9 +11,12 @@ import json
 from contextlib import asynccontextmanager
 
 import pytest
+import redis.asyncio as redis_async
 from redis.exceptions import ResponseError
 
+from finance_analysis.adapters.queue import jobs as jobs_mod
 from finance_analysis.adapters.queue import runtime as runtime_mod
+from finance_analysis.adapters.queue import tasks as tasks_mod
 from finance_analysis.adapters.queue.fairness import (
     complete,
     fair_keys,
@@ -357,5 +360,232 @@ async def test_missing_consumer_group_errors_when_it_cannot_be_created(settings,
             raise ResponseError("BUSY something else")
 
         redis.xgroup_create = _fail_create
+        with pytest.raises(DependencyUnavailable):
+            await holders_in_stream(redis, INTERACTIVE, "anonymous")
+
+
+def _text(value) -> str:
+    if isinstance(value, bytes):
+        return value.decode()
+    return str(value)
+
+
+async def test_publish_crash_open_is_recovered_with_the_op(settings, redis_runtime):
+    """Ошибка publish не оставляет вечный open: допуск привязан к op_id и снимается сверкой."""
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        count_key, _wait_key = fair_keys(INTERACTIVE, "anonymous")
+        open_key = f"fas:fair:open:{INTERACTIVE}:anonymous"
+        ops_key = f"fas:fair:open-ops:{INTERACTIVE}:anonymous"
+        captured: list[str] = []
+
+        async def boom(channel, _message):
+            text = channel.decode() if isinstance(channel, bytes) else str(channel)
+            captured.append(text.removeprefix("fas:op:"))
+            raise redis_async.RedisError("publish died")
+
+        async def settle_died(*_args, **_kwargs):
+            return None
+
+        redis.publish = boom
+        real_settle = jobs_mod.fairness.settle_open
+        jobs_mod.fairness.settle_open = settle_died
+        try:
+            with pytest.raises(DependencyUnavailable):
+                await jobs.submit(
+                    "analysis",
+                    {"type": "ratios", "stage": "analysis.ratios"},
+                    queue=INTERACTIVE,
+                    actor=Actor(),
+                )
+        finally:
+            jobs_mod.fairness.settle_open = real_settle
+        op_id = captured[0]
+        assert await redis.sismember(ops_key, op_id)
+        assert int(await redis.get(open_key) or 0) == 1
+        await _backdate(jobs.store, op_id)
+        await reconcile_operations()
+        assert int(await redis.get(open_key) or 0) == 0
+        assert not await redis.sismember(ops_key, op_id)
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [op_id]
+        assert int(await redis.get(count_key) or 0) == 1
+
+
+async def test_complete_claims_op_and_failed_kick_is_recovered(settings, redis_runtime):
+    """complete резервирует op_id. Сбой _kick не оставляет held и не кикает второй раз."""
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        count_key, wait_key = fair_keys(INTERACTIVE, "anonymous")
+        operation = await _ratios(jobs.store)
+        body = {
+            "op_id": operation["id"],
+            "type": "ratios",
+            "stage": "analysis.ratios",
+            "queue": INTERACTIVE,
+            "user_id": "anonymous",
+            "kind": "analysis",
+        }
+        await redis.set(count_key, 1)
+        await redis.rpush(wait_key, json.dumps(body))
+        nxt = await complete(redis, INTERACTIVE, "anonymous")
+        assert nxt["op_id"] == operation["id"]
+        assert _text(await redis.get(f"fas:fair:kick:{INTERACTIVE}:anonymous")) == operation["id"]
+        real_kick = tasks_mod._kick
+
+        async def boom(_broker, _payload):
+            raise redis_async.RedisError("kick died")
+
+        tasks_mod._kick = boom
+        try:
+            with pytest.raises(redis_async.RedisError):
+                await tasks_mod._deliver(runtime_mod.RUNTIME, "anonymous", nxt)
+        finally:
+            tasks_mod._kick = real_kick
+        await reconcile_operations()
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [operation["id"]]
+        await reconcile_operations()
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [operation["id"]]
+        assert int(await redis.get(f"fas:fair:held:{INTERACTIVE}:anonymous") or 0) == 0
+
+
+async def test_two_recovers_share_one_lost_without_duplicates(settings, redis_runtime):
+    """Два _recover_user видят один lost. Это не waiter из test_concurrent_reconcile.
+
+    Резерв op_id стоит до _kick. Кикает один процесс, в wait нет второй копии.
+    """
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        count_key, wait_key = fair_keys(INTERACTIVE, "anonymous")
+        first = await _ratios(jobs.store)
+        second = await _ratios(jobs.store)
+        await redis.set(count_key, 2)
+        assert await redis.llen(wait_key) == 0
+        arrived: set[int] = set()
+        both = asyncio.Event()
+        real_xlen = redis.xlen
+        kicks: list[tuple[str, str]] = []
+        real_kick = tasks_mod._kick
+
+        async def xlen(key):
+            result = await real_xlen(key)
+            if key == INTERACTIVE:
+                arrived.add(id(asyncio.current_task()))
+                if len(arrived) >= 2:
+                    both.set()
+                else:
+                    await both.wait()
+            return result
+
+        async def spy(broker, payload):
+            claim = await redis.get(f"fas:fair:kick:{INTERACTIVE}:anonymous")
+            kicks.append((payload["op_id"], _text(claim)))
+            await real_kick(broker, payload)
+
+        redis.xlen = xlen
+        tasks_mod._kick = spy
+        try:
+            await asyncio.gather(reconcile_operations(), reconcile_operations())
+        finally:
+            redis.xlen = real_xlen
+            tasks_mod._kick = real_kick
+        streamed = _op_ids(await redis.xrange(INTERACTIVE))
+        waiting = _wait_ids(await redis.lrange(wait_key, 0, -1))
+        assert len(kicks) == 1
+        assert kicks[0][0] == kicks[0][1]
+        assert len(streamed) == 1
+        assert len(waiting) == 1
+        assert streamed.count(streamed[0]) == 1
+        assert waiting.count(waiting[0]) == 1
+        assert set(streamed + waiting) == {first["id"], second["id"]}
+        assert int(await redis.get(count_key) or 0) == 2
+
+
+def _stream_message(op_id: str) -> dict[bytes, bytes]:
+    body = {"op_id": op_id, "user_id": "anonymous", "queue": INTERACTIVE, "type": "ratios"}
+    return {b"data": json.dumps({"args": [body]}).encode()}
+
+
+async def test_held_reservation_is_the_op_not_another_holder(settings, redis_runtime):
+    """A в потоке не снимает резерв B. Резерв — op_id, он жив, пока B не в потоке."""
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        count_key, wait_key = fair_keys(INTERACTIVE, "anonymous")
+        holder = await _ratios(jobs.store)
+        reserved = await _ratios(jobs.store)
+        body = {
+            "op_id": reserved["id"],
+            "type": "ratios",
+            "stage": "analysis.ratios",
+            "queue": INTERACTIVE,
+            "user_id": "anonymous",
+            "kind": "analysis",
+        }
+        await redis.set(count_key, 2)
+        await redis.rpush(wait_key, json.dumps(body))
+        await redis.xadd(INTERACTIVE, _stream_message(holder["id"]))
+        nxt = await complete(redis, INTERACTIVE, "anonymous")
+        assert nxt["op_id"] == reserved["id"]
+        held_key = f"fas:fair:held:{INTERACTIVE}:anonymous"
+        assert _text(await redis.get(held_key)) == reserved["id"]
+        await release_if_holder_gone(redis, INTERACTIVE, "anonymous", covered={holder["id"]})
+        assert _text(await redis.get(held_key)) == reserved["id"]
+        assert int(await redis.get(count_key) or 0) == 2
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [holder["id"]]
+        await redis.xadd(INTERACTIVE, _stream_message(reserved["id"]))
+        await release_if_holder_gone(
+            redis,
+            INTERACTIVE,
+            "anonymous",
+            covered={holder["id"], reserved["id"]},
+        )
+        assert int(await redis.get(held_key) or 0) == 0
+        assert int(await redis.get(count_key) or 0) == 2
+
+
+async def test_finished_claim_does_not_block_the_next_op(settings, redis_runtime):
+    """Успешный _kick отпускает claim. Следующая операция того же пользователя ставится в поток."""
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        count_key, wait_key = fair_keys(INTERACTIVE, "anonymous")
+        first = await _ratios(jobs.store)
+        second = await _ratios(jobs.store)
+        bodies = [
+            {
+                "op_id": operation["id"],
+                "type": "ratios",
+                "stage": "analysis.ratios",
+                "queue": INTERACTIVE,
+                "user_id": "anonymous",
+                "kind": "analysis",
+            }
+            for operation in (first, second)
+        ]
+        await redis.set(count_key, 2)
+        for body in bodies:
+            await redis.rpush(wait_key, json.dumps(body))
+        popped = await complete(redis, INTERACTIVE, "anonymous")
+        assert await tasks_mod._deliver(runtime_mod.RUNTIME, "anonymous", popped)
+        popped = await complete(redis, INTERACTIVE, "anonymous")
+        assert popped["op_id"] == second["id"]
+        assert await tasks_mod._deliver(runtime_mod.RUNTIME, "anonymous", popped)
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [first["id"], second["id"]]
+
+
+async def test_pending_read_error_is_dependency_unavailable(settings, redis_runtime):
+    """Ошибка XPENDING не превращается в пустой список держателей."""
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        await redis.xadd(INTERACTIVE, {b"data": b"{}"})
+
+        async def boom(*_args, **_kwargs):
+            raise ResponseError("NOGROUP No such key")
+
+        redis.xpending = boom
         with pytest.raises(DependencyUnavailable):
             await holders_in_stream(redis, INTERACTIVE, "anonymous")
