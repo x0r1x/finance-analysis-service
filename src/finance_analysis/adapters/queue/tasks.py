@@ -17,6 +17,11 @@ from taskiq.kicker import AsyncKicker
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.fairness import complete as fair_complete
+from finance_analysis.adapters.queue.fairness import (
+    fair_keys,
+    holders_in_stream,
+    release_if_holder_gone,
+)
 from finance_analysis.adapters.queue.isolated import run_isolated
 from finance_analysis.adapters.queue.names import BATCH, DLQ, INTERACTIVE, MAINTENANCE
 from finance_analysis.adapters.queue.retry import full_jitter
@@ -448,6 +453,44 @@ async def _kick(broker, payload: dict) -> None:
     await task.kicker().with_labels(queue_name=payload.get("queue") or INTERACTIVE).kiq(payload)
 
 
+async def _op_waiting(redis, user_id: str, op_id: str) -> bool:
+    _count, wait_key = fair_keys(INTERACTIVE, user_id)
+    for item in await redis.lrange(wait_key, 0, -1):
+        text = item.decode() if isinstance(item, bytes) else item
+        try:
+            body = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if body.get("op_id") == op_id:
+            return True
+    return False
+
+
+async def _kick_interactive(rt, payload: dict) -> bool:
+    """Отпускает слот interactive и кикает ожидание один раз.
+
+    Повтор и запись в wait — две доставки, а счётчик при этом не падает.
+    Если сообщение пользователя уже в потоке, повтор не ставится.
+    """
+
+    user = payload.get("user_id")
+    if not user:
+        await _kick(rt.broker, payload)
+        return True
+    if await holders_in_stream(rt.redis, INTERACTIVE, user):
+        await release_if_holder_gone(rt.redis, INTERACTIVE, user)
+        return False
+    if await _op_waiting(rt.redis, user, str(payload.get("op_id") or "")):
+        nxt = await release_if_holder_gone(rt.redis, INTERACTIVE, user)
+        if not nxt:
+            return False
+        await _kick(rt.broker, nxt)
+        return True
+    await release_if_holder_gone(rt.redis, INTERACTIVE, user, keep=1)
+    await _kick(rt.broker, payload)
+    return True
+
+
 async def sweep_traces(now: datetime | None = None) -> dict:
     """Снимает следы, у которых вышел retained_until. Планировщик ставит задачу по cron."""
 
@@ -567,8 +610,12 @@ async def reconcile_operations() -> dict:
             payload.setdefault("kind", operation.get("kind"))
             payload.setdefault("queue", payload.get("queue") or MAINTENANCE)
             payload.setdefault("user_id", (operation.get("actor") or {}).get("user_id"))
-            await _kick(rt.broker, payload)
-            resent += 1
+            if payload.get("queue") == INTERACTIVE:
+                if await _kick_interactive(rt, payload):
+                    resent += 1
+            else:
+                await _kick(rt.broker, payload)
+                resent += 1
             continue
         if not payload.get("stage"):
             await _finish(rt, op_id, None, "failed", error=_operation_problem(Interrupted()))
