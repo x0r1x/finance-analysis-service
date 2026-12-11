@@ -29,6 +29,11 @@ def _client(app) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
+@pytest.fixture
+def app(settings, local_service, redis_runtime):
+    return create_app(settings, service=local_service, support=redis_runtime)
+
+
 def _double_debt_service(folder) -> None:
     """Пересборка builder: обслуживание долга в одном периоде удвоено."""
 
@@ -122,3 +127,19 @@ async def test_ratios_on_a_past_build_and_compare_two_builds(tmp_path, settings,
         assert later.json()["metrics"]
         same = await client.post(f"/v1/books/{RVI}:compare", headers=HEADERS, json={"other": {"build_key": new_build}})
         assert same.status_code == 400, same.text
+
+
+async def test_compare_rejects_an_unknown_scenario_and_a_mixed_pair(app):
+    async with _client(app) as client:
+        missing = await client.post(
+            f"/v1/books/{RVI}:compare",
+            headers=HEADERS,
+            json={"base": {"scenario": "нет такого"}, "other": {"scenario": "тоже нет"}},
+        )
+        assert missing.status_code == 400, missing.text
+        mixed = await client.post(
+            f"/v1/books/{RVI}:compare",
+            headers=HEADERS,
+            json={"base": {"scenario": "Live"}, "other": {"job_id": RVI}},
+        )
+        assert mixed.status_code == 400, mixed.text

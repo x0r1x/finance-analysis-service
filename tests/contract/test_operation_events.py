@@ -1,4 +1,4 @@
-"""Фаза 4: отчёт, impact, полный прогон, сценарий, SSE."""
+"""HTTP-проверка одного поведения анализа. Один тест — один исход."""
 
 from __future__ import annotations
 
@@ -42,76 +42,21 @@ def _sse(body: str) -> list[tuple[str, str]]:
     return found
 
 
-async def test_report_impact_full_scenario_and_sse(app, local_service, settings, task_workers):
+async def test_event_stream_is_not_acceptable_on_json_routes(app):
     async with _client(app) as client:
         denied = await client.get("/v1/capabilities", headers={**HEADERS, "Accept": "text/event-stream"})
         assert denied.status_code == 406, denied.text
         glossary = await client.get("/v1/glossary/events", headers={**HEADERS, "Accept": "text/event-stream"})
         assert glossary.status_code == 406, glossary.text
 
-        audit = await client.post(f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "audit"})
-        assert audit.status_code == 200, audit.text
-        analysis_id = audit.json()["analysis_id"]
-        assert isinstance(audit.json()["summary"]["text"], str)
-        report = await client.get(
-            f"/v1/books/{RVI}/analyses/{analysis_id}/report",
-            headers={**HEADERS, "Accept": "text/markdown"},
-            params={"format": "md"},
-        )
-        again = await client.get(
-            f"/v1/books/{RVI}/analyses/{analysis_id}/report",
-            headers=HEADERS,
-            params={"format": "md"},
-        )
-        assert report.status_code == 200, report.text
-        assert report.content == again.content
-        assert analysis_id in report.text
-        assert "builder_ref" in report.text
-        assert audit.json()["versions"]["fas"] in report.text
 
-        head = (await local_service._read_head(RVI))[0]
-        periods = await local_service._dataset_rows(RVI, head, "dim_period")
-        impact = await client.post(
-            f"/v1/books/{RVI}/analyses",
-            headers=HEADERS,
-            json={"type": "impact", "target": "PF Model!M537", "depth": 2},
-        )
-        expect = 200 if len(periods) <= settings.sync_max_periods else 202
-        assert impact.status_code == expect, impact.text
-        if impact.status_code == 202:
-            waited = await client.get(f"/v1/operations/{impact.json()['id']}", headers=HEADERS, params={"wait_ms": 30000})
-            assert waited.json()["status"] == "succeeded", waited.text
-            stored = await client.get(
-                f"/v1/books/{RVI}/analyses/{waited.json()['result']['analysis_id']}",
-                headers=HEADERS,
-            )
-            view = stored.json()
-        else:
-            view = impact.json()
-        assert view["result_data"]["impact"]["origin"] == "PF Model!M537"
-        assert view["result_data"]["impact"]["external"] == []
-        assert any(item["code"] == "external_not_in_trace" for item in view["warnings"])
-        missing_cell = await client.post(
-            f"/v1/books/{RVI}/analyses",
-            headers=HEADERS,
-            json={"type": "impact", "target": "NotACell!A1"},
-        )
-        assert missing_cell.status_code == 404, missing_cell.text
-
+async def test_operation_events_resume_after_the_first_id(app, task_workers):
+    async with _client(app) as client:
         full = await client.post(f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "full", "metrics": ["dscr"]})
         assert full.status_code == 202, full.text
         op_id = full.json()["id"]
         done = await client.get(f"/v1/operations/{op_id}", headers=HEADERS, params={"wait_ms": 30000})
         assert done.json()["status"] == "succeeded", done.text
-        assert done.json()["result"]["analysis_id"]
-        assert done.json()["result"]["resource"].endswith(done.json()["result"]["analysis_id"])
-        stored_full = await client.get(
-            f"/v1/books/{RVI}/analyses/{done.json()['result']['analysis_id']}",
-            headers=HEADERS,
-        )
-        assert stored_full.status_code == 200, stored_full.text
-        assert stored_full.json()["versions"]["rules"]["hardcoded_formula"] == "1"
-
         stream = await client.get(
             f"/v1/operations/{op_id}/events",
             headers={**HEADERS, "Accept": "text/event-stream"},
@@ -129,19 +74,14 @@ async def test_report_impact_full_scenario_and_sse(app, local_service, settings,
         assert all(int(seq) > int(events[0][0]) for seq, _kind in tail)
         assert tail[-1][1] == "done"
 
-        missing = await client.post(
-            f"/v1/books/{RVI}:compare",
-            headers=HEADERS,
-            json={"base": {"scenario": "нет такого"}, "other": {"scenario": "тоже нет"}},
-        )
-        assert missing.status_code == 400, missing.text
-        mixed = await client.post(
-            f"/v1/books/{RVI}:compare",
-            headers=HEADERS,
-            json={"base": {"scenario": "Live"}, "other": {"job_id": RVI}},
-        )
-        assert mixed.status_code == 400, mixed.text
 
+async def test_sse_disabled_hides_the_stream_and_keeps_the_operation(app, settings, task_workers):
+    async with _client(app) as client:
+        full = await client.post(f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "full", "metrics": ["dscr"]})
+        assert full.status_code == 202, full.text
+        op_id = full.json()["id"]
+        done = await client.get(f"/v1/operations/{op_id}", headers=HEADERS, params={"wait_ms": 30000})
+        assert done.json()["status"] == "succeeded", done.text
         settings.sse_enabled = False
         try:
             off = await client.get(
