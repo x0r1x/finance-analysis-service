@@ -1,3 +1,4 @@
+# ruff: noqa: F811
 import asyncio
 import logging
 import traceback
@@ -8,6 +9,14 @@ from fastapi.testclient import TestClient
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.domain.errors import DependencyUnavailable, NotFound
 from finance_analysis.settings import Settings
+from tests.conftest import JOB
+from tests.contract.test_decisions_deadline import (
+    HEADERS,
+    URL,
+    decision,
+    http,  # noqa: F401
+    loaded,  # noqa: F401
+)
 
 
 @pytest.mark.parametrize("use_guard", [True, False], ids=["middleware", "fastapi-fallback"])
@@ -138,3 +147,52 @@ def test_openapi_describes_internal_error():
     response = schemas["paths"]["/v1/metrics"]["get"]["responses"]["500"]
     assert "internal_error" in response["description"]
     assert "application/problem+json" in response["content"]
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "retry_after"),
+    [(503, "dependency_unavailable", "3"), (504, "deadline_exceeded", "1"), (500, "internal_error", None)],
+)
+async def test_decisions_keep_http_problem_contract(
+    http, loaded, local_service, redis_runtime, monkeypatch, caplog, status, code, retry_after,
+):
+    _, target = loaded
+    request_id = f"decisions-problem-{status}"
+    headers = {**HEADERS, "X-Request-Id": request_id}
+    private_detail = "synthetic decision write exception"
+
+    async def fail_write(*_args):
+        if status == 503:
+            raise DependencyUnavailable("decision store unavailable", extra={"retry_after": 3})
+        raise RuntimeError(private_detail)
+
+    async def slow_rate_limit(*_args):
+        await asyncio.Event().wait()
+
+    if status == 504:
+        monkeypatch.setattr(redis_runtime, "rate_limit", slow_rate_limit)
+        headers["X-FAS-Deadline-Ms"] = "100"
+    else:
+        monkeypatch.setattr(local_service, "_apply_decisions", fail_write)
+
+    with caplog.at_level(logging.ERROR):
+        response = await http.post(URL, headers=headers, json=decision(target))
+    assert response.status_code == status, response.text
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.headers.get("retry-after") == retry_after
+    body = response.json()
+    assert body["code"] == code
+    assert body["retryable"] is (status != 500)
+    assert body["instance"] == response.headers["x-request-id"] == request_id
+    assert private_detail not in response.text
+    failures = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    if status == 500:
+        [record] = failures
+        assert request_id in record.getMessage()
+        assert "/v1/books/{job_id}/decisions" in record.getMessage()
+        assert record.exc_info is not None and str(record.exc_info[1]) == private_detail
+    else:
+        assert failures == []
+    print({"http": status, "code": code, "retryable": body["retryable"],
+           "retry_after": retry_after, "error_logs": len(failures)})
+    assert await local_service.list_decisions(JOB) == {"items": [], "next_page_token": None}

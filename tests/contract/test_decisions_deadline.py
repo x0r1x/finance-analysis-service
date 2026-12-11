@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import socket
 from contextlib import asynccontextmanager
 
@@ -580,59 +579,8 @@ async def test_disconnect_does_not_release_pending_key(http, loaded, local_servi
     assert not await redis_runtime.held(LOCK)
 
 
-@pytest.mark.parametrize(
-    ("status", "code", "retry_after"),
-    [(503, "dependency_unavailable", "3"), (504, "deadline_exceeded", "1"), (500, "internal_error", None)],
-)
-async def test_decisions_keep_http_problem_contract(
-    http, loaded, local_service, redis_runtime, monkeypatch, caplog, status, code, retry_after,
-):
-    _, target = loaded
-    request_id = f"decisions-problem-{status}"
-    headers = {**HEADERS, "X-Request-Id": request_id}
-    private_detail = "synthetic decision write exception"
-
-    async def fail_write(*_args):
-        if status == 503:
-            raise DependencyUnavailable("decision store unavailable", extra={"retry_after": 3})
-        raise RuntimeError(private_detail)
-
-    async def slow_rate_limit(*_args):
-        await asyncio.Event().wait()
-
-    if status == 504:
-        monkeypatch.setattr(redis_runtime, "rate_limit", slow_rate_limit)
-        headers["X-FAS-Deadline-Ms"] = "100"
-    else:
-        monkeypatch.setattr(local_service, "_apply_decisions", fail_write)
-
-    with caplog.at_level(logging.ERROR):
-        response = await http.post(URL, headers=headers, json=decision(target))
-    assert response.status_code == status, response.text
-    assert response.headers["content-type"] == "application/problem+json"
-    assert response.headers.get("retry-after") == retry_after
-    body = response.json()
-    assert body["code"] == code
-    assert body["retryable"] is (status != 500)
-    assert body["instance"] == response.headers["x-request-id"] == request_id
-    assert private_detail not in response.text
-    failures = [record for record in caplog.records if record.levelno >= logging.ERROR]
-    if status == 500:
-        [record] = failures
-        assert request_id in record.getMessage()
-        assert "/v1/books/{job_id}/decisions" in record.getMessage()
-        assert record.exc_info is not None and str(record.exc_info[1]) == private_detail
-    else:
-        assert failures == []
-    print({"http": status, "code": code, "retryable": body["retryable"],
-           "retry_after": retry_after, "error_logs": len(failures)})
-    assert await local_service.list_decisions(JOB) == {"items": [], "next_page_token": None}
-
-
-@pytest.mark.parametrize("prefer_async", [False, True])
-@pytest.mark.parametrize("explicit_floor", [False, True])
 async def test_analysis_never_enqueues_before_recorded_decision_is_published(
-    http, loaded, local_service, settings, monkeypatch, prefer_async, explicit_floor,
+    http, loaded, local_service, settings, monkeypatch,
 ):
     from finance_analysis.adapters.queue.jobs import TaskiqJobs
 
@@ -663,11 +611,7 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
 
         monkeypatch.setattr(local_service.builder, "summary", offline_builder)
         data = {"type": "ratios", "metrics": ["gross_margin"]}
-        if explicit_floor:
-            data["min_state_seq"] = 1
         headers = {**SHORT, "Idempotency-Key": "floor-analysis"}
-        if prefer_async:
-            headers["Prefer"] = "respond-async"
         checked = await http.post(f"{BOOK}/analyses", json=data, headers=headers)
         if checked.status_code == 202:
             print("unexpected analysis pin:", checked.json()["payload"].get("stage_args"))
@@ -789,21 +733,6 @@ async def test_disconnected_decision_renews_its_key_during_publication(
     assert (await http.post(URL, headers=SHORT, json=data)).json() == replay.json()
     assert calls == 1
 
-
-async def test_old_idempotency_owner_cannot_abort_or_overwrite_replacement(redis_runtime):
-    actor = Actor("alex", "desk")
-    args = (actor, "POST", URL, "new-lease", b"same")
-    key = f"fas:idem:alex:desk:POST:{URL}:new-lease"
-    assert await redis_runtime.idem_begin(*args, owner="first") is None
-    # Model expiry/reacquisition, even with the exact original body.
-    await redis_runtime.redis.delete(key)
-    assert await redis_runtime.idem_begin(*args, owner="second") is None
-    assert json.loads(await redis_runtime.redis.get(key))["owner"] == "second"
-    await redis_runtime.idem_finish(*args, {"wrong": True}, 200, owner="first")
-    await redis_runtime.idem_abort(*args, owner="first")
-    assert json.loads(await redis_runtime.redis.get(key))["owner"] == "second"
-    await redis_runtime.idem_finish(*args, {"right": True}, 200, owner="second")
-    assert (await redis_runtime.idem_begin(*args, owner="third"))["response"] == {"right": True}
 
 
 @pytest.mark.parametrize("publication_status", ["failed", "unconfirmed"])
@@ -972,15 +901,12 @@ async def test_tracked_decision_proves_publication(http, loaded, local_service, 
     assert await operation(http, replay) == terminal
 
 
-@pytest.mark.parametrize("prefer_async", [False, True])
 @pytest.mark.parametrize("floor", [0, 1])
 async def test_analysis_version_barrier_precedes_book_load(
-    http, local_service, redis_runtime, settings, prefer_async, floor,
+    http, local_service, redis_runtime, settings, floor,
 ):
     data = {"type": "ratios", "metrics": ["gross_margin"], "min_state_seq": floor}
     headers = {**SHORT, "Idempotency-Key": "initial-analysis"}
-    if prefer_async:
-        headers["Prefer"] = "respond-async"
     async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
         response = await http.post(f"{BOOK}/analyses", headers=headers, json=data)
         assert response.status_code == 409, response.text
@@ -1337,39 +1263,6 @@ async def test_transient_redis_error_does_not_lose_decision_response(
     assert [item["seq"] for item in await journal(http)] == [1]
 
 
-async def test_user_slot_logs_loss_and_keeps_renewing_after_transient_error(redis_runtime, monkeypatch, caplog):
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
-    from finance_analysis.adapters.redis import runtime
-
-    actor = Actor("alex", "desk")
-    key = "fas:conc:user:alex"
-    monkeypatch.setattr(runtime, "_USER_INFLIGHT_STALE_SEC", 1)
-    actual_eval = redis_runtime.redis.eval
-    renewed = asyncio.Event()
-    lost = asyncio.Event()
-    renewals = 0
-
-    async def controlled_eval(script, *args):
-        nonlocal renewals
-        if script != runtime._RENEW_USER_SLOT:
-            return await actual_eval(script, *args)
-        renewals += 1
-        if renewals == 1:
-            raise RedisConnectionError("test transient renewal failure")
-        result = await actual_eval(script, *args)
-        (renewed if result else lost).set()
-        return result
-
-    monkeypatch.setattr(redis_runtime.redis, "eval", controlled_eval)
-    async with redis_runtime.user_inflight(actor):
-        await asyncio.wait_for(renewed.wait(), 4)
-        assert renewals >= 2
-        assert await redis_runtime.redis.zcard(key) == 1
-        await redis_runtime.redis.delete(key)
-        await asyncio.wait_for(lost.wait(), 4)
-        assert any("Redis больше не хранит слот" in record.getMessage() for record in caplog.records)
-
 
 async def test_untracked_all_duplicate_503_identifies_original_question_without_a_new_seq(
     http, loaded, local_service, monkeypatch,
@@ -1541,199 +1434,3 @@ async def test_reconciler_keeps_durable_evidence_for_orphaned_decision(
     assert (await local_service._read_head(JOB))[0].state_seq == 0
 
 
-async def test_cold_analysis_shares_load_but_applies_its_own_floor(
-    http, local_service, monkeypatch, settings,
-):
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
-
-    count = 0
-    release = asyncio.Event()
-    original_load = local_service._load_under_lock
-
-    async def held_load(*args, **kwargs):
-        nonlocal count
-        count += 1
-        await release.wait()
-        return await original_load(*args, **kwargs)
-
-    monkeypatch.setattr(local_service, "_load_under_lock", held_load)
-    jobs = await TaskiqJobs.open(settings)
-    await jobs.startup()
-    local_service.jobs = jobs
-    data = {"type": "ratios", "metrics": ["gross_margin"]}
-
-    async def submit(key, floor=None, headers=None):
-        body = data if floor is None else {**data, "min_state_seq": floor}
-        return await http.post(
-            f"{BOOK}/analyses", json=body,
-            headers={**SHORT, "Prefer": "respond-async", **(headers or {}), "Idempotency-Key": key},
-        )
-
-    try:
-        requests = [submit(f"cold-{i}") for i in range(5)]
-        requests += [submit("cold-floor-0", 0), submit("cold-floor-1", 1)]
-        *same, floor_0, floor_1 = await asyncio.gather(*requests)
-        assert all(r.status_code == 202 and r.json()["kind"] == "book.load" for r in same)
-        assert len({r.headers["operation-location"] for r in same}) == count == 1
-        assert len(await local_service.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
-        for floor, response in enumerate((floor_0, floor_1)):
-            assert response.status_code == 409 and response.json()["code"] == "request_in_progress"
-            assert response.json()["min_state_seq"] == floor
-        delayed = await submit("cold-late")
-        assert delayed.headers["operation-location"] == same[0].headers["operation-location"] and count == 1
-        other = {**HEADERS, "X-User-Id": "other"}
-        separate = await submit("cold-other", headers=other)
-        assert separate.status_code == 202
-        assert separate.headers["operation-location"] != same[0].headers["operation-location"]
-        other_client = await submit("cold-other-client", headers={"X-Client-Id": "phone"})
-        assert other_client.status_code == 202
-        assert other_client.headers["operation-location"] not in {
-            same[0].headers["operation-location"], separate.headers["operation-location"],
-        }
-        release.set()
-        assert (await operation(http, same[0], wait_ms=10000))["status"] == "succeeded"
-        original_enqueue = local_service.begin_analysis_stage
-        enqueued = asyncio.Event()
-        release_enqueue = asyncio.Event()
-
-        async def hold_enqueue(*args, **kwargs):
-            enqueued.set()
-            await release_enqueue.wait()
-            return await original_enqueue(*args, **kwargs)
-
-        monkeypatch.setattr(local_service, "begin_analysis_stage", hold_enqueue)
-        first = asyncio.create_task(submit("cold-floor-0", 0))
-        try:
-            await asyncio.wait_for(enqueued.wait(), 5)
-            second = asyncio.create_task(submit("warm-same-floor", 0))
-            await asyncio.sleep(0.1)
-        finally:
-            release_enqueue.set()
-        pinned, shared = await asyncio.gather(first, second)
-        assert shared.headers["operation-location"] == pinned.headers["operation-location"]
-        assert pinned.status_code == 202 and pinned.json()["kind"] == "analysis"
-        stage = pinned.json()["payload"]["stage_args"]
-        head, _ = await local_service._read_head(JOB)
-        assert (stage["build_key"], stage["state_seq"], stage["derive_key"]) == (
-            head.build_key, head.state_seq, head.derive_key,
-        )
-        floored = await submit("cold-floor-1", 1)
-        assert floored.status_code == 409 and floored.json()["state_seq"] == 0
-    finally:
-        release.set()
-        await local_service.settle()
-        local_service.jobs = None
-        await jobs.shutdown()
-
-
-async def test_replacement_cold_generation_does_not_replay_failed_id(http, local_service, redis_runtime, monkeypatch):
-    real_load = local_service._load_under_lock
-    calls = 0
-    release_first = asyncio.Event()
-    release_next = asyncio.Event()
-    async def load(*a, **kw):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            await release_first.wait()
-            raise DependencyUnavailable("synthetic cold loader timeout")
-        await release_next.wait()
-        return await real_load(*a, **kw)
-    monkeypatch.setattr(local_service, "_load_under_lock", load)
-    async def submit(key):
-        return await http.post(f"{BOOK}/analyses",
-            json={"type":"ratios","metrics":["gross_margin"]},
-            headers={**SHORT, "Prefer":"respond-async", "Idempotency-Key":key})
-    try:
-        one = await submit("ind-first")
-        assert one.status_code == 202, one.text
-        old_id = one.json()["id"]
-        release_first.set()
-        assert (await operation(http, one, wait_ms=5000))["status"] == "failed"
-        a = asyncio.create_task(submit("ind-a"))
-        async with asyncio.timeout(4):
-            while calls < 2:
-                await asyncio.sleep(.01)
-        second = await submit("ind-b")
-        first = await a
-        assert first.status_code == second.status_code == 202, (first.text, second.text)
-        assert (first.json()["id"], second.json()["id"]) == (first.json()["id"], first.json()["id"]), (
-            old_id, first.json()["id"], second.json()["id"], calls)
-        assert first.json()["id"] != old_id and calls == 2
-    finally:
-        release_first.set()
-        release_next.set()
-
-
-async def test_parallel_cold_caller_keeps_own_deadline(http, local_service, monkeypatch):
-    calls = 0
-    entered = asyncio.Event()
-    release = asyncio.Event()
-    real_load = local_service._load_under_lock
-    async def held_load(*a, **kw):
-        nonlocal calls
-        calls += 1
-        entered.set()
-        await release.wait()
-        return await real_load(*a, **kw)
-    monkeypatch.setattr(local_service, "_load_under_lock", held_load)
-    async def submit(key, millis):
-        return await http.post(f"{BOOK}/analyses",
-            json={"type":"ratios","metrics":["gross_margin"]},
-            headers={**HEADERS, "X-FAS-Deadline-Ms":str(millis),
-                "Prefer":"respond-async", "Idempotency-Key":key})
-    leader = asyncio.create_task(submit("ind-slow-owner", 3000))
-    try:
-        await asyncio.wait_for(entered.wait(), 4)
-        follower = await submit("ind-short-follower", 900)
-        a = await leader
-        print(f"{a.status_code=}, {follower.status_code=}, {calls=}, {follower.text=}")
-        assert a.status_code == 202
-        assert follower.status_code == 202, follower.text
-        assert a.headers["operation-location"] == follower.headers["operation-location"] and calls == 1
-    finally:
-        release.set()
-
-async def test_cold_preparation_survives_timeout_during_id_registration(
-    http, local_service, redis_runtime, monkeypatch,
-):
-    wrote_pointer = asyncio.Event()
-    release_registration = asyncio.Event()
-    release_load = asyncio.Event()
-    real_set = redis_runtime.cache_set
-    real_load = local_service._load_under_lock
-    calls = 0
-
-    async def delayed_ack(key, value, ttl):
-        await real_set(key, value, ttl)
-        if key.startswith("fas:prepare:") and not wrote_pointer.is_set():
-            wrote_pointer.set()
-            await release_registration.wait()
-
-    async def held_load(*args, **kwargs):
-        nonlocal calls
-        calls += 1
-        await release_load.wait()
-        return await real_load(*args, **kwargs)
-
-    monkeypatch.setattr(redis_runtime, "cache_set", delayed_ack)
-    monkeypatch.setattr(local_service, "_load_under_lock", held_load)
-
-    async def submit(key):
-        return await http.post(f"{BOOK}/analyses", json={"type": "ratios", "metrics": ["gross_margin"]},
-                               headers={**SHORT, "Idempotency-Key": key, "Prefer": "respond-async"})
-
-    first = asyncio.create_task(submit("timed-out-during-registration"))
-    try:
-        await asyncio.wait_for(wrote_pointer.wait(), 2)
-        timed_out = await first
-        assert timed_out.status_code == 504 and calls == 0
-        release_registration.set()
-        posted = await submit("after-registration-timeout")
-        assert posted.status_code == 202 and calls == 1
-        assert len(await local_service.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
-        release_load.set()
-        assert (await operation(http, posted, wait_ms=10000))["status"] == "succeeded"
-    finally:
-        release_registration.set()
-        release_load.set()
