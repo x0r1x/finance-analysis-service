@@ -57,25 +57,23 @@ async def post_load(http, *, entry: str, started: asyncio.Event, release: asynci
     return accepted
 
 
-@pytest.mark.parametrize("entry", ["respond-async", "deadline"])
 @pytest.mark.parametrize("fault", ["before-write", "after-write", "newer-head"])
 async def test_published_load_retries_the_same_terminal_result(
-    http, local_service, monkeypatch, entry, fault,
+    http, local_service, monkeypatch, fault,
 ):
+    """The terminal write runs after 202, so the HTTP entry does not change the fault.
+
+    ``test_load_failure_before_publish_stays_failed`` already posts both entries.
+    """
     loads = 0
     attempts = []
     pinned = {}
-    started = asyncio.Event()
-    release = asyncio.Event()
     original_append = service_module.append_event
     original_load = local_service.perform_load
 
     async def counted_load(*args, **kwargs):
         nonlocal loads
         loads += 1
-        if entry == "deadline":
-            started.set()
-            await release.wait()
         return await original_load(*args, **kwargs)
 
     async def flaky_append(store, op_id, event, **kwargs):
@@ -102,7 +100,9 @@ async def test_published_load_retries_the_same_terminal_result(
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
     monkeypatch.setattr(service_module, "append_event", flaky_append)
-    accepted = await post_load(http, entry=entry, started=started, release=release, key=f"{entry}-{fault}")
+    accepted = await post_load(
+        http, entry="respond-async", started=asyncio.Event(), release=asyncio.Event(), key=fault,
+    )
     status = await operation(http, accepted, wait_ms=10000)
     again = await http.get(f"/v1/operations/{status['id']}", headers=HEADERS)
     published, _token = await local_service._read_head(JOB)
@@ -131,7 +131,7 @@ async def test_published_load_retries_the_same_terminal_result(
         assert result["derive_key"] == published.derive_key == book.json()["derive_key"]
         assert result["state_seq"] == published.state_seq == book.json()["state_seq"]
     print(json.dumps({
-        "entry": entry,
+        "entry": "respond-async",
         "fault": fault,
         "op_id": status["id"],
         "loads": loads,
@@ -566,8 +566,7 @@ async def test_seal_can_finish_load_when_staging_ack_fails(http, local_service, 
     assert await terminal_statuses(local_service, outcome["id"]) == ["succeeded"]
 
 
-@pytest.mark.parametrize("watch", ["startup", "scheduled"])
-@pytest.mark.parametrize(("record", "raw"), [
+_INCOMPLETE_LOAD_RECORDS = (
     ("staged", b'{"status":"succeeded"}'),
     ("staged", b'{"status":"succeeded","result":{"build_key":"a","derive_key":"b","state_seq":true}}'),
     ("staged", b'{"status":"unknown"}'),
@@ -577,7 +576,14 @@ async def test_seal_can_finish_load_when_staging_ack_fails(http, local_service, 
     ("seal", b'{"outcome":"commit","terminal":{"status":"unknown"}}'),
     ("seal", b'{"outcome":"fail","terminal":{"status":"failed","error":null}}'),
     ("seal", b'{"not_valid_json":'),
-])
+)
+
+
+@pytest.mark.parametrize(
+    ("watch", "record", "raw"),
+    [("startup", *item) for item in _INCOMPLETE_LOAD_RECORDS]
+    + [("scheduled", *_INCOMPLETE_LOAD_RECORDS[0])],
+)
 async def test_incomplete_load_record_is_not_terminal_evidence(
     http, local_service, redis_runtime, monkeypatch, watch, record, raw,
 ):

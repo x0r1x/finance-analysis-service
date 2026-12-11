@@ -1236,9 +1236,16 @@ def _disclosure_chain(other_currency="RUB", *, hops=2, binding_source="confirmed
     return bindings, facts, periods
 
 
-@pytest.mark.parametrize("hops", [1, 2, 3, 5])
-@pytest.mark.parametrize("other_currency", ["RUB", "USD"])
-@pytest.mark.parametrize("binding_source", ["confirmed", "inferred"])
+@pytest.mark.parametrize(
+    ("hops", "other_currency", "binding_source"),
+    [
+        # 1 is a direct copy, 2 is the first extra link, 5 stays under the hop cap.
+        # Hop 3 is the same branch as 5. USD refuses on the other components, so one
+        # long chain per source is enough; the direct USD copy is covered elsewhere.
+        *((hops, "RUB", source) for hops in (1, 2, 5) for source in ("confirmed", "inferred")),
+        *((5, "USD", source) for source in ("confirmed", "inferred")),
+    ],
+)
 def test_debt_copy_chain_checks_terminal_currency_and_normalizes_once(hops, other_currency, binding_source):
     bindings, facts, periods = _disclosure_chain(other_currency, hops=hops, binding_source=binding_source)
     for lists in ((bindings, facts, periods), (bindings[::-1], facts[::-1], periods[::-1])):
