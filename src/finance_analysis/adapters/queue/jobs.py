@@ -6,6 +6,7 @@ import warnings
 
 import redis.asyncio as redis_async
 from taskiq_redis import RedisScheduleSource
+from ulid import ULID
 
 from finance_analysis.adapters.queue.broker import FasStreamBroker
 from finance_analysis.adapters.queue.names import INTERACTIVE, QUEUES
@@ -95,26 +96,46 @@ class TaskiqJobs:
         body["queue"] = queue
         body["user_id"] = actor.user_id
         admitted = 1
+        op_id = str(ULID())
         if queue == INTERACTIVE:
-            admitted = await fairness.admit(self.redis, queue, actor.user_id, self.settings.user_max_queued)
+            admitted = await fairness.admit(
+                self.redis, queue, actor.user_id, self.settings.user_max_queued, op_id
+            )
         try:
-            operation = await create_op(self.store, kind, body.get("job_id"), actor, body)
+            operation = await create_op(self.store, kind, body.get("job_id"), actor, body, op_id=op_id)
         except Exception:
             if queue == INTERACTIVE:
-                await fairness.rollback(self.redis, queue, actor.user_id)
+                await fairness.rollback(self.redis, queue, actor.user_id, op_id)
             raise
         body["op_id"] = operation["id"]
         try:
             await self.redis.publish(f"fas:op:{operation['id']}", "running")
         except redis_async.RedisError as exc:
             raise DependencyUnavailable("Redis недоступен") from exc
-        if queue == INTERACTIVE and admitted > 1:
-            await fairness.push_waiting(self.redis, queue, actor.user_id, body)
+        if queue == INTERACTIVE:
+            try:
+                if admitted > 1:
+                    await fairness.push_waiting(self.redis, queue, actor.user_id, body)
+                else:
+                    await self.kick(body)
+            finally:
+                await fairness.settle_open(self.redis, queue, actor.user_id, operation["id"])
             return operation
         await self.kick(body)
         return operation
 
     async def kick(self, payload: dict) -> None:
+        queue = payload.get("queue") or INTERACTIVE
+        user = payload.get("user_id")
+        op_id = payload.get("op_id")
+        if queue == INTERACTIVE and user and op_id:
+            await fairness.deliver_once(
+                self.redis, queue, user, op_id, lambda: self._enqueue(payload)
+            )
+            return
+        await self._enqueue(payload)
+
+    async def _enqueue(self, payload: dict) -> None:
         queue = payload.get("queue") or INTERACTIVE
         broker = self.brokers[queue]
         task = broker.find_task(RUN_TASK)
