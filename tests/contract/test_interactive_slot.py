@@ -22,6 +22,7 @@ from finance_analysis.adapters.queue.fairness import (
     fair_keys,
     holders_in_stream,
     release_if_holder_gone,
+    settle_open,
 )
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
 from finance_analysis.adapters.queue.names import CONSUMER_GROUP, INTERACTIVE
@@ -574,6 +575,105 @@ async def test_finished_claim_does_not_block_the_next_op(settings, redis_runtime
         assert popped["op_id"] == second["id"]
         assert await tasks_mod._deliver(runtime_mod.RUNTIME, "anonymous", popped)
         assert _op_ids(await redis.xrange(INTERACTIVE)) == [first["id"], second["id"]]
+
+
+async def test_crash_after_admit_before_create_op_is_recoverable(settings, redis_runtime):
+    """Падение между admit и create_op оставляет op_id в допуске, и сверка снимает слот."""
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        count_key, _wait = fair_keys(INTERACTIVE, "anonymous")
+        open_key = f"fas:fair:open:{INTERACTIVE}:anonymous"
+        ops_key = f"fas:fair:open-ops:{INTERACTIVE}:anonymous"
+        seen: list[set[str]] = []
+        real_create = jobs_mod.create_op
+        real_rollback = jobs_mod.fairness.rollback
+
+        async def die(*_args, **_kwargs):
+            members = await redis.smembers(ops_key)
+            seen.append({_text(item) for item in members})
+            raise RuntimeError("died before create_op")
+
+        async def rollback_died(*_args, **_kwargs):
+            return None
+
+        jobs_mod.create_op = die
+        jobs_mod.fairness.rollback = rollback_died
+        try:
+            with pytest.raises(RuntimeError, match="died before create_op"):
+                await jobs.submit(
+                    "analysis",
+                    {"type": "ratios", "stage": "analysis.ratios"},
+                    queue=INTERACTIVE,
+                    actor=Actor(),
+                )
+        finally:
+            jobs_mod.create_op = real_create
+            jobs_mod.fairness.rollback = real_rollback
+        assert seen and seen[0]
+        op_id = next(iter(seen[0]))
+        await release_if_holder_gone(redis, INTERACTIVE, "anonymous", resolving={op_id})
+        assert int(await redis.get(open_key) or 0) == 0
+        assert int(await redis.get(count_key) or 0) == 0
+        assert not await redis.sismember(ops_key, op_id)
+        await real_rollback(redis, INTERACTIVE, "anonymous", op_id)
+        assert int(await redis.get(open_key) or 0) == 0
+        assert int(await redis.get(count_key) or 0) == 0
+
+
+async def test_settle_keeps_the_other_open_reservation(settings, redis_runtime):
+    """Повторный settle уже снятого допуска не съедает открытый резерв другой операции."""
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        open_key = f"fas:fair:open:{INTERACTIVE}:anonymous"
+        ops_key = f"fas:fair:open-ops:{INTERACTIVE}:anonymous"
+        count_key, _wait = fair_keys(INTERACTIVE, "anonymous")
+        await redis.set(count_key, 2)
+        await redis.set(open_key, 2)
+        await redis.sadd(ops_key, "op-a", "op-b")
+        await release_if_holder_gone(redis, INTERACTIVE, "anonymous", resolving={"op-a"})
+        await settle_open(redis, INTERACTIVE, "anonymous", "op-a")
+        assert int(await redis.get(open_key) or 0) == 1
+        assert await redis.sismember(ops_key, "op-b")
+        assert not await redis.sismember(ops_key, "op-a")
+
+
+async def test_delayed_submit_does_not_kick_twice(settings, redis_runtime):
+    """Сверка успевает поставить задачу, пока submit держит kick: в потоке одно сообщение."""
+
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        started = asyncio.Event()
+        resume = asyncio.Event()
+        real_kick = jobs.kick
+
+        async def delayed(payload):
+            started.set()
+            await resume.wait()
+            await real_kick(payload)
+
+        jobs.kick = delayed
+        submit_task = asyncio.create_task(
+            jobs.submit(
+                "analysis",
+                {"type": "ratios", "stage": "analysis.ratios"},
+                queue=INTERACTIVE,
+                actor=Actor(),
+            )
+        )
+        await started.wait()
+        running = [
+            item
+            async for item in jobs.store.list("operations")
+            if item.key.endswith("/op.json")
+        ]
+        op_id = running[0].key.split("/")[1]
+        await _backdate(jobs.store, op_id)
+        await reconcile_operations()
+        resume.set()
+        operation = await submit_task
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [operation["id"]]
 
 
 async def test_pending_read_error_is_dependency_unavailable(settings, redis_runtime):

@@ -16,17 +16,15 @@ import redis.asyncio as redis_async
 from taskiq.kicker import AsyncKicker
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
+from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.fairness import (
-    claim_delivery,
+    deliver_once,
     fair_keys,
     held_op,
     holder_op_ids,
     park_once,
-    release_claim,
     release_if_holder_gone,
-    stream_has_op,
 )
-from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.isolated import run_isolated
 from finance_analysis.adapters.queue.names import BATCH, DLQ, INTERACTIVE, MAINTENANCE
 from finance_analysis.adapters.queue.retry import full_jitter
@@ -465,16 +463,9 @@ async def _deliver(rt, user: str, payload: dict) -> bool:
     if not user or not op_id:
         await _kick(rt.broker, payload)
         return True
-    if not await claim_delivery(rt.redis, INTERACTIVE, user, op_id):
-        return False
-    try:
-        await _kick(rt.broker, payload)
-    except Exception:
-        await release_claim(rt.redis, INTERACTIVE, user, op_id, delivered=False)
-        raise
-    if await stream_has_op(rt.redis, INTERACTIVE, op_id):
-        await release_claim(rt.redis, INTERACTIVE, user, op_id, delivered=True)
-    return True
+    return await deliver_once(
+        rt.redis, INTERACTIVE, user, op_id, lambda: _kick(rt.broker, payload)
+    )
 
 
 def _wait_body(raw) -> dict | None:

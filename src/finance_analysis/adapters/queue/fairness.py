@@ -58,10 +58,18 @@ def _object(raw) -> dict | None:
     return json.loads(raw)
 
 
-async def admit(redis, queue: str, user_id: str, limit: int) -> int:
+async def admit(redis, queue: str, user_id: str, limit: int, op_id: str | None = None) -> int:
     count_key, _wait, open_key, _held = _book(queue, user_id)
     try:
-        admitted = await redis.eval(_ADMIT, 2, count_key, open_key, str(limit))
+        admitted = await redis.eval(
+            _ADMIT,
+            3,
+            count_key,
+            open_key,
+            _open_ops_key(queue, user_id),
+            str(limit),
+            op_id or "",
+        )
     except redis_async.RedisError as exc:
         raise DependencyUnavailable("Redis недоступен") from exc
     number = int(admitted)
@@ -78,15 +86,9 @@ async def push_waiting(redis, queue: str, user_id: str, payload: dict) -> None:
     await redis.rpush(wait_key, json.dumps(payload, ensure_ascii=False))
 
 
-async def rollback(redis, queue: str, user_id: str) -> None:
+async def rollback(redis, queue: str, user_id: str, op_id: str | None = None) -> None:
     count_key, _wait, open_key, _held = _book(queue, user_id)
-    await redis.eval(_ROLLBACK, 2, count_key, open_key)
-
-
-async def bind_open(redis, queue: str, user_id: str, op_id: str) -> None:
-    """Незавершённый допуск принадлежит операции. Сверка снимет его, если процесс умер."""
-
-    await redis.sadd(_open_ops_key(queue, user_id), op_id)
+    await redis.eval(_ROLLBACK, 3, count_key, open_key, _open_ops_key(queue, user_id), op_id or "")
 
 
 async def settle_open(redis, queue: str, user_id: str, op_id: str | None = None) -> None:
@@ -124,6 +126,21 @@ async def release_claim(redis, queue: str, user_id: str, op_id: str, *, delivere
         op_id,
         "1" if delivered else "0",
     )
+
+
+async def deliver_once(redis, queue: str, user_id: str, op_id: str, kick) -> bool:
+    """Один claim на op_id. Повторный kick, в том числе исходный submit, сообщение не дублирует."""
+
+    if not await claim_delivery(redis, queue, user_id, op_id):
+        return False
+    try:
+        await kick()
+    except Exception:
+        await release_claim(redis, queue, user_id, op_id, delivered=False)
+        raise
+    if await stream_has_op(redis, queue, op_id):
+        await release_claim(redis, queue, user_id, op_id, delivered=True)
+    return True
 
 
 async def stream_has_op(redis, queue: str, op_id: str) -> bool:
