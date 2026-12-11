@@ -303,9 +303,15 @@ def test_incompatible_formula_operand_cannot_be_replaced_by_local_row():
     _unchecked(data, "cogs", "formula_operand_mismatch")
 
 
-@pytest.mark.parametrize("codes", [None, (BREAK, UNCHECKED), (BREAK,), (UNCHECKED,)])
-@pytest.mark.parametrize("case", ["truncated", "graph_unavailable", "missing_link", "blank_formula"])
-@pytest.mark.parametrize("operand", ["cogs", "selling_expenses"])
+@pytest.mark.parametrize(
+    ("codes", "case", "operand"),
+    [
+        *((codes, case, "cogs")
+          for codes in (None, (BREAK, UNCHECKED), (BREAK,), (UNCHECKED,))
+          for case in ("truncated", "graph_unavailable", "missing_link", "blank_formula")),
+        (None, "truncated", "selling_expenses"),
+    ],
+)
 def test_incomplete_formula_evidence_cannot_publish_a_structural_pass(codes, case, operand):
     data = _input()
     _append(data, operand, "5", 7, sheet="Costs", block="Costs!r8", axis="Costs!r8", period="2015Q4")

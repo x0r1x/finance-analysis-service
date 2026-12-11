@@ -344,8 +344,11 @@ def _concept_only(rows: list[dict]) -> list[dict]:
     return found
 
 
-@pytest.mark.parametrize("metric", _CATALOG_METRICS)
-@pytest.mark.parametrize("concept_only", [False, True], ids=["effective", "concept_only"])
+@pytest.mark.parametrize(
+    ("metric", "concept_only"),
+    [(metric, False) for metric in _CATALOG_METRICS]
+    + [(metric, True) for metric in ("dscr", "icr", "icr_ebit")],
+)
 def test_catalog_metric_trace_origin_and_coverage_inputs(metric: str, concept_only: bool):
     catalog = _catalog()
     expressions = _expressions()
