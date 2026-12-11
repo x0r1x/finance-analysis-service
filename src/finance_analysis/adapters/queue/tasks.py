@@ -16,12 +16,14 @@ import redis.asyncio as redis_async
 from taskiq.kicker import AsyncKicker
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.fairness import (
+    claimed_op,
     fair_keys,
-    holders_in_stream,
+    holder_op_ids,
+    push_waiting,
     release_if_holder_gone,
 )
+from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.isolated import run_isolated
 from finance_analysis.adapters.queue.names import BATCH, DLQ, INTERACTIVE, MAINTENANCE
 from finance_analysis.adapters.queue.retry import full_jitter
@@ -453,42 +455,78 @@ async def _kick(broker, payload: dict) -> None:
     await task.kicker().with_labels(queue_name=payload.get("queue") or INTERACTIVE).kiq(payload)
 
 
-async def _op_waiting(redis, user_id: str, op_id: str) -> bool:
-    _count, wait_key = fair_keys(INTERACTIVE, user_id)
-    for item in await redis.lrange(wait_key, 0, -1):
-        text = item.decode() if isinstance(item, bytes) else item
-        try:
-            body = json.loads(text)
-        except json.JSONDecodeError:
+def _wait_body(raw) -> dict | None:
+    text = raw.decode() if isinstance(raw, bytes) else raw
+    try:
+        body = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(body, dict):
+        return body
+    return None
+
+
+async def _recover_interactive(rt, payloads: list[dict]) -> int:
+    """Восстанавливает interactive по конкретной операции, а не по любому сообщению."""
+
+    by_user: dict[str, list[dict]] = {}
+    resent = 0
+    for payload in payloads:
+        user = payload.get("user_id")
+        if not user:
+            await _kick(rt.broker, payload)
+            resent += 1
             continue
-        if body.get("op_id") == op_id:
-            return True
-    return False
+        by_user.setdefault(str(user), []).append(payload)
+    for user, items in by_user.items():
+        resent += await _recover_user(rt, user, items)
+    return resent
 
 
-async def _kick_interactive(rt, payload: dict) -> bool:
-    """Отпускает слот interactive и кикает ожидание один раз.
-
-    Повтор и запись в wait — две доставки, а счётчик при этом не падает.
-    Если сообщение пользователя уже в потоке, повтор не ставится.
-    """
-
-    user = payload.get("user_id")
-    if not user:
-        await _kick(rt.broker, payload)
-        return True
-    if await holders_in_stream(rt.redis, INTERACTIVE, user):
-        await release_if_holder_gone(rt.redis, INTERACTIVE, user)
-        return False
-    if await _op_waiting(rt.redis, user, str(payload.get("op_id") or "")):
-        nxt = await release_if_holder_gone(rt.redis, INTERACTIVE, user)
+async def _recover_user(rt, user: str, items: list[dict]) -> int:
+    redis = rt.redis
+    holding = await holder_op_ids(redis, INTERACTIVE, user)
+    _count, wait_key = fair_keys(INTERACTIVE, user)
+    waiting: set[str] = set()
+    head = None
+    for raw in await redis.lrange(wait_key, 0, -1):
+        body = _wait_body(raw)
+        if body is None:
+            continue
+        op_id = body.get("op_id")
+        if op_id:
+            waiting.add(str(op_id))
+        if head is None:
+            head = body
+    claimed = await claimed_op(redis, INTERACTIVE, user)
+    lost = [
+        payload
+        for payload in items
+        if str(payload.get("op_id") or "") not in holding
+        and str(payload.get("op_id") or "") not in waiting
+        and str(payload.get("op_id") or "") != (claimed or "")
+    ]
+    if holding:
+        for payload in lost:
+            await push_waiting(redis, INTERACTIVE, user, payload)
+        await release_if_holder_gone(redis, INTERACTIVE, user, covered=holding)
+        return 0
+    if head is not None:
+        for payload in lost:
+            await push_waiting(redis, INTERACTIVE, user, payload)
+        nxt = await release_if_holder_gone(redis, INTERACTIVE, user)
         if not nxt:
-            return False
+            return 0
         await _kick(rt.broker, nxt)
-        return True
-    await release_if_holder_gone(rt.redis, INTERACTIVE, user, keep=1)
-    await _kick(rt.broker, payload)
-    return True
+        return 1
+    if not lost:
+        await release_if_holder_gone(redis, INTERACTIVE, user)
+        return 0
+    for payload in lost[1:]:
+        await push_waiting(redis, INTERACTIVE, user, payload)
+    await release_if_holder_gone(redis, INTERACTIVE, user, keep=1)
+    await _kick(rt.broker, lost[0])
+    return 1
 
 
 async def sweep_traces(now: datetime | None = None) -> dict:
@@ -577,6 +615,7 @@ async def reconcile_operations() -> dict:
     rt = _rt()
     closed = 0
     resent = 0
+    interactive: list[dict] = []
     async for item in rt.store.list("operations"):
         if not item.key.endswith("/op.json"):
             continue
@@ -611,8 +650,7 @@ async def reconcile_operations() -> dict:
             payload.setdefault("queue", payload.get("queue") or MAINTENANCE)
             payload.setdefault("user_id", (operation.get("actor") or {}).get("user_id"))
             if payload.get("queue") == INTERACTIVE:
-                if await _kick_interactive(rt, payload):
-                    resent += 1
+                interactive.append(payload)
             else:
                 await _kick(rt.broker, payload)
                 resent += 1
@@ -626,6 +664,7 @@ async def reconcile_operations() -> dict:
             error.update(decision_orphan_evidence(operation))
         await _finish(rt, op_id, None, "failed", error=error)
         closed += 1
+    resent += await _recover_interactive(rt, interactive)
     return {"resent": resent, "closed": closed}
 
 

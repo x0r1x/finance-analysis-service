@@ -108,8 +108,14 @@ class TaskiqJobs:
             await self.redis.publish(f"fas:op:{operation['id']}", "running")
         except redis_async.RedisError as exc:
             raise DependencyUnavailable("Redis недоступен") from exc
-        if queue == INTERACTIVE and admitted > 1:
-            await fairness.push_waiting(self.redis, queue, actor.user_id, body)
+        if queue == INTERACTIVE:
+            try:
+                if admitted > 1:
+                    await fairness.push_waiting(self.redis, queue, actor.user_id, body)
+                else:
+                    await self.kick(body)
+            finally:
+                await fairness.settle_open(self.redis, queue, actor.user_id)
             return operation
         await self.kick(body)
         return operation
