@@ -1737,6 +1737,7 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
     }
     located = {(period.get("axis_id"), period.get("period_id")): period for period in periods}
     seen: dict[tuple, set[Decimal]] = {}
+    rank: dict[tuple, tuple] = {}
     for fact in facts:
         if fact.get("row_key") != row.get("row_key"):
             continue
@@ -1748,6 +1749,15 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
         if token is None or token not in window_tokens:
             continue
         seen.setdefault((fact.get("axis_id"), token), set()).add(Decimal(number))
+        identity = (
+            "" if fact.get("cell_id") is None else str(fact.get("cell_id")),
+            str(fact.get("period_id") or ""),
+            str(fact.get("axis_id") or ""),
+        )
+        key = _aligned_period(period, aligned)
+        current = rank.get(key)
+        if current is None or identity < current:
+            rank[key] = identity
     if any(len(amounts) > 1 for amounts in seen.values()):
         return _PERIOD_CONFLICT
     values = _sums(facts, row, aligned, periods, sheet=sheet)
@@ -1757,6 +1767,7 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
         if fact.get("row_key") == row.get("row_key")
     }
     by_token = {}
+    missing = ("\uffff", "\uffff", "\uffff")
     for period in periods:
         own = (period.get("axis_id"), period.get("period_id"))
         # Чужой период с тем же выровненным ключом свои даты не подставляет.
@@ -1769,7 +1780,8 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
         previous = by_token.get(token)
         if previous is not None and previous[1] != values[key]:
             return None
-        by_token[token] = (key, values[key])
+        if previous is None or rank.get(key, missing) < rank.get(previous[0], missing):
+            by_token[token] = (key, values[key])
     rekeyed = {}
     alias = {}
     for period, window_key in zip(window_periods, keys, strict=True):
@@ -1878,17 +1890,53 @@ def _bounds_cover(row, facts, periods, aligned, fresh, row_keys):
     if len(wanted) != 1:
         return None
     scenario = next(iter(wanted))
+    located = {(period.get("axis_id"), period.get("period_id")): period for period in periods}
+    # Сценарий подтверждает факт, который вошёл в сумму, а не соседний период того же ключа.
+    contributed: dict[tuple, set[str]] = {}
+    owned: set[tuple] = set()
+    best: dict[tuple, tuple] = {}
+    for fact in facts:
+        if fact.get("row_key") != row.get("row_key") or _figure_taken(fact, sheet=False)[0] is None:
+            continue
+        own = (fact.get("axis_id"), fact.get("period_id"))
+        period = located.get(own)
+        token = None if period is None else _calendar_token(period)
+        if token is None:
+            continue
+        owned.add(own)
+        key = _aligned_period(period, aligned)
+        contributed.setdefault(key, set()).add(token[3])
+        identity = (
+            "" if fact.get("cell_id") is None else str(fact.get("cell_id")),
+            str(fact.get("period_id") or ""),
+            str(fact.get("axis_id") or ""),
+        )
+        current = best.get(key)
+        if current is None or identity < current:
+            best[key] = identity
     found = []
     for period in periods:
+        own = (period.get("axis_id"), period.get("period_id"))
+        if own not in owned:
+            continue
         key = _aligned_period(period, aligned)
         token = _calendar_token(period)
-        if key not in values or token is None or token[3] != scenario:
+        scenarios = contributed.get(key)
+        if (
+            key not in values
+            or token is None
+            or token[3] != scenario
+            or scenarios != {scenario}
+        ):
             continue
         if period.get("period_start") == start and period.get("period_end") == end:
             found.append((key, values[key]))
-    if len(found) != 1:
+    amounts = {amount for _key, amount in found}
+    if len(amounts) != 1:
         return None
-    source_key, amount = found[0]
+    missing = ("\uffff", "\uffff", "\uffff")
+    source_key = min({key for key, _amount in found}, key=lambda key: best.get(key, missing))
+    amount = amounts.pop()
     last = row_keys[-1]
     return {last: amount}, {last: source_key}, [last], [fresh[-1]["period_id"]]
 

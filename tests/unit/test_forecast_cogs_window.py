@@ -755,6 +755,62 @@ def test_annual_fallback_does_not_take_another_named_scenario():
     assert (row["status"], row["reason"]) == ("missing_input", "no_binding")
 
 
+def _share_year_timeline(scenario: str):
+    """Год COGS и соседний год делят timeline_id и индекс. У соседа COGS нет."""
+
+    periods, bindings, facts = _named_year(scenario)
+    year = next(period for period in periods if period["period_id"] == f"2024@{scenario}")
+    year["timeline_id"] = "shared-year"
+    neighbor = _period("alt", 2024, date(2024, 1, 1), date(2024, 12, 31), grain="year", marker="plan")
+    neighbor["period_id"] = "2024@оптимистичный"
+    neighbor["period_marker"] = "оптимистичный"
+    neighbor["timeline_id"] = "shared-year"
+    periods.append(neighbor)
+    bindings.append(_bind("revenue", "alt-revenue"))
+    facts.append(
+        _fact(
+            "alt-revenue", "alt", 2024, "150",
+            period_id=neighbor["period_id"], cell_id="alt-revenue!year",
+        )
+    )
+    return periods, bindings, facts
+
+
+def test_shared_timeline_does_not_lend_another_scenarios_cogs():
+    """Маркер соседнего года не подтверждает факт другого сценария на том же ключе."""
+
+    periods, bindings, facts = _share_year_timeline("пессимистичный")
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["value"] is None
+    assert (row["status"], row["reason"]) == ("missing_input", "no_binding")
+
+
+def test_shared_timeline_keeps_the_optimistic_annual_cogs():
+    """Факт оптимистичного года на той же шкале по-прежнему даёт 1×."""
+
+    periods, bindings, facts = _named_year("оптимистичный")
+    year = next(period for period in periods if period["period_id"] == "2024@оптимистичный")
+    year["timeline_id"] = "shared-year"
+    neighbor = _period("alt", 2024, date(2024, 1, 1), date(2024, 12, 31), grain="year", marker="plan")
+    neighbor["period_id"] = "2024@оптимистичный-alt"
+    neighbor["period_marker"] = "оптимистичный"
+    neighbor["timeline_id"] = "shared-year"
+    periods.append(neighbor)
+    bindings.append(_bind("revenue", "alt-revenue"))
+    facts.append(
+        _fact(
+            "alt-revenue", "alt", 2024, "150",
+            period_id=neighbor["period_id"], cell_id="alt-revenue!year",
+        )
+    )
+    _plan, row = _run(bindings, facts, periods)
+
+    assert row["status"] == "computed"
+    assert row["value"] == Decimal("1.0000000000")
+    assert row["components"]["numerator"] == ["annual-cost!2024"]
+
+
 def test_annual_fallback_keeps_the_matching_named_scenario():
     """Год с тем же маркером по-прежнему даёт 1×."""
 
@@ -764,6 +820,64 @@ def test_annual_fallback_keeps_the_matching_named_scenario():
     assert row["status"] == "computed"
     assert row["value"] == Decimal("1.0000000000")
     assert row["components"]["numerator"] == ["annual-cost!2024"]
+
+
+def test_equal_annual_duplicate_still_covers_the_window():
+    """Два равных годовых факта 40 и 40 закрывают окно так же, как один."""
+
+    cited = []
+    for copy_first in (False, True):
+        periods, bindings, facts = _named_year("оптимистичный")
+        copy = _period("pnl", 2025, date(2024, 1, 1), date(2024, 12, 31), grain="year", marker="plan")
+        copy["period_id"] = "2024-12-31@оптимистичный"
+        copy["period_marker"] = "оптимистичный"
+        extra = _fact(
+            "annual-cost", "pnl", 2025, "40",
+            period_id=copy["period_id"], cell_id="annual-cost!copy",
+        )
+        if copy_first:
+            periods.insert(0, copy)
+            facts.insert(0, extra)
+        else:
+            periods.append(copy)
+            facts.append(extra)
+        _plan, row = _run(bindings, facts, periods)
+        assert row["status"] == "computed"
+        assert row["value"] == Decimal("1.0000000000")
+        assert row["components"]["numerator"] == [min("annual-cost!2024", "annual-cost!copy")]
+        cited.append(row["components"]["numerator"])
+    assert cited[0] == cited[1]
+
+
+def test_equal_quarter_with_another_index_keeps_its_quote():
+    """Равный квартал с другим индексом цитируется одинаково при перестановке календаря."""
+
+    cited = []
+    for period_first in (False, True):
+        periods, bindings, facts = _window()
+        facts.extend(_forecast_facts("10"))
+        other = _period(CASH, 9, date(2024, 1, 1), date(2024, 3, 31), marker="plan")
+        other["period_id"] = "cash-q1-other"
+        facts.append(
+            _fact(
+                "forecast-cost", CASH, 9, "10",
+                period_id="cash-q1-other", cell_id="forecast-cost!cash-q1-other",
+            )
+        )
+        if period_first:
+            periods.insert(0, other)
+        else:
+            periods.append(other)
+        _plan, row = _run(bindings, facts, periods)
+        assert row["status"] == "computed"
+        assert row["value"] == Decimal("1.0000000000")
+        q1 = [
+            cell for cell in row["components"]["numerator"]
+            if cell in {"forecast-cost!cash-1", "forecast-cost!cash-q1-other"}
+        ]
+        assert q1 == [min("forecast-cost!cash-1", "forecast-cost!cash-q1-other")]
+        cited.append(q1)
+    assert cited[0] == cited[1]
 
 
 def test_revenue_turnover_keeps_its_primary_series():
