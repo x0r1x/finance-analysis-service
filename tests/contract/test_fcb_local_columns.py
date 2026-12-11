@@ -398,3 +398,18 @@ async def test_outline_hidden_fact_stays_in_analysis_after_storage(local_service
         assert stored[key]["hidden_by_outline"] is marker
         assert semantics[key]["excluded"] is (marker is not True)
         assert semantics[key]["exclusion_reason"] == (None if marker else "hidden")
+
+
+def test_projection_distinguishes_reported_normalization_from_raw_fallback():
+    from finance_analysis.adapters.storage.parquet_io import read_table, write_table
+
+    payload = _context("1.15.0", mixed=True)
+    timeline = payload["blocks"][-1]["rows"][0]["series"][0]
+    timeline["normalized_values"] = [None, "6"]
+    tables, _ = project(parse_context(payload), model_id=JOB, build="build")
+    stored, _ = write_table("fact_observation", tables["fact_observation"], build_key="build")
+    facts = {fact["cell_id"]: fact for fact in read_table(stored)}
+    assert facts["Cash Flow!B3"]["normalized_value_supplied"] is False
+    assert facts["Cash Flow!B3"]["normalized_value"] == Decimal(5)
+    assert facts["Cash Flow!C3"]["normalized_value_supplied"] is True
+    assert facts["Cash Flow!C3"]["normalized_value"] == Decimal(6)

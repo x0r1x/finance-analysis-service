@@ -162,6 +162,10 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
             "type": {"type": "string", "enum": list(ANALYSIS_TYPES), "description": "Вид анализа."},
             "render": _enum_or_null(REPORT_FORMATS, "Формат отчёта."),
             "build_key": _text_or_null("Сборка. null — текущая голова."),
+            "min_state_seq": {
+                **_int_or_null("Минимальная опубликованная версия решений. null — без явной границы."),
+                "minimum": 0,
+            },
             "async": flag,
             "rules": rules,
             "scope": scope,

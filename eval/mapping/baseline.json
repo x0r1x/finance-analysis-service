@@ -11,7 +11,7 @@
         "calibrator_version": "none",
         "clm_model": "",
         "embed_model": "",
-        "glossary_version": "g-0001:e675c83bef95",
+        "glossary_version": "g-0001:f679d72dbc5b",
         "model_type_seq": 0,
         "model_types_version": "72cb233b8b7f5529",
         "profile_version": "p-0",
@@ -20,7 +20,7 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "f9a30ff32b52f491",
+      "derive_key": "94807590de704208",
       "id": "packt",
       "job_id": "2eca70a9acd0c7b1812adcb2e1a4aacc84092f52726d001a93b9564950e5dd5e"
     },
@@ -35,7 +35,7 @@
         "calibrator_version": "none",
         "clm_model": "",
         "embed_model": "",
-        "glossary_version": "g-0001:e675c83bef95",
+        "glossary_version": "g-0001:f679d72dbc5b",
         "model_type_seq": 0,
         "model_types_version": "72cb233b8b7f5529",
         "profile_version": "p-0",
@@ -44,14 +44,19 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "f9a30ff32b52f491",
+      "derive_key": "94807590de704208",
       "id": "rvi",
       "job_id": "2f180b3eec3b8557908beafa659af75dd7c2e93dab02b176f3cab1d625ee7bac"
     }
   ],
   "calibrator": "none",
   "catalog_version": "23083259ed2f42cd",
-  "changed_members": ["application/sheet_roles.py", "domain/mapping.py"],
+  "changed_members": [
+    "application/project.py",
+    "application/sheet_roles.py",
+    "domain/glossary.py",
+    "domain/mapping.py"
+  ],
   "command": "uv run fas eval mapping",
   "commit": "b2d44add77205f1b53afe68b89a9de7efc00d36b",
   "comparable_to_previous": false,
@@ -59,7 +64,7 @@
     "calibrator_version": "none",
     "clm_model": "",
     "embed_model": "",
-    "glossary_version": "g-0001:e675c83bef95",
+    "glossary_version": "g-0001:f679d72dbc5b",
     "model_type_seq": 0,
     "model_types_version": "72cb233b8b7f5529",
     "profile_version": "p-0",
@@ -68,10 +73,10 @@
     "state_seq": 0,
     "taxonomy_version": "core-1"
   },
-  "derive_key": "f9a30ff32b52f491",
+  "derive_key": "94807590de704208",
   "evaluated_tree": "working_copy",
-  "fas_derive_version": "52e4804883e676c13e51c650f170d26d36157cb6de14bb389c455089269b7cb0",
-  "glossary": "g-0001:e675c83bef95",
+  "fas_derive_version": "7e572a3d237a0c426a127aa9076cf00b271b5c5292d9b5a72da2f485197912bd",
+  "glossary": "g-0001:f679d72dbc5b",
   "metrics": {
     "accepted": 7,
     "books": 2,

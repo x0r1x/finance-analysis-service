@@ -108,6 +108,12 @@ def operation_seal_key(op_id: str) -> str:
     return f"operations/{check_ulid(op_id)}/seal.json"
 
 
+def operation_load_terminal_key(op_id: str) -> str:
+    """Known load result awaiting the terminal-outcome seal; not an event."""
+
+    return f"operations/{check_ulid(op_id)}/load-terminal.json"
+
+
 def operation_stage_key(op_id: str, attempt: str, name: str) -> str:
     """Черновик одного прогона. В выдачу книги и в тело операции не входит."""
 

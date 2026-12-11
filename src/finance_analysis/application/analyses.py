@@ -1004,11 +1004,27 @@ class Analyses:
     def capabilities(self) -> list[dict]:
         return [rule.describe() for rule in self.rules.values()]
 
-    async def _target(self, job_id: str, actor: Actor, build_key: str | None, *, wait_sec: float):
+    async def _target(
+        self,
+        job_id: str,
+        actor: Actor,
+        build_key: str | None,
+        *,
+        wait_sec: float,
+        require_published: bool = False,
+        min_state_seq: int | None = None,
+    ):
         from finance_analysis.application.service import Accepted, Freshness
 
         svc = self.service
-        ensured = await svc.ensure(job_id, actor, wait_sec=min(wait_sec, svc.settings.load_sync_sec))
+        wait_sec = min(wait_sec, svc.settings.load_sync_sec)
+        if require_published:
+            ensured = await svc.ensure_for_read(
+                job_id, actor, wait_sec=wait_sec, min_state_seq=min_state_seq,
+                latest_if_builder_unavailable=True,
+            )
+        else:
+            ensured = await svc.ensure(job_id, actor, wait_sec=wait_sec)
         if isinstance(ensured, Accepted):
             return ensured
         fresh = isinstance(ensured, Freshness)
@@ -1224,85 +1240,53 @@ class Analyses:
         render = body.get("render")
         if render not in (None, "json", "md"):
             raise NotAcceptable("render: json или md", extra={"formats": ["json", "md"]})
-        if kind == "ratios":
-            return await self._ratios(job_id, body, actor, wait_sec=wait_sec, queue=queue)
-        if kind == "impact":
-            return await self._impact(job_id, body, actor, wait_sec=wait_sec, queue=queue)
-        if kind == "full":
-            return await self._full(job_id, body, actor, wait_sec=wait_sec, queue=queue)
-        if kind != "audit":
+        if kind not in ANALYSIS_TYPES:
             raise InvalidArgument("type должен быть audit", extra={"supported": list(ANALYSIS_TYPES)})
-        select_rules(self.rules, body.get("rules"))
-        _scope(body)
-        target = await self._target(job_id, actor, body.get("build_key"), wait_sec=wait_sec)
-        if isinstance(target, Accepted):
-            return target
-        analysis_id = str(ULID())
-        return await self._enqueue_and_maybe_wait(
-            job_id, body, actor, target, analysis_id, kind="audit", wait_sec=wait_sec, queue=queue, wide=False
-        )
-
-    async def _impact(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float, queue: str | None = None):
-        from finance_analysis.application.service import Accepted
-
-        _impact_target(body.get("target"))
-        target = await self._target(job_id, actor, body.get("build_key"), wait_sec=wait_sec)
-        if isinstance(target, Accepted):
-            return target
-        analysis_id = str(ULID())
-        wide = await self._wider_than_sync(job_id, target)
-        return await self._enqueue_and_maybe_wait(
-            job_id, body, actor, target, analysis_id, kind="impact", wait_sec=wait_sec, queue=queue, wide=wide
-        )
-
-    async def _full(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float, queue: str | None = None):
-        """Всегда 202. Ставит полный отчёт в очередь Taskiq (`fas:interactive`)."""
-
-        from finance_analysis.application.service import Accepted
-
-        if body.get("target"):
+        metrics = None
+        if kind == "ratios":
+            metrics = _check_metrics(body.get("metrics"))
+        elif kind == "impact":
             _impact_target(body.get("target"))
-        metrics = _full_metrics(body)
-        target = await self._target(job_id, actor, body.get("build_key"), wait_sec=wait_sec)
+        elif kind == "full":
+            if body.get("target"):
+                _impact_target(body.get("target"))
+            metrics = _full_metrics(body)
+        else:
+            select_rules(self.rules, body.get("rules"))
+            _scope(body)
+        target = await self._target(
+            job_id, actor, body.get("build_key"), wait_sec=wait_sec, require_published=True,
+            min_state_seq=body.get("min_state_seq"),
+        )
         if isinstance(target, Accepted):
             return target
-        if not queue:
-            raise InvalidArgument("очередь для type=full не задана")
-        analysis_id = str(ULID())
-        return await self.service.begin_analysis_full(
-            job_id,
-            analysis_id,
-            list(metrics),
-            body,
-            actor=actor,
-            queue=queue,
-            build_key=target.build,
-            state_seq=target.head.state_seq,
-            derive_key=target.derive_key,
-            analysis_semantic_model=target.analysis_semantic_model,
-        )
 
-    async def _ratios(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float, queue: str | None = None):
-        from finance_analysis.application.service import Accepted
+        async def enqueue():
+            analysis_id = str(ULID())
+            if kind == "full":
+                if not queue:
+                    raise InvalidArgument("очередь для type=full не задана")
+                return await self.service.begin_analysis_full(
+                    job_id, analysis_id, list(metrics), body, actor=actor, queue=queue,
+                    build_key=target.build, state_seq=target.head.state_seq, derive_key=target.derive_key,
+                    analysis_semantic_model=target.analysis_semantic_model,
+                )
+            wide = kind in ("ratios", "impact") and await self._wider_than_sync(job_id, target)
+            return await self._enqueue_and_maybe_wait(
+                job_id, body, actor, target, analysis_id, kind=kind, wait_sec=wait_sec, queue=queue,
+                wide=wide, metrics=metrics,
+            )
 
-        metrics = _check_metrics(body.get("metrics"))
-        target = await self._target(job_id, actor, body.get("build_key"), wait_sec=wait_sec)
-        if isinstance(target, Accepted):
-            return target
-        analysis_id = str(ULID())
-        wide = await self._wider_than_sync(job_id, target)
-        return await self._enqueue_and_maybe_wait(
-            job_id,
-            body,
-            actor,
-            target,
-            analysis_id,
-            kind="ratios",
-            wait_sec=wait_sec,
-            queue=queue,
-            wide=wide,
-            metrics=list(metrics),
-        )
+        if queue is None:
+            return await enqueue()
+        # A generic request-only flight can replay another analysis pinned
+        # before the caller's decision. Resolve and fence first, then share.
+        scope = [
+            actor.user_id, actor.client_id, job_id, target.build, target.head.state_seq, target.derive_key,
+            target.analysis_semantic_model, queue, body,
+        ]
+        digest = sha256_bytes(json.dumps(scope, sort_keys=True, separators=(",", ":")).encode())
+        return await self.service.support.singleflight(f"analysis:{digest}", enqueue)
 
     async def _wider_than_sync(self, job_id: str, target: Target) -> bool:
         try:
@@ -1480,6 +1464,17 @@ class Analyses:
                 metric_inputs = {
                     **common,
                     "bindings": [{**row, **units.get(row.get("row_key"), {})} for row in bindings],
+                }
+            elif metric == "total_debt":
+                # Bindings не хранят иерархию и меры строки проекции. Передаём
+                # их отдельно: единицы расчёта уже учтены в фактах.
+                debt_rows = {row["row_key"]: row for row in dim_rows if row.get("row_key")}
+                metric_inputs = {
+                    **common,
+                    "bindings": [
+                        {**row, "debt_row_metadata": debt_rows.get(row.get("row_key"))}
+                        for row in bindings
+                    ],
                 }
             if metric in _AVERAGE_STOCK_METRICS:
                 currencies = {

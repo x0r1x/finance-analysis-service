@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from finance_analysis.application import keys
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import AlreadyExists, PreconditionFailed
+from finance_analysis.domain.errors import AlreadyExists, NotFound, PreconditionFailed
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
+_LOAD_OUTCOME = {"succeeded": "commit", "failed": "fail", "cancelled": "cancel"}
 # 0.2, 0.4, 0.6, 0.8, 0.9 — позиция стадии в конвейере, не доля сделанной работы.
 # evaluating может занять почти всё время и остаться 0.8. 1 — только succeeded.
 _STAGE_AT = {
@@ -30,11 +32,12 @@ def _now() -> str:
 
 
 async def create_op(
-    store, kind: str, job_id: str | None, actor: Actor, payload: dict, *, owner: str | None = None
+    store, kind: str, job_id: str | None, actor: Actor, payload: dict,
+    *, owner: str | None = None, op_id: str | None = None,
 ) -> dict:
     from ulid import ULID
 
-    op_id = str(ULID())
+    op_id = op_id or str(ULID())
     now = _now()
     body = {
         "id": op_id,
@@ -63,22 +66,128 @@ async def claim_outcome(store, op_id: str, outcome: str) -> str:
     Повтор не переписывает первое решение и не добавляет поле в `op.json`.
     """
 
-    key = keys.operation_seal_key(op_id)
-    try:
-        await store.put_if_absent(key, dumps({"outcome": outcome}))
-    except AlreadyExists:
-        pass
-    stored = json.loads(await store.get(key))
+    stored = await _claim_seal(store, op_id, {"outcome": outcome})
     return str(stored.get("outcome") or "")
 
 
-async def append_event(store, op_id: str, event: dict) -> dict:
+async def _claim_seal(store, op_id: str, seal: dict) -> dict:
+    key = keys.operation_seal_key(op_id)
+    try:
+        await store.put_if_absent(key, dumps(seal))
+    except AlreadyExists:
+        return json.loads(await store.get(key))
+    return seal
+
+
+def api_book_load(operation: Mapping) -> bool:
+    """API-owned preparation has no Taskiq stage to reschedule."""
+
+    payload = operation.get("payload") or {}
+    return operation.get("kind") == "book.load" and not (payload.get("stage") or payload.get("queue"))
+
+
+def _nonempty_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _terminal_record(document: object) -> dict | None:
+    """Only these fields of a persisted API book.load may become a terminal event."""
+
+    if not isinstance(document, dict):
+        return None
+    status = document.get("status")
+    if status == "succeeded":
+        result = document.get("result")
+        if not isinstance(result, dict):
+            return None
+        build, derive, seq = (result.get(key) for key in ("build_key", "derive_key", "state_seq"))
+        if _nonempty_text(build) and _nonempty_text(derive) and type(seq) is int and seq >= 0:
+            return {"status": status, "result": {"build_key": build, "derive_key": derive, "state_seq": seq}}
+    elif status == "failed":
+        error = document.get("error")
+        if not isinstance(error, dict) or not _nonempty_text(error.get("code")):
+            return None
+        if any(key in error and not isinstance(error[key], str) for key in ("type", "title", "detail")):
+            return None
+        if ("status" in error and type(error["status"]) is not int) or (
+            "retryable" in error and type(error["retryable"]) is not bool
+        ):
+            return None
+        return {"status": status, "error": error}
+    elif status == "cancelled":
+        result = document.get("result")
+        if isinstance(result, dict) and _nonempty_text(result.get("actor")):
+            return {"status": status, "result": {"actor": result["actor"]}}
+    return None
+
+
+def _load_terminal(seal: object) -> dict | None:
+    if not isinstance(seal, dict):
+        return None
+    terminal = _terminal_record(seal.get("terminal"))
+    if terminal is not None and _LOAD_OUTCOME[terminal["status"]] == seal.get("outcome"):
+        return terminal
+    if seal.get("outcome") == "cancel":
+        # A pre-upgrade seal proves cancellation but has no requester metadata.
+        return {"status": "cancelled"}
+    return None
+
+
+async def stage_load_terminal(store, op_id: str, status: str, **fields) -> dict | None:
+    """Keep the proven outcome even when the separate seal write is unavailable."""
+
+    terminal = _terminal_record({"status": status, **fields})
+    if terminal is None or terminal["status"] == "cancelled":
+        raise ValueError("invalid staged book.load terminal")
+    key = keys.operation_load_terminal_key(op_id)
+    try:
+        await store.put_if_absent(key, dumps(terminal))
+    except AlreadyExists:
+        previous = _terminal_record(json.loads(await store.get(key)))
+        return previous if previous is not None and previous["status"] != "cancelled" else None
+    return terminal
+
+
+async def claim_load_terminal(store, op_id: str, status: str, **fields) -> dict | None:
+    """Seal the exact publication or failure/cancellation, respecting the first claim."""
+
+    terminal = _terminal_record({"status": status, **fields})
+    if terminal is None:
+        raise ValueError("invalid book.load terminal")
+    seal = {"outcome": _LOAD_OUTCOME[status], "terminal": terminal}
+    return _load_terminal(await _claim_seal(store, op_id, seal))
+
+
+async def recover_load_terminal(store, op_id: str) -> dict | None:
+    try:
+        return _load_terminal(json.loads(await store.get(keys.operation_seal_key(op_id))))
+    except NotFound:
+        pass
+    try:
+        terminal = _terminal_record(json.loads(await store.get(keys.operation_load_terminal_key(op_id))))
+    except (NotFound, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if terminal is None or terminal["status"] == "cancelled":
+        return None
+    # Cancellation may have won after staging and before the seal. The staged
+    # result alone is not permission to overwrite it.
+    return await claim_load_terminal(store, op_id, **terminal)
+
+
+async def append_event(store, op_id: str, event: dict, *, terminal_once: bool = False) -> dict:
     stamp = _now()
     for seq in range(1, 64):
         body = {"seq": seq, "at": stamp, **event}
+        key = keys.operation_event_key(op_id, seq)
         try:
-            await store.put_if_absent(keys.operation_event_key(op_id, seq), dumps(body))
+            await store.put_if_absent(key, dumps(body))
         except AlreadyExists:
+            if terminal_once:
+                # Stageless API book.load never requeues. Other operations may
+                # legitimately have more than one terminal separated by requeue.
+                previous = json.loads(await store.get(key))
+                if previous.get("status") in _TERMINAL:
+                    return previous
             continue
         return body
     raise PreconditionFailed("слишком много событий операции")
@@ -153,3 +262,12 @@ async def read_op(store, op_id: str) -> dict:
 
 def is_terminal(status: str) -> bool:
     return status in _TERMINAL
+
+
+def decision_orphan_evidence(operation: dict) -> dict:
+    """A persisted apply stage proves a journal write, not publication."""
+    payload = operation.get("payload") or {}
+    seq = payload.get("recorded_state_seq")
+    if payload.get("stage") == "decisions.apply" and type(seq) is int and seq > 0:
+        return {"recorded_state_seq": seq, "publication_status": "unconfirmed"}
+    return {}

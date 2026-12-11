@@ -17,7 +17,7 @@ def register(app, settings, *, actor, limited, svc, support, calc, findings_read
         async def run(checked, body, who, *, wait_sec):
             return await svc().analyses.run(checked, body, who, wait_sec=wait_sec, queue=INTERACTIVE)
 
-        return await calc(job_id, request, run, prefer_async=True)
+        return await calc(job_id, request, run, prefer_async=True, coalesce=False)
 
     @app.post("/v1/books/{job_id}:compare")
     async def compare(job_id: str, request: Request):

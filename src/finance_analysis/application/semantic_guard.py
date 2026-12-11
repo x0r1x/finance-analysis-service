@@ -52,6 +52,9 @@ class SemanticWriteGuard:
         self._max_labels = max_labels
         self._service_subjects = service_subjects
 
+    async def last_seq(self, job_id: str) -> int:
+        return await self._journal.last_seq(job_id)
+
     async def read_all(self, job_id: str) -> list[dict]:
         return await self._journal.read_all(job_id)
 

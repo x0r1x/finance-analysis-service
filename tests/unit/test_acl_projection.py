@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-import httpx
+import json
 
+import httpx
+import pytest
+
+from finance_analysis.adapters.builder.acl import parse_context, parse_graph
 from finance_analysis.adapters.builder.http import HttpBuilder
+from finance_analysis.application.project import project
 from finance_analysis.domain.book import ReportNotReady
 from finance_analysis.settings import Settings
-from tests.books import job_id
+from tests.books import BUILDER_ROOT, PACKT_REVENUE_CELL, job_id
 from tests.unit.rule_inputs import golden
 
 
@@ -48,3 +53,24 @@ async def test_http_trace_reads_r5():
     assert found["edges"][0]["target"] == "PF Model!Z172"
     assert "formula_template" not in found["nodes"][0]
     assert isinstance(await builder.trace(job, "PF Model!M537", direction="precedents", depth=2), ReportNotReady)
+
+
+@pytest.mark.parametrize(
+    ("source_fields", "expected"),
+    [
+        ({}, None),
+        ({"value_source_cell": "Inputs!B7"}, "Inputs!B7"),
+        ({"value_source_cell": "Inputs!B8"}, None),
+    ],
+    ids=["old-export", "listed-source", "unlisted-source"],
+)
+def test_formula_value_source_from_builder_to_fact(source_fields, expected):
+    book = job_id("packt")
+    context = json.loads((BUILDER_ROOT / book / "context.json").read_text(encoding="utf-8"))
+    snapshot = parse_graph(
+        {"links": [{"cell": PACKT_REVENUE_CELL, "refs": ["Inputs!B7"], **source_fields}]},
+        parse_context(context),
+    )
+    tables, _ = project(snapshot, model_id=book, build="0123456789abcdef")
+    fact, = (row for row in tables["fact_observation"] if row["cell_id"] == PACKT_REVENUE_CELL)
+    assert fact["value_source_cell"] == expected
