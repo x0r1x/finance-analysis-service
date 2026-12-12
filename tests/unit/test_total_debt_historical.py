@@ -2121,6 +2121,49 @@ def test_current_portion_is_short_even_when_the_underlying_debt_is_long(long_lab
     assert set(lease["cells"]) == {"review-ledger!long", "review-ledger!short"}
 
 
+_LEASE_DEBT_SOURCES = {
+    "review-ledger!K92",
+    "review-ledger!K97",
+    "review-ledger!long",
+    "review-ledger!short",
+}
+
+
+def _lease_debt_sources(row):
+    return {cell for part in row["components"] for cell in part["cells"]}
+
+
+@pytest.mark.parametrize("prefix", ["", "— ", "Including ", "Of which: "])
+def test_english_intro_prefix_keeps_both_lease_debt_parts(prefix):
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("long", "Long-term lease debt excluding current portion", "60"),
+        ("short", prefix + "Current portion of long-term lease debt", "40"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    bindings.reverse()
+    facts.reverse()
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    assert _lease_debt_sources(row) == _LEASE_DEBT_SOURCES
+
+
+def test_long_lease_debt_without_excluded_portion_keeps_both_parts():
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("long", "Long-term lease debt", "60"),
+        ("short", "Current portion of long-term lease debt", "40"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    bindings.reverse()
+    facts.reverse()
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    assert _lease_debt_sources(row) == _LEASE_DEBT_SOURCES
+
+
 def test_two_short_lease_disclosures_are_not_a_long_and_short_pair():
     bindings, facts, periods = _review_debt_book()
     for key, label, amount in (

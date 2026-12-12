@@ -135,6 +135,8 @@ _LEASE_INTRO = re.compile(
     r"|из\s+них\s*:?\s*"
     r"|в\s+том\s+числе\s*:?\s*"
     r"|в\s+т\.\s*ч\.\s*"
+    r"|including\s*:?\s*"
+    r"|of\s+which\s*:?\s*"
     r")"
 )
 # Оба прилагательных относятся к имени отчёта, а не к приложению в том же заголовке.
@@ -1496,7 +1498,9 @@ def _without_lease_intro(text: str) -> str:
 def _lease_maturity(text: str) -> str | None:
     # «Долгосрочные» в имени исходного обязательства не задают срок части.
     # «За вычетом текущей части» и excluding current portion — вторичные упоминания.
+    # Вводный префикс снимаем до срока: иначе фраза части не с начала строки.
     # Фразу части вырезаем только когда она сама классифицировала строку.
+    text = _without_lease_intro(text)
     text = _LEASE_EXCLUDED_PORTION.sub(" ", text)
     if _LEASE_BOTH_CURRENT.search(text):
         return "ambiguous"
