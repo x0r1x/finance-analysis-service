@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -386,3 +387,54 @@ async def test_ensure_keeps_the_book_lock_after_the_sync_wait(settings, local_se
         await asyncio.sleep(0.1)
     else:
         raise AssertionError("замок книги остался занят после загрузки")
+
+
+async def test_old_idempotency_owner_cannot_abort_or_overwrite_replacement(redis_runtime):
+    actor = Actor("alex", "desk")
+    route = "/v1/books/job/decisions"
+    args = (actor, "POST", route, "new-lease", b"same")
+    key = f"fas:idem:alex:desk:POST:{route}:new-lease"
+    assert await redis_runtime.idem_begin(*args, owner="first") is None
+    # Model expiry/reacquisition, even with the exact original body.
+    await redis_runtime.redis.delete(key)
+    assert await redis_runtime.idem_begin(*args, owner="second") is None
+    assert json.loads(await redis_runtime.redis.get(key))["owner"] == "second"
+    await redis_runtime.idem_finish(*args, {"wrong": True}, 200, owner="first")
+    await redis_runtime.idem_abort(*args, owner="first")
+    assert json.loads(await redis_runtime.redis.get(key))["owner"] == "second"
+    await redis_runtime.idem_finish(*args, {"right": True}, 200, owner="second")
+    assert (await redis_runtime.idem_begin(*args, owner="third"))["response"] == {"right": True}
+
+
+async def test_user_slot_logs_loss_and_keeps_renewing_after_transient_error(redis_runtime, monkeypatch, caplog):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from finance_analysis.adapters.redis import runtime
+
+    actor = Actor("alex", "desk")
+    key = "fas:conc:user:alex"
+    monkeypatch.setattr(runtime, "_USER_INFLIGHT_STALE_SEC", 1)
+    actual_eval = redis_runtime.redis.eval
+    renewed = asyncio.Event()
+    lost = asyncio.Event()
+    renewals = 0
+
+    async def controlled_eval(script, *args):
+        nonlocal renewals
+        if script != runtime._RENEW_USER_SLOT:
+            return await actual_eval(script, *args)
+        renewals += 1
+        if renewals == 1:
+            raise RedisConnectionError("test transient renewal failure")
+        result = await actual_eval(script, *args)
+        (renewed if result else lost).set()
+        return result
+
+    monkeypatch.setattr(redis_runtime.redis, "eval", controlled_eval)
+    async with redis_runtime.user_inflight(actor):
+        await asyncio.wait_for(renewed.wait(), 4)
+        assert renewals >= 2
+        assert await redis_runtime.redis.zcard(key) == 1
+        await redis_runtime.redis.delete(key)
+        await asyncio.wait_for(lost.wait(), 4)
+        assert any("Redis больше не хранит слот" in record.getMessage() for record in caplog.records)

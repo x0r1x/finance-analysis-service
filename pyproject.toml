@@ -55,6 +55,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 finance_analysis = [
   "adapters/storage/schemas/*.json",
+  "adapters/queue/lua/*.lua",
   "domain/contracts/*.json",
 ]
 

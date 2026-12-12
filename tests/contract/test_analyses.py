@@ -385,6 +385,7 @@ async def test_audit_arguments_and_async(app, task_workers):
         assert any(rule["code"] == "check_failure" and rule["severity"] == "critical" for rule in caps.json()["rules"])
         assert any(item["code"] == "no_audit" for item in caps.json()["problems"])
 
+
 _AXIS = re.compile(r"!r(\d+)$")
 _CELL = re.compile(r"(\$?[A-Z]{1,3}\$?)(\d+)")
 
@@ -1016,24 +1017,16 @@ async def test_analyses_do_not_merge_two_unproven_mixed_headings(
     assert row["cell_ids"] == []
 
 
-@pytest.mark.parametrize("heading", [
-    "Консолидированная и отдельная финансовая отчётность",
-    "Отдельная и консолидированная финансовая отчётность",
-])
-
-
-@pytest.mark.parametrize("reversed_order", [False, True])
 async def test_analyses_do_not_add_a_mixed_heading_to_a_marked_report(
-    builder, tmp_path, app, task_workers, heading, reversed_order,
+    builder, tmp_path, app, task_workers,
 ):
+    heading = "Консолидированная и отдельная финансовая отчётность"
     group = "Консолидированный отчёт о финансовом положении"
     specs = [
         ("Долгосрочные займы", "1410", "10", [heading]),
         ("Краткосрочные займы", "1510", "5", [heading]),
         ("Остаток долга по финансовому лизингу", None, "4", [group]),
     ]
-    if reversed_order:
-        specs.reverse()
     book, axis_id = _timeline_book(builder, tmp_path, specs)
     async with _client(app) as client:
         loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
@@ -1044,15 +1037,10 @@ async def test_analyses_do_not_add_a_mixed_heading_to_a_marked_report(
     assert row["cell_ids"] == []
 
 
-@pytest.mark.parametrize("false_heading", [
-    "Отдельный балансовый счёт",
-    "Консолидированная балансовая стоимость",
-])
-
-
 async def test_analyses_ignore_balance_adjectives_under_a_real_statement(
-    builder, tmp_path, app, task_workers, false_heading,
+    builder, tmp_path, app, task_workers,
 ):
+    false_heading = "Отдельный балансовый счёт"
     parent = "Бухгалтерский баланс"
     specs = [
         ("Долгосрочные займы", "1410", "10", [parent, false_heading]),

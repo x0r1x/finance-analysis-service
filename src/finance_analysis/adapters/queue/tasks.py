@@ -16,6 +16,16 @@ import redis.asyncio as redis_async
 from taskiq.kicker import AsyncKicker
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
+from finance_analysis.adapters.queue.fairness import (
+    claim_delivery,
+    deliver_once,
+    fair_keys,
+    held_op,
+    holder_op_ids,
+    park_once,
+    release_claim,
+    release_if_holder_gone,
+)
 from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.isolated import run_isolated
 from finance_analysis.adapters.queue.names import BATCH, DLQ, INTERACTIVE, MAINTENANCE
@@ -440,12 +450,135 @@ async def _release_fair(rt, payload: dict) -> None:
         return
     nxt = await fair_complete(rt.redis, queue, user)
     if nxt:
-        await _kick(rt.broker, nxt)
+        await _deliver(rt, user, nxt)
 
 
 async def _kick(broker, payload: dict) -> None:
     task = broker.find_task(RUN_TASK)
     await task.kicker().with_labels(queue_name=payload.get("queue") or INTERACTIVE).kiq(payload)
+
+
+async def _deliver(rt, user: str, payload: dict) -> bool:
+    """Ставит payload в поток, если эту операцию ещё не забрал другой процесс."""
+
+    op_id = _op_id(payload)
+    if not user or not op_id:
+        await _kick(rt.broker, payload)
+        return True
+    return await deliver_once(
+        rt.redis, INTERACTIVE, user, op_id, lambda: _kick(rt.broker, payload)
+    )
+
+
+def _wait_body(raw) -> dict | None:
+    text = raw.decode() if isinstance(raw, bytes) else raw
+    try:
+        body = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(body, dict):
+        return body
+    return None
+
+
+async def _recover_interactive(rt, payloads: list[dict]) -> int:
+    """Восстанавливает interactive по конкретной операции, а не по любому сообщению."""
+
+    by_user: dict[str, list[dict]] = {}
+    resent = 0
+    for payload in payloads:
+        user = payload.get("user_id")
+        if not user:
+            await _kick(rt.broker, payload)
+            resent += 1
+            continue
+        by_user.setdefault(str(user), []).append(payload)
+    for user, items in by_user.items():
+        resent += await _recover_user(rt, user, items)
+    return resent
+
+
+def _op_id(payload: dict) -> str:
+    return str(payload.get("op_id") or "")
+
+
+async def _waiting(redis, wait_key: str) -> tuple[set[str], dict | None]:
+    waiting: set[str] = set()
+    head = None
+    for raw in await redis.lrange(wait_key, 0, -1):
+        body = _wait_body(raw)
+        if body is None:
+            continue
+        if body.get("op_id"):
+            waiting.add(str(body["op_id"]))
+        if head is None:
+            head = body
+    return waiting, head
+
+
+def _lost(items: list[dict], holding: set[str], waiting: set[str]) -> list[dict]:
+    return [
+        payload
+        for payload in items
+        if _op_id(payload) not in holding and _op_id(payload) not in waiting
+    ]
+
+
+async def _park(redis, user: str, payloads: list[dict]) -> None:
+    for payload in payloads:
+        await park_once(redis, INTERACTIVE, user, payload)
+
+
+def _resolving(items: list[dict]) -> set[str]:
+    return {op_id for payload in items if (op_id := _op_id(payload))}
+
+
+async def _recover_user(rt, user: str, items: list[dict]) -> int:
+    redis = rt.redis
+    holding = await holder_op_ids(redis, INTERACTIVE, user)
+    _count, wait_key = fair_keys(INTERACTIVE, user)
+    waiting, head = await _waiting(redis, wait_key)
+    lost = sorted(_lost(items, holding, waiting), key=_op_id)
+    resolving = _resolving(items)
+    reserved = await held_op(redis, INTERACTIVE, user)
+    chosen = next((payload for payload in lost if _op_id(payload) == reserved), None)
+    if holding:
+        await _park(redis, user, lost)
+        await release_if_holder_gone(redis, INTERACTIVE, user, covered=holding, resolving=resolving)
+        return 0
+    if chosen is not None:
+        await _park(redis, user, [payload for payload in lost if payload is not chosen])
+        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+        if await _deliver(rt, user, chosen):
+            return 1
+        return 0
+    if head is not None:
+        await _park(redis, user, lost)
+        nxt = await release_if_holder_gone(redis, INTERACTIVE, user, resolving=resolving)
+        if not nxt:
+            return 0
+        if await _deliver(rt, user, nxt):
+            return 1
+        return 0
+    if not lost:
+        await release_if_holder_gone(redis, INTERACTIVE, user, resolving=resolving)
+        return 0
+    target = lost[0]
+    op_id = _op_id(target)
+    if not await claim_delivery(redis, INTERACTIVE, user, op_id):
+        await _park(redis, user, lost[1:])
+        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+        return 0
+    try:
+        await _park(redis, user, lost[1:])
+        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+    except Exception:
+        await release_claim(redis, INTERACTIVE, user, op_id, delivered=False)
+        raise
+    if await _deliver(rt, user, target):
+        return 1
+    await release_claim(redis, INTERACTIVE, user, op_id, delivered=False)
+    return 0
 
 
 async def sweep_traces(now: datetime | None = None) -> dict:
@@ -534,6 +667,7 @@ async def reconcile_operations() -> dict:
     rt = _rt()
     closed = 0
     resent = 0
+    interactive: list[dict] = []
     async for item in rt.store.list("operations"):
         if not item.key.endswith("/op.json"):
             continue
@@ -567,8 +701,11 @@ async def reconcile_operations() -> dict:
             payload.setdefault("kind", operation.get("kind"))
             payload.setdefault("queue", payload.get("queue") or MAINTENANCE)
             payload.setdefault("user_id", (operation.get("actor") or {}).get("user_id"))
-            await _kick(rt.broker, payload)
-            resent += 1
+            if payload.get("queue") == INTERACTIVE:
+                interactive.append(payload)
+            else:
+                await _kick(rt.broker, payload)
+                resent += 1
             continue
         if not payload.get("stage"):
             await _finish(rt, op_id, None, "failed", error=_operation_problem(Interrupted()))
@@ -579,6 +716,7 @@ async def reconcile_operations() -> dict:
             error.update(decision_orphan_evidence(operation))
         await _finish(rt, op_id, None, "failed", error=error)
         closed += 1
+    resent += await _recover_interactive(rt, interactive)
     return {"resent": resent, "closed": closed}
 
 

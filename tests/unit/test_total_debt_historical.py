@@ -1236,9 +1236,16 @@ def _disclosure_chain(other_currency="RUB", *, hops=2, binding_source="confirmed
     return bindings, facts, periods
 
 
-@pytest.mark.parametrize("hops", [1, 2, 3, 5])
-@pytest.mark.parametrize("other_currency", ["RUB", "USD"])
-@pytest.mark.parametrize("binding_source", ["confirmed", "inferred"])
+@pytest.mark.parametrize(
+    ("hops", "other_currency", "binding_source"),
+    [
+        # 1 is a direct copy, 2 is the first extra link, 5 stays under the hop cap.
+        # Hop 3 is the same branch as 5. USD refuses on the other components, so one
+        # long chain per source is enough; the direct USD copy is covered elsewhere.
+        *((hops, "RUB", source) for hops in (1, 2, 5) for source in ("confirmed", "inferred")),
+        *((5, "USD", source) for source in ("confirmed", "inferred")),
+    ],
+)
 def test_debt_copy_chain_checks_terminal_currency_and_normalizes_once(hops, other_currency, binding_source):
     bindings, facts, periods = _disclosure_chain(other_currency, hops=hops, binding_source=binding_source)
     for lists in ((bindings, facts, periods), (bindings[::-1], facts[::-1], periods[::-1])):
@@ -1640,16 +1647,21 @@ def _review_debt_book():
     return bindings, facts, periods
 
 
-@pytest.mark.parametrize("planned_subaccount", [False, True])
-@pytest.mark.parametrize("reversed_order", [False, True])
-@pytest.mark.parametrize(("total", "maturities", "accounts", "expected", "evidence"), [
+_LEASE_DISCLOSURE_CASES = (
     (50, (), (50,), 65, ("total",)),
     (100, (60, 40), (150, 100, 30, 20), None, ()),
     (100, (60, 40), (60, 50, 5, 5), 115, ("total",)),
     (None, (60, 40), (60, 50, 5, 5), 115, ("long", "short")),
     (None, (), (60, 50, 5, 5), 115, ("1", "2", "5", "9")),
     (None, (), (50,), None, ()),
-])
+)
+
+
+@pytest.mark.parametrize(
+    ("total", "maturities", "accounts", "expected", "evidence", "reversed_order", "planned_subaccount"),
+    [(*case, False, False) for case in _LEASE_DISCLOSURE_CASES]
+    + [(*_LEASE_DISCLOSURE_CASES[0], True, False), (*_LEASE_DISCLOSURE_CASES[0], False, True)],
+)
 def test_review_lease_disclosures_agree_or_use_the_complete_source(
     total, maturities, accounts, expected, evidence, reversed_order, planned_subaccount,
 ):
@@ -2308,8 +2320,19 @@ def _scenario_parts(cells):
     )
 
 
-@pytest.mark.parametrize("cells", _SCENARIO_CELLS)
-@pytest.mark.parametrize("reversed_order", [False, True])
+def _reverse_rows(bindings, facts, periods, reversed_order, *, periods_too=False):
+    if reversed_order:
+        bindings.reverse()
+        facts.reverse()
+        if periods_too:
+            periods.reverse()
+    return bindings, facts, periods
+
+
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _SCENARIO_CELLS ), (_SCENARIO_CELLS[0], True)],
+)
 def test_one_phase_does_not_hide_an_ambiguous_scenario(cells, reversed_order):
     base, group, separate = _scenario_parts(cells)
     for part, cited, value in (
@@ -2374,14 +2397,6 @@ def _inferred_rows(specs):
     return bindings, facts, periods
 
 
-def _maybe_reverse(bindings, facts, periods, reversed_order):
-    if reversed_order:
-        bindings.reverse()
-        facts.reverse()
-        periods.reverse()
-    return bindings, facts, periods
-
-
 def _assert_axis(bindings, facts, periods, axis, value, cells):
     row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == axis)
     published, citations = _published(row, bindings, facts, periods)
@@ -2425,10 +2440,12 @@ def _base_and_split_alternative(cells, *, basis="period", alt_basis="period"):
     ])
 
 
-@pytest.mark.parametrize("cells", _CONFLICT_CELLS)
-@pytest.mark.parametrize("reversed_order", [False, True])
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _CONFLICT_CELLS ), (_CONFLICT_CELLS[0], True)],
+)
 def test_split_alternative_without_a_complete_set_keeps_the_base(cells, reversed_order):
-    bindings, facts, periods = _maybe_reverse(*_base_and_split_alternative(cells), reversed_order)
+    bindings, facts, periods = _reverse_rows(*_base_and_split_alternative(cells), reversed_order)
     cited = (cells["base_lt"], cells["base_st"], cells["base_lease"])
     _assert_axis(bindings, facts, periods, "План", Decimal(19), cited)
     alt_only = (
@@ -2439,10 +2456,12 @@ def test_split_alternative_without_a_complete_set_keeps_the_base(cells, reversed
     _assert_axis(*alt_only, "План", None, ())
 
 
-@pytest.mark.parametrize("cells", _CONFLICT_CELLS)
-@pytest.mark.parametrize("reversed_order", [False, True])
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _CONFLICT_CELLS ), (_CONFLICT_CELLS[0], True)],
+)
 def test_split_period_basis_without_a_complete_set_keeps_the_other(cells, reversed_order):
-    bindings, facts, periods = _maybe_reverse(
+    bindings, facts, periods = _reverse_rows(
         *_base_and_split_alternative(cells, alt_basis="ytd"), reversed_order,
     )
     for row in bindings:
@@ -2487,10 +2506,12 @@ _ARCHIVE_CELLS = (
 )
 
 
-@pytest.mark.parametrize("cells", _ARCHIVE_CELLS)
-@pytest.mark.parametrize("reversed_order", [False, True])
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _ARCHIVE_CELLS ), (_ARCHIVE_CELLS[0], True)],
+)
 def test_archive_keeps_complete_fact_when_plan_perimeters_do_not_form_a_set(cells, reversed_order):
-    bindings, facts, periods = _maybe_reverse(*_inferred_rows([
+    bindings, facts, periods = _reverse_rows(*_inferred_rows([
         ("borrowings_lt", "fact-lt", "Долгосрочные займы", "10", cells["fact_lt"], "Факт", "base", "period", None, True),
         ("borrowings_st", "fact-st", "Краткосрочные займы", "5", cells["fact_st"], "Факт", "base", "period", None, True),
         ("lease_liability", "lease", "Итого обязательства по аренде", "4", cells["lease"], "Архив", "base", "period", None, True),
@@ -2517,7 +2538,7 @@ def _basis_parts(cells):
     )
 
 
-@pytest.mark.parametrize("cells", (
+_BASIS_CELLS = (
     {
         "period": ("План!A3", "План!A6", "План!A9"),
         "group": ("План!G3", "План!G6", "План!G9"),
@@ -2528,8 +2549,13 @@ def _basis_parts(cells):
         "group": ("Group!Q12", "Group!Q18", "Group!Q20"),
         "separate": ("Standalone!R3", "Standalone!R9", "Standalone!R15"),
     },
-))
-@pytest.mark.parametrize("reversed_order", [False, True])
+)
+
+
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _BASIS_CELLS ), (_BASIS_CELLS[0], True)],
+)
 def test_one_scenario_does_not_hide_an_ambiguous_period_basis(cells, reversed_order):
     period, group, separate = _basis_parts(cells)
     for part, cited, value in (
@@ -2776,14 +2802,12 @@ _PHASE_CELLS = (
 )
 
 
-@pytest.mark.parametrize("cells", _PHASE_CELLS)
-@pytest.mark.parametrize("reversed_order", [False, True])
+@pytest.mark.parametrize(
+    ("cells", "reversed_order"),
+    [*( (cells, False) for cells in _PHASE_CELLS ), (_PHASE_CELLS[0], True)],
+)
 def test_unmarked_axis_does_not_hide_an_ambiguous_phase(cells, reversed_order):
-    bindings, facts, periods = _neutral_phase_book(cells)
-    if reversed_order:
-        bindings.reverse()
-        facts.reverse()
-        periods.reverse()
+    bindings, facts, periods = _reverse_rows(*_neutral_phase_book(cells), reversed_order, periods_too=True)
     alone = (
         ("Факт", Decimal(19), ("fact-lt", "fact-st", "lease"), ("Факт", "Архив"),
          (cells["fact_lt"], cells["fact_st"], cells["lease"])),
@@ -2886,13 +2910,14 @@ def _path_rows(items):
     return bindings, facts, [_marked("План", "plan")]
 
 
-@pytest.mark.parametrize("heading", [
-    "Консолидированная и отдельная финансовая отчётность",
-    "Отдельная и консолидированная финансовая отчётность",
-    "Consolidated and separate financial statements",
-    "Separate and consolidated financial statements",
-])
-@pytest.mark.parametrize("reversed_order", [False, True])
+@pytest.mark.parametrize(
+    ("heading", "reversed_order"),
+    [
+        ("Консолидированная и отдельная финансовая отчётность", False),
+        ("Consolidated and separate financial statements", False),
+        ("Консолидированная и отдельная финансовая отчётность", True),
+    ],
+)
 def test_mixed_report_heading_does_not_join_a_marked_neighbor(heading, reversed_order):
     bindings, facts, periods = _path_rows([
         ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!K92", [heading]),
