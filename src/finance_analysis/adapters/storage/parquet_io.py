@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pyarrow as pa
@@ -55,6 +56,13 @@ def load_schema(dataset: str) -> dict:
     if not path.is_file():
         raise InvalidArgument(f"нет схемы {dataset}")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def published_schema_documents() -> list[tuple[str, Any]]:
+    documents: list[tuple[str, Any]] = []
+    for path in sorted(_SCHEMAS.glob("*.json")):
+        documents.append((path.name, json.loads(path.read_text(encoding="utf-8"))))
+    return documents
 
 
 def arrow_schema(dataset: str, *, build_key: str, created_at: str) -> pa.Schema:
@@ -154,6 +162,13 @@ def write_table(dataset: str, rows: list[dict], *, build_key: str) -> tuple[byte
 
 def read_table(payload: bytes) -> list[dict]:
     return pq.read_table(io.BytesIO(payload)).to_pylist()
+
+
+def read_parquet_footer(payload: bytes) -> tuple[int, str]:
+    pf = pq.ParquetFile(io.BytesIO(payload))
+    footer = pf.schema_arrow.metadata or {}
+    tag = footer.get(b"fas.schema", b"").decode()
+    return pf.metadata.num_rows, tag
 
 
 class PyarrowParquet:
