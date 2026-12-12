@@ -153,6 +153,31 @@ async def test_projection_paths_stay_on_the_manifest_and_coverage_stays_on_done(
     assert await reader.dataset_rows(_JOB, head, "graph_links") == [{"side": "manifest", "name": "graph_links"}]
 
 
+def test_paths_omit_coverage_when_done_has_no_coverage_parquet():
+    reader = _reader(_Store(), _Parquet())
+    manifest = {
+        "files": {
+            _MANIFEST_FACTS: {},
+            _MANIFEST_DIM: {},
+            _MANIFEST_PERIOD: {},
+            _MANIFEST_BINDINGS: {},
+            _MANIFEST_ROWS: {},
+            _MANIFEST_PERIODS: {},
+            _MANIFEST_COVERAGE: {},
+        }
+    }
+    done = {"files": {_DONE_BINDINGS: {}, _DONE_ROWS: {}, _DONE_PERIODS: {}}}
+    paths = reader.paths(_JOB, _BUILD, manifest, done)
+    assert "coverage" not in paths
+    assert all(not value.endswith(_MANIFEST_COVERAGE) for value in paths.values())
+    assert paths["bindings"] == f"phys:books/{_JOB}/{_BUILD}/{_DONE_BINDINGS}"
+    assert paths["row_semantics"] == f"phys:books/{_JOB}/{_BUILD}/{_DONE_ROWS}"
+    assert paths["period_semantics"] == f"phys:books/{_JOB}/{_BUILD}/{_DONE_PERIODS}"
+    assert paths["fact_observation"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_FACTS}"
+    assert paths["dim_row"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_DIM}"
+    assert paths["dim_period"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_PERIOD}"
+
+
 @pytest.mark.asyncio
 async def test_pin_keeps_five_keys():
     reader, _store = _book()
