@@ -148,7 +148,7 @@ def test_registry_keys_match_coverage_formulas():
         assert (item.metric_id, item.formula_id) == key
         assert item.function.__module__.rsplit(".", 1)[-1] == module
         assert item.function.__name__ == name
-        generation = 2 if key == ("total_debt", "total_debt") else 1
+        generation = 3 if key == ("total_debt", "total_debt") else 1
         assert item.implementation_version == f"{key[1]}@{generation}"
         assert item.inputs == inputs
         assert item.optional_inputs == _OPTIONAL.get(key, ())
