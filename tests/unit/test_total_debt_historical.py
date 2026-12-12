@@ -2998,6 +2998,64 @@ def test_balance_adjective_does_not_override_the_parent_report(false_heading):
     assert set(_citations(row, bindings, facts, periods)) == {"План!K92", "План!K97", "План!E118"}
 
 
+_CONSOLIDATED = "Консолидированная финансовая отчётность"
+_ACCOUNT_SECTION = "Бухгалтерский баланс — отдельный балансовый счёт"
+
+
+def _plan_debt(bindings, facts, periods):
+    return next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+
+
+@pytest.mark.parametrize(("lease_heading", "value"), [
+    (_CONSOLIDATED, Decimal(19)),
+    ("Бухгалтерский баланс (отдельный)", None),
+])
+def test_separate_account_section_keeps_the_parent_perimeter(lease_heading, value):
+    loans = [_CONSOLIDATED, _ACCOUNT_SECTION, "Примечание 7"]
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", loans),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", loans),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!C4", [lease_heading]),
+    ])
+    row = _plan_debt(bindings, facts, periods)
+    if value is None:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+        assert row["components"] == []
+        assert _citations(row, bindings, facts, periods) == []
+        return
+    assert (row["status"], row["value"]) == ("computed", value)
+    assert set(_citations(row, bindings, facts, periods)) == {"План!C2", "План!C3", "План!C4"}
+
+
+@pytest.mark.parametrize("subsection", [
+    "Отдельный балансовый счёт",
+    "Бухгалтерский баланс — отдельное приложение",
+])
+def test_account_and_appendix_headings_stay_inside_the_parent_report(subsection):
+    loans = [_CONSOLIDATED, subsection]
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", loans),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", loans),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!C4", [_CONSOLIDATED]),
+    ])
+    row = _plan_debt(bindings, facts, periods)
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert set(_citations(row, bindings, facts, periods)) == {"План!C2", "План!C3", "План!C4"}
+
+
+def test_explicit_separate_balance_still_sets_its_own_perimeter():
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", [_CONSOLIDATED]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", [_CONSOLIDATED]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!C4",
+         ["Бухгалтерский баланс — отдельный"]),
+    ])
+    row = _plan_debt(bindings, facts, periods)
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert row["components"] == []
+    assert _citations(row, bindings, facts, periods) == []
+
+
 @pytest.mark.parametrize(("group", "separate"), [
     ("Бухгалтерский баланс (отдельный)", "Консолидированный отчёт о финансовом положении"),
     ("Отчёт о финансовом положении (отдельный)", "Consolidated statement of financial position"),
