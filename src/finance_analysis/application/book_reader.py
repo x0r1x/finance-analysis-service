@@ -1,6 +1,7 @@
 """Чтение книги: голова, манифест, маркер _done и строки наборов.
 
 Семантические наборы и coverage читаются только из _done, даже если манифест сборки называет тот же файл.
+Нет coverage.parquet в маркере — ключа coverage в paths нет, путь из манифеста сборки не подставляется.
 """
 
 from __future__ import annotations
@@ -101,8 +102,10 @@ class BookReader:
             "bindings": _rel(files_done, "bindings.parquet"),
             "row_semantics": _rel(files_done, "row_semantics.parquet"),
             "period_semantics": _rel(files_done, "period_semantics.parquet"),
-            "coverage": _rel(files_done, "coverage.parquet"),
         }
+        coverage = next((rel for rel in files_done if rel.endswith("coverage.parquet")), None)
+        if coverage is not None:
+            wanted["coverage"] = coverage
         return {name: self._store.physical(f"books/{job_id}/{build}/{rel}") for name, rel in wanted.items()}
 
     async def pin(self, job_id: str, head: Head) -> dict:
