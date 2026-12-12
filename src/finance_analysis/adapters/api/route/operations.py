@@ -8,11 +8,9 @@ import json
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 
-from finance_analysis.application.operations import read_events
+from finance_analysis.application.operations import is_terminal, read_events
 from finance_analysis.domain.errors import NotFound
 from finance_analysis.domain.ids import job_id as check_job
-
-_TERMINAL = {"succeeded", "failed", "cancelled"}
 
 
 def _resume_after(header: str | None) -> int:
@@ -22,7 +20,7 @@ def _resume_after(header: str | None) -> int:
 
 def _sse(event: dict) -> str:
     status = event.get("status")
-    if status in _TERMINAL:
+    if is_terminal(status):
         name = "done"
     elif event.get("type") == "progress" or event.get("stage"):
         name = "progress"
@@ -60,9 +58,9 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
             for event in await read_events(svc().store, op_id, last):
                 yield _sse(event)
                 last = int(event["seq"])
-                if event.get("status") in _TERMINAL:
+                if is_terminal(event.get("status") or ""):
                     return
-            if op["status"] in _TERMINAL:
+            if is_terminal(op["status"]):
                 return
             agen = support().messages(f"fas:op:{op_id}").__aiter__()
             pending: asyncio.Task | None = asyncio.create_task(agen.__anext__())
@@ -90,7 +88,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                     for event in await read_events(svc().store, op_id, last):
                         yield _sse(event)
                         last = int(event["seq"])
-                        if event.get("status") in _TERMINAL:
+                        if is_terminal(event.get("status") or ""):
                             return
                     if pending is None:
                         return
