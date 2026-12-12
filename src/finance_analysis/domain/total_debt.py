@@ -94,7 +94,9 @@ _RU_REPORT = rf"(?:{_RU_MODIFIER}){{0,4}}\s+{_RU_REPORT_NOUN}"
 # Имя отчёта может открывать заголовок, а квалификатор — следовать за ним.
 _RU_REPORT_HEAD = rf"(?:{_RU_MODIFIER}){{0,4}}\s*\b{_RU_REPORT_NOUN}"
 _RU_GROUP_WORD = r"консолидированн\w*"
-_RU_QUALIFIER_TAIL = r"\s*(?:\(\s*{word}\s*\)|(?:[-‐‑‒–—−,:]\s*){word}\b)"
+# После тире слово задаёт отчёт, только если заголовок на нём кончается.
+# «— отдельный балансовый счёт» называет счёт, а не периметр баланса.
+_RU_QUALIFIER_TAIL = r"\s*(?:\(\s*{word}\s*\)|(?:[-‐‑‒–—−,:]\s*){word}\b\s*$)"
 _NEGATION_JOIN = r"\s*(?:[-‐‑‒–—−]\s*)?"
 _EN_NEGATED_GROUP = rf"(?:non{_NEGATION_JOIN}consolidated|unconsolidated)"
 _RU_NEGATED_GROUP = rf"не{_NEGATION_JOIN}консолидированн\w*"
