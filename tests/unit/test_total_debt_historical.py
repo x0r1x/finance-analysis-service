@@ -3224,6 +3224,14 @@ def test_separate_account_section_keeps_the_parent_perimeter(lease_heading, valu
 @pytest.mark.parametrize("subsection", [
     "Отдельный балансовый счёт",
     "Бухгалтерский баланс — отдельное приложение",
+    "Бухгалтерский баланс — отдельный\nбалансовый счёт",
+    "Бухгалтерский баланс — отдельное\nприложение",
+    "Бухгалтерский баланс — отдельный счёт 66",
+    "Бухгалтерский баланс — отдельный 67-й балансовый счёт",
+    "Бухгалтерский баланс — отдельный 66-й счёт",
+    "Бухгалтерский баланс — отдельный 76.07.0001",
+    "Бухгалтерский баланс — отдельный 01.02.0003.04",
+    "Бухгалтерский баланс — отдельный раздел 3",
 ])
 def test_account_and_appendix_headings_stay_inside_the_parent_report(subsection):
     loans = [_CONSOLIDATED, subsection]
@@ -3237,12 +3245,20 @@ def test_account_and_appendix_headings_stay_inside_the_parent_report(subsection)
     assert set(_citations(row, bindings, facts, periods)) == {"План!C2", "План!C3", "План!C4"}
 
 
-def test_explicit_separate_balance_still_sets_its_own_perimeter():
+@pytest.mark.parametrize("heading", [
+    "Бухгалтерский баланс — отдельный",
+    "Бухгалтерский баланс — отдельный РСБУ",
+    "Бухгалтерский баланс — отдельный 31.12.2015",
+    "Отчёт о финансовом положении: не‑консолидированный (в млн руб.)",
+    "Финансовая отчётность, индивидуальная на 31 декабря",
+    "Финансовая отчётность — отдельная\r\nБалансовый счёт 66",
+])
+def test_explicit_separate_balance_still_sets_its_own_perimeter(heading):
     bindings, facts, periods = _path_rows([
         ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", [_CONSOLIDATED]),
         ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", [_CONSOLIDATED]),
         ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!C4",
-         ["Бухгалтерский баланс — отдельный"]),
+         [heading]),
     ])
     row = _plan_debt(bindings, facts, periods)
     assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)

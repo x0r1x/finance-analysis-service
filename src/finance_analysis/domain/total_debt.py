@@ -88,15 +88,37 @@ _EN_REPORT = (
 _RU_MODIFIER = r"\s+\(?(?:бухгалтерск|финансов|промежуточн|сокращенн|(?:не)?аудированн)\w+\)?"
 # «Балансовый» — прилагательное, не имя отчёта «баланс». Склонения баланса остаются.
 _RU_BALANCE = r"баланс(?:ами|ах|ом|ов|а|у|е|ы)?(?!\w)"
-_RU_REPORT_NOUN = rf"(?:отчетност\w*|{_RU_BALANCE}|отчет\w*\s+о\s+финансовом\s+положении)"
+_RU_POSITION = rf"(?:{_RU_BALANCE}|отчет\w*\s+о\s+финансовом\s+положении)"
+_RU_STATEMENTS = r"отчетност\w*"
+_RU_REPORT_NOUN = rf"(?:{_RU_STATEMENTS}|{_RU_POSITION})"
 # Квалификатор стоит перед именем отчёта. Между ними могут быть уточнения.
 _RU_REPORT = rf"(?:{_RU_MODIFIER}){{0,4}}\s+{_RU_REPORT_NOUN}"
-# Имя отчёта может открывать заголовок, а квалификатор — следовать за ним.
-_RU_REPORT_HEAD = rf"(?:{_RU_MODIFIER}){{0,4}}\s*\b{_RU_REPORT_NOUN}"
 _RU_GROUP_WORD = r"консолидированн\w*"
-# После тире слово задаёт отчёт, только если заголовок на нём кончается.
-# «— отдельный балансовый счёт» называет счёт, а не периметр баланса.
-_RU_QUALIFIER_TAIL = r"\s*(?:\(\s*{word}\s*\)|(?:[-‐‑‒–—−,:]\s*){word}\b\s*$)"
+# Единицы, дата или основание отчёта могут следовать за его периметром.
+_RU_REPORT_NOTE = (
+    r"\s*(?:[,;:(]\s*)?(?:"
+    # Число само по себе может быть номером счёта: «отдельный 67-й счёт».
+    r"(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])\.\d{4}(?=$|[),;\r\n])"
+    r"|(?:в|во|за|на|по|от|согласно|тыс|млн|млрд|руб|мсфо|рсбу)\b)"
+    r"|[^\S\r\n]*[\r\n]\s*(?:приложение|примечание|пояснение)\b"
+)
+
+
+def _ru_qualified_report(word: str) -> str:
+    """После тире учитываем, к какому существительному относится определение."""
+
+    tag = rf"\s*[-‐‑‒–—−,:]\s*{word}\b"
+    explicit = rf"{_RU_REPORT_NOUN}(?:\s*\(\s*{word}\s*\)|{tag}\s*$)"
+    # «Отдельный» согласуется с «балансом», но не с «приложением».
+    # Перенос не разрывает «отдельный балансовый счёт» или «отдельное приложение».
+    position = rf"{_RU_POSITION}{tag}(?<=ый)"
+    statements = rf"{_RU_STATEMENTS}{tag}(?<=ая)"
+    return (
+        rf"\b(?:{explicit}|(?:{position}|{statements})(?={_RU_REPORT_NOTE})"
+        rf"|{statements}(?=[^\S\r\n]*[\r\n]\s*(?:(?:вне)?балансовый\s+)?счет\b))"
+    )
+
+
 _NEGATION_JOIN = r"\s*(?:[-‐‑‒–—−]\s*)?"
 _EN_NEGATED_GROUP = rf"(?:non{_NEGATION_JOIN}consolidated|unconsolidated)"
 _RU_NEGATED_GROUP = rf"не{_NEGATION_JOIN}консолидированн\w*"
@@ -106,13 +128,13 @@ _GROUP_REPORT = re.compile(
     rf"(?:^consolidated$"
     rf"|\bconsolidated{_EN_REPORT}"
     rf"|\b{_RU_GROUP_WORD}{_RU_REPORT}"
-    rf"|{_RU_REPORT_HEAD}{_RU_QUALIFIER_TAIL.format(word=_RU_GROUP_WORD)})"
+    rf"|{_ru_qualified_report(_RU_GROUP_WORD)})"
 )
 _SEPARATE_REPORT = re.compile(
     rf"(?:^(?:standalone|separate|{_EN_NEGATED_GROUP}|{_RU_NEGATED_GROUP})$"
     rf"|\b(?:standalone|separate|individual|{_EN_NEGATED_GROUP}){_EN_REPORT}"
     rf"|\b{_RU_SEPARATE_WORD}{_RU_REPORT}"
-    rf"|{_RU_REPORT_HEAD}{_RU_QUALIFIER_TAIL.format(word=_RU_SEPARATE_WORD)})"
+    rf"|{_ru_qualified_report(_RU_SEPARATE_WORD)})"
 )
 _EXPLICIT_MARKERS = frozenset({"actual", "plan", "estimate"})
 _LEASE_EXCLUDED_PORTION = re.compile(
