@@ -84,7 +84,7 @@ class _Service:
         self.store = store
         self.parquet = _Parquet()
 
-    async def _read_head(self, job_id: str):
+    async def read_head(self, job_id: str):
         return None, None
 
 
@@ -94,7 +94,8 @@ def _target() -> Target:
 
 
 def _analyses(store: _Store) -> Analyses:
-    return Analyses(_Service(store))
+    service = _Service(store)
+    return Analyses(service, service)
 
 
 def _finding(print_: str, cell: str = "S!A1", *, code: str = "not_in_registry") -> dict:
@@ -524,7 +525,7 @@ async def test_full_impact_uses_findings_from_the_same_execution():
     service.model_types = SimpleNamespace(
         version="none", metric_expressions={}, interest_order={}, row_fallbacks={}
     )
-    analyses = Analyses(service)
+    analyses = Analyses(service, service)
     row = {"row_key": "S|1", "binding_key": "bind-1"}
     facts = [
         {

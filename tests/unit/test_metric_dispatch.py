@@ -608,7 +608,7 @@ async def test_compute_metrics_shows_a_missing_executor(monkeypatch):
             return {}
 
     class _Service:
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset in {"bindings", "fact_observation", "dim_period", "dim_row", "period_semantics", "graph_links"}:
                 return []
             raise NotFound(dataset)
@@ -623,7 +623,7 @@ async def test_compute_metrics_shows_a_missing_executor(monkeypatch):
     service.guard = _Guard()
     service.glossary = _Glossary()
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
-    got = await Analyses(service).compute_metrics(
+    got = await Analyses(service, service).compute_metrics(
         "job", Target(head=head, build="build", manifest={}, fresh=True), ["dscr"]
     )
     assert got["rows"] == []
@@ -2393,7 +2393,7 @@ async def test_compute_metrics_shows_a_plan_integrity_error(monkeypatch, reason)
             return {}
 
     class _Service:
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset in {"bindings", "fact_observation", "dim_period", "dim_row", "period_semantics", "graph_links"}:
                 return []
             raise NotFound(dataset)
@@ -2408,7 +2408,7 @@ async def test_compute_metrics_shows_a_plan_integrity_error(monkeypatch, reason)
     service.guard = _Guard()
     service.glossary = _Glossary()
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
-    got = await Analyses(service).compute_metrics(
+    got = await Analyses(service, service).compute_metrics(
         "job", Target(head=head, build="build", manifest={}, fresh=True), ["dscr"]
     )
     assert got["rows"] == []

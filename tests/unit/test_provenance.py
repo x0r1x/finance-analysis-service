@@ -692,7 +692,7 @@ async def test_compute_metrics_keeps_the_select_ratio_trace_on_the_evidence():
             return {}
 
     class _Service:
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset == "bindings":
                 return bindings
             if dataset == "fact_observation":
@@ -723,7 +723,7 @@ async def test_compute_metrics_keeps_the_select_ratio_trace_on_the_evidence():
     service.guard = _Guard()
     service.glossary = _Glossary()
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
-    got = await Analyses(service).compute_metrics(
+    got = await Analyses(service, service).compute_metrics(
         "job", Target(head=head, build="build", manifest={}, fresh=True), ["npv"]
     )
     trace = got["branch_traces"][0]["trace"]
@@ -875,7 +875,7 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
             return {}
 
     class _Service:
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset == "bindings":
                 return common["bindings"]
             if dataset == "fact_observation":
@@ -912,7 +912,7 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
     service.trace_retainer = None
     service.settings = Settings(_env_file=None)
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
-    analyses = Analyses(service)
+    analyses = Analyses(service, service)
     service.analyses = analyses
     got = await analyses.compute_metrics(
         "job",
@@ -1057,7 +1057,7 @@ async def test_unfinished_pointer_is_not_published_evidence(tmp_path):
     service.store = store
     service.trace_pointer = pointer
     service.settings = Settings(_env_file=None)
-    service.analyses = Analyses(service)
+    service.analyses = Analyses(service, service)
     await store.put(
         report_index_key(job_id, analysis_id),
         json.dumps({"analysis_id": analysis_id}).encode(),

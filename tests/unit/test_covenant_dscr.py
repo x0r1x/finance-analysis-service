@@ -1753,7 +1753,7 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
             return []
 
     class _Service:
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset == "bindings":
                 return [
                     _bind("installed_capacity", "cap"),
@@ -1790,7 +1790,7 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
     service.model_types = replace(types, composed=composed)
     service.catalog = catalog
     service.guard = _Guard()
-    got_metrics = await Analyses(service).compute_metrics("job", target, ["capacity_yield"])
+    got_metrics = await Analyses(service, service).compute_metrics("job", target, ["capacity_yield"])
     final_metric = next(row for row in got_metrics["rows"] if row["period_id"] == "Q4")
     assert final_metric["status"] == "computed"
     assert final_metric["value"] == Decimal("10.0000000000")

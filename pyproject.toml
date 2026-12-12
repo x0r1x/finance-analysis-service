@@ -116,3 +116,15 @@ forbidden_modules = [
   "finance_analysis.application.derived_store",
 ]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Analyses and comparisons do not import the facade"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.application.analyses",
+  "finance_analysis.application.compare",
+]
+forbidden_modules = [
+  "finance_analysis.application.service",
+]
+allow_indirect_imports = false

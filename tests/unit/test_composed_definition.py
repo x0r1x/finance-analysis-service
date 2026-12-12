@@ -1261,7 +1261,7 @@ async def _metrics(metrics, *, facts, bindings, periods, profile=None):
             return profile or {}
 
     class _Service:
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset == "bindings":
                 return bindings
             if dataset == "fact_observation":
@@ -1298,7 +1298,7 @@ async def _metrics(metrics, *, facts, bindings, periods, profile=None):
         service.financial_catalog = None
         service.guard = _Guard()
         service.glossary = _Glossary()
-        return await Analyses(service).compute_metrics("job", Target(head=head, build="build", manifest={}, fresh=True), metrics)
+        return await Analyses(service, service).compute_metrics("job", Target(head=head, build="build", manifest={}, fresh=True), metrics)
     finally:
         analyses_mod.applicability = original
 

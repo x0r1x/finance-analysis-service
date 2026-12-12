@@ -434,7 +434,7 @@ async def _ratios(metrics, *, bindings=None, facts=None, periods=None):
         catalog = load_catalog()
         guard = _Guard()
 
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset == "bindings":
                 return bindings or []
             if dataset == "fact_observation":
@@ -460,7 +460,8 @@ async def _ratios(metrics, *, bindings=None, facts=None, periods=None):
 
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
     target = Target(head=head, build="build", manifest={}, fresh=True)
-    return await Analyses(_Service()).compute_metrics("job", target, metrics)
+    service = _Service()
+    return await Analyses(service, service).compute_metrics("job", target, metrics)
 
 
 def test_unnamed_identity_variant_does_not_warn():

@@ -337,7 +337,8 @@ async def test_formula_origin_is_absent_on_ratios_and_present_on_audit_and_full(
         model_types = catalog
         _cpu = anyio.CapacityLimiter(1)
 
-    analyses = Analyses(Svc())
+    service = Svc()
+    analyses = Analyses(service, service)
 
     async def metrics(*_args, **_kwargs):
         return {
@@ -425,7 +426,7 @@ async def test_audit_input_threads_graph_links_availability():
         guard = Guard()
         model_types = load_model_types()
 
-        async def _dataset_rows(self, *_args, **_kwargs):
+        async def dataset_rows(self, *_args, **_kwargs):
             raise NotFound("нет датасета")
 
         async def resolve_model_type(self, _job_id, _head):
@@ -441,7 +442,8 @@ async def test_audit_input_threads_graph_links_availability():
                 candidates=(),
             )
 
-    analyses = Analyses(Svc())
+    service = Svc()
+    analyses = Analyses(service, service)
     head = Head(build_key="b", state_seq=1, derive_key="d", versions={})
     missing = Target(head, "b", {"files": {"a/1/projection/dim_row.parquet": {}}}, False, "d")
     empty = Target(
@@ -529,7 +531,7 @@ async def test_book_without_formulas_publishes_empty_graph_links_and_stays_compl
         guard = Guard()
         model_types = load_model_types()
 
-        async def _dataset_rows(self, *_args, **_kwargs):
+        async def dataset_rows(self, *_args, **_kwargs):
             raise NotFound("нет датасета")
 
         async def resolve_model_type(self, _job_id, _head):
@@ -547,7 +549,7 @@ async def test_book_without_formulas_publishes_empty_graph_links_and_stays_compl
 
     service = Svc()
     service.store = store
-    analyses = Analyses(service)
+    analyses = Analyses(service, service)
     head = Head(build_key=build, state_seq=1, derive_key="d", versions={})
     published = await analyses._input(job, Target(head, build, {"files": files}, False, "d"), frozenset({"links"}))
     assert published.links == [] and published.graph_links_available is True

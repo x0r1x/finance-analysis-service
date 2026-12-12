@@ -8,6 +8,7 @@ import pytest
 
 from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.application import keys
+from finance_analysis.application.book_reader import BookReader
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.errors import PreconditionFailed
 
@@ -28,6 +29,7 @@ async def test_stale_token_does_not_block_a_newer_fence(tmp_path):
     store = LocalStore(tmp_path)
     service = FasService.__new__(FasService)
     service.store = store
+    service.books = BookReader(store, None, None, None, ensure=None, settings=None)
     job = "a" * 64
     key = keys.head_key(job)
     await store.put_if_absent(key, json.dumps(_body(1, 1)).encode())

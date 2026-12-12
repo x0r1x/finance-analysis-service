@@ -70,7 +70,7 @@ def test_llcr_evidence_is_kept_when_the_analysis_is_unpacked():
             return {}
 
     class _Service:
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset == "bindings":
                 return bindings
             if dataset == "fact_observation":
@@ -102,7 +102,7 @@ def test_llcr_evidence_is_kept_when_the_analysis_is_unpacked():
     service.glossary = _Glossary()
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
     got = asyncio.run(
-        Analyses(service).compute_metrics(
+        Analyses(service, service).compute_metrics(
             "job",
             Target(head=head, build="build", manifest={}, fresh=True),
             ["llcr"],
