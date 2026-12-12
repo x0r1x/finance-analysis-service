@@ -2222,6 +2222,75 @@ def test_duplicate_ifrs_lease_label_does_not_add_its_current_portion(
     assert set(_citations(row, bindings, facts, periods)) == {"План!C5", "План!C6", *lease_cells}
 
 
+@pytest.mark.parametrize("total_parent", [
+    "Total lease debt excluding the current portion of long-term lease debt",
+    "Total lease debt not including the current portion of long-term lease debt",
+    "Total lease debt not including current portion of long-term lease debt",
+])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_explicit_exclusion_keeps_the_separate_current_portion(total_parent, reverse):
+    portion = "Of which: Current portion of long-term lease debt"
+    label = "IFRS 16 lease liability"
+    bindings = [
+        _bind("borrowings_lt", "lt", "Долгосрочные займы", is_primary=True, sheet="План",
+              parent_label="Долгосрочные обязательства"),
+        _bind("borrowings_st", "st", "Краткосрочные займы", is_primary=True, sheet="План",
+              parent_label="Краткосрочные обязательства"),
+        _bind("lease_liability", "lease-total", label, sheet="План", parent_label=total_parent,
+              label_path=[total_parent, label],
+              label_path_text=f"{total_parent} › {label}"),
+        _bind("lease_liability", "lease-part", label, sheet="План", parent_label=portion,
+              label_path=[portion, label],
+              label_path_text=f"{portion} › {label}"),
+    ]
+    facts = [
+        _fact("lt", "2015Q4", "10", "План!C5", "План"),
+        _fact("st", "2015Q4", "5", "План!C6", "План"),
+        _fact("lease-total", "2015Q4", "60", "План!C10", "План"),
+        _fact("lease-part", "2015Q4", "40", "План!C12", "План"),
+    ]
+    if reverse:
+        bindings.reverse()
+        facts.reverse()
+    row = _debt(bindings, facts, [_period("План", "2015Q4", END_OLD)])["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert set(lease["cells"]) == {"План!C10", "План!C12"}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_one_lease_total_does_not_replace_another_objects_parts(reverse):
+    label = "IFRS 16 lease liability"
+    headings = (
+        ("buildings", "Total lease debt for buildings", "60", "План!C10"),
+        ("equipment-short", "Current portion of long-term lease debt for equipment", "30", "План!C11"),
+        ("equipment-long", "Long-term lease debt excluding current portion for equipment", "10", "План!C12"),
+    )
+    bindings = [
+        _bind("borrowings_lt", "lt", "Долгосрочные займы", is_primary=True, sheet="План",
+              parent_label="Долгосрочные обязательства"),
+        _bind("borrowings_st", "st", "Краткосрочные займы", is_primary=True, sheet="План",
+              parent_label="Краткосрочные обязательства"),
+    ]
+    facts = [
+        _fact("lt", "2015Q4", "10", "План!C5", "План"),
+        _fact("st", "2015Q4", "5", "План!C6", "План"),
+    ]
+    for key, parent, amount, cell in headings:
+        bindings.append(_bind(
+            "lease_liability", key, label, sheet="План", parent_label=parent,
+            label_path=[parent, label], label_path_text=f"{parent} › {label}",
+        ))
+        facts.append(_fact(key, "2015Q4", amount, cell, "План"))
+    if reverse:
+        bindings.reverse()
+        facts.reverse()
+    row = _debt(bindings, facts, [_period("План", "2015Q4", END_OLD)])["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert set(lease["cells"]) == {"План!C10", "План!C11", "План!C12"}
+
+
 @pytest.mark.parametrize("total", ["100", "90"])
 def test_lease_total_is_counted_once_against_the_current_portion_breakdown(total):
     bindings, facts, periods = _review_debt_book()
