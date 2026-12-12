@@ -15,6 +15,7 @@ from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.runtime import WorkerRuntime
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.storage.trace_pointer import DuckDBTracePointer
+from finance_analysis.adapters.storage.trace_retention import S3GovernanceRetainer
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
 from finance_analysis.adapters.wren.query import WrenQuery
 from finance_analysis.application.ports import Models
@@ -24,10 +25,17 @@ _SRC = Path(__file__).resolve().parents[2] / "src"
 
 
 def _settings(tmp_path: Path) -> Settings:
+    """Локальный профиль. Аргументы конструктора перекрывают переменные процесса."""
+
     return Settings(
         _env_file=None,
         FAS_DATA_DIR=str(tmp_path / "data"),
         FAS_REDIS_URL="redis://compose-service.invalid/0",
+        FAS_S3_BUCKET=None,
+        FAS_S3_ENDPOINT=None,
+        FAS_S3_ACCESS_KEY=None,
+        FAS_S3_SECRET_KEY=None,
+        FAS_TRACE_RETENTION="analysis",
     )
 
 
@@ -114,6 +122,45 @@ async def test_two_calls_build_the_same_collaborator_graph(
     assert built.builder.root == fixture
     assert built._cpu is cpu
     assert built.jobs is None
+
+
+async def test_local_profile_ignores_process_s3(tmp_path, monkeypatch) -> None:
+    from finance_analysis.bootstrap import compose_service
+
+    monkeypatch.delenv("FAS_FIXTURE_DIR", raising=False)
+    monkeypatch.setenv("FAS_S3_BUCKET", "leak")
+    monkeypatch.setenv("FAS_S3_ENDPOINT", "http://s3.invalid")
+    monkeypatch.setenv("FAS_S3_ACCESS_KEY", "leak-key")
+    monkeypatch.setenv("FAS_S3_SECRET_KEY", "leak-secret")
+    monkeypatch.setenv("FAS_TRACE_RETENTION", "days:1")
+    service = compose_service(
+        _settings(tmp_path), object(), object(), cpu=anyio.CapacityLimiter(1)
+    )
+    assert service.trace_retainer is None
+
+
+async def test_s3_profile_opens_governance_retainer(tmp_path, monkeypatch) -> None:
+    from finance_analysis.bootstrap import compose_service
+
+    monkeypatch.delenv("FAS_FIXTURE_DIR", raising=False)
+    settings = Settings(
+        _env_file=None,
+        FAS_DATA_DIR=str(tmp_path / "data"),
+        FAS_REDIS_URL="redis://compose-service.invalid/0",
+        FAS_S3_BUCKET="traces",
+        FAS_S3_PREFIX="fas",
+        FAS_S3_ENDPOINT="http://s3.invalid",
+        FAS_S3_ACCESS_KEY="key",
+        FAS_S3_SECRET_KEY="secret",
+        FAS_TRACE_RETENTION="days:1",
+    )
+    service = compose_service(
+        settings, object(), object(), cpu=anyio.CapacityLimiter(1)
+    )
+    assert isinstance(service.trace_retainer, S3GovernanceRetainer)
+    assert service.trace_retainer.bucket == "traces"
+    assert service.trace_retainer.prefix == "fas"
+    assert service.trace_retainer.endpoint == "http://s3.invalid"
 
 
 class _Support:
