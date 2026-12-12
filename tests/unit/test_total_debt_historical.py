@@ -832,7 +832,7 @@ async def test_review_ratios_get_authoritative_reporting_path_from_dim_row():
         financial_catalog = None
         guard = EmptyGuard()
 
-        async def _dataset_rows(self, _job, _head, dataset):
+        async def dataset_rows(self, _job, _head, dataset):
             return {
                 "bindings": bindings, "fact_observation": facts, "dim_period": periods,
                 "dim_row": dimensional, "period_semantics": [], "graph_links": [],
@@ -842,7 +842,8 @@ async def test_review_ratios_get_authoritative_reporting_path_from_dim_row():
             return Effective(("corporate",), "corporate", "confirmed", None, 1, None, 1.0, {"corporate": 1.0}, ())
 
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
-    got = await Analyses(Service()).compute_metrics(
+    service = Service()
+    got = await Analyses(service, service).compute_metrics(
         "job", Target(head=head, build="build", manifest={}, fresh=True), ["total_debt"],
     )
     result = _row(got, "2015Q4")

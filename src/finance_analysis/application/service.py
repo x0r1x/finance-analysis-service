@@ -22,6 +22,7 @@ from finance_analysis.application.analyses import (
     Analyses,
     _error_from_operation,
 )
+from finance_analysis.application.book_reader import BookReader
 from finance_analysis.application.builds import (
     index_document,
     projection_of,
@@ -153,6 +154,9 @@ from finance_analysis.domain.signals import lf_accuracy
 from finance_analysis.domain.state import fold
 from finance_analysis.settings import Settings
 
+from .acceptance import Accepted as Accepted  # noqa: PLC0414
+from .acceptance import Freshness as Freshness  # noqa: PLC0414
+
 LOG = logging.getLogger("fas.service")
 # Only for persisting a known API book.load result, never for running the load.
 _LOAD_TERMINAL_RETRY_TIMEOUT_SEC = 5.0
@@ -161,13 +165,6 @@ _LOAD_TERMINAL_WRITE_DELAYS = (0, 0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 _YEAR_RANGE = re.compile(r"^(\d{4})\s*[-–—]\s*(\d{4})$")
 _MARKED_YEAR = re.compile(r"^(факт|план|прогноз|actual|plan|estimate)\s+(\d{4})$", re.IGNORECASE)
 _YEAR_ONLY = re.compile(r"^(\d{4})$")
-
-
-@dataclass
-class Accepted:
-    operation: dict
-    retry_after: int = 1
-    completion: asyncio.Task | None = None
 
 
 def _recorded_state(result: dict) -> dict:
@@ -236,13 +233,6 @@ class _LockTimeout(Exception):
 class BookView:
     body: dict
     warnings: list = field(default_factory=list)
-
-
-@dataclass
-class Freshness:
-    """Текущая сборка есть или её нет. ETag не сохранялся, свежесть неизвестна."""
-
-    head: Head | None
 
 
 def _dumps(payload: dict) -> bytes:
@@ -422,7 +412,15 @@ class FasService:
         self._owner_held = False
         self.jobs = None
         self.glossary_seen = ""
-        self.analyses = Analyses(self)
+        self.books = BookReader(
+            store,
+            parquet,
+            self.glossary,
+            self.catalog,
+            ensure=self.ensure,
+            settings=settings,
+        )
+        self.analyses = Analyses(self.books, self)
         self.compare = Comparisons(self.analyses)
         self.models = models or Models()
         self.examples = ExampleStore(
@@ -463,66 +461,22 @@ class FasService:
             LOG.error("фоновая задача завершилась с ошибкой", exc_info=exc)
 
     async def _read_head(self, job_id: str) -> tuple[Head | None, str | None]:
-        key = keys.head_key(job_id)
-        meta = await self.store.stat(key)
-        if meta is None:
-            return None, None
-        payload = json.loads(await self.store.get(key))
-        head = Head(
-            build_key=payload["build_key"],
-            state_seq=int(payload.get("state_seq") or 0),
-            derive_key=payload["derive_key"],
-            versions=payload.get("versions") or {},
-            mdl_version=str(payload.get("mdl_version") or "1"),
-            fence=int(payload.get("fence") or 0),
-            token=meta.etag,
-        )
-        return head, meta.etag
+        return await self.books.read_head(job_id)
 
     async def _manifest(self, job_id: str, build: str) -> dict:
-        return json.loads(await self.store.get(keys.manifest_key(job_id, build)))
+        return await self.books.manifest(job_id, build)
 
     async def _done(self, job_id: str, build: str, derive: str) -> dict:
-        return json.loads(await self.store.get(keys.derived_done(job_id, build, derive)))
+        return await self.books.done(job_id, build, derive)
 
     def _paths(self, job_id: str, build: str, manifest: dict, done: dict) -> dict[str, str]:
-        files = {}
-        files.update(manifest.get("files") or {})
-        files.update(done.get("files") or {})
-        wanted = {
-            "fact_observation": "fact_observation.parquet",
-            "dim_row": "dim_row.parquet",
-            "dim_period": "dim_period.parquet",
-            "bindings": "bindings.parquet",
-            "row_semantics": "row_semantics.parquet",
-            "period_semantics": "period_semantics.parquet",
-        }
-        paths = {}
-        for name, suffix in wanted.items():
-            rel = next(rel for rel in files if rel.endswith(suffix))
-            paths[name] = self.store.physical(f"books/{job_id}/{build}/{rel}")
-        return paths
+        return self.books.paths(job_id, build, manifest, done)
 
     async def _pin(self, job_id: str, head: Head) -> dict:
-        manifest = await self._manifest(job_id, head.build_key)
-        done = await self._done(job_id, head.build_key, head.derive_key)
-        return {
-            "build_key": head.build_key,
-            "derive_key": head.derive_key,
-            "head": head.as_dict(),
-            "paths": self._paths(job_id, head.build_key, manifest, done),
-            "manifest": manifest,
-        }
+        return await self.books.pin(job_id, head)
 
     async def _dataset_rows(self, job_id: str, head: Head, dataset: str) -> list[dict]:
-        suffix = f"{dataset}.parquet"
-        if dataset in keys.PROJECTION:
-            files = (await self._manifest(job_id, head.build_key)).get("files") or {}
-        else:
-            files = (await self._done(job_id, head.build_key, head.derive_key)).get("files") or {}
-        rel = next(item for item in files if str(item).endswith("/" + suffix) or str(item).endswith(suffix))
-        raw = await self.store.get(f"books/{job_id}/{head.build_key}/{rel}")
-        return await self.parquet.read(raw)
+        return await self.books.dataset_rows(job_id, head, dataset)
 
     async def _use_active_catalog(self) -> None:
         state = await self.glossary.peek()
@@ -569,12 +523,7 @@ class FasService:
         return ref or current
 
     async def _package_for(self, version: str):
-        if not version or version == "none" or not str(version).startswith("g-"):
-            return self.catalog
-        try:
-            return package_of(await self.glossary.document(version))
-        except NotFound:
-            return self.catalog
+        return await self.books.package_for(version)
 
     async def _book_package(self, version: str, events: list[dict]):
         package = await self._package_for(version)
@@ -2417,13 +2366,7 @@ class FasService:
         return {"items": page, "next_page_token": nxt}
 
     async def _head_ready(self, job_id: str, actor: Actor, wait_sec: float) -> Head | Accepted:
-        ensured = await self.ensure(job_id, actor, wait_sec=min(wait_sec, self.settings.load_sync_sec))
-        if isinstance(ensured, Accepted):
-            return ensured
-        head = ensured.head if isinstance(ensured, Freshness) else ensured
-        if head is None:
-            raise NotFound("книга не загружена")
-        return head
+        return await self.books.head_ready(job_id, actor, wait_sec)
 
     async def _rows_or_accepted(self, job_id: str, head: Head, dataset: str, actor: Actor, kind: str):
         try:

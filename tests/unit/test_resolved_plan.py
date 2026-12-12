@@ -1086,7 +1086,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
             self.guard = _Guard()
             self._cpu = anyio.CapacityLimiter(1)
 
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset == "bindings":
                 return list(bindings)
             if dataset == "fact_observation":
@@ -1208,7 +1208,8 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
     monkeypatch.setattr(analyses_mod, "execute_rules", spy_rules)
     monkeypatch.setattr(graphs, "trace_metric", spy_trace)
 
-    analyses = Analyses(_Service())
+    service = _Service()
+    analyses = Analyses(service, service)
 
     async def _input(*_args, **_kwargs):
         return AuditInput(

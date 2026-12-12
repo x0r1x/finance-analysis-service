@@ -369,7 +369,7 @@ async def _computed(tmp_path):
             return {}
 
     class _Service:
-        async def _dataset_rows(self, _job_id, _head, dataset):
+        async def dataset_rows(self, _job_id, _head, dataset):
             if dataset == "bindings":
                 return bindings
             if dataset == "fact_observation":
@@ -406,7 +406,7 @@ async def _computed(tmp_path):
     service.trace_retainer = None
     service.settings = Settings(_env_file=None)
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
-    analyses = Analyses(service)
+    analyses = Analyses(service, service)
     service.analyses = analyses
     got = await analyses.compute_metrics(
         "job",

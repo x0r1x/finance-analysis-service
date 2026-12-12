@@ -12,7 +12,9 @@ from decimal import Decimal, localcontext
 
 import anyio
 
+from finance_analysis.application.acceptance import Accepted
 from finance_analysis.application.analyses import RATIO_METRICS, Target, _decimal_text
+from finance_analysis.application.book_reader import BookRead
 from finance_analysis.application.rule_engine import (
     execute_rules,
     requirements,
@@ -154,11 +156,16 @@ class Comparisons:
 
     def __init__(self, analyses) -> None:
         self.analyses = analyses
-        self.service = analyses.service
+
+    @property
+    def books(self) -> BookRead:
+        return self.analyses.books
+
+    @property
+    def host(self):
+        return self.analyses.host
 
     async def run(self, job_id: str, body: dict, actor, *, wait_sec: float):
-        from finance_analysis.application.service import Accepted
-
         base_side = _side(body.get("base"), "base")
         other_side = _side(body.get("other"), "other")
         if base_side.get("scenario") or other_side.get("scenario"):
@@ -185,19 +192,17 @@ class Comparisons:
             return other
         if base.build == other.build:
             raise InvalidArgument("base и other — одна и та же сборка", extra={"build_key": base.build})
-        work = self.service.spawn(self._compare(job_id, base, job_id, other, list(metrics), rules))
+        work = self.host.spawn(self._compare(job_id, base, job_id, other, list(metrics), rules))
         if body.get("async") is True:
             return await self._defer(job_id, actor, work)
-        budget = max(0.1, min(wait_sec, self.service.settings.sync_deadline_ms / 1000) * 0.8)
+        budget = max(0.1, min(wait_sec, self.host.settings.sync_deadline_ms / 1000) * 0.8)
         try:
             return await asyncio.wait_for(asyncio.shield(work), timeout=budget)
         except TimeoutError:
             return await self._defer(job_id, actor, work)
 
     async def _defer(self, job_id: str, actor, work: asyncio.Task):
-        from finance_analysis.application.service import Accepted
-
-        svc = self.service
+        svc = self.host
         op = await svc.create_op("compare", job_id, actor, {})
 
         async def _finish() -> None:
@@ -212,18 +217,16 @@ class Comparisons:
         return Accepted(op)
 
     async def _run_scenarios(self, job_id, actor, base_side, other_side, body, *, wait_sec: float):
-        from finance_analysis.application.service import Accepted
-
         build = base_side.get("build_key") or other_side.get("build_key")
         if base_side.get("build_key") and other_side.get("build_key") and base_side["build_key"] != other_side["build_key"]:
             raise InvalidArgument("сценарии сравниваются внутри одной сборки")
         target = await self.analyses._target(job_id, actor, build, wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
-        work = self.service.spawn(self._scenarios(job_id, target, base_side["scenario"], other_side["scenario"]))
+        work = self.host.spawn(self._scenarios(job_id, target, base_side["scenario"], other_side["scenario"]))
         if body.get("async") is True:
             return await self._defer(job_id, actor, work)
-        budget = max(0.1, min(wait_sec, self.service.settings.sync_deadline_ms / 1000) * 0.8)
+        budget = max(0.1, min(wait_sec, self.host.settings.sync_deadline_ms / 1000) * 0.8)
         try:
             return await asyncio.wait_for(asyncio.shield(work), timeout=budget)
         except TimeoutError:
@@ -251,8 +254,6 @@ class Comparisons:
         }
 
     async def _run_books(self, job_id, actor, base_side, other_side, body, *, wait_sec: float):
-        from finance_analysis.application.service import Accepted
-
         right_job = check_job(str(other_side["job_id"]))
         metrics = body.get("metrics", list(DEFAULT_METRICS))
         if not isinstance(metrics, list) or any(item not in RATIO_METRICS for item in metrics):
@@ -266,10 +267,10 @@ class Comparisons:
             return other
         if job_id == right_job and base.build == other.build:
             raise InvalidArgument("base и other — одна и та же сборка", extra={"build_key": base.build})
-        work = self.service.spawn(self._compare(job_id, base, right_job, other, list(metrics), rules))
+        work = self.host.spawn(self._compare(job_id, base, right_job, other, list(metrics), rules))
         if body.get("async") is True:
             return await self._defer(job_id, actor, work)
-        budget = max(0.1, min(wait_sec, self.service.settings.sync_deadline_ms / 1000) * 0.8)
+        budget = max(0.1, min(wait_sec, self.host.settings.sync_deadline_ms / 1000) * 0.8)
         try:
             return await asyncio.wait_for(asyncio.shield(work), timeout=budget)
         except TimeoutError:
@@ -375,9 +376,8 @@ class Comparisons:
     async def _structure(self, left_job: str, right_job: str, base: Target, other: Target, left: dict, right: dict) -> dict:
         from finance_analysis.application.analyses import _pinned
 
-        svc = self.service
-        rows_before = {row["binding_key"]: row for row in await svc._dataset_rows(left_job, _pinned(base), "dim_row")}
-        rows_after = {row["binding_key"]: row for row in await svc._dataset_rows(right_job, _pinned(other), "dim_row")}
+        rows_before = {row["binding_key"]: row for row in await self.books.dataset_rows(left_job, _pinned(base), "dim_row")}
+        rows_after = {row["binding_key"]: row for row in await self.books.dataset_rows(right_job, _pinned(other), "dim_row")}
 
         def periods(side: dict) -> set[tuple]:
             axes = _axis_key(side["periods"])
@@ -408,7 +408,7 @@ class Comparisons:
         for name, target in (("base", base), ("other", other)):
             data = await self.analyses._input(jobs[name], target, needed)
             ruled = await anyio.to_thread.run_sync(
-                lambda data=data: execute_rules(rules, data), limiter=self.service._cpu
+                lambda data=data: execute_rules(rules, data), limiter=self.host._cpu
             )
             found[name] = {item.fingerprint: item for item in ruled.findings}
 

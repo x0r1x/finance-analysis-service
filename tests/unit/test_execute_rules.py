@@ -214,7 +214,7 @@ def _analyses(tmp_path):
         financial_catalog=SimpleNamespace(version="e5e47aa50edf3a3e"),
         _cpu=anyio.CapacityLimiter(2),
     )
-    analyses = Analyses(service)
+    analyses = Analyses(service, service)
     return analyses, store, pointer
 
 
@@ -389,7 +389,7 @@ async def test_ratios_publishes_the_period_grain_run(tmp_path):
     from finance_analysis.domain.model_type import Effective
 
     analyses, _store, pointer = _analyses(tmp_path)
-    analyses.service.model_types = load_model_types()
+    analyses.host.model_types = load_model_types()
     verdict = Effective(
         labels=("project_finance",),
         primary="project_finance",
@@ -411,9 +411,9 @@ async def test_ratios_publishes_the_period_grain_run(tmp_path):
     async def _composed(version):
         return {}
 
-    analyses.service.resolve_model_type = _resolve
-    analyses.service._dataset_rows = _rows
-    analyses.service.glossary = SimpleNamespace(composed_of=_composed)
+    analyses.host.resolve_model_type = _resolve
+    analyses.books.dataset_rows = _rows
+    analyses.host.glossary = SimpleNamespace(composed_of=_composed)
     facts = [
         calc._fact("c", "2025", "10", cell_id="CFS!N"),
         calc._fact("d", "2025", "-1", cell_id="Debt!A"),

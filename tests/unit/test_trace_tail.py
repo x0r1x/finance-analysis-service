@@ -785,11 +785,11 @@ async def test_analysis_publish_writes_the_object_and_the_pointer(tmp_path):
     class _Host:
         def __init__(self) -> None:
             self.store = store
-            self.service = type("Svc", (), {})()
-            self.service.store = store
-            self.service.trace_pointer = pointer
-            self.service.trace_retainer = None
-            self.service.settings = Settings(_env_file=None)
+            self.host = type("Svc", (), {})()
+            self.host.store = store
+            self.host.trace_pointer = pointer
+            self.host.trace_retainer = None
+            self.host.settings = Settings(_env_file=None)
 
     await Analyses._publish_traces(_Host(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", [_rich_evidence()])
     rows = pointer.list_analysis("01ARZ3NDEKTSV4RRFFQ69G5FAV")
@@ -1017,7 +1017,7 @@ async def test_delete_checks_the_parent_analysis(tmp_path):
     host = type("Svc", (), {})()
     host.store = store
     host.trace_pointer = pointer
-    analyses = Analyses(host)
+    analyses = Analyses(host, host)
     await store.put(keys.report_index_key(job, own), json.dumps({"analysis_id": own, "build_key": build}).encode())
     await store.put(keys.result_key(job, build, own, "result.json"), b"{}")
     for analysis_id in (own, foreign):
@@ -1109,7 +1109,7 @@ def _ratio_analyses(store, pointer, *, retention: str, retainer=None, got: dict 
         settings=Settings(_env_file=None, fas_trace_retention=retention),
         model_types=SimpleNamespace(version="e5e47aa50edf3a3e"),
     )
-    analyses = Analyses(service)
+    analyses = Analyses(service, service)
     payload = got if got is not None else _ratio_got()
 
     async def _metrics(job_id, target, metrics):

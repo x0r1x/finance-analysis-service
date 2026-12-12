@@ -52,7 +52,8 @@ class _Ensures:
 
 @pytest.mark.asyncio
 async def test_include_and_blank_target_follow_the_handler():
-    analyses = Analyses(_Ensures())
+    ensured = _Ensures()
+    analyses = Analyses(ensured, ensured)
     blank = {"cell_id": None, "row_key": None, "concept": None}
     with pytest.raises(InvalidArgument):
         await analyses.run("job", {"type": "audit", "include": []}, Actor(), wait_sec=1)
@@ -87,16 +88,16 @@ async def test_two_books_do_not_share_one_query():
         def __init__(self) -> None:
             self.query = Query()
 
-        async def _dataset_rows(self, job, head, name):
+        async def dataset_rows(self, job, head, name):
             seen.append(("rows", job, name))
             return []
 
     analyses = Analyses()
-    analyses.service = Service()
+    analyses.books = Service()
     left = Target(Head("b1", 1, "d", {}), "b1", {}, False, "d")
     right = Target(Head("b2", 1, "d", {}), "b2", {}, False, "d")
     result = await Comparisons(analyses)._compare("job-a", left, "job-b", right, ["dscr"], None)
     assert seen == [("metrics", "job-a"), ("metrics", "job-b"), ("rows", "job-a", "dim_row"), ("rows", "job-b", "dim_row")]
     assert result["other_job_id"] == "job-b"
     assert result["metrics"] == []
-    assert analyses.service.query.calls == []
+    assert analyses.books.query.calls == []

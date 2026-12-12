@@ -78,7 +78,7 @@ async def test_full_does_not_save_after_cancel():
             saved.append(stage)
 
     svc = Svc()
-    analyses = Analyses(svc)
+    analyses = Analyses(svc, svc)
 
     async def unused(*args, **kwargs):
         saved.append("work")

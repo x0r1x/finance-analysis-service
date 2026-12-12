@@ -17,6 +17,8 @@ import anyio
 from ulid import ULID
 
 from finance_analysis.application import keys
+from finance_analysis.application.acceptance import Accepted, Freshness
+from finance_analysis.application.book_reader import BookRead
 from finance_analysis.application.explain import narrate, template_text
 from finance_analysis.application.impact import impact_view
 from finance_analysis.application.report import render_json, render_markdown
@@ -991,15 +993,16 @@ def _error_from_operation(error: dict) -> FasError:
 
 
 class Analyses:
-    """Сценарии `…/analyses` и `…/findings`. Чтение книги — через `FasService`."""
+    """Сценарии `…/analyses` и `…/findings`. Чтение книги — через `BookReader`."""
 
-    def __init__(self, service) -> None:
-        self.service = service
+    def __init__(self, books: BookRead, host) -> None:
+        self.books = books
+        self.host = host
         self.rules = load_rules()
 
     @property
     def store(self):
-        return self.service.store
+        return self.host.store
 
     def capabilities(self) -> list[dict]:
         return [rule.describe() for rule in self.rules.values()]
@@ -1014,9 +1017,7 @@ class Analyses:
         require_published: bool = False,
         min_state_seq: int | None = None,
     ):
-        from finance_analysis.application.service import Accepted, Freshness
-
-        svc = self.service
+        svc = self.host
         wait_sec = min(wait_sec, svc.settings.load_sync_sec)
         if require_published:
             ensured = await svc.ensure_for_read(
@@ -1033,7 +1034,7 @@ class Analyses:
             raise NotFound("книга не загружена")
         build = head.build_key if build_key in (None, "") else check_build(str(build_key))
         try:
-            manifest = await svc._manifest(job_id, build)
+            manifest = await self.books.manifest(job_id, build)
         except NotFound:
             raise NotFound("сборка не найдена") from None
         derived = None
@@ -1068,14 +1069,14 @@ class Analyses:
         if not derive_key:
             raise NotFound("производное состояние сборки не найдено")
         try:
-            manifest = await self.service._manifest(job_id, build)
+            manifest = await self.books.manifest(job_id, build)
         except NotFound:
             raise NotFound("сборка не найдена") from None
         try:
-            await self.service._done(job_id, build, str(derive_key))
+            await self.books.done(job_id, build, str(derive_key))
         except NotFound:
             raise NotFound("производное состояние сборки не найдено") from None
-        live, _token = await self.service._read_head(job_id)
+        live, _token = await self.books.read_head(job_id)
         if live is None:
             raise NotFound("книга не загружена")
         pinned = Head(
@@ -1112,7 +1113,7 @@ class Analyses:
             if rel is None:
                 return []
             raw = await self.store.get(f"books/{job_id}/{target.build}/{rel}")
-            return await self.service.parquet.read(raw)
+            return await self.host.parquet.read(raw)
 
         dim_rows = await rows("dim_row")
         for row in dim_rows:
@@ -1123,10 +1124,10 @@ class Analyses:
         row_semantics: list[dict] = []
         try:
             pinned = _pinned(target)
-            bindings = await self.service._dataset_rows(job_id, pinned, "bindings")
-            semantics = await self.service._dataset_rows(job_id, pinned, "period_semantics")
+            bindings = await self.books.dataset_rows(job_id, pinned, "bindings")
+            semantics = await self.books.dataset_rows(job_id, pinned, "period_semantics")
             if "semantics" in needed:
-                row_semantics = await self.service._dataset_rows(job_id, pinned, "row_semantics")
+                row_semantics = await self.books.dataset_rows(job_id, pinned, "row_semantics")
         except (NotFound, StopIteration):
             semantics = []
         phases = {(row["axis_id"], row["period_id"]): row.get("phase") for row in semantics if row.get("phase")}
@@ -1134,12 +1135,12 @@ class Analyses:
             phase = phases.get((period["axis_id"], period["period_id"]))
             if phase:
                 period["phase"] = phase
-        verdict = await self.service.resolve_model_type(job_id, target.head)
-        live = applicable_metrics(self.service.model_types, decision_labels(verdict), RATIO_METRICS)
+        verdict = await self.host.resolve_model_type(job_id, target.head)
+        live = applicable_metrics(self.host.model_types, decision_labels(verdict), RATIO_METRICS)
         from finance_analysis.application.catalog import load_dimensions
 
         catalog = load_dimensions()
-        pricing, billing = await self.service.glossary.concept_price_facts(target.head.versions.get("glossary"))
+        pricing, billing = await self.host.glossary.concept_price_facts(target.head.versions.get("glossary"))
         profile = await self._profile(target.head)
         link_file = next((item for item in files if str(item).endswith("/graph_links.parquet")), None)
         links_loaded = "links" in needed and link_file is not None
@@ -1152,8 +1153,8 @@ class Analyses:
             counters=dict(target.manifest.get("builder_counters") or {}),
             bindings=bindings,
             semantics=row_semantics,
-            composed_of=await self.service.glossary.composed_of(target.head.versions.get("glossary")),
-            concept_dimensions=await self.service.glossary.concept_dimensions(target.head.versions.get("glossary")),
+            composed_of=await self.host.glossary.composed_of(target.head.versions.get("glossary")),
+            concept_dimensions=await self.host.glossary.concept_dimensions(target.head.versions.get("glossary")),
             dimension_exponents={name: dict(powers) for name, powers in catalog.exponents.items()},
             unit_dimensions=dict(catalog.units),
             concept_pricing=pricing,
@@ -1164,11 +1165,11 @@ class Analyses:
             profile=profile,
             absent=await self._absent(job_id, target),
             applicable_metrics=live,
-            dscr_variant=_dscr_variant(self.service.model_types, verdict, profile),
+            dscr_variant=_dscr_variant(self.host.model_types, verdict, profile),
             statement_sheets=frozenset(load_sheet_roles().statement),
             actuals_end=await self._actuals_end(job_id, target),
             glossary=(
-                await self.service._package_for(target.head.versions.get("glossary"))
+                await self.books.package_for(target.head.versions.get("glossary"))
                 if "glossary" in needed else None
             ),
         )
@@ -1176,13 +1177,13 @@ class Analyses:
     async def _actuals_end(self, job_id: str, target: Target) -> str | None:
         """Граница факта из журнала на закреплённом `state_seq`."""
 
-        events = await self.service.guard.read_all(job_id)
+        events = await self.host.guard.read_all(job_id)
         return actuals_end_from_journal(events, target.head.state_seq)
 
     async def _absent(self, job_id: str, target: Target) -> frozenset[str]:
         """`concept.absent` журнала на закреплённом `state_seq` (ключ — книга и понятие, §5.10.5)."""
 
-        events = await self.service.guard.read_all(job_id)
+        events = await self.host.guard.read_all(job_id)
         return absent_in_journal([event for event in events if int(event["seq"]) <= target.head.state_seq])
 
     async def _profile(self, head: Head) -> dict:
@@ -1190,7 +1191,7 @@ class Analyses:
 
         profile = head.versions.get("profile") or ""
         profile_id = profile.split("@", 1)[0] if "@" in profile else None
-        return (await self.service.glossary.profile_body(profile_id) if profile_id else None) or {}
+        return (await self.host.glossary.profile_body(profile_id) if profile_id else None) or {}
 
     async def _annotate(self, envelope: dict) -> None:
         """Текст сводки и находок пишется в результат один раз. GET его не пересчитывает."""
@@ -1214,7 +1215,7 @@ class Analyses:
                     "title": item.get("code"),
                 }
             )
-        texts = await narrate(getattr(self.service.models, "llm", None), items, effective(self.service.settings.llm_timeout_sec * 1000))
+        texts = await narrate(getattr(self.host.models, "llm", None), items, effective(self.host.settings.llm_timeout_sec * 1000))
         summary["text"] = texts.get("summary")
         envelope["summary"] = summary
         for item in findings:
@@ -1229,8 +1230,6 @@ class Analyses:
         raise NotAcceptable("формат json или md", extra={"formats": ["json", "md"]})
 
     async def run(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float, queue: str | None = None):
-        from finance_analysis.application.service import Accepted
-
         if "include" in body and body["include"] is not None:
             raise InvalidArgument("поле include не принимается")
         if "include" in body:
@@ -1266,7 +1265,7 @@ class Analyses:
             if kind == "full":
                 if not queue:
                     raise InvalidArgument("очередь для type=full не задана")
-                return await self.service.begin_analysis_full(
+                return await self.host.begin_analysis_full(
                     job_id, analysis_id, list(metrics), body, actor=actor, queue=queue,
                     build_key=target.build, state_seq=target.head.state_seq, derive_key=target.derive_key,
                     analysis_semantic_model=target.analysis_semantic_model,
@@ -1286,14 +1285,14 @@ class Analyses:
             target.analysis_semantic_model, queue, body,
         ]
         digest = sha256_bytes(json.dumps(scope, sort_keys=True, separators=(",", ":")).encode())
-        return await self.service.support.singleflight(f"analysis:{digest}", enqueue)
+        return await self.host.support.singleflight(f"analysis:{digest}", enqueue)
 
     async def _wider_than_sync(self, job_id: str, target: Target) -> bool:
         try:
-            periods = await self.service._dataset_rows(job_id, target.head, "dim_period")
+            periods = await self.books.dataset_rows(job_id, target.head, "dim_period")
         except (NotFound, StopIteration):
             return False
-        return len(periods) > self.service.settings.sync_max_periods
+        return len(periods) > self.host.settings.sync_max_periods
 
     async def _enqueue_and_maybe_wait(
         self,
@@ -1311,7 +1310,7 @@ class Analyses:
     ):
         """Ставит задачу в брокер и только потом ждёт бюджет. До kick ответа нет."""
 
-        accepted = await self.service.begin_analysis_stage(
+        accepted = await self.host.begin_analysis_stage(
             kind,
             job_id,
             analysis_id,
@@ -1326,8 +1325,8 @@ class Analyses:
         )
         if body.get("async") is True or wide:
             return accepted
-        budget = max(0.1, min(wait_sec, self.service.settings.sync_deadline_ms / 1000) * 0.8)
-        done = await self.service.wait_op(accepted.operation["id"], int(budget * 1000))
+        budget = max(0.1, min(wait_sec, self.host.settings.sync_deadline_ms / 1000) * 0.8)
+        done = await self.host.wait_op(accepted.operation["id"], int(budget * 1000))
         if done["status"] == "succeeded":
             return await self.result(job_id, analysis_id)
         if done["status"] == "failed":
@@ -1337,19 +1336,19 @@ class Analyses:
     async def compute_metrics(self, job_id: str, target: Target, metrics: list[str]) -> dict:
         """Строки метрик на закреплённой сборке и состоянии; общий код `ratios` и `:compare`."""
 
-        svc = self.service
+        svc = self.host
         pinned = _pinned(target)
-        bindings = await svc._dataset_rows(job_id, pinned, "bindings")
-        facts = await svc._dataset_rows(job_id, pinned, "fact_observation")
-        periods = await svc._dataset_rows(job_id, pinned, "dim_period")
-        dim_rows = await _dim_rows(svc, job_id, pinned)
+        bindings = await self.books.dataset_rows(job_id, pinned, "bindings")
+        facts = await self.books.dataset_rows(job_id, pinned, "fact_observation")
+        periods = await self.books.dataset_rows(job_id, pinned, "dim_period")
+        dim_rows = await _dim_rows(self.books, job_id, pinned)
         facts = _with_row_scale(facts, dim_rows)
         try:
-            semantics = await svc._dataset_rows(job_id, pinned, "period_semantics")
+            semantics = await self.books.dataset_rows(job_id, pinned, "period_semantics")
         except (NotFound, StopIteration):
             semantics = []
         try:
-            links = await svc._dataset_rows(job_id, pinned, "graph_links")
+            links = await self.books.dataset_rows(job_id, pinned, "graph_links")
         except (NotFound, StopIteration):
             links = []
         phase_of = {(row["axis_id"], row["period_id"]): row.get("phase") for row in semantics}
@@ -1696,7 +1695,7 @@ class Analyses:
             "warnings": warnings,
             "model_type": got["model_type"],
         }
-        envelope["versions"]["model_types"] = self.service.model_types.version
+        envelope["versions"]["model_types"] = self.host.model_types.version
         envelope["result_data"]["metrics"] = got["applicability"]
         _attach_book_rows(envelope, got)
         _apply_rule_evidence(envelope, rule_evidence)
@@ -1802,14 +1801,14 @@ class Analyses:
         rules = select_rules(self.rules, body.get("rules"))
         scope = _scope(body)
         if op_id:
-            await self.service.progress_op(op_id, "loading")
+            await self.host.progress_op(op_id, "loading")
         data = await self._input(job_id, target, requirements(rules) | {"links"})
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
         if op_id:
-            await self.service.progress_op(op_id, "semantics")
-            await self.service.progress_op(op_id, "mapping")
-            await self.service.progress_op(op_id, "evaluating")
+            await self.host.progress_op(op_id, "semantics")
+            await self.host.progress_op(op_id, "mapping")
+            await self.host.progress_op(op_id, "evaluating")
         got = await self.compute_metrics(job_id, target, metrics)
         if await self._seal_before_publish(op_id) is False:
             return {"skipped": True}
@@ -1825,7 +1824,7 @@ class Analyses:
         )
         data.plans = got.get("plans") or {}
         self._trace_plans(data, metrics)
-        ruled = await anyio.to_thread.run_sync(lambda: execute_rules(rules, data), limiter=self.service._cpu)
+        ruled = await anyio.to_thread.run_sync(lambda: execute_rules(rules, data), limiter=self.host._cpu)
         rule_evidence = await self._publish_ruled(
             analysis_id,
             ruled,
@@ -1846,7 +1845,7 @@ class Analyses:
             impact, extra = await self._impact_of(job_id, target, spec, body, findings=current)
             warnings.extend(extra)
         if op_id:
-            await self.service.progress_op(op_id, "rendering")
+            await self.host.progress_op(op_id, "rendering")
         text_rows, citations = _ratio_rows(got)
         head = target.head
         envelope = {
@@ -1876,7 +1875,7 @@ class Analyses:
             "warnings": warnings,
             "model_type": got["model_type"],
         }
-        envelope["versions"]["model_types"] = self.service.model_types.version
+        envelope["versions"]["model_types"] = self.host.model_types.version
         envelope["result_data"]["metrics"] = got["applicability"]
         envelope["result_data"]["formula_origin"] = self._formula_origin(data, findings)
         _attach_book_rows(envelope, got)
@@ -1908,12 +1907,12 @@ class Analyses:
         return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
 
     async def _cancelled(self, op_id: str) -> bool:
-        current = await self.service.get_op(op_id)
+        current = await self.host.get_op(op_id)
         if current["status"] in {"succeeded", "failed", "cancelled"}:
             return True
-        if not await self.service.support.cache_get(f"fas:op:{op_id}:cancel"):
+        if not await self.host.support.cache_get(f"fas:op:{op_id}:cancel"):
             return False
-        await self.service.finish_op(op_id, "cancelled")
+        await self.host.finish_op(op_id, "cancelled")
         return True
 
     def _trace_plans(self, data, metrics: list[str]) -> None:
@@ -1921,7 +1920,7 @@ class Analyses:
 
         from finance_analysis.domain.graphs import trace_metric
 
-        catalog = self.service.model_types
+        catalog = self.host.model_types
         plans = data.plans or {}
         for metric in metrics:
             plan = plans.get(metric)
@@ -1963,8 +1962,8 @@ class Analyses:
         если понятие, нужное запрошенной метрике, отмечено `concept.absent`.
         """
 
-        verdict = await self.service.resolve_model_type(job_id, target.head)
-        live = applicable_metrics(self.service.model_types, decision_labels(verdict), RATIO_METRICS)
+        verdict = await self.host.resolve_model_type(job_id, target.head)
+        live = applicable_metrics(self.host.model_types, decision_labels(verdict), RATIO_METRICS)
         wanted = set(metrics) & live
         rules = []
         if wanted & set(METRIC_INPUTS["debt_service"]):
@@ -1974,18 +1973,18 @@ class Analyses:
             rules.append(MISSING_TOTAL_ROW)
         if not rules:
             return []
-        dim_rows = await self.service._dataset_rows(job_id, _pinned(target), "dim_row")
+        dim_rows = await self.books.dataset_rows(job_id, _pinned(target), "dim_row")
         staged = [{**period, "phase": phase_of.get((period["axis_id"], period["period_id"]))} for period in periods]
         data = AuditInput(
             rows=dim_rows,
             periods=staged,
             facts=facts,
             bindings=bindings,
-            composed_of=await self.service.glossary.composed_of(target.head.versions.get("glossary")),
+            composed_of=await self.host.glossary.composed_of(target.head.versions.get("glossary")),
             profile=profile or {},
             absent=absent,
             applicable_metrics=live,
-            dscr_variant=_dscr_variant(self.service.model_types, verdict, profile),
+            dscr_variant=_dscr_variant(self.host.model_types, verdict, profile),
             statement_sheets=frozenset(load_sheet_roles().statement),
             plans=plans,
         )
@@ -2072,9 +2071,9 @@ class Analyses:
             return True
         from finance_analysis.application.operations import claim_outcome
 
-        if await claim_outcome(self.service.store, op_id, "commit") == "commit":
+        if await claim_outcome(self.host.store, op_id, "commit") == "commit":
             return True
-        await self.service.finish_op(op_id, "cancelled")
+        await self.host.finish_op(op_id, "cancelled")
         return False
 
     async def _commit_one_set(
@@ -2103,19 +2102,19 @@ class Analyses:
         created_at = _stamp(started)
         finished_at = _stamp(finished)
         for dataset, rows in tables.items():
-            payload, _count = await self.service.parquet.write(dataset, rows, build_key=build)
+            payload, _count = await self.host.parquet.write(dataset, rows, build_key=build)
             name = f"{dataset}.parquet"
             if attempt:
                 await self.store.put_if_absent(keys.operation_stage_key(op_id or "", attempt, name), payload)
                 stored = payload
             else:
                 stored = await self._keep_first(keys.result_key(job_id, build, analysis_id, name), payload)
-            read_back = await self.service.parquet.read(stored)
+            read_back = await self.host.parquet.read(stored)
             files[keys.result_rel(analysis_id, name)] = {
                 "sha256": sha256_bytes(stored),
                 "rows": len(read_back),
                 "bytes": len(stored),
-                "schema": await self.service.parquet.schema_tag(dataset),
+                "schema": await self.host.parquet.schema_tag(dataset),
             }
             if dataset == "run" and read_back:
                 created_at = _clock(read_back[0].get("created_at_utc"), started)
@@ -2138,7 +2137,7 @@ class Analyses:
     async def _publish_ready(self, op_id: str | None, job_id: str, analysis_id: str, actor: Actor) -> dict | None:
         """Копирует уже зафиксированный набор. Новый расчёт его не подменяет."""
 
-        store = getattr(self.service, "store", None)
+        store = getattr(self.host, "store", None)
         if store is None or not op_id or await store.stat(keys.operation_stage_ready_key(op_id)) is None:
             return None
         ready = json.loads(await store.get(keys.operation_stage_ready_key(op_id)))
@@ -2230,7 +2229,7 @@ class Analyses:
         started = _now()
         needed = requirements(rules)
         data = await self._input(job_id, target, needed)
-        catalog = self.service.model_types
+        catalog = self.host.model_types
         names = (
             sorted(data.applicable_metrics)
             if data.applicable_metrics is not None
@@ -2247,13 +2246,13 @@ class Analyses:
             facts=data.facts,
             links=data.links,
             statement_sheets=data.statement_sheets,
-            catalog_version=self.service.financial_catalog.version,
+            catalog_version=self.host.financial_catalog.version,
             semantic_model_version=target.semantic_model,
             build_key=target.build,
             model_id=job_id,
             dscr_expression=_profile_dscr(data.profile),
         )
-        ruled = await anyio.to_thread.run_sync(lambda: execute_rules(rules, data), limiter=self.service._cpu)
+        ruled = await anyio.to_thread.run_sync(lambda: execute_rules(rules, data), limiter=self.host._cpu)
         if await self._seal_before_publish(op_id) is False:
             return {"skipped": True}
         rule_evidence = await self._publish_ruled(
@@ -2327,7 +2326,7 @@ class Analyses:
         return envelope
 
     def _formula_origin(self, data, findings) -> dict:
-        catalog = self.service.model_types
+        catalog = self.host.model_types
         return origin_view(
             data,
             findings,
@@ -2410,7 +2409,7 @@ class Analyses:
         page_size: int = 50,
         page_token: str | None = None,
     ) -> dict:
-        head, _token = await self.service._read_head(job_id)
+        head, _token = await self.books.read_head(job_id)
         items = []
         for report in await self._reports(job_id):
             if kind and report.get("analysis_type") != kind:
@@ -2458,7 +2457,7 @@ class Analyses:
             report = json.loads(await self.store.get(keys.report_index_key(job_id, analysis_id)))
         except NotFound:
             raise NotFound("анализ не найден") from None
-        pointer = getattr(self.service, "trace_pointer", None)
+        pointer = getattr(self.host, "trace_pointer", None)
         removed = 0
         if pointer is not None:
             from finance_analysis.application.trace_tail import delete_analysis_traces
@@ -2520,7 +2519,7 @@ class Analyses:
         records = []
         if not evidences:
             return records
-        pointer = getattr(self.service, "trace_pointer", None)
+        pointer = getattr(self.host, "trace_pointer", None)
         if pointer is None:
             if execution_source.startswith("rule:"):
                 for index, evidence in enumerate(evidences):
@@ -2545,9 +2544,9 @@ class Analyses:
         from finance_analysis.domain.actor import trace_actor_fields
         from finance_analysis.domain.trace_limit import TraceLimitError
 
-        retention = self.service.settings.fas_trace_retention
-        retainer = getattr(self.service, "trace_retainer", None)
-        subjects = getattr(self.service.settings, "service_subjects", None)
+        retention = self.host.settings.fas_trace_retention
+        retainer = getattr(self.host, "trace_retainer", None)
+        subjects = getattr(self.host.settings, "service_subjects", None)
         ready = _llcr_ready(branch_traces)
         failed = False
         for index, evidence in enumerate(evidences):
@@ -2671,7 +2670,7 @@ class Analyses:
         if chosen == LLCR_TRACE_MEDIA:
             book = await read_llcr_book(
                 self.store,
-                self.service.trace_pointer,
+                self.host.trace_pointer,
                 analysis_id=analysis_id,
                 execution_id=execution_id,
             )
@@ -2679,7 +2678,7 @@ class Analyses:
                 extra = {"formats": [LLCR_TRACE_MEDIA, "json"]}
                 reason = await llcr_unavailable_reason(
                     self.store,
-                    self.service.trace_pointer,
+                    self.host.trace_pointer,
                     analysis_id=analysis_id,
                     execution_id=execution_id,
                 )
@@ -2702,13 +2701,13 @@ class Analyses:
             raise NotFound("анализ не найден") from None
 
     def _trace_rows(self, analysis_id: str) -> list:
-        pointer = getattr(self.service, "trace_pointer", None)
+        pointer = getattr(self.host, "trace_pointer", None)
         if pointer is None:
             return []
         return pointer.list_analysis(analysis_id)
 
     def _trace_row(self, analysis_id: str, execution_id: str):
-        pointer = getattr(self.service, "trace_pointer", None)
+        pointer = getattr(self.host, "trace_pointer", None)
         if pointer is None:
             return None
         return pointer.get(analysis_id, execution_id)
@@ -2718,7 +2717,7 @@ class Analyses:
 
         return await read_trace(
             self.store,
-            self.service.trace_pointer,
+            self.host.trace_pointer,
             analysis_id=analysis_id,
             execution_id=execution_id,
         )
@@ -2730,7 +2729,7 @@ class Analyses:
             marker = await self._marker(job_id, report)
         except NotFound:
             raise NotFound("анализ не найден") from None
-        head, _token = await self.service._read_head(job_id)
+        head, _token = await self.books.read_head(job_id)
         result = dict(marker["result"])
         derive = _saved_derive_key(marker) or _saved_derive_key(report)
         result["is_latest"] = bool(
@@ -2759,8 +2758,6 @@ class Analyses:
         )
 
     async def findings(self, job_id: str, actor: Actor, query: dict, *, wait_sec: float):
-        from finance_analysis.application.service import Accepted
-
         target = await self._target(job_id, actor, query.get("build_key"), wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
@@ -2803,12 +2800,10 @@ class Analyses:
                 extra={"build_key": target.build, "state_seq": target.head.state_seq},
             )
         pinned = Head(build_key=target.build, state_seq=target.head.state_seq, derive_key=derive, versions={})
-        bindings = await self.service._dataset_rows(job_id, pinned, "bindings")
+        bindings = await self.books.dataset_rows(job_id, pinned, "bindings")
         return {row["binding_key"] for row in bindings if declared_concept(row) in concepts}
 
     async def finding(self, job_id: str, print_: str, actor: Actor, query: dict, *, wait_sec: float):
-        from finance_analysis.application.service import Accepted
-
         check_fingerprint(print_)
         target = await self._target(job_id, actor, query.get("build_key"), wait_sec=wait_sec)
         if isinstance(target, Accepted):
@@ -2882,7 +2877,7 @@ class Analyses:
         }
 
     async def _builder_trace(self, job_id: str, etag: str, origin: str, direction: str, depth: int) -> dict | None:
-        svc = self.service
+        svc = self.host
         digest = sha256_bytes(f"{etag}|{origin}|{direction}|{depth}".encode())[:32]
         key = f"fas:trace:{job_id}:{digest}"
         cached = await svc.support.cache_get(key)
@@ -3113,9 +3108,9 @@ def _origins(data: AuditInput, spec: dict) -> list[str]:
     return cells[:TRACE_CELLS]
 
 
-async def _dim_rows(svc, job_id: str, pinned) -> list[dict]:
+async def _dim_rows(books, job_id: str, pinned) -> list[dict]:
     try:
-        return await svc._dataset_rows(job_id, pinned, "dim_row")
+        return await books.dataset_rows(job_id, pinned, "dim_row")
     except (NotFound, StopIteration):
         return []
 

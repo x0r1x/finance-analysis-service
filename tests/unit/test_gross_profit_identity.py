@@ -156,10 +156,10 @@ async def test_filtered_audit_loads_sign_semantics(codes):
         ),
         guard=SimpleNamespace(read_all=AsyncMock(return_value=[])),
         model_types=load_model_types(),
-        _dataset_rows=AsyncMock(side_effect=lambda _job, _head, name: derived[name]),
+        dataset_rows=AsyncMock(side_effect=lambda _job, _head, name: derived[name]),
         resolve_model_type=AsyncMock(return_value=Effective((), None, "unresolved", None, None, None, None, {}, ())),
     )
-    analyses = Analyses(service)
+    analyses = Analyses(service, service)
     rules = select_rules(analyses.rules, list(codes))
     head = Head(build_key="build", state_seq=1, derive_key="derived", versions={})
     target = Target(head, "build", {"files": [f"projection/{table}.parquet" for table in tables]}, False)
