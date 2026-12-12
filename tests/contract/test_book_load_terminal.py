@@ -10,6 +10,7 @@ import json
 import pytest
 
 from finance_analysis.application import keys
+from finance_analysis.application import operations as operations_module
 from finance_analysis.application import service as service_module
 from finance_analysis.application.operations import (
     claim_outcome,
@@ -68,7 +69,7 @@ async def test_published_load_retries_the_same_terminal_result(
     loads = 0
     attempts = []
     pinned = {}
-    original_append = service_module.append_event
+    original_append = operations_module.append_event
     original_load = local_service.perform_load
 
     async def counted_load(*args, **kwargs):
@@ -99,7 +100,7 @@ async def test_published_load_retries_the_same_terminal_result(
         return await original_append(store, op_id, event, **kwargs)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
-    monkeypatch.setattr(service_module, "append_event", flaky_append)
+    monkeypatch.setattr(operations_module, "append_event", flaky_append)
     accepted = await post_load(
         http, entry="respond-async", started=asyncio.Event(), release=asyncio.Event(), key=fault,
     )
@@ -272,7 +273,7 @@ async def test_live_foreign_owner_keeps_the_open_load(http, local_service, redis
 
 async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
     loads = 0
-    original_append = service_module.append_event
+    original_append = operations_module.append_event
     original_load = local_service.perform_load
 
     async def counted_load(*args, **kwargs):
@@ -288,7 +289,7 @@ async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
         return await original_append(store, op_id, event, **kwargs)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
-    monkeypatch.setattr(service_module, "append_event", raced_append)
+    monkeypatch.setattr(operations_module, "append_event", raced_append)
     accepted = await http.post(
         f"{BOOK}:load",
         headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "watcher"},
