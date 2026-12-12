@@ -273,10 +273,18 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     assert worker.builder._cpu is worker._cpu
     assert worker.jobs is None
     from finance_analysis.application.operations import Operations
+    from finance_analysis.application.queries import Queries
 
     assert isinstance(service.ops, Operations)
     assert isinstance(worker.ops, Operations)
     assert service.ops is not worker.ops
+    assert isinstance(service.queries, Queries)
+    assert isinstance(worker.queries, Queries)
+    assert service.queries is not worker.queries
+    assert service.queries.books is service.books
+    assert service.queries.query is service.query
+    assert worker.queries.books is worker.books
+    assert worker.queries.query is worker.query
     assert service.instance_id == service.ops.instance_id
     assert worker.instance_id == worker.ops.instance_id
     assert service.instance_id != worker.instance_id

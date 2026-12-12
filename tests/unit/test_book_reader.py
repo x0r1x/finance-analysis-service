@@ -270,6 +270,31 @@ async def test_head_ready_unwraps_ensure_without_a_facade():
     assert calls == [2, 1, 2, 2, 2]
 
 
+@pytest.mark.asyncio
+async def test_served_keeps_freshness_and_an_empty_head():
+    calls: list[float] = []
+    head = _head()
+    accepted = Accepted({"id": "op"})
+
+    async def ensure(_job, _actor, *, wait_sec: float):
+        calls.append(wait_sec)
+        return ensure.answer
+
+    settings = SimpleNamespace(load_sync_sec=2)
+    reader = _reader(_Store(), _Parquet(), ensure=ensure, settings=settings)
+    ensure.answer = accepted
+    assert await reader.served(_JOB, Actor(), 10) is accepted
+    ensure.answer = Freshness(head)
+    assert await reader.served(_JOB, Actor(), 1) == (head, True)
+    ensure.answer = Freshness(None)
+    assert await reader.served(_JOB, Actor(), 10) == (None, True)
+    ensure.answer = None
+    assert await reader.served(_JOB, Actor(), 10) == (None, False)
+    ensure.answer = head
+    assert await reader.served(_JOB, Actor(), 10) == (head, False)
+    assert calls == [2, 1, 2, 2, 2]
+
+
 def _imports_service(tree: ast.AST) -> list[int]:
     found = []
     for node in ast.walk(tree):

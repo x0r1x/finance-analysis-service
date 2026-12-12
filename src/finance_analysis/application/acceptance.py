@@ -20,3 +20,13 @@ class Freshness:
     """Текущая сборка есть или её нет. ETag не сохранялся, свежесть неизвестна."""
 
     head: Head | None
+
+
+def _serve(ensured: Head | Freshness) -> tuple[Head | None, bool]:
+    if isinstance(ensured, Freshness):
+        return ensured.head, True
+    return ensured, False
+
+
+def _freshness_warning() -> list[dict]:
+    return [{"code": "freshness_unknown", "params": {}}]
