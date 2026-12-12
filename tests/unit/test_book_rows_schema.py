@@ -198,9 +198,10 @@ def test_schema_accepts_plain_decimal_text(validator, ok):
 
 
 def test_book_rows_schema_is_not_a_parquet_dataset():
+    from finance_analysis.adapters.storage.parquet_io import published_schema_documents
     from finance_analysis.domain.published_parquet import schema_file_names
 
-    assert "book_rows" not in schema_file_names()
+    assert "book_rows" not in schema_file_names(published_schema_documents())
     doc = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
     assert doc["$schema"].endswith("2020-12/schema")
     assert "dataset" not in doc

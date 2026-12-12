@@ -13,13 +13,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 _CONTRACT_PATH = Path(__file__).resolve().parent / "contracts" / "published_parquet.json"
-_SCHEMAS_DIR = Path(__file__).resolve().parent.parent / "adapters" / "storage" / "schemas"
 _VERSION = re.compile(r"^(\d+)\.(\d+)$")
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _ALLOWED_TYPES = frozenset(
@@ -70,13 +69,6 @@ def contract_version() -> str:
 
 def contract_label() -> str:
     return f"{CONTRACT_LABEL_PREFIX}{contract_version()}"
-
-
-def load_dataset_schema(dataset: str) -> dict[str, Any]:
-    path = _SCHEMAS_DIR / f"{dataset}.json"
-    if not path.is_file():
-        raise PublishedParquetError(f"нет схемы {dataset}")
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _validate_rel_path(rel: str) -> None:
@@ -168,6 +160,7 @@ def verify_committed_files(
     *,
     files_field: str = "files",
     allowed_prefixes: Sequence[str] = (),
+    footer_of: Callable[[bytes], tuple[int, str]] | None = None,
 ) -> list[str]:
     """Сверить sha256 (/ rows / schema footer при Parquet) с payload'ами из store.
 
@@ -191,16 +184,13 @@ def verify_committed_files(
         if digest != meta["sha256"]:
             errors.append(f"{rel}: sha256 mismatch")
         if rel.endswith(".parquet"):
+            if footer_of is None:
+                errors.append(f"{rel}: не удалось прочитать parquet: нет читателя footer")
+                continue
             try:
-                import io
-
-                import pyarrow.parquet as pq
-
-                pf = pq.ParquetFile(io.BytesIO(payload))
-                if pf.metadata.num_rows != meta["rows"]:
-                    errors.append(f"{rel}: rows {pf.metadata.num_rows} ≠ marker {meta['rows']}")
-                footer = pf.schema_arrow.metadata or {}
-                tag = footer.get(b"fas.schema", b"").decode()
+                num_rows, tag = footer_of(payload)
+                if num_rows != meta["rows"]:
+                    errors.append(f"{rel}: rows {num_rows} ≠ marker {meta['rows']}")
                 if tag != meta["schema"]:
                     errors.append(f"{rel}: fas.schema {tag!r} ≠ marker {meta['schema']!r}")
             except Exception as exc:  # noqa: BLE001 — контрактный отчёт
@@ -322,9 +312,14 @@ def p5_required_keys(group: str, dataset: str) -> frozenset[str]:
     return base | _P5_EXTRA.get(dataset, frozenset())
 
 
-def check_p5_required_keys() -> list[str]:
+def _documents_by_stem(documents: Sequence[tuple[str, Any]]) -> dict[str, Any]:
+    return {Path(filename).stem: doc for filename, doc in documents}
+
+
+def check_p5_required_keys(documents: Sequence[tuple[str, Any]]) -> list[str]:
     """Индекс required_keys ⊇ P5 baseline из published contract §2 / design P5."""
 
+    by_stem = _documents_by_stem(documents)
     errors: list[str] = []
     for item in load_published_contract()["datasets"]:
         expected = p5_required_keys(item["group"], item["name"])
@@ -334,7 +329,9 @@ def check_p5_required_keys() -> list[str]:
         missing = sorted(expected - declared)
         if missing:
             errors.append(f"{item['name']}: в индексе нет P5-ключей {missing}")
-        doc = load_dataset_schema(item["name"])
+        doc = by_stem.get(item["name"])
+        if doc is None:
+            raise PublishedParquetError(f"нет схемы {item['name']}")
         col_names = {column["name"] for column in doc["columns"]}
         absent = sorted(expected - col_names)
         if absent:
@@ -346,29 +343,28 @@ def published_dataset_names() -> frozenset[str]:
     return frozenset(item["name"] for item in load_published_contract()["datasets"])
 
 
-def schema_file_names() -> frozenset[str]:
+def schema_file_names(documents: Sequence[tuple[str, Any]]) -> frozenset[str]:
     """Имена Parquet-схем колонок. JSON Schema API-контракты (с `$schema`) не входят."""
 
     names: set[str] = set()
-    for path in _SCHEMAS_DIR.glob("*.json"):
-        doc = json.loads(path.read_text(encoding="utf-8"))
+    for filename, doc in documents:
         if not isinstance(doc, dict):
             raise PublishedParquetError(
-                f"схема {path.name}: корень должен быть объектом, получено {type(doc).__name__}"
+                f"схема {filename}: корень должен быть объектом, получено {type(doc).__name__}"
             )
         if "$schema" in doc and "dataset" not in doc:
             continue
-        names.add(path.stem)
+        names.add(Path(filename).stem)
     return frozenset(names)
 
 
-def check_index_matches_schemas() -> list[str]:
+def check_index_matches_schemas(documents: Sequence[tuple[str, Any]]) -> list[str]:
     """Индекс ↔ schemas/*.json: имена, required_keys, P5, additive/append-only."""
 
     errors: list[str] = []
     contract = load_published_contract()
     indexed = published_dataset_names()
-    on_disk = schema_file_names()
+    on_disk = schema_file_names(documents)
     if indexed != on_disk:
         missing = sorted(on_disk - indexed)
         extra = sorted(indexed - on_disk)
@@ -382,13 +378,14 @@ def check_index_matches_schemas() -> list[str]:
     if "4.11" not in sections or "4.12" not in sections:
         errors.append("aligns_with.design_sections должен включать 4.11 и 4.12")
 
-    errors.extend(check_p5_required_keys())
+    errors.extend(check_p5_required_keys(documents))
 
+    by_stem = _documents_by_stem(documents)
     for item in contract["datasets"]:
         name = item["name"]
         if name not in on_disk:
             continue
-        doc = load_dataset_schema(name)
+        doc = by_stem[name]
         col_names = {column["name"] for column in doc["columns"]}
         for key in item["required_keys"]:
             if key not in col_names:
@@ -417,9 +414,9 @@ def check_no_forbidden_writers(
     return errors
 
 
-def assert_published_contract() -> None:
+def assert_published_contract(documents: Sequence[tuple[str, Any]]) -> None:
     """Падает, если индекс, схемы, P5 или append-only нарушают контракт."""
 
-    errors = check_index_matches_schemas()
+    errors = check_index_matches_schemas(documents)
     if errors:
         raise PublishedParquetError("; ".join(errors))
