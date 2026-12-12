@@ -1,14 +1,28 @@
-"""События операции в object store (§4.14.4)."""
+"""Журнал операции (§4.14.4)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
+from ulid import ULID
+
 from finance_analysis.application import keys
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import AlreadyExists, NotFound, PreconditionFailed
+from finance_analysis.domain.errors import (
+    AlreadyExists,
+    DependencyUnavailable,
+    NotFound,
+    PreconditionFailed,
+)
+from finance_analysis.domain.ids import ulid as check_ulid
+from finance_analysis.settings import Settings
+
+LOG = logging.getLogger(__name__)
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
 _LOAD_OUTCOME = {"succeeded": "commit", "failed": "fail", "cancelled": "cancel"}
@@ -271,3 +285,123 @@ def decision_orphan_evidence(operation: dict) -> dict:
     if payload.get("stage") == "decisions.apply" and type(seq) is int and seq > 0:
         return {"recorded_state_seq": seq, "publication_status": "unconfirmed"}
     return {}
+
+
+class Operations:
+    """Статус операции поверх журнала. Хранилище и Redis приходят снаружи."""
+
+    def __init__(self, settings: Settings, store, support) -> None:
+        self.settings = settings
+        self.store = store
+        self.support = support
+        self.instance_id = str(ULID())
+
+    async def create_op(self, kind: str, job_id: str | None, actor: Actor, payload: dict) -> dict:
+        body = await create_op(self.store, kind, job_id, actor, payload, owner=self.instance_id)
+        await self.support.publish(f"fas:op:{body['id']}", "running")
+        return body
+
+    async def progress_op(self, op_id: str, stage: str) -> None:
+        current = await self.get_op(op_id)
+        if is_terminal(current["status"]):
+            return
+        # status здесь переписал бы отмену, если событие село позже финального.
+        await append_event(self.store, op_id, {"type": "progress", "stage": stage})
+        await self.support.publish(f"fas:op:{op_id}", stage)
+
+    async def finish_op(self, op_id: str, status: str, **fields) -> dict:
+        current = await self.get_op(op_id)
+        if is_terminal(current["status"]):
+            return current
+        if status == "succeeded" and await self.support.cache_get(f"fas:op:{op_id}:cancel"):
+            return current
+        event = {"status": status, **fields}
+        if api_book_load(current):
+            event = await append_event(self.store, op_id, event, terminal_once=True)
+        else:
+            await append_event(self.store, op_id, event)
+        await self.support.publish(f"fas:op:{op_id}", event["status"])
+        return await self.get_op(op_id)
+
+    async def get_op(self, op_id: str) -> dict:
+        check_ulid(op_id)
+        try:
+            return await read_op(self.store, op_id)
+        except NotFound:
+            raise NotFound("операция не найдена") from None
+
+    async def wait_op(self, op_id: str, wait_ms: int) -> dict:
+        wait_ms = max(0, min(wait_ms, self.settings.operation_wait_max_ms))
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait_ms / 1000
+        while True:
+            current = await self.get_op(op_id)
+            if is_terminal(current["status"]) or loop.time() >= deadline:
+                return current
+            await asyncio.sleep(0.05)
+
+    async def cancel_op(self, op_id: str, actor: Actor) -> dict:
+        """Отменяет операцию, только если публикация результата ещё не забрала исход.
+
+        Решение — один `claim_outcome`. Если воркер уже записал `commit`,
+        метод не ставит `cancelled` и не поднимает флаг отмены: иначе
+        поздний `finish_op` не смог бы закрыть успех.
+        """
+
+        current = await self.get_op(op_id)
+        # Операция решения появляется после запуска записи, которая может уже быть в журнале.
+        if current["kind"] == "book.decisions" or is_terminal(current["status"]):
+            return current
+        result = {"actor": actor.user_id}
+        terminal = {"status": "cancelled", "result": result}
+        if api_book_load(current):
+            terminal = await claim_load_terminal(self.store, op_id, **terminal)
+            if terminal is None or terminal["status"] != "cancelled":
+                return await self.get_op(op_id)
+        elif await claim_outcome(self.store, op_id, "cancel") != "cancel":
+            return await self.get_op(op_id)
+        await self.support.cache_set(f"fas:op:{op_id}:cancel", b"1", 86_400)
+        return await self.finish_op(op_id, **terminal)
+
+    async def list_ops(self, *, kind: str | None, job_id: str | None, status: str | None) -> list[dict]:
+        found = []
+        async for item in self.store.list("operations"):
+            if not item.key.endswith("/op.json"):
+                continue
+            op_id = item.key.split("/")[1]
+            try:
+                body = await self.get_op(op_id)
+            except NotFound:
+                continue
+            if kind and body.get("kind") != kind:
+                continue
+            if job_id and body.get("job_id") != job_id:
+                continue
+            if status and body.get("status") != status:
+                continue
+            found.append(body)
+        return found
+
+    async def beat(self, op_id: str, stop: asyncio.Event) -> None:
+        """Обновляет метку живости операции, пока идёт пересчёт книг.
+
+        `op_id` — операция. `stop` — событие, после которого цикл кончается.
+        Проверка зависших операций закрывает операцию без ключа
+        `fas:op:{id}:hb`, если с создания прошло больше `OP_STALE_SEC`.
+        Пересчёт нескольких пачек длится дольше этого срока. Метод пишет ключ
+        с интервалом `OP_HEARTBEAT_SEC`, чтобы живой пересчёт не поставили в
+        очередь заново. Ничего не возвращает.
+        """
+
+        interval = max(min(self.settings.op_heartbeat_sec, self.settings.op_stale_sec / 3), 0.05)
+        ttl = max(int(interval * 2), 1)
+        key = f"fas:op:{op_id}:hb"
+        while not stop.is_set():
+            try:
+                await self.support.cache_set(key, f"0:{time.time()}".encode(), ttl)
+            except DependencyUnavailable:
+                LOG.warning("не удалось обновить heartbeat операции %s", op_id)
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=interval)
+            except TimeoutError:
+                continue

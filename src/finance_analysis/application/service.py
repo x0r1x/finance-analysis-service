@@ -7,7 +7,6 @@ import contextvars
 import json
 import logging
 import re
-import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -46,18 +45,17 @@ from finance_analysis.application.metrics import (
 )
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.operations import (
+    Operations,
     api_book_load,
     append_event,
     claim_load_terminal,
-    claim_outcome,
     create_op,
     decision_orphan_evidence,
     is_terminal,
-    read_op,
     recover_load_terminal,
     stage_load_terminal,
 )
-from finance_analysis.application.ports import Models
+from finance_analysis.application.ports import Models, OperationPort
 from finance_analysis.application.project import (
     attach_graph_links,
     derive_rows,
@@ -123,7 +121,6 @@ from finance_analysis.domain.glossary_release import (
     summarize_stats,
 )
 from finance_analysis.domain.ids import job_id as check_job
-from finance_analysis.domain.ids import ulid as check_ulid
 from finance_analysis.domain.mapping import absent_in_journal, decide
 from finance_analysis.domain.metrics import _primaries
 from finance_analysis.domain.model_type import (
@@ -376,6 +373,7 @@ class FasService:
         trace_pointer=None,
         trace_retainer=None,
         cpu=None,
+        operations: OperationPort | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -408,7 +406,7 @@ class FasService:
         self._tasks: set[asyncio.Task] = set()
         self._cpu = cpu if cpu is not None else anyio.CapacityLimiter(settings.cpu_threads)
         self.draining = False
-        self.instance_id = str(ULID())
+        self.ops = operations if operations is not None else Operations(settings, store, support)
         self._owner_held = False
         self.jobs = None
         self.glossary_seen = ""
@@ -420,7 +418,7 @@ class FasService:
             ensure=self.ensure,
             settings=settings,
         )
-        self.analyses = Analyses(self.books, self)
+        self.analyses = Analyses(self.books, self, self.ops)
         self.compare = Comparisons(self.analyses)
         self.models = models or Models()
         self.examples = ExampleStore(
@@ -436,6 +434,10 @@ class FasService:
         self.learning.calibrators = self.calibrators
         self.learning.recal_gate = self._calibrator_ok
         self.learning.on_release = self.begin_remap
+
+    @property
+    def instance_id(self) -> str:
+        return self.ops.instance_id
 
     def spawn(self, coro, *, inherit_deadline: bool = False, log_failure: bool = True) -> asyncio.Task:
         # Фоновая работа не наследует дедлайн запроса, который её запустил.
@@ -2142,9 +2144,7 @@ class FasService:
         return payload
 
     async def create_op(self, kind: str, job_id: str | None, actor: Actor, payload: dict) -> dict:
-        body = await create_op(self.store, kind, job_id, actor, payload, owner=self.instance_id)
-        await self.support.publish(f"fas:op:{body['id']}", "running")
-        return body
+        return await self.ops.create_op(kind, job_id, actor, payload)
 
     async def refresh_owner_lease(self) -> None:
         ttl = max(int(self.settings.op_heartbeat_sec) * 3, 5)
@@ -2184,7 +2184,7 @@ class FasService:
 
         closed = 0
         for op in await self.list_ops(kind=None, job_id=None, status=None):
-            if op.get("status") in {"succeeded", "failed", "cancelled"}:
+            if is_terminal(op.get("status") or ""):
                 continue
             if api_book_load(op):
                 try:
@@ -2220,85 +2220,22 @@ class FasService:
         return bool(owner and await self.support.cache_get(f"fas:api:{owner}"))
 
     async def progress_op(self, op_id: str, stage: str) -> None:
-        current = await self.get_op(op_id)
-        if current["status"] in {"succeeded", "failed", "cancelled"}:
-            return
-        # status здесь переписал бы отмену, если событие село позже финального.
-        await append_event(self.store, op_id, {"type": "progress", "stage": stage})
-        await self.support.publish(f"fas:op:{op_id}", stage)
+        await self.ops.progress_op(op_id, stage)
 
     async def finish_op(self, op_id: str, status: str, **fields) -> dict:
-        current = await self.get_op(op_id)
-        if current["status"] in {"succeeded", "failed", "cancelled"}:
-            return current
-        if status == "succeeded" and await self.support.cache_get(f"fas:op:{op_id}:cancel"):
-            return current
-        event = {"status": status, **fields}
-        if api_book_load(current):
-            event = await append_event(self.store, op_id, event, terminal_once=True)
-        else:
-            await append_event(self.store, op_id, event)
-        await self.support.publish(f"fas:op:{op_id}", event["status"])
-        return await self.get_op(op_id)
+        return await self.ops.finish_op(op_id, status, **fields)
 
     async def get_op(self, op_id: str) -> dict:
-        check_ulid(op_id)
-        try:
-            return await read_op(self.store, op_id)
-        except NotFound:
-            raise NotFound("операция не найдена") from None
+        return await self.ops.get_op(op_id)
 
     async def wait_op(self, op_id: str, wait_ms: int) -> dict:
-        wait_ms = max(0, min(wait_ms, self.settings.operation_wait_max_ms))
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + wait_ms / 1000
-        while True:
-            current = await self.get_op(op_id)
-            if current["status"] in {"succeeded", "failed", "cancelled"} or loop.time() >= deadline:
-                return current
-            await asyncio.sleep(0.05)
+        return await self.ops.wait_op(op_id, wait_ms)
 
     async def cancel_op(self, op_id: str, actor: Actor) -> dict:
-        """Отменяет операцию, только если публикация результата ещё не забрала исход.
-
-        Решение — один `claim_outcome`. Если воркер уже записал `commit`,
-        метод не ставит `cancelled` и не поднимает флаг отмены: иначе
-        поздний `finish_op` не смог бы закрыть успех.
-        """
-
-        current = await self.get_op(op_id)
-        # Операция решения появляется после запуска записи, которая может уже быть в журнале.
-        if current["kind"] == "book.decisions" or current["status"] in {"succeeded", "failed", "cancelled"}:
-            return current
-        result = {"actor": actor.user_id}
-        terminal = {"status": "cancelled", "result": result}
-        if api_book_load(current):
-            terminal = await claim_load_terminal(self.store, op_id, **terminal)
-            if terminal is None or terminal["status"] != "cancelled":
-                return await self.get_op(op_id)
-        elif await claim_outcome(self.store, op_id, "cancel") != "cancel":
-            return await self.get_op(op_id)
-        await self.support.cache_set(f"fas:op:{op_id}:cancel", b"1", 86_400)
-        return await self.finish_op(op_id, **terminal)
+        return await self.ops.cancel_op(op_id, actor)
 
     async def list_ops(self, *, kind: str | None, job_id: str | None, status: str | None) -> list[dict]:
-        found = []
-        async for item in self.store.list("operations"):
-            if not item.key.endswith("/op.json"):
-                continue
-            op_id = item.key.split("/")[1]
-            try:
-                body = await self.get_op(op_id)
-            except NotFound:
-                continue
-            if kind and body.get("kind") != kind:
-                continue
-            if job_id and body.get("job_id") != job_id:
-                continue
-            if status and body.get("status") != status:
-                continue
-            found.append(body)
-        return found
+        return await self.ops.list_ops(kind=kind, job_id=job_id, status=status)
 
     async def list_builds(self, job_id: str, *, page_size: int = 50, page_token: str | None = None) -> dict:
         prefix = f"books/{check_job(job_id)}/_builds/"
@@ -2795,7 +2732,7 @@ class FasService:
         if await self.support.cache_get(f"fas:op:{op_id}:cancel"):
             return False
         current = await self.get_op(op_id)
-        return current["status"] not in {"succeeded", "failed", "cancelled"}
+        return not is_terminal(current["status"])
 
     async def reject_glossary_busy(self) -> None:
         """Не пускает второй переход, пока идёт операция по глоссарию.
@@ -3352,28 +3289,7 @@ class FasService:
                     await self.support.cache_delete(f"fas:op:{op_id}:hb")
 
     async def _beat_op(self, op_id: str, stop: asyncio.Event) -> None:
-        """Обновляет метку живости операции, пока идёт пересчёт книг.
-
-        `op_id` — операция. `stop` — событие, после которого цикл кончается.
-        Проверка зависших операций закрывает операцию без ключа
-        `fas:op:{id}:hb`, если с создания прошло больше `OP_STALE_SEC`.
-        Пересчёт нескольких пачек длится дольше этого срока. Метод пишет ключ
-        с интервалом `OP_HEARTBEAT_SEC`, чтобы живой пересчёт не поставили в
-        очередь заново. Ничего не возвращает.
-        """
-
-        interval = max(min(self.settings.op_heartbeat_sec, self.settings.op_stale_sec / 3), 0.05)
-        ttl = max(int(interval * 2), 1)
-        key = f"fas:op:{op_id}:hb"
-        while not stop.is_set():
-            try:
-                await self.support.cache_set(key, f"0:{time.time()}".encode(), ttl)
-            except DependencyUnavailable:
-                LOG.warning("не удалось обновить heartbeat операции %s", op_id)
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=interval)
-            except TimeoutError:
-                continue
+        await self.ops.beat(op_id, stop)
 
     async def _calibrator_ok(self, body: dict) -> bool:
         state = await self.glossary.peek()

@@ -272,6 +272,14 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     assert worker._cpu is not service._cpu
     assert worker.builder._cpu is worker._cpu
     assert worker.jobs is None
+    from finance_analysis.application.operations import Operations
+
+    assert isinstance(service.ops, Operations)
+    assert isinstance(worker.ops, Operations)
+    assert service.ops is not worker.ops
+    assert service.instance_id == service.ops.instance_id
+    assert worker.instance_id == worker.ops.instance_id
+    assert service.instance_id != worker.instance_id
     assert opened == ["jobs"]
     assert storages == [settings]
     assert connects == [settings]

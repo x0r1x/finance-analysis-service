@@ -128,3 +128,14 @@ forbidden_modules = [
   "finance_analysis.application.service",
 ]
 allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Operations do not import the facade"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.application.operations",
+]
+forbidden_modules = [
+  "finance_analysis.application.service",
+]
+allow_indirect_imports = false
