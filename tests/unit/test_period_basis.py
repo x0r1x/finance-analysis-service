@@ -1395,3 +1395,106 @@ def _running_links(*, reset: bool) -> list[dict]:
         links.append(_formula_link(cells[index], "r", periods[index], f"={prior}+B{index}", prior))
         links.append(_formula_link(cells[index], "r", periods[index], f"={prior}+B{index}", f"S!B{index}"))
     return links
+
+
+def test_mapping_indexes_period_graph_once_for_each_snapshot(monkeypatch):
+    from finance_analysis.domain import period_basis
+    from finance_analysis.domain.mapping import Assignment, _mark_basis
+
+    periods = ["2024Q1", "2024Q2", "2024Q3", "2024Q4", "2025Q1", "2025Q2"]
+    calendar = _quarter_calendar(periods)
+    values = {("ax", period): 1 for period in periods}
+    labels = {"r": "Выручка", "other": "Проценты"}
+    # Same cells/row keys in separate snapshots. Links still take precedence over facts.
+    facts = [{"cell_id": "S!A1", "row_key": "wrong", "period_id": "2025Q1"}]
+    indexed = []
+    formulas_checked = []
+    locate = period_basis._located
+    formulas = period_basis._formulas
+
+    def track_locations(links, facts=None):
+        indexed.append(id(links))
+        return locate(links, facts)
+
+    def track_formulas(links, row_key):
+        formulas_checked.append((row_key, [link["row_key"] for link in links]))
+        return formulas(links, row_key)
+
+    combos = [
+        _running_links(reset=True),
+        _running_links(reset=False),
+        list(reversed(_running_links(reset=True))),
+    ]
+    combos = [links + [_formula_link("Лист!A1", "extra", "2024Q1", "=1", None)] for links in combos]
+    expected = [
+        [classify_period_basis(_row(key, label), calendar=calendar, links=links, series=values, facts=facts)
+         for key, label in labels.items()]
+        for links in combos
+    ]
+    assert expected[0][0] == ("ytd", "formula")
+    assert expected[1][0] == ("period", "default")
+    monkeypatch.setattr(period_basis, "_located", track_locations)
+    monkeypatch.setattr(period_basis, "_formulas", track_formulas)
+    for links, result in zip(combos, expected, strict=True):
+        draft = [
+            (_row(key, label), Assignment(None, "unknown", "inferred", False, None, "normal"))
+            for key, label in labels.items()
+        ]
+        _mark_basis(draft, dict.fromkeys(labels, values), calendar, links, facts)
+        assert [
+            (item.evidence["period_basis"], item.evidence["period_basis_source"]) for _, item in draft
+        ] == result
+    assert indexed == [id(links) for links in combos]
+    assert formulas_checked
+    assert all(all(found == expected_key for found in checked) for expected_key, checked in formulas_checked)
+
+
+class _CountedRows(list):
+    visits = 0
+
+    def __iter__(self):
+        for item in super().__iter__():
+            self.visits += 1
+            yield item
+
+
+def _graph_visits(size, label):
+    from finance_analysis.domain.mapping import Assignment, _mark_basis
+
+    keys = [f"r{i}" for i in range(size)]
+    calendar = _quarter_calendar(["2024Q1", "2024Q2"])
+    series = dict.fromkeys(calendar, 1)
+    links = _CountedRows(_formula_link(f"S!C{i}", key, "2024Q2", "=D1", "S!D1") for i, key in enumerate(keys))
+    facts = _CountedRows({"cell_id": f"S!D{i}", "row_key": key, "period_id": "2024Q1"} for i, key in enumerate(keys))
+    draft = [(_row(key, label), Assignment(None, "unknown", "inferred", False, None, "normal")) for key in keys]
+    _mark_basis(draft, dict.fromkeys(keys, series), calendar, links, facts)
+    return links.visits, facts.visits
+
+
+def test_mapping_scans_global_edges_and_facts_linearly_only_for_formulas():
+    assert _graph_visits(16, "EBITDA last 12 months") == (0, 0)
+    assert _graph_visits(16, "Выручка за 12 месяцев") == (0, 0)
+    assert _graph_visits(16, "Выручка") == (32, 16)
+    assert _graph_visits(32, "Revenue") == (64, 32)
+
+
+def test_period_index_keeps_first_formula_all_references_and_last_location():
+    from finance_analysis.domain.period_basis import PeriodBasisResolver
+
+    cell = "Отчёт!G42"
+    first = _formula_link(cell, "r", "2024Q2", "=D42+E42", "Отчёт!D42")
+    last = _formula_link(cell, "r", "2024Q3", "=F42", "Отчёт!F42")
+    other = _formula_link("Data!B3", "other", "2024Q1", "=B2", "Data!B2")
+    facts = [{"cell_id": cell, "row_key": "wrong", "period_id": "2023Q1"}]
+    for left, right in ((first, last), (last, first)):
+        index = PeriodBasisResolver([left, other, left, right], facts)
+        assert index.located[cell] == ("r", right["period_id"])
+        assert index.formulas("r") == {
+            left["period_id"]: [{
+                "cell": cell,
+                "period_id": left["period_id"],
+                "formula": left["formula"],
+                "formula_class": left["formula_class"],
+                "refs": {"Отчёт!D42", "Отчёт!F42"},
+            }]
+        }

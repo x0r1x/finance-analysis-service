@@ -36,8 +36,8 @@ from finance_analysis.domain.glossary import (
 )
 from finance_analysis.domain.model_type import sheet_name_key
 from finance_analysis.domain.period_basis import (
+    PeriodBasisResolver,
     apply_block_titles,
-    classify_period_basis,
     covered_months,
     grain_span,
 )
@@ -1895,9 +1895,10 @@ def _mark_basis(
 ) -> None:
     """Пишет способ показа в строку и в evidence. Fact-строка без ytd и ltm получает period."""
 
+    resolver = PeriodBasisResolver(links, facts)
     for index, (row, item) in enumerate(draft):
         series = (periods or {}).get(str(row.get("row_key") or ""))
-        basis, source = classify_period_basis(row, calendar=calendar, links=links, series=series, facts=facts)
+        basis, source = resolver.classify(row, calendar=calendar, series=series)
         row["period_basis"] = basis
         row["period_basis_source"] = source
         evidence = {**item.evidence, "period_basis": basis, "period_basis_source": source}

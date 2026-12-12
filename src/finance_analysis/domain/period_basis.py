@@ -14,6 +14,7 @@ import json
 import re
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cached_property
 
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.glossary import label_features, label_scan, normalize_label
@@ -29,6 +30,53 @@ _QUARTER_DIFFERENCE = re.compile(
     r'(?P=source)C(?:\[0\])?-(?P=source)C\[-1\]\)$'
 )
 _QUARTER_STATEMENT = re.compile(r"\b(?:за\s+(?:кв\.|квартал\b)|for the quarter\b|quarterly\b)", re.IGNORECASE)
+
+
+class PeriodBasisResolver:
+    """Ссылки и координаты одного снимка; индекс строится только для проверки формул."""
+
+    def __init__(self, links: list[dict] | None, facts: list[dict] | None) -> None:
+        self._links = links or []
+        self._facts = facts
+
+    @cached_property
+    def _links_by_row(self) -> dict[str, list[dict]]:
+        found: dict[str, list[dict]] = {}
+        for link in self._links:
+            found.setdefault(str(link.get("row_key") or ""), []).append(link)
+        return found
+
+    @cached_property
+    def located(self) -> dict[str, tuple[str, str]]:
+        return _located(self._links, self._facts)
+
+    def formulas(self, row_key: str) -> dict[str, list[dict]]:
+        return _formulas_by_period(self._links_by_row.get(row_key, []), row_key)
+
+    def classify(
+        self, row: dict, *, calendar: dict | None, series: dict | None,
+    ) -> tuple[str, str]:
+        """Возвращает способ показа и источник: label, header, formula или default."""
+
+        label = str(row.get("label") or "")
+        if _label_ltm(label):
+            return "ltm", "label"
+        row_header = _row_header(row)
+        columns = _column_headers(series, calendar)
+        # Согласованные колонки LTM сильнее заголовка раздела. Заголовок сильнее формулы.
+        if _columns_agree(columns, _phrase_ltm):
+            return "ltm", "header"
+        if _header_ytd(row) or _columns_agree(columns, _phrase_ytd):
+            return "ytd", "header"
+        if _phrase_ltm(row_header):
+            return "ltm", "header"
+        if _label_forces_period(label):
+            return "period", "default"
+        if self._links and _ltm_formula(row, self, calendar, series):
+            return "ltm", "formula"
+        if row.get("ytd_from_quarterly_series") or (self._links and _ytd_formula(row, self, calendar, series)):
+            return "ytd", "formula"
+        return "period", "default"
 
 
 def classify_period_basis(
@@ -47,25 +95,7 @@ def classify_period_basis(
     ячейку введённого числа: у неё есть `cell_id`, но нет формулы.
     """
 
-    label = str(row.get("label") or "")
-    if _label_ltm(label):
-        return "ltm", "label"
-    row_header = _row_header(row)
-    columns = _column_headers(series, calendar)
-    # Согласованные колонки LTM сильнее заголовка раздела. Заголовок сильнее формулы.
-    if _columns_agree(columns, _phrase_ltm):
-        return "ltm", "header"
-    if _header_ytd(row) or _columns_agree(columns, _phrase_ytd):
-        return "ytd", "header"
-    if _phrase_ltm(row_header):
-        return "ltm", "header"
-    if _label_forces_period(label):
-        return "period", "default"
-    if _ltm_formula(row, links, calendar, series, facts):
-        return "ltm", "formula"
-    if row.get("ytd_from_quarterly_series") or _ytd_formula(row, links, calendar, series, facts):
-        return "ytd", "formula"
-    return "period", "default"
+    return PeriodBasisResolver(links, facts).classify(row, calendar=calendar, series=series)
 
 
 def accumulated_quarter_sources(
@@ -487,10 +517,9 @@ def _path(row: dict) -> list[str]:
 
 def _ltm_formula(
     row: dict,
-    links: list[dict] | None,
+    formulas: PeriodBasisResolver,
     calendar: dict | None,
     series: dict | None,
-    facts: list[dict] | None = None,
 ) -> bool:
     """Скользящая сумма последних четырёх кварталов или двенадцати месяцев.
 
@@ -500,14 +529,14 @@ def _ltm_formula(
     переходит через границу года и не сбрасывается в январе.
     """
 
-    if not links or not calendar:
+    if not calendar:
         return False
     grain, keys = _period_keys(series, calendar)
     width = {"quarter": 4, "month": 12}.get(grain or "")
     if not width or not keys:
         return False
-    located = _located(links, facts)
-    by_period = _formulas_by_period(links, str(row.get("row_key") or ""))
+    located = formulas.located
+    by_period = formulas.formulas(str(row.get("row_key") or ""))
     crossed = False
     for axis, period_id in keys:
         order = _axis_order(calendar, axis)
@@ -533,10 +562,9 @@ def _ltm_formula(
 
 def _ytd_formula(
     row: dict,
-    links: list[dict] | None,
+    formulas: PeriodBasisResolver,
     calendar: dict | None,
     series: dict | None,
-    facts: list[dict] | None = None,
 ) -> bool:
     """Нарастающий итог по формуле этой строки или одной строки-источника.
 
@@ -548,14 +576,14 @@ def _ytd_formula(
     штопор, а не нарастающий итог.
     """
 
-    if not links or not calendar:
+    if not calendar:
         return False
     grain, keys = _period_keys(series, calendar)
     if not grain or not keys:
         return False
     row_key = str(row.get("row_key") or "")
-    located = _located(links, facts)
-    by_period = _formulas_by_period(links, row_key)
+    located = formulas.located
+    by_period = formulas.formulas(row_key)
     if _copies_previous(by_period, row_key, located, calendar):
         return False
     if _running_add(by_period, row_key, located, calendar, keys):
