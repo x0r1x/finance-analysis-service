@@ -151,6 +151,110 @@ async def test_published_debt_and_fcff_keep_their_own_citations(total_debt_book,
         assert [item for item in citations if item["cell_id"] in cells] == body["citations"]
 
 
+def _ifrs_lease_book(root, job, parent, total):
+    book = root / job
+    book.mkdir()
+    sheet = "Баланс"
+    axis = f"{sheet}!r1"
+    portion = "Of which: Current portion of long-term lease debt"
+    label = "IFRS 16 lease liability"
+    rows = []
+    for index, (row_label, code, value, heading) in enumerate([
+        ("Заемные средства", "1410", "10", "Долгосрочные обязательства"),
+        ("Заемные средства", "1510", "5", "Краткосрочные обязательства"),
+        (label, None, total, parent),
+        (label, None, "40", portion),
+    ], start=2):
+        rows.append({
+            "row_key": f"{sheet}|{index}|{axis}",
+            "sheet": sheet,
+            "row": index,
+            "kind": "fact",
+            "label": row_label,
+            "parent_label": heading,
+            "label_path": [heading],
+            "unit": "money",
+            "cells": [{"col": 2, "cached_value": code}] if code else [],
+            "series": [{"axis_id": axis, "values": [value], "value_statuses": ["cached"]}],
+        })
+    context = {
+        "schema_version": "1.15.0",
+        "axes": [{
+            "id": axis, "timeline_id": axis, "sheet": sheet, "grain": "year",
+            "periods": [{"col": 3, "period_key": "2015", "text": "2015", "index": 0}],
+        }],
+        "blocks": [{
+            "block_id": axis, "sheet": sheet, "kind": "timeline", "label_col": 1, "rows": rows,
+        }],
+    }
+    (book / "context.json").write_text(json.dumps(context), encoding="utf-8")
+    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    return axis
+
+
+@pytest.fixture
+def duplicate_ifrs_lease_books(builder, tmp_path):
+    including = "a" * 64
+    excluding = "b" * 64
+    _ifrs_lease_book(
+        tmp_path, including,
+        "Total lease debt (including current portion of long-term lease debt)", "100",
+    )
+    _ifrs_lease_book(
+        tmp_path, excluding,
+        "Total lease debt excluding current portion of long-term lease debt", "60",
+    )
+    builder.root = tmp_path
+    return including, excluding
+
+
+async def test_duplicate_ifrs_lease_rows_keep_one_total_or_the_excluded_split(
+    duplicate_ifrs_lease_books, app, task_workers,
+):
+    including, excluding = duplicate_ifrs_lease_books
+
+    async def debt(client, book):
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        classified = await client.post(
+            f"/v1/books/{book}/decisions",
+            headers=HEADERS,
+            json={"decisions": [{
+                "kind": "model_type.set",
+                "target": "book",
+                "value": {"labels": ["corporate"], "primary": "corporate"},
+                "expected_seq": None,
+            }]},
+        )
+        assert classified.status_code == 200, classified.text
+        accepted = await client.post(
+            f"/v1/books/{book}/analyses",
+            headers={**HEADERS, "Prefer": "respond-async"},
+            json={"type": "ratios", "metrics": ["total_debt"]},
+        )
+        assert accepted.status_code == 202, accepted.text
+        operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+        assert operation.status_code == 200, operation.text
+        assert operation.json()["status"] == "succeeded", operation.text
+        fetched = await client.get(operation.json()["result"]["resource"], headers=HEADERS)
+        assert fetched.status_code == 200, fetched.text
+        rows = [
+            row for row in fetched.json()["result_data"]["ratios"]
+            if row["period_id"] == "2015" and row["axis_id"] == "Баланс!r1"
+        ]
+        assert len(rows) == 1
+        return rows[0]
+
+    async with _client(app) as client:
+        included = await debt(client, including)
+        excluded = await debt(client, excluding)
+
+    assert (included["status"], included["value"]) == ("computed", "115")
+    assert set(included["cell_ids"]) == {"Баланс!C2", "Баланс!C3", "Баланс!C4"}
+    assert (excluded["status"], excluded["value"]) == ("computed", "115")
+    assert set(excluded["cell_ids"]) == {"Баланс!C2", "Баланс!C3", "Баланс!C4", "Баланс!C5"}
+
+
 async def test_audit_history_and_findings(app, local_service, task_workers):
     async with _client(app) as client:
         before = await client.get(f"/v1/books/{RVI}/findings", headers=HEADERS)

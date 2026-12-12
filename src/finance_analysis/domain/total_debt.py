@@ -119,6 +119,14 @@ _LEASE_EXCLUDED_PORTION = re.compile(
     r"|за\s+вычетом\s+(?:текущ\w+|краткосрочн\w+)\s+част\w+"
     r")"
 )
+# «excluding current portion of …» тоже исключает текущую часть, даже когда
+# слова long-term стоят только внутри вырезанной фразы.
+_LEASE_EXCLUDES_CURRENT = re.compile(
+    r"(?:"
+    r"\bexcluding\s+current\s+portion\b"
+    r"|за\s+вычетом\s+(?:текущ\w+|краткосрочн\w+)\s+част\w+"
+    r")"
+)
 _RU_LEASE_PORTION = re.compile(
     r"\b(?P<term>краткосрочн\w*|текущ\w*|долгосрочн\w*)\s+част\w+"
     r"(?:\s+(?:долгосрочн\w+|краткосрочн\w+))?"
@@ -133,6 +141,9 @@ _LEASE_INTRO = re.compile(
     r"|из\s+них\s*:?\s*"
     r"|в\s+том\s+числе\s*:?\s*"
     r"|в\s+т\.\s*ч\.\s*"
+    r"|of\s+which\s*:?\s*"
+    r"|including\s*:?\s*"
+    r"|o/w\s*"
     r")"
 )
 _RU_HAS_REPORT = re.compile(rf"\b{_RU_REPORT_NOUN}")
@@ -196,7 +207,7 @@ _TOTAL_DEBT_DYNAMIC = DynamicInputs(
     mode="dynamic",
     reason="набор зависит от debt_standard и флага аренды",
     dynamic_inputs=_TOTAL_DEBT_DYNAMIC,
-    implementation_version="total_debt@2",
+    implementation_version="total_debt@3",
 )
 def total_debt_result(
     *,
@@ -1458,16 +1469,9 @@ def _historical_lease_kind(row: dict) -> str:
     if maturity == "ambiguous":
         return maturity
     hierarchy = {**row, **metadata} if metadata else row
-    parent = hierarchy.get("parent_label") or row.get("parent_label")
-    ancestors = _report_headings(hierarchy)
-    if parent:
-        ancestors = (*ancestors, str(parent))
-    for heading in reversed(ancestors):
-        if heading.strip().casefold() == label.strip():
-            continue
-        maturity = _lease_maturity(heading.casefold())
-        if maturity and maturity != "ambiguous":
-            return maturity
+    ancestor = _ancestor_lease_maturity(hierarchy)
+    if ancestor in _LEASE_MATURITIES:
+        return ancestor
     return "total"
 
 
@@ -1480,16 +1484,37 @@ def _without_lease_intro(text: str) -> str:
         current = cleared.lstrip()
 
 
+def _ancestor_lease_maturity(row: dict) -> str | None:
+    """Срок аренды по заголовку над строкой, а не по совпадающей подписи."""
+
+    label = str(row.get("label") or "").casefold().strip()
+    parent = row.get("parent_label")
+    ancestors = _report_headings(row)
+    if parent:
+        ancestors = (*ancestors, str(parent))
+    for heading in reversed(ancestors):
+        folded = heading.casefold().strip()
+        if not folded or folded == label:
+            continue
+        maturity = _lease_maturity(folded)
+        if maturity in _LEASE_MATURITIES:
+            return maturity
+        if maturity is None and _LEASE_EXCLUDES_CURRENT.search(folded):
+            return "long"
+    return None
+
+
 def _lease_maturity(text: str) -> str | None:
     # «Долгосрочные» в имени исходного обязательства не задают срок части.
     # «За вычетом текущей части» и excluding current portion — вторичные упоминания.
     # Фразу части вырезаем только когда она сама классифицировала строку.
+    # «Of which:» и including стоят перед названием части и сами срок не задают.
+    text = _without_lease_intro(text)
     text = _LEASE_EXCLUDED_PORTION.sub(" ", text)
     if _LEASE_BOTH_CURRENT.search(text):
         return "ambiguous"
     portion = _LEASE_CURRENT_PORTION.match(text.lstrip())
     text = _LEASE_CURRENT_PORTION.sub(" ", text)
-    text = _without_lease_intro(text)
     russian = _RU_LEASE_PORTION.match(text.lstrip())
     if russian:
         text = _RU_LEASE_PORTION.sub(" ", text)
@@ -1780,10 +1805,14 @@ def _dash_zero(rows: list[dict], period: dict, periods: list[dict], facts: list[
 
 
 def _lease_kind(row: dict) -> str:
-    text = _label(row)
+    metadata = row.get("debt_row_metadata") or {}
+    hierarchy = {**row, **metadata} if metadata else row
+    text = _label(hierarchy)
     for key, pattern in (("1", r"76\s*\.\s*07\s*\.\s*1"), ("2", r"76\s*\.\s*07\s*\.\s*2"), ("5", r"76\s*\.\s*07\s*\.\s*5"), ("9", r"76\s*\.\s*07\s*\.\s*9")):
         if re.search(pattern, text):
             return key
+    if _ancestor_lease_maturity(hierarchy) in _LEASE_MATURITIES:
+        return "part"
     if "долгосроч" in text or "краткосроч" in text:
         return "part"
     return "total"

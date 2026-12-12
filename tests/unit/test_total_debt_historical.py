@@ -2134,6 +2134,51 @@ def test_two_short_lease_disclosures_are_not_a_long_and_short_pair():
     assert _citations(row, bindings, facts, periods) == []
 
 
+@pytest.mark.parametrize(("total_parent", "total_value", "lease_cells"), [
+    (
+        "Total lease debt (including current portion of long-term lease debt)",
+        "100",
+        ["План!C10"],
+    ),
+    (
+        "Total lease debt excluding current portion of long-term lease debt",
+        "60",
+        ["План!C10", "План!C12"],
+    ),
+])
+def test_duplicate_ifrs_lease_label_does_not_add_its_current_portion(
+    total_parent, total_value, lease_cells,
+):
+    portion = "Of which: Current portion of long-term lease debt"
+    label = "IFRS 16 lease liability"
+    bindings = [
+        _bind("borrowings_lt", "lt", "Долгосрочные займы", is_primary=True, sheet="План",
+              parent_label="Долгосрочные обязательства"),
+        _bind("borrowings_st", "st", "Краткосрочные займы", is_primary=True, sheet="План",
+              parent_label="Краткосрочные обязательства"),
+        _bind("lease_liability", "lease-total", label, sheet="План", parent_label=total_parent,
+              label_path=[total_parent, label],
+              label_path_text=f"{total_parent} › {label}"),
+        _bind("lease_liability", "lease-part", label, sheet="План", parent_label=portion,
+              label_path=[portion, label],
+              label_path_text=f"{portion} › {label}"),
+    ]
+    facts = [
+        _fact("lt", "2015Q4", "10", "План!C5", "План"),
+        _fact("st", "2015Q4", "5", "План!C6", "План"),
+        _fact("lease-total", "2015Q4", total_value, "План!C10", "План"),
+        _fact("lease-part", "2015Q4", "40", "План!C12", "План"),
+    ]
+    periods = [_period("План", "2015Q4", END_OLD)]
+    bindings.reverse()
+    facts.reverse()
+    row = _debt(bindings, facts, periods)["rows"][0]
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    lease = next(part for part in row["components"] if part["role"] == "lease_liability")
+    assert set(lease["cells"]) == set(lease_cells)
+    assert set(_citations(row, bindings, facts, periods)) == {"План!C5", "План!C6", *lease_cells}
+
+
 @pytest.mark.parametrize("total", ["100", "90"])
 def test_lease_total_is_counted_once_against_the_current_portion_breakdown(total):
     bindings, facts, periods = _review_debt_book()
