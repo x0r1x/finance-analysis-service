@@ -2910,6 +2910,42 @@ def _path_rows(items):
     return bindings, facts, [_marked("План", "plan")]
 
 
+@pytest.mark.parametrize("heading", [
+    "Консолидированная финансовая отчётность с отдельным приложением",
+    "Consolidated financial statements with a separate appendix",
+    "Консолидированная финансовая отчётность",
+    "Consolidated financial statements",
+])
+def test_appendix_word_does_not_change_the_statement_perimeter(heading):
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", [heading]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", [heading]),
+        ("lease", "lease_liability", "Обязательство по аренде", "4", "План!C4",
+         ["Консолидированная финансовая отчётность"]),
+    ])
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(19))
+    assert _citations(row, bindings, facts, periods) == ["План!C2", "План!C3", "План!C4"]
+
+
+@pytest.mark.parametrize("heading", [
+    "Consolidated and non-consolidated financial statements",
+    "Consolidated and non\u2011consolidated financial statements",
+    "Consolidated and non consolidated financial statements",
+    "Консолидированная и не\u2011консолидированная финансовая отчётность",
+])
+def test_mixed_statement_heading_rejects_every_hyphen_and_space(heading):
+    path = [heading]
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", path),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", path),
+        ("lease", "lease_liability", "Обязательство по аренде", "4", "План!C4", path),
+    ])
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert _citations(row, bindings, facts, periods) == []
+
+
 @pytest.mark.parametrize(
     ("heading", "reversed_order"),
     [
