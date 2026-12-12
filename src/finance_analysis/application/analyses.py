@@ -21,6 +21,8 @@ from finance_analysis.application.acceptance import Accepted, Freshness
 from finance_analysis.application.book_reader import BookRead
 from finance_analysis.application.explain import narrate, template_text
 from finance_analysis.application.impact import impact_view
+from finance_analysis.application.operations import is_terminal
+from finance_analysis.application.ports import OperationPort
 from finance_analysis.application.report import render_json, render_markdown
 from finance_analysis.application.rule_engine import (
     execute_rules,
@@ -995,9 +997,10 @@ def _error_from_operation(error: dict) -> FasError:
 class Analyses:
     """Сценарии `…/analyses` и `…/findings`. Чтение книги — через `BookReader`."""
 
-    def __init__(self, books: BookRead, host) -> None:
+    def __init__(self, books: BookRead, host, ops: OperationPort | None = None) -> None:
         self.books = books
         self.host = host
+        self.ops = host if ops is None else ops
         self.rules = load_rules()
 
     @property
@@ -1326,7 +1329,7 @@ class Analyses:
         if body.get("async") is True or wide:
             return accepted
         budget = max(0.1, min(wait_sec, self.host.settings.sync_deadline_ms / 1000) * 0.8)
-        done = await self.host.wait_op(accepted.operation["id"], int(budget * 1000))
+        done = await self.ops.wait_op(accepted.operation["id"], int(budget * 1000))
         if done["status"] == "succeeded":
             return await self.result(job_id, analysis_id)
         if done["status"] == "failed":
@@ -1801,14 +1804,14 @@ class Analyses:
         rules = select_rules(self.rules, body.get("rules"))
         scope = _scope(body)
         if op_id:
-            await self.host.progress_op(op_id, "loading")
+            await self.ops.progress_op(op_id, "loading")
         data = await self._input(job_id, target, requirements(rules) | {"links"})
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
         if op_id:
-            await self.host.progress_op(op_id, "semantics")
-            await self.host.progress_op(op_id, "mapping")
-            await self.host.progress_op(op_id, "evaluating")
+            await self.ops.progress_op(op_id, "semantics")
+            await self.ops.progress_op(op_id, "mapping")
+            await self.ops.progress_op(op_id, "evaluating")
         got = await self.compute_metrics(job_id, target, metrics)
         if await self._seal_before_publish(op_id) is False:
             return {"skipped": True}
@@ -1845,7 +1848,7 @@ class Analyses:
             impact, extra = await self._impact_of(job_id, target, spec, body, findings=current)
             warnings.extend(extra)
         if op_id:
-            await self.host.progress_op(op_id, "rendering")
+            await self.ops.progress_op(op_id, "rendering")
         text_rows, citations = _ratio_rows(got)
         head = target.head
         envelope = {
@@ -1907,12 +1910,12 @@ class Analyses:
         return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
 
     async def _cancelled(self, op_id: str) -> bool:
-        current = await self.host.get_op(op_id)
-        if current["status"] in {"succeeded", "failed", "cancelled"}:
+        current = await self.ops.get_op(op_id)
+        if is_terminal(current["status"]):
             return True
         if not await self.host.support.cache_get(f"fas:op:{op_id}:cancel"):
             return False
-        await self.host.finish_op(op_id, "cancelled")
+        await self.ops.finish_op(op_id, "cancelled")
         return True
 
     def _trace_plans(self, data, metrics: list[str]) -> None:
@@ -2073,7 +2076,7 @@ class Analyses:
 
         if await claim_outcome(self.host.store, op_id, "commit") == "commit":
             return True
-        await self.host.finish_op(op_id, "cancelled")
+        await self.ops.finish_op(op_id, "cancelled")
         return False
 
     async def _commit_one_set(

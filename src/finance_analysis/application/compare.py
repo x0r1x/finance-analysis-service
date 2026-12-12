@@ -165,6 +165,10 @@ class Comparisons:
     def host(self):
         return self.analyses.host
 
+    @property
+    def ops(self):
+        return self.analyses.ops
+
     async def run(self, job_id: str, body: dict, actor, *, wait_sec: float):
         base_side = _side(body.get("base"), "base")
         other_side = _side(body.get("other"), "other")
@@ -202,18 +206,18 @@ class Comparisons:
             return await self._defer(job_id, actor, work)
 
     async def _defer(self, job_id: str, actor, work: asyncio.Task):
-        svc = self.host
-        op = await svc.create_op("compare", job_id, actor, {})
+        ops = self.ops
+        op = await ops.create_op("compare", job_id, actor, {})
 
         async def _finish() -> None:
             try:
                 result = await work
             except Exception as exc:  # noqa: BLE001 — любая ошибка сравнения закрывает операцию
-                await svc.finish_op(op["id"], "failed", error={"code": getattr(exc, "code", "failed"), "detail": str(exc)})
+                await ops.finish_op(op["id"], "failed", error={"code": getattr(exc, "code", "failed"), "detail": str(exc)})
                 return
-            await svc.finish_op(op["id"], "succeeded", result=result)
+            await ops.finish_op(op["id"], "succeeded", result=result)
 
-        svc.spawn(_finish())
+        self.host.spawn(_finish())
         return Accepted(op)
 
     async def _run_scenarios(self, job_id, actor, base_side, other_side, body, *, wait_sec: float):

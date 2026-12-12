@@ -4,38 +4,36 @@ import pytest
 
 from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.application.analyses import Analyses
-from finance_analysis.application.operations import append_event, create_op, read_op
-from finance_analysis.application.service import FasService
+from finance_analysis.application.operations import (
+    Operations,
+    append_event,
+    create_op,
+    read_op,
+)
 from finance_analysis.domain.book import Actor
 
 
 @pytest.mark.asyncio
-async def test_progress_after_cancel_does_not_reopen_the_operation(redis_runtime, tmp_path):
+async def test_progress_after_cancel_does_not_reopen_the_operation(settings, redis_runtime, tmp_path):
     store = LocalStore(tmp_path / "ops")
     operation = await create_op(store, "analysis", None, Actor(), {"type": "full"})
-    svc = type("Svc", (), {"store": store, "support": redis_runtime})()
-
-    async def get_op(op_id):
-        return await read_op(store, op_id)
-
-    svc.get_op = get_op
-    svc.finish_op = lambda op_id, status, **fields: FasService.finish_op(svc, op_id, status, **fields)
-    await FasService.progress_op(svc, operation["id"], "loading")
-    await FasService.cancel_op(svc, operation["id"], Actor())
-    await FasService.progress_op(svc, operation["id"], "evaluating")
-    await FasService.finish_op(svc, operation["id"], "succeeded", result={"analysis_id": "x"})
+    ops = Operations(settings, store, redis_runtime)
+    await ops.progress_op(operation["id"], "loading")
+    await ops.cancel_op(operation["id"], Actor())
+    await ops.progress_op(operation["id"], "evaluating")
+    await ops.finish_op(operation["id"], "succeeded", result={"analysis_id": "x"})
 
     async def stale_running(op_id):
         body = await read_op(store, op_id)
         return {**body, "status": "running"}
 
-    svc.get_op = stale_running
-    await FasService.progress_op(svc, operation["id"], "rendering")
+    ops.get_op = stale_running
+    await ops.progress_op(operation["id"], "rendering")
     assert (await read_op(store, operation["id"]))["status"] == "cancelled"
 
 
 @pytest.mark.asyncio
-async def test_later_success_does_not_replace_cancel(redis_runtime, tmp_path):
+async def test_later_success_does_not_replace_cancel(settings, redis_runtime, tmp_path):
     store = LocalStore(tmp_path / "ops")
     operation = await create_op(store, "analysis", None, Actor(), {"type": "full"})
     await append_event(store, operation["id"], {"status": "cancelled", "result": {"actor": "a"}})
@@ -46,13 +44,8 @@ async def test_later_success_does_not_replace_cancel(redis_runtime, tmp_path):
 
     fresh = await create_op(store, "analysis", None, Actor(), {"type": "full"})
     await redis_runtime.cache_set(f"fas:op:{fresh['id']}:cancel", b"1", 60)
-    svc = type("Svc", (), {"store": store, "support": redis_runtime})()
-
-    async def get_op(op_id):
-        return await read_op(store, op_id)
-
-    svc.get_op = get_op
-    await FasService.finish_op(svc, fresh["id"], "succeeded", result={"analysis_id": "x"})
+    ops = Operations(settings, store, redis_runtime)
+    await ops.finish_op(fresh["id"], "succeeded", result={"analysis_id": "x"})
     assert (await read_op(store, fresh["id"]))["status"] == "running"
 
 
