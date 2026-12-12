@@ -7,7 +7,6 @@ import shutil
 from decimal import Decimal
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.builder.fixture import FixtureBuilder
@@ -17,16 +16,13 @@ from finance_analysis.adapters.wren.query import WrenQuery
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor
 from tests.books import BUILDER_ROOT, job_id
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 RVI = job_id("rvi")
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 DEBT_LABEL = "Total debt service"
 CHANGED_INDEX = 3
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
 def _double_debt_service(folder) -> None:
@@ -122,3 +118,19 @@ async def test_ratios_on_a_past_build_and_compare_two_builds(tmp_path, settings,
         assert later.json()["metrics"]
         same = await client.post(f"/v1/books/{RVI}:compare", headers=HEADERS, json={"other": {"build_key": new_build}})
         assert same.status_code == 400, same.text
+
+
+async def test_compare_rejects_an_unknown_scenario_and_a_mixed_pair(app):
+    async with _client(app) as client:
+        missing = await client.post(
+            f"/v1/books/{RVI}:compare",
+            headers=HEADERS,
+            json={"base": {"scenario": "нет такого"}, "other": {"scenario": "тоже нет"}},
+        )
+        assert missing.status_code == 400, missing.text
+        mixed = await client.post(
+            f"/v1/books/{RVI}:compare",
+            headers=HEADERS,
+            json={"base": {"scenario": "Live"}, "other": {"job_id": RVI}},
+        )
+        assert mixed.status_code == 400, mixed.text

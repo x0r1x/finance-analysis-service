@@ -5,15 +5,14 @@ from __future__ import annotations
 import json
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
 from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor, question_digest
 from finance_analysis.domain.cover_metrics import METRIC_INPUTS
 from finance_analysis.domain.model_type import asks_for, decision_labels
 from tests.books import job_id
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
@@ -49,15 +48,6 @@ _SKIPPED = {
     "packt": ["llcr", "plcr", "ncf", "ncf_period"],
     "rvi": ["icr", "icr_ebit", "llcr", "plcr", "ncf", "ncf_period"],
 }
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
 async def _fact_counts(service, job: str) -> dict[str, int]:

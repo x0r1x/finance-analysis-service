@@ -381,7 +381,7 @@ git commit -m "Sum bound rows into off-balance-adjusted debt"
 - Modify: `src/finance_analysis/application/analyses.py` (`RATIO_METRICS`)
 - Modify: `tests/contract/test_api.py`
 - Modify: `tests/contract/test_analyses.py`
-- Modify: `tests/unit/test_model_type_slice5.py` (the literal `11`)
+- Modify: `tests/unit/test_model_type_hits.py` (the literal `11`)
 - Modify: `tests/unit/test_debt_incl_off_balance.py`
 
 **Interfaces:**
@@ -493,14 +493,14 @@ return debt_incl_off_balance(
 
 Update the hardcoded metric lists in `tests/contract/test_api.py` and `tests/contract/test_analyses.py` to append `"debt_incl_off_balance"` after `"irr"`.
 
-In `tests/unit/test_model_type_slice5.py`, change `assert len(RATIO_METRICS) == 11` to `== 12`.
+In `tests/unit/test_model_type_hits.py`, change `assert len(RATIO_METRICS) == 11` to `== 12`.
 
 - [ ] **Step 4: Run the tests**
 
 Run:
 
 ```bash
-uv run pytest tests/unit/test_debt_incl_off_balance.py tests/unit/test_applicability_matrix.py tests/unit/test_financial_model_catalog.py tests/unit/test_model_type_slice5.py tests/unit/test_catalog_integrity.py tests/contract/test_api.py tests/contract/test_analyses.py -q
+uv run pytest tests/unit/test_debt_incl_off_balance.py tests/unit/test_applicability_matrix.py tests/unit/test_financial_model_catalog.py tests/unit/test_model_type_hits.py tests/unit/test_catalog_integrity.py tests/contract/test_api.py tests/contract/test_analyses.py -q
 ```
 
 Expected: PASS. Fix only failures caused by the new metric id or the new `aggregate` field. Do not change unrelated metrics.
@@ -508,6 +508,6 @@ Expected: PASS. Fix only failures caused by the new metric id or the new `aggreg
 - [ ] **Step 5: Commit**
 
 ```bash
-git add configs/metrics/coverage.yaml configs/model_types src/finance_analysis/domain/model_type.py src/finance_analysis/application/model_types.py src/finance_analysis/domain/validation/catalog_integrity.py src/finance_analysis/domain/financial_catalog.py src/finance_analysis/domain/covenant.py src/finance_analysis/application/analyses.py tests/contract/test_api.py tests/contract/test_analyses.py tests/unit/test_model_type_slice5.py tests/unit/test_debt_incl_off_balance.py
+git add configs/metrics/coverage.yaml configs/model_types src/finance_analysis/domain/model_type.py src/finance_analysis/application/model_types.py src/finance_analysis/domain/validation/catalog_integrity.py src/finance_analysis/domain/financial_catalog.py src/finance_analysis/domain/covenant.py src/finance_analysis/application/analyses.py tests/contract/test_api.py tests/contract/test_analyses.py tests/unit/test_model_type_hits.py tests/unit/test_debt_incl_off_balance.py
 git commit -m "Publish off-balance-adjusted debt as a corporate metric"
 ```

@@ -1,4 +1,4 @@
-"""Решающие chaos-тесты 0.22 (§9) на Redis 8.6.x."""
+"""Восстановление очереди: kill, OOM, таймаут стадии, перезапуск Redis."""
 
 from __future__ import annotations
 
@@ -212,14 +212,14 @@ async def _poison(chaos, stage: str, extra: dict | None = None) -> dict:
     }
 
 
-async def test_01_kill_recovers_on_empty_and_loaded_queue(chaos):
+async def test_kill_recovers_on_empty_and_loaded_queue(chaos):
     empty = await _kill_case(chaos, False, "empty")
     stop_all(chaos)
     loaded = await _kill_case(chaos, True, "loaded")
-    record("1", {"empty": empty, "loaded": loaded, "redis": chaos.version})
+    record("kill_empty_and_loaded", {"empty": empty, "loaded": loaded, "redis": chaos.version})
 
 
-async def test_02_sigkill_then_oom_goes_to_dlq(chaos):
+async def test_sigkill_then_oom_goes_to_dlq(chaos):
     killed = await _poison(chaos, "kill")
     stop_all(chaos)
     cgroup = _oom_cgroup()
@@ -240,10 +240,10 @@ async def test_02_sigkill_then_oom_goes_to_dlq(chaos):
         limit.write_text(previous)
         if previous_swap is not None:
             swap.write_text(previous_swap)
-    record("2", {"sigkill": killed, "oom": oom})
+    record("sigkill_then_oom", {"sigkill": killed, "oom": oom})
 
 
-async def test_03_live_task_runs_once(chaos):
+async def test_live_task_runs_once(chaos):
     start_worker(chaos, "live-a", max_async=2)
     start_worker(chaos, "live-b", max_async=2)
     seconds = 7
@@ -255,7 +255,7 @@ async def test_03_live_task_runs_once(chaos):
     assert execs == 1
     assert parallel is None
     record(
-        "3",
+        "live_task_once",
         {
             "exec": execs,
             "parallel": 0,
@@ -265,7 +265,7 @@ async def test_03_live_task_runs_once(chaos):
     )
 
 
-async def test_04_duckdb_timeout_and_cancel_release_cpu(chaos):
+async def test_duckdb_timeout_and_cancel_release_cpu(chaos):
     start_worker(chaos, "duck-timeout", max_async=1)
     timed = await submit(
         chaos,
@@ -304,7 +304,7 @@ async def test_04_duckdb_timeout_and_cancel_release_cpu(chaos):
     assert cancel_final["status"] == "cancelled", cancel_final
     assert 0 <= cancel_cpu <= 5, cancel_final
     record(
-        "4",
+        "duckdb_timeout_and_cancel",
         {
             "timeout_status": timed_final["status"],
             "timeout_cpu_release_sec": round(timed_cpu, 3),
@@ -314,7 +314,7 @@ async def test_04_duckdb_timeout_and_cancel_release_cpu(chaos):
     )
 
 
-async def test_05_interactive_fairness_and_latency(chaos):
+async def test_interactive_fairness_and_latency(chaos):
     worker = start_worker(chaos, "fair", max_async=8)
     submitted = []
     operations = []
@@ -371,7 +371,7 @@ async def test_05_interactive_fairness_and_latency(chaos):
             await submit(chaos, user="capped", stage="sleep", seconds=0.01)
     assert capped == 20
     record(
-        "5",
+        "interactive_fairness",
         {
             "users": 50,
             "p95_start_sec": round(p95, 3),
@@ -383,7 +383,7 @@ async def test_05_interactive_fairness_and_latency(chaos):
     )
 
 
-async def test_06_locked_book_reschedule_is_once(chaos):
+async def test_locked_book_reschedule_is_once(chaos):
     job = "ab" * 32
     start_scheduler(chaos)
     start_worker(chaos, "book-lock", max_async=1)
@@ -414,10 +414,10 @@ async def test_06_locked_book_reschedule_is_once(chaos):
     assert final["status"] == "succeeded", final
     assert commits == 1
     assert attempt == 1
-    record("6", {"commits": commits, "attempt": attempt, "status": final["status"]})
+    record("locked_book_reschedule", {"commits": commits, "attempt": attempt, "status": final["status"]})
 
 
-async def test_07_reclaim_resumes_after_lock_ttl(chaos):
+async def test_reclaim_resumes_after_lock_ttl(chaos):
     operation = await submit(chaos, user="reclaim", stage="sleep", seconds=0.2)
     stolen = await chaos.redis.xreadgroup(
         CONSUMER_GROUP,
@@ -461,10 +461,10 @@ async def test_07_reclaim_resumes_after_lock_ttl(chaos):
     assert waited <= 10, waited
     final = await wait_status(chaos.jobs.store, operation["id"], timeout=15)
     assert final["status"] == "succeeded", final
-    record("7", {"wait_after_kill_sec": round(waited, 3), "lock_ttl_sec": 3, "status": final["status"]})
+    record("reclaim_after_lock_ttl", {"wait_after_kill_sec": round(waited, 3), "lock_ttl_sec": 3, "status": final["status"]})
 
 
-async def test_08_redis_restart_keeps_operations(chaos):
+async def test_redis_restart_keeps_operations(chaos):
     start_worker(chaos, "aof", max_async=4)
     operations = []
     for index in range(4):
@@ -516,7 +516,7 @@ async def test_08_redis_restart_keeps_operations(chaos):
             if counts["running"] == 0:
                 break
             await asyncio.sleep(0.2)
-        record("8", {"counts": counts, "reconcile": reconciled, "ops": len(operations)})
+        record("redis_restart", {"counts": counts, "reconcile": reconciled, "ops": len(operations)})
         assert counts["running"] == 0, counts
         assert counts["succeeded"] + counts["failed"] + counts["cancelled"] == 4
     finally:

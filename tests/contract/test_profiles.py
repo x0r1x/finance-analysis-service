@@ -3,23 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
 from finance_analysis.domain.book import Actor
 from tests.conftest import JOB
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
 async def test_profile_etag_and_derive_key(app, local_service):

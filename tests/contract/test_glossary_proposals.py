@@ -3,21 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
+from finance_analysis.domain.book import Actor
+from tests.books import job_id
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
+RVI = job_id("rvi")
 
 
 async def test_accept_edits_text_and_reject_writes_no_release(app, local_service, task_workers):
@@ -69,3 +62,18 @@ async def test_accept_edits_text_and_reject_writes_no_release(app, local_service
         assert rejected.json()["release"] is None
         after = await client.get("/v1/glossary", headers=HEADERS)
         assert after.json()["seq"] == state.json()["seq"]
+
+
+async def test_blocked_proposal_stays_open(local_service):
+    await local_service.glossary.bootstrap()
+    await local_service.perform_load(RVI, actor=Actor(), fence=1)
+    await local_service.settle()
+    proposal = await local_service.glossary.add_proposal(
+        {"concept": "debt_service", "kind": "alt", "lang": "en", "text": "Total uses of funds"}
+    )
+    decided = await local_service.glossary.decide_proposals([{"id": proposal["id"], "decision": "accept"}])
+    assert decided["release"]["activated"] is False
+    assert decided["shadow"]["passed"] is False
+    assert decided["results"][0]["status"] == "open"
+    again = await local_service.glossary.proposal(proposal["id"])
+    assert again["status"] == "open" and again["blocked_release"] == decided["release"]["version"]

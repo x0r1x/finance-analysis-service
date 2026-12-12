@@ -7,19 +7,12 @@ import json
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
-
 pytestmark = pytest.mark.asyncio
 
 BOOK = "d3b7a11e0c4f4a9b8e2d6c0f1a3b5d79" * 2
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 AXIS = "Debt!r4"
 SHEET = "Debt"
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
 
 
 @pytest.fixture
