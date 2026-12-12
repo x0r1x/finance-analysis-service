@@ -5,17 +5,11 @@ from __future__ import annotations
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.metrics import GLOSSARY_REVIEW_OPEN
 
 pytestmark = pytest.mark.asyncio
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
 
 
 async def test_glossary_stats_on_signals(app, local_service):

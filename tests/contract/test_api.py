@@ -26,11 +26,6 @@ from tests.conftest import JOB
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
 async def test_capabilities_health_metrics(app):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
         live = await client.get("/health/live")

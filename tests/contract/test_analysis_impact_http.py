@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
 from finance_analysis.domain.book import Actor
 from tests.books import job_id
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 
@@ -15,19 +14,10 @@ RVI = job_id("rvi")
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 
 
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas", timeout=120)
-
-
 async def test_impact_returns_the_cell_and_unknown_cell_is_404(app, local_service, settings, task_workers):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     await local_service.settle()
-    async with _client(app) as client:
+    async with _client(app, timeout=120) as client:
         head = (await local_service._read_head(RVI))[0]
         periods = await local_service._dataset_rows(RVI, head, "dim_period")
         impact = await client.post(

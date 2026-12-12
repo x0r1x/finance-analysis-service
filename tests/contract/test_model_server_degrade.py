@@ -15,24 +15,13 @@ from finance_analysis.adapters.ml.resilience import (
     Endpoint,
     RetryBudget,
 )
-from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
-from finance_analysis.adapters.storage.store import open_storage
-from finance_analysis.adapters.vector.numpy_index import NumpyIndex
-from finance_analysis.adapters.wren.query import WrenQuery
 from finance_analysis.application.ports import Models
-from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor
 from tests.books import job_id
+from tests.contract.conftest import _service
 
 pytestmark = pytest.mark.asyncio
 RVI = job_id("rvi")
-
-
-async def _service(settings, redis_runtime, builder, models: Models) -> FasService:
-    store = await open_storage(settings)
-    return FasService(
-        settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime, models=models, vector_index=NumpyIndex()
-    )
 
 
 async def test_slow_embed_and_failing_rerank_still_load(settings, redis_runtime, builder):

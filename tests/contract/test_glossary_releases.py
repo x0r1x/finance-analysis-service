@@ -3,26 +3,18 @@
 from __future__ import annotations
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.wren.query import WrenQuery
 from finance_analysis.application.service import FasService
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 _PREF = {"op": "set_pref", "concept": "cfads", "kind": "pref", "lang": "en", "text": "Flow for debt"}
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
 async def _bootstrap(client: AsyncClient, *, headers: dict | None = None) -> tuple[dict, str]:

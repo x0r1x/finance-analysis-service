@@ -3,24 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
 from finance_analysis.domain.book import Actor
 from tests.books import job_id
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 RVI = job_id("rvi")
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
 
 
 async def test_accept_edits_text_and_reject_writes_no_release(app, local_service, task_workers):

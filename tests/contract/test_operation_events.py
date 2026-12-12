@@ -5,25 +5,15 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
 from finance_analysis.domain.book import Actor
 from tests.books import job_id
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 
 RVI = job_id("rvi")
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas", timeout=120)
 
 
 def _sse(body: str) -> list[tuple[str, str]]:
@@ -43,7 +33,7 @@ def _sse(body: str) -> list[tuple[str, str]]:
 
 
 async def test_event_stream_is_not_acceptable_on_json_routes(app):
-    async with _client(app) as client:
+    async with _client(app, timeout=120) as client:
         denied = await client.get("/v1/capabilities", headers={**HEADERS, "Accept": "text/event-stream"})
         assert denied.status_code == 406, denied.text
         glossary = await client.get("/v1/glossary/events", headers={**HEADERS, "Accept": "text/event-stream"})
@@ -70,7 +60,7 @@ async def _ready_analysis(client, local_service) -> str:
 
 
 async def test_operation_events_resume_after_the_first_id(app, local_service, task_workers):
-    async with _client(app) as client:
+    async with _client(app, timeout=120) as client:
         op_id = await _ready_analysis(client, local_service)
         stream = await client.get(
             f"/v1/operations/{op_id}/events",
@@ -93,7 +83,7 @@ async def test_operation_events_resume_after_the_first_id(app, local_service, ta
 async def test_sse_disabled_hides_the_stream_and_keeps_the_operation(
     app, local_service, settings, task_workers,
 ):
-    async with _client(app) as client:
+    async with _client(app, timeout=120) as client:
         op_id = await _ready_analysis(client, local_service)
         settings.sse_enabled = False
         try:
@@ -126,7 +116,7 @@ async def test_sse_reads_the_store_when_pubsub_is_quiet(app, local_service, redi
     task: asyncio.Task | None = None
     try:
         op = await local_service.create_op("analysis", None, Actor(), {"type": "full"})
-        async with _client(app) as client:
+        async with _client(app, timeout=120) as client:
             task = asyncio.create_task(
                 client.get(
                     f"/v1/operations/{op['id']}/events",

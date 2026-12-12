@@ -5,9 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
 from finance_analysis.adapters.queue.names import INTERACTIVE
 from finance_analysis.application import keys
@@ -15,6 +13,7 @@ from finance_analysis.domain.book import Actor
 from tests.books import job_id
 from tests.chaos.harness import WorkerProc
 from tests.conftest import BUILDER_ROOT
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 
@@ -22,20 +21,11 @@ RVI = job_id("rvi")
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 
 
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas", timeout=120)
-
-
 async def test_full_submits_to_interactive_queue(app, local_service, task_workers):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     head, _token = await local_service._read_head(RVI)
     assert head is not None
-    async with _client(app) as client:
+    async with _client(app, timeout=120) as client:
         posted = await client.post(
             f"/v1/books/{RVI}/analyses",
             headers=HEADERS,
@@ -74,7 +64,7 @@ async def test_full_worker_uses_enqueue_snapshot_not_live_head(app, local_servic
         await local_service.perform_load(RVI, actor=Actor(), fence=1)
         head, token = await local_service._read_head(RVI)
         assert head is not None and token
-        async with _client(app) as client:
+        async with _client(app, timeout=120) as client:
             posted = await client.post(
                 f"/v1/books/{RVI}/analyses",
                 headers=HEADERS,

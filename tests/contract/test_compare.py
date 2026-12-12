@@ -7,7 +7,6 @@ import shutil
 from decimal import Decimal
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.builder.fixture import FixtureBuilder
@@ -17,21 +16,13 @@ from finance_analysis.adapters.wren.query import WrenQuery
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor
 from tests.books import BUILDER_ROOT, job_id
+from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 RVI = job_id("rvi")
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 DEBT_LABEL = "Total debt service"
 CHANGED_INDEX = 3
-
-
-def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
-
-
-@pytest.fixture
-def app(settings, local_service, redis_runtime):
-    return create_app(settings, service=local_service, support=redis_runtime)
 
 
 def _double_debt_service(folder) -> None:
