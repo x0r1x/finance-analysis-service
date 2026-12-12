@@ -94,7 +94,9 @@ _RU_REPORT = rf"(?:{_RU_MODIFIER}){{0,4}}\s+{_RU_REPORT_NOUN}"
 # Имя отчёта может открывать заголовок, а квалификатор — следовать за ним.
 _RU_REPORT_HEAD = rf"(?:{_RU_MODIFIER}){{0,4}}\s*\b{_RU_REPORT_NOUN}"
 _RU_GROUP_WORD = r"консолидированн\w*"
-_RU_QUALIFIER_TAIL = r"\s*(?:\(\s*{word}\s*\)|(?:[-‐‑‒–—−,:]\s*){word}\b)"
+# После тире слово задаёт отчёт, только если заголовок на нём кончается.
+# «— отдельный балансовый счёт» называет счёт, а не периметр баланса.
+_RU_QUALIFIER_TAIL = r"\s*(?:\(\s*{word}\s*\)|(?:[-‐‑‒–—−,:]\s*){word}\b\s*$)"
 _NEGATION_JOIN = r"\s*(?:[-‐‑‒–—−]\s*)?"
 _EN_NEGATED_GROUP = rf"(?:non{_NEGATION_JOIN}consolidated|unconsolidated)"
 _RU_NEGATED_GROUP = rf"не{_NEGATION_JOIN}консолидированн\w*"
@@ -141,17 +143,19 @@ _LEASE_INTRO = re.compile(
     r"|из\s+них\s*:?\s*"
     r"|в\s+том\s+числе\s*:?\s*"
     r"|в\s+т\.\s*ч\.\s*"
-    r"|of\s+which\s*:?\s*"
     r"|including\s*:?\s*"
+    r"|of\s+which\s*:?\s*"
     r"|o/w\s*"
     r")"
 )
-_RU_HAS_REPORT = re.compile(rf"\b{_RU_REPORT_NOUN}")
-_EN_HAS_REPORT = re.compile(r"\b(?:(?:financial\s+)?statements?|balance\s+sheets?|accounts)\b")
-_RU_GROUP_TAG = re.compile(rf"\b{_RU_GROUP_WORD}\b")
-_RU_SEPARATE_TAG = re.compile(rf"\b{_RU_SEPARATE_WORD}\b")
-_EN_GROUP_TAG = re.compile(r"\bconsolidated\b")
-_EN_SEPARATE_TAG = re.compile(r"\b(?:standalone|separate|individual|non-consolidated|unconsolidated)\b")
+# Оба прилагательных относятся к имени отчёта, а не к приложению в том же заголовке.
+_EN_SCOPE_WORD = rf"(?:{_EN_NEGATED_GROUP}|consolidated|standalone|separate|individual)"
+_RU_SCOPE_WORD = rf"(?:{_RU_NEGATED_GROUP}|{_RU_GROUP_WORD}|отдельн\w+|индивидуальн\w*)"
+_MIXED_REPORT = re.compile(
+    rf"\b(?:{_EN_SCOPE_WORD}(?:\s+(?:and|or)\s+{_EN_SCOPE_WORD})+{_EN_REPORT}"
+    rf"|{_RU_SCOPE_WORD}(?:\s+(?:и|или)\s+{_RU_SCOPE_WORD})+{_RU_REPORT})"
+)
+_SCOPE_WORD = re.compile(rf"{_EN_SCOPE_WORD}|{_RU_SCOPE_WORD}")
 
 
 def debt_standard_error(value) -> str | None:
@@ -962,16 +966,25 @@ def _report_headings(row: dict) -> tuple[str, ...]:
     return tuple(prefix[:-1].split("›")) if prefix.endswith("›") else ()
 
 
+def _scope_kinds(text: str) -> set[str]:
+    kinds = set()
+    for word in _SCOPE_WORD.findall(text):
+        separate = word.startswith((
+            "non", "unconsolidated", "standalone", "separate", "individual",
+            "не", "отдельн", "индивидуальн",
+        ))
+        kinds.add("standalone" if separate else "consolidated")
+    return kinds
+
+
 def _heading_scope(heading: str) -> str | None:
-    """Периметр одного заголовка. Смешанный заголовок не пустой и не один отчёт."""
+    """Периметр одного заголовка. Слово относится к отчёту, а не к приложению."""
 
     folded = heading.strip().casefold().replace("ё", "е")
-    cleaned = _NEGATED_GROUP.sub(" ", folded)
-    has_report = bool(_RU_HAS_REPORT.search(folded) or _EN_HAS_REPORT.search(folded))
-    group_tag = bool(_RU_GROUP_TAG.search(cleaned) or _EN_GROUP_TAG.search(cleaned))
-    separate_tag = bool(_RU_SEPARATE_TAG.search(folded) or _EN_SEPARATE_TAG.search(folded))
-    if has_report and group_tag and separate_tag:
+    mixed = _MIXED_REPORT.search(folded)
+    if mixed is not None and _scope_kinds(mixed.group(0)) == {"consolidated", "standalone"}:
         return "mixed"
+    cleaned = _NEGATED_GROUP.sub(" ", folded)
     group = bool(_GROUP_REPORT.search(cleaned))
     separate = bool(_SEPARATE_REPORT.search(folded))
     if group and separate:
@@ -1507,14 +1520,15 @@ def _ancestor_lease_maturity(row: dict) -> str | None:
 def _lease_maturity(text: str) -> str | None:
     # «Долгосрочные» в имени исходного обязательства не задают срок части.
     # «За вычетом текущей части» и excluding current portion — вторичные упоминания.
+    # Вводный префикс снимаем до срока: иначе фраза части не с начала строки.
     # Фразу части вырезаем только когда она сама классифицировала строку.
-    # «Of which:» и including стоят перед названием части и сами срок не задают.
     text = _without_lease_intro(text)
     text = _LEASE_EXCLUDED_PORTION.sub(" ", text)
     if _LEASE_BOTH_CURRENT.search(text):
         return "ambiguous"
     portion = _LEASE_CURRENT_PORTION.match(text.lstrip())
     text = _LEASE_CURRENT_PORTION.sub(" ", text)
+    text = _without_lease_intro(text)
     russian = _RU_LEASE_PORTION.match(text.lstrip())
     if russian:
         text = _RU_LEASE_PORTION.sub(" ", text)

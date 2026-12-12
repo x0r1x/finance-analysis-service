@@ -2121,6 +2121,49 @@ def test_current_portion_is_short_even_when_the_underlying_debt_is_long(long_lab
     assert set(lease["cells"]) == {"review-ledger!long", "review-ledger!short"}
 
 
+_LEASE_DEBT_SOURCES = {
+    "review-ledger!K92",
+    "review-ledger!K97",
+    "review-ledger!long",
+    "review-ledger!short",
+}
+
+
+def _lease_debt_sources(row):
+    return {cell for part in row["components"] for cell in part["cells"]}
+
+
+@pytest.mark.parametrize("prefix", ["", "— ", "Including ", "Of which: "])
+def test_english_intro_prefix_keeps_both_lease_debt_parts(prefix):
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("long", "Long-term lease debt excluding current portion", "60"),
+        ("short", prefix + "Current portion of long-term lease debt", "40"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    bindings.reverse()
+    facts.reverse()
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    assert _lease_debt_sources(row) == _LEASE_DEBT_SOURCES
+
+
+def test_long_lease_debt_without_excluded_portion_keeps_both_parts():
+    bindings, facts, periods = _review_debt_book()
+    for key, label, amount in (
+        ("long", "Long-term lease debt", "60"),
+        ("short", "Current portion of long-term lease debt", "40"),
+    ):
+        bindings.append(_bind("lease_liability", key, label))
+        facts.append(_fact(key, "2015Q4", amount, f"review-ledger!{key}", "review-ledger"))
+    bindings.reverse()
+    facts.reverse()
+    row = _row(_debt(bindings, facts, periods), "2015Q4")
+    assert (row["status"], row["value"]) == ("computed", Decimal(115))
+    assert _lease_debt_sources(row) == _LEASE_DEBT_SOURCES
+
+
 def test_two_short_lease_disclosures_are_not_a_long_and_short_pair():
     bindings, facts, periods = _review_debt_book()
     for key, label, amount in (
@@ -2955,6 +2998,42 @@ def _path_rows(items):
     return bindings, facts, [_marked("План", "plan")]
 
 
+@pytest.mark.parametrize("heading", [
+    "Консолидированная финансовая отчётность с отдельным приложением",
+    "Consolidated financial statements with a separate appendix",
+    "Консолидированная финансовая отчётность",
+    "Consolidated financial statements",
+])
+def test_appendix_word_does_not_change_the_statement_perimeter(heading):
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", [heading]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", [heading]),
+        ("lease", "lease_liability", "Обязательство по аренде", "4", "План!C4",
+         ["Консолидированная финансовая отчётность"]),
+    ])
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert (row["status"], row["reason"], row["value"]) == ("computed", None, Decimal(19))
+    assert _citations(row, bindings, facts, periods) == ["План!C2", "План!C3", "План!C4"]
+
+
+@pytest.mark.parametrize("heading", [
+    "Consolidated and non-consolidated financial statements",
+    "Consolidated and non\u2011consolidated financial statements",
+    "Consolidated and non consolidated financial statements",
+    "Консолидированная и не\u2011консолидированная финансовая отчётность",
+])
+def test_mixed_statement_heading_rejects_every_hyphen_and_space(heading):
+    path = [heading]
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", path),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", path),
+        ("lease", "lease_liability", "Обязательство по аренде", "4", "План!C4", path),
+    ])
+    row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert _citations(row, bindings, facts, periods) == []
+
+
 @pytest.mark.parametrize(
     ("heading", "reversed_order"),
     [
@@ -3041,6 +3120,64 @@ def test_balance_adjective_does_not_override_the_parent_report(false_heading):
     row = next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
     assert (row["status"], row["value"]) == ("computed", Decimal(19))
     assert set(_citations(row, bindings, facts, periods)) == {"План!K92", "План!K97", "План!E118"}
+
+
+_CONSOLIDATED = "Консолидированная финансовая отчётность"
+_ACCOUNT_SECTION = "Бухгалтерский баланс — отдельный балансовый счёт"
+
+
+def _plan_debt(bindings, facts, periods):
+    return next(item for item in _debt(bindings, facts, periods)["rows"] if item["axis_id"] == "План")
+
+
+@pytest.mark.parametrize(("lease_heading", "value"), [
+    (_CONSOLIDATED, Decimal(19)),
+    ("Бухгалтерский баланс (отдельный)", None),
+])
+def test_separate_account_section_keeps_the_parent_perimeter(lease_heading, value):
+    loans = [_CONSOLIDATED, _ACCOUNT_SECTION, "Примечание 7"]
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", loans),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", loans),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!C4", [lease_heading]),
+    ])
+    row = _plan_debt(bindings, facts, periods)
+    if value is None:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+        assert row["components"] == []
+        assert _citations(row, bindings, facts, periods) == []
+        return
+    assert (row["status"], row["value"]) == ("computed", value)
+    assert set(_citations(row, bindings, facts, periods)) == {"План!C2", "План!C3", "План!C4"}
+
+
+@pytest.mark.parametrize("subsection", [
+    "Отдельный балансовый счёт",
+    "Бухгалтерский баланс — отдельное приложение",
+])
+def test_account_and_appendix_headings_stay_inside_the_parent_report(subsection):
+    loans = [_CONSOLIDATED, subsection]
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", loans),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", loans),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!C4", [_CONSOLIDATED]),
+    ])
+    row = _plan_debt(bindings, facts, periods)
+    assert (row["status"], row["value"]) == ("computed", Decimal(19))
+    assert set(_citations(row, bindings, facts, periods)) == {"План!C2", "План!C3", "План!C4"}
+
+
+def test_explicit_separate_balance_still_sets_its_own_perimeter():
+    bindings, facts, periods = _path_rows([
+        ("lt", "borrowings_lt", "Долгосрочные займы", "10", "План!C2", [_CONSOLIDATED]),
+        ("st", "borrowings_st", "Краткосрочные займы", "5", "План!C3", [_CONSOLIDATED]),
+        ("lease", "lease_liability", "Итого обязательства по аренде", "4", "План!C4",
+         ["Бухгалтерский баланс — отдельный"]),
+    ])
+    row = _plan_debt(bindings, facts, periods)
+    assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+    assert row["components"] == []
+    assert _citations(row, bindings, facts, periods) == []
 
 
 @pytest.mark.parametrize(("group", "separate"), [
