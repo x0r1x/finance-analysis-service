@@ -33,7 +33,7 @@ async def _ratios(service, metrics: list[str]) -> dict:
     result = await service.analyses.run(RVI, {"type": "ratios", "metrics": metrics}, Actor(), wait_sec=120)
     if not isinstance(result, Accepted):
         return result
-    operation = await service.wait_op(result.operation["id"], 120_000)
+    operation = await service.ops.wait_op(result.operation["id"], 120_000)
     assert operation["status"] == "succeeded", operation
     analysis_id = operation["result"]["analysis_id"]
     head = (await service._read_head(RVI))[0]

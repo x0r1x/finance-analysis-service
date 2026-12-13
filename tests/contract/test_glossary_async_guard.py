@@ -41,7 +41,7 @@ async def _absent(redis, key: str) -> None:
 
 
 async def _validate_op(local_service) -> dict:
-    return await local_service.create_op(
+    return await local_service.ops.create_op(
         "glossary.validate",
         None,
         Actor(),
@@ -86,7 +86,7 @@ async def test_transition_refreshes_heartbeat_until_it_finishes(app, local_servi
             release.set()
             result = await task
             assert result["status"] == "active"
-            done = await local_service.finish_op(op["id"], "succeeded", result=result)
+            done = await local_service.ops.finish_op(op["id"], "succeeded", result=result)
             assert done["status"] == "succeeded", done
             after = await client.get("/v1/glossary", headers=HEADERS)
             assert after.json()["active"] == version
@@ -104,7 +104,7 @@ async def test_closed_operation_does_not_activate_the_release(app, local_service
     op = await _validate_op(local_service)
 
     async def gate(_version: str) -> dict:
-        await local_service.finish_op(
+        await local_service.ops.finish_op(
             op["id"],
             "failed",
             error={"code": "dependency_unavailable", "detail": "нет метки живости"},
@@ -118,7 +118,7 @@ async def test_closed_operation_does_not_activate_the_release(app, local_service
             version, "active", etag, force=False, reason=None, op_id=op["id"]
         )
         assert result == {"skipped": True}
-        done = await local_service.get_op(op["id"])
+        done = await local_service.ops.get_op(op["id"])
         assert done["status"] == "failed", done
         assert done["error"]["code"] == "dependency_unavailable"
         after = await client.get("/v1/glossary", headers=HEADERS)
@@ -141,7 +141,7 @@ async def test_cancel_flag_alone_blocks_the_head_write(app, local_service, redis
             version, "active", etag, force=False, reason=None, op_id=op["id"]
         )
         assert result == {"skipped": True}
-        done = await local_service.get_op(op["id"])
+        done = await local_service.ops.get_op(op["id"])
         assert done["status"] == "cancelled", done
         after = await client.get("/v1/glossary", headers=HEADERS)
         assert after.json()["active"] == before["active"]
@@ -174,7 +174,7 @@ async def test_http_cancel_during_shadow_does_not_activate(app, local_service):
             release.set()
             result = await task
             assert result == {"skipped": True}
-            done = await local_service.get_op(op["id"])
+            done = await local_service.ops.get_op(op["id"])
             assert done["status"] == "cancelled", done
             after = await client.get("/v1/glossary", headers=HEADERS)
             assert after.json()["canary"] == before["canary"]
@@ -209,7 +209,7 @@ async def test_cancel_during_proposal_shadow_does_not_accept(app, local_service,
             op_id=op["id"],
         )
         assert result == {"skipped": True}
-        done = await local_service.get_op(op["id"])
+        done = await local_service.ops.get_op(op["id"])
         assert done["status"] == "cancelled", done
         after = await client.get("/v1/glossary", headers=HEADERS)
         assert after.json()["active"] == before.json()["active"]
@@ -270,7 +270,7 @@ async def test_second_transition_is_glossary_busy(app, local_service):
             release.set()
             result = await task
             assert result["status"] == "active"
-            done = await local_service.finish_op(op["id"], "succeeded", result=result)
+            done = await local_service.ops.finish_op(op["id"], "succeeded", result=result)
             assert done["status"] == "succeeded", done
         finally:
             release.set()
@@ -280,7 +280,7 @@ async def test_second_transition_is_glossary_busy(app, local_service):
 async def test_running_remap_rejects_a_transition(app, local_service):
     async with _client(app) as client:
         version, etag, _before = await _release(client)
-        await local_service.create_op("glossary.remap", None, Actor(), {})
+        await local_service.ops.create_op("glossary.remap", None, Actor(), {})
         began = asyncio.get_running_loop().time()
         posted = await client.post(
             "/v1/glossary/transitions",

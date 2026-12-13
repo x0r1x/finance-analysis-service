@@ -1984,9 +1984,6 @@ class FasService:
             payload["warnings"] = _freshness_warning()
         return payload
 
-    async def create_op(self, kind: str, job_id: str | None, actor: Actor, payload: dict) -> dict:
-        return await self.ops.create_op(kind, job_id, actor, payload)
-
     async def refresh_owner_lease(self) -> None:
         ttl = max(int(self.settings.op_heartbeat_sec) * 3, 5)
         await self.support.cache_set(f"fas:api:{self.instance_id}", b"1", ttl)
@@ -2059,21 +2056,6 @@ class FasService:
         if owner == self.instance_id:
             return True
         return bool(owner and await self.support.cache_get(f"fas:api:{owner}"))
-
-    async def finish_op(self, op_id: str, status: str, **fields) -> dict:
-        return await self.ops.finish_op(op_id, status, **fields)
-
-    async def get_op(self, op_id: str) -> dict:
-        return await self.ops.get_op(op_id)
-
-    async def wait_op(self, op_id: str, wait_ms: int) -> dict:
-        return await self.ops.wait_op(op_id, wait_ms)
-
-    async def cancel_op(self, op_id: str, actor: Actor) -> dict:
-        return await self.ops.cancel_op(op_id, actor)
-
-    async def list_ops(self, *, kind: str | None, job_id: str | None, status: str | None) -> list[dict]:
-        return await self.ops.list_ops(kind=kind, job_id=job_id, status=status)
 
     async def list_builds(self, job_id: str, *, page_size: int = 50, page_token: str | None = None) -> dict:
         prefix = f"books/{check_job(job_id)}/_builds/"

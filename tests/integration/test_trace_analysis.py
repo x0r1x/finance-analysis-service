@@ -22,7 +22,7 @@ async def test_ratios_analysis_writes_the_trace_outside_the_result(local_service
         PACKT, {"type": "ratios", "metrics": ["dscr"]}, Actor(), wait_sec=120
     )
     if isinstance(result, Accepted):
-        operation = await local_service.wait_op(result.operation["id"], 120_000)
+        operation = await local_service.ops.wait_op(result.operation["id"], 120_000)
         assert operation["status"] == "succeeded", operation
         analysis_id = operation["result"]["analysis_id"]
     else:

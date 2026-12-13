@@ -20,7 +20,7 @@ async def test_mapping_infer_refolds(app, local_service, task_workers):
     assert started.status_code == 202, started.text
     assert started.json()["payload"]["queue"] == "fas:interactive"
     assert started.json()["payload"]["stage"] == "mapping.infer"
-    done = await local_service.wait_op(started.json()["id"], 60_000)
+    done = await local_service.ops.wait_op(started.json()["id"], 60_000)
     assert done["status"] == "succeeded", done
     assert done["result"]["derive_key"]
     assert done["result"]["build_key"]

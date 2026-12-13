@@ -117,7 +117,7 @@ def test_journal_gate_sees_multiline_bare_call_and_getattr() -> None:
     assert len(uses) == 3
 
 
-def test_facade_journal_calls_go_through_ops() -> None:
+def test_facade_journal_aliases_are_gone() -> None:
     cls = _facade()
     assert _bare_journal_uses(cls) == []
-    assert _journal_methods(cls) == set(_JOURNAL)
+    assert _journal_methods(cls) == set()

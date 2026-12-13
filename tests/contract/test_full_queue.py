@@ -47,7 +47,7 @@ async def test_full_submits_to_interactive_queue(app, local_service, task_worker
     assert args["analysis_semantic_model"]
     assert posted.headers["operation-location"] == f"/v1/operations/{operation['id']}"
 
-    done = await local_service.wait_op(operation["id"], 120_000)
+    done = await local_service.ops.wait_op(operation["id"], 120_000)
     assert done["status"] == "succeeded", done
     assert done["result"]["analysis_id"] == operation["payload"]["analysis_id"]
     assert done["result"]["resource"].endswith(done["result"]["analysis_id"])
@@ -98,7 +98,7 @@ async def test_full_worker_uses_enqueue_snapshot_not_live_head(app, local_servic
         )
         worker.wait_ready(40)
 
-        done = await local_service.wait_op(operation["id"], 120_000)
+        done = await local_service.ops.wait_op(operation["id"], 120_000)
         assert done["status"] == "succeeded", done
         stored = await local_service.analyses.result(RVI, args["analysis_id"])
         assert stored["build_key"] == head.build_key
