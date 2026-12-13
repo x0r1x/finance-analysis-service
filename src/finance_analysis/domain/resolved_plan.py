@@ -26,19 +26,22 @@ def declared_resolution_dependencies() -> tuple[tuple[str, Any], ...]:
     Новая функция внутри модуля в набор не вносится: её исходник уже в штампе.
     """
 
-    from finance_analysis.domain.binding_resolution import (
-        declared_concept,
-    )
+    from finance_analysis.domain.binding_resolution import declared_concept
     from finance_analysis.domain.binding_resolution import (
         select_primary as _select_primary,
     )
     from finance_analysis.domain.execution_branches import discounted_loan_life
     from finance_analysis.domain.execution_contract import ExecutionContractError
-    from finance_analysis.domain.free_cash_flow import _ambiguous_primary, _basis
+    from finance_analysis.domain.fact_reading import HUMAN_SOURCES
+    from finance_analysis.domain.fact_reading import (
+        binding_evidence as _binding_evidence,
+    )
+    from finance_analysis.domain.fact_reading import primaries as _primaries
+    from finance_analysis.domain.free_cash_flow import (
+        ambiguous_primary as _ambiguous_primary,
+    )
+    from finance_analysis.domain.free_cash_flow import basis as _basis
     from finance_analysis.domain.metrics import (
-        HUMAN_SOURCES,
-        _binding_evidence,
-        _primaries,
         choose_one_of,
         confirm_paid_interest,
         dscr_denominator_plan,

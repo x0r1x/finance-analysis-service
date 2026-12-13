@@ -14,20 +14,22 @@ from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any
 
 from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.metric_contract import implements
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.fact_reading import (
     HUMAN_SOURCES,
-    MONEY,
-    _close,
-    _figure,
-    _output_sheet,
-    _primaries,
-    _stated_digits,
-    _sums,
     aligned_keys,
-    confirm_paid_interest,
     unconfirmed_scale,
 )
+from finance_analysis.domain.fact_reading import close as _close
+from finance_analysis.domain.fact_reading import output_sheet as _output_sheet
+from finance_analysis.domain.fact_reading import primaries as _primaries
+from finance_analysis.domain.metric_contract import implements
+from finance_analysis.domain.metrics import (
+    MONEY,
+    confirm_paid_interest,
+)
+from finance_analysis.domain.metrics import figure as _figure
+from finance_analysis.domain.metrics import stated_digits as _stated_digits
+from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.model_type import sheet_name_key
 from finance_analysis.domain.period_basis import basis_of, keys_for_basis
 
@@ -318,6 +320,8 @@ def _basis(
     if _formula_candidate(ocf, bindings, absent, facts, links):
         return "candidate"
     return "unknown"
+
+basis = _basis
 
 
 def _interest_rows(bindings: list[dict], absent: frozenset[str]) -> list[dict]:
@@ -741,6 +745,8 @@ def _ambiguous_primary(bindings: list[dict], absent: frozenset[str]) -> str | No
         if counts[name] > 1:
             return name
     return None
+
+ambiguous_primary = _ambiguous_primary
 
 
 def _missing(subject: str) -> dict:

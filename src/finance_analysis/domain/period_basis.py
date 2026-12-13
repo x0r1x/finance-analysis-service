@@ -23,7 +23,9 @@ from finance_analysis.domain.periods import resolve_period_dates, split_period_k
 _YTD = ("нарастающим итогом", "накопленным итогом", "с начала года")
 _LTM = ("last 12 months", "за 12 месяцев")
 _LTM_WORD = re.compile(r"(?<!\w)ltm(?!\w)")
-_GRAIN_MONTHS = {"year": 12, "model_year": 12, "half": 6, "half_year": 6, "quarter": 3, "month": 1}
+# Длина периода по `grain` оси builder. Неизвестный grain — длина неизвестна.
+GRAIN_MONTHS = {"year": 12, "model_year": 12, "half": 6, "half_year": 6, "quarter": 3, "month": 1}
+_GRAIN_MONTHS = GRAIN_MONTHS
 _QUARTER_DIFFERENCE = re.compile(
     r'^=IF\(R(?:\d+|\[-?\d+\])C(?:\[0\])?="1",'
     r'(?P<source>R(?:\d+|\[-?\d+\]))C(?:\[0\])?,'
@@ -271,6 +273,8 @@ def _ytd_bounds(period: dict, span: int | None) -> tuple[date | None, date | Non
     if start not in (None, left) or end not in (None, right):
         return start, end
     return left, right
+
+ytd_bounds = _ytd_bounds
 
 
 def _ytd_note(origins, key, previous_key, current, previous, year, reason):
@@ -1071,6 +1075,8 @@ def _year_of(period: dict) -> int | None:
         return start.year
     return None
 
+year_of = _year_of
+
 
 def _as_date(value) -> date | None:
     if isinstance(value, datetime):
@@ -1084,6 +1090,8 @@ def _as_date(value) -> date | None:
             return None
     return None
 
+as_date = _as_date
+
 
 def _month_span(start: date, end: date) -> set[tuple[int, int]]:
     months: set[tuple[int, int]] = set()
@@ -1095,3 +1103,5 @@ def _month_span(start: date, end: date) -> set[tuple[int, int]]:
         if month == 13:
             year, month = year + 1, 1
     return months
+
+month_span = _month_span

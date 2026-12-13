@@ -25,8 +25,6 @@ from finance_analysis.domain.components import (
 from finance_analysis.domain.glossary import (
     GlossaryPackage,
     LabelHit,
-    _fold,
-    _peel,
     generic_case_label,
     inclusion_total_head,
     label_scan,
@@ -34,6 +32,8 @@ from finance_analysis.domain.glossary import (
     normalize_label,
     stated_price_terms,
 )
+from finance_analysis.domain.glossary import fold as _fold
+from finance_analysis.domain.glossary import peel as _peel
 from finance_analysis.domain.model_type import sheet_name_key
 from finance_analysis.domain.period_basis import (
     PeriodBasisResolver,

@@ -20,7 +20,7 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "6e74a24b2063086d",
+      "derive_key": "9fec83ef652f8531",
       "id": "packt",
       "job_id": "2eca70a9acd0c7b1812adcb2e1a4aacc84092f52726d001a93b9564950e5dd5e"
     },
@@ -44,7 +44,7 @@
         "state_seq": 0,
         "taxonomy_version": "core-1"
       },
-      "derive_key": "6e74a24b2063086d",
+      "derive_key": "9fec83ef652f8531",
       "id": "rvi",
       "job_id": "2f180b3eec3b8557908beafa659af75dd7c2e93dab02b176f3cab1d625ee7bac"
     }
@@ -52,8 +52,12 @@
   "calibrator": "none",
   "catalog_version": "23083259ed2f42cd",
   "changed_members": [
+    "domain/components.py",
+    "domain/glossary.py",
     "domain/mapping.py",
-    "domain/period_basis.py"
+    "domain/period_basis.py",
+    "domain/periods.py",
+    "domain/references.py"
   ],
   "command": "uv run fas eval mapping",
   "commit": "a50095bbce8690ffe1b5a84c809cd50ad6f5587c",
@@ -71,9 +75,9 @@
     "state_seq": 0,
     "taxonomy_version": "core-1"
   },
-  "derive_key": "6e74a24b2063086d",
+  "derive_key": "9fec83ef652f8531",
   "evaluated_tree": "clean",
-  "fas_derive_version": "7b946d3a652dc762916d97964a2061032bff2546ea9d188dcd1cd4e70f154d49",
+  "fas_derive_version": "72ed155be4c12e607edadf8665a45353a6da2d38d66d9755bfad9493efdc5264",
   "glossary": "g-0001:f679d72dbc5b",
   "metrics": {
     "accepted": 7,

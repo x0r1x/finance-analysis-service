@@ -425,55 +425,61 @@ def declared_calculation_dependencies() -> tuple[tuple[str, Any], ...]:
 
     from finance_analysis.domain.cover_metrics import (
         WINDOW_MONTHS,
-        _dated,
-        _month_last,
-        _window,
         add_months,
     )
+    from finance_analysis.domain.cover_metrics import dated as _dated
+    from finance_analysis.domain.cover_metrics import month_last as _month_last
+    from finance_analysis.domain.cover_metrics import window as _window
     from finance_analysis.domain.coverage import is_coverage_test_period
-    from finance_analysis.domain.metrics import (
-        RATIO,
-        _as_date,
-        _assume_sheet_units,
-        _axes_of,
-        _basis_message,
-        _bound_name,
-        _close,
-        _dated_periods,
-        _decimal,
-        _definition_ltm,
-        _explained,
-        _figure_taken,
-        _flow_basis,
-        _home_period,
-        _ltm_numerator,
-        _noted,
-        _numerator_misses_axis,
-        _one_scale,
-        _payment,
-        _row,
-        _scale,
-        _scale_bundle,
-        _scale_kind,
-        _scale_policy,
-        _stored_scale,
-        _sums,
+    from finance_analysis.domain.fact_reading import (
         aligned_keys,
-        calculate_coverage,
-        quantize_ratio,
         unconfirmed_scale,
     )
-    from finance_analysis.domain.period_basis import _as_date as _period_as_date
+    from finance_analysis.domain.fact_reading import as_date as _as_date
+    from finance_analysis.domain.fact_reading import as_decimal as _decimal
+    from finance_analysis.domain.fact_reading import (
+        assume_sheet_units as _assume_sheet_units,
+    )
+    from finance_analysis.domain.fact_reading import axes_of as _axes_of
+    from finance_analysis.domain.fact_reading import bound_name as _bound_name
+    from finance_analysis.domain.fact_reading import close as _close
+    from finance_analysis.domain.fact_reading import dated_periods as _dated_periods
+    from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
+    from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
+    from finance_analysis.domain.fact_reading import home_period as _home_period
+    from finance_analysis.domain.fact_reading import one_scale as _one_scale
+    from finance_analysis.domain.fact_reading import payment as _payment
+    from finance_analysis.domain.fact_reading import row as _row
+    from finance_analysis.domain.fact_reading import scale as _scale
+    from finance_analysis.domain.fact_reading import scale_bundle as _scale_bundle
+    from finance_analysis.domain.fact_reading import scale_kind as _scale_kind
+    from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
+    from finance_analysis.domain.fact_reading import stored_scale as _stored_scale
+    from finance_analysis.domain.metrics import (
+        RATIO,
+        calculate_coverage,
+        quantize_ratio,
+    )
+    from finance_analysis.domain.metrics import basis_message as _basis_message
+    from finance_analysis.domain.metrics import definition_ltm as _definition_ltm
+    from finance_analysis.domain.metrics import explained as _explained
+    from finance_analysis.domain.metrics import ltm_numerator as _ltm_numerator
+    from finance_analysis.domain.metrics import noted as _noted
+    from finance_analysis.domain.metrics import (
+        numerator_misses_axis as _numerator_misses_axis,
+    )
+    from finance_analysis.domain.metrics import sums as _sums
+    from finance_analysis.domain.period_basis import as_date as _period_as_date
     from finance_analysis.domain.period_basis import (
-        _month_span,
-        _year_of,
-        _ytd_bounds,
         basis_of,
         grain_span,
         restate_series,
     )
+    from finance_analysis.domain.period_basis import month_span as _month_span
+    from finance_analysis.domain.period_basis import year_of as _year_of
+    from finance_analysis.domain.period_basis import ytd_bounds as _ytd_bounds
+    from finance_analysis.domain.periods import month_end as _month_end
     from finance_analysis.domain.periods import (
-        _month_end,
         resolve_period_dates,
         split_period_key,
     )
@@ -551,81 +557,103 @@ def declared_composed_dependencies() -> tuple[tuple[str, Any], ...]:
     from finance_analysis.domain import gross_margin_pair
     from finance_analysis.domain.binding_resolution import declared_concept
     from finance_analysis.domain.covenant import (
-        _AVERAGE_STOCK_METRICS,
-        _POSITIVE_DENOMINATOR_METRICS,
-        _aligned_period,
-        _all_last,
-        _binding_id,
-        _borrowed_openings,
-        _bounds_cover,
-        _calendar_token,
-        _chosen_keys,
-        _cite_used,
-        _cogs_rows,
-        _definition_formula,
-        _earlier_inventory,
-        _facts_on_keys,
-        _first_forecast_start,
-        _flow_conflict,
-        _fold_side,
-        _margin_messages,
-        _named_currencies,
-        _opening_rows,
-        _other_stock_window,
-        _part,
-        _period_margin,
-        _rekey_flow,
-        _rolls,
-        _scope_key,
-        _select_cogs_window,
-        _select_stock_window,
-        _series_present,
-        _shifted_year,
-        _span,
-        _stock_choice,
-        _stock_rank,
-        _term_fold,
-        _trace_period_margin,
-        _turnover_currency_issue,
-        _turnover_selected_facts,
-        _usable_openings,
-        _ytd_predecessors,
-        composed_ratio,
+        AVERAGE_STOCK_METRICS as _AVERAGE_STOCK_METRICS,
     )
-    from finance_analysis.domain.cover_metrics import _as_date as _cover_as_date
+    from finance_analysis.domain.covenant import (
+        POSITIVE_DENOMINATOR_METRICS as _POSITIVE_DENOMINATOR_METRICS,
+    )
+    from finance_analysis.domain.covenant import aligned_period as _aligned_period
+    from finance_analysis.domain.covenant import all_last as _all_last
+    from finance_analysis.domain.covenant import binding_id as _binding_id
+    from finance_analysis.domain.covenant import borrowed_openings as _borrowed_openings
+    from finance_analysis.domain.covenant import bounds_cover as _bounds_cover
+    from finance_analysis.domain.covenant import calendar_token as _calendar_token
+    from finance_analysis.domain.covenant import chosen_keys as _chosen_keys
+    from finance_analysis.domain.covenant import cite_used as _cite_used
+    from finance_analysis.domain.covenant import cogs_rows as _cogs_rows
+    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.covenant import (
+        definition_formula as _definition_formula,
+    )
+    from finance_analysis.domain.covenant import earlier_inventory as _earlier_inventory
+    from finance_analysis.domain.covenant import facts_on_keys as _facts_on_keys
+    from finance_analysis.domain.covenant import (
+        first_forecast_start as _first_forecast_start,
+    )
+    from finance_analysis.domain.covenant import flow_conflict as _flow_conflict
+    from finance_analysis.domain.covenant import fold_side as _fold_side
+    from finance_analysis.domain.covenant import margin_messages as _margin_messages
+    from finance_analysis.domain.covenant import named_currencies as _named_currencies
+    from finance_analysis.domain.covenant import opening_rows as _opening_rows
+    from finance_analysis.domain.covenant import (
+        other_stock_window as _other_stock_window,
+    )
+    from finance_analysis.domain.covenant import part as _part
+    from finance_analysis.domain.covenant import period_margin as _period_margin
+    from finance_analysis.domain.covenant import rekey_flow as _rekey_flow
+    from finance_analysis.domain.covenant import rolls as _rolls
+    from finance_analysis.domain.covenant import scope_key as _scope_key
+    from finance_analysis.domain.covenant import (
+        select_cogs_window as _select_cogs_window,
+    )
+    from finance_analysis.domain.covenant import (
+        select_stock_window as _select_stock_window,
+    )
+    from finance_analysis.domain.covenant import series_present as _series_present
+    from finance_analysis.domain.covenant import shifted_year as _shifted_year
+    from finance_analysis.domain.covenant import span as _span
+    from finance_analysis.domain.covenant import stock_choice as _stock_choice
+    from finance_analysis.domain.covenant import stock_rank as _stock_rank
+    from finance_analysis.domain.covenant import term_fold as _term_fold
+    from finance_analysis.domain.covenant import (
+        trace_period_margin as _trace_period_margin,
+    )
+    from finance_analysis.domain.covenant import (
+        turnover_currency_issue as _turnover_currency_issue,
+    )
+    from finance_analysis.domain.covenant import (
+        turnover_selected_facts as _turnover_selected_facts,
+    )
+    from finance_analysis.domain.covenant import usable_openings as _usable_openings
+    from finance_analysis.domain.covenant import ytd_predecessors as _ytd_predecessors
     from finance_analysis.domain.cover_metrics import (
-        _ctx,
-        _ordered,
-        _ratio,
-        _window,
         add_months,
         grain_months,
     )
-    from finance_analysis.domain.metrics import (
-        _assume_sheet_units,
-        _axes_of,
-        _binding_evidence,
-        _figure_taken,
-        _flow_basis,
-        _payment,
-        _scale_policy,
-        _sums,
+    from finance_analysis.domain.cover_metrics import as_date as _cover_as_date
+    from finance_analysis.domain.cover_metrics import ctx as _ctx
+    from finance_analysis.domain.cover_metrics import ordered as _ordered
+    from finance_analysis.domain.cover_metrics import ratio as _ratio
+    from finance_analysis.domain.cover_metrics import window as _window
+    from finance_analysis.domain.fact_reading import (
         aligned_keys,
-        quantize_ratio,
         unconfirmed_scale,
     )
+    from finance_analysis.domain.fact_reading import (
+        assume_sheet_units as _assume_sheet_units,
+    )
+    from finance_analysis.domain.fact_reading import axes_of as _axes_of
+    from finance_analysis.domain.fact_reading import (
+        binding_evidence as _binding_evidence,
+    )
+    from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
+    from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
+    from finance_analysis.domain.fact_reading import payment as _payment
+    from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
+    from finance_analysis.domain.metrics import quantize_ratio
+    from finance_analysis.domain.metrics import sums as _sums
     from finance_analysis.domain.period_basis import basis_of, restate_series
     from finance_analysis.domain.resolved_plan import (
         ExecutionControlInput,
         ResolvedInput,
         recover_row,
     )
+    from finance_analysis.domain.semantic_input import inventory_window_inputs
+    from finance_analysis.domain.semantic_input import marked as _marked
     from finance_analysis.domain.semantic_input import (
-        _marked,
-        _opening_candidate,
-        _row_identity,
-        inventory_window_inputs,
+        opening_candidate as _opening_candidate,
     )
+    from finance_analysis.domain.semantic_input import row_identity as _row_identity
 
     named = (
         ("ExecutionControlInput", ExecutionControlInput),
@@ -723,15 +751,15 @@ def declared_llcr_dependencies() -> tuple[tuple[str, Any], ...]:
         DAYS_IN_YEAR,
         GRAIN_MONTHS,
         RATE_RANGE,
-        _ctx,
-        _dated,
-        _fractions,
-        _npv,
-        _ordered,
-        _ratio,
         grain_months,
         loan_life_ratio,
     )
+    from finance_analysis.domain.cover_metrics import ctx as _ctx
+    from finance_analysis.domain.cover_metrics import dated as _dated
+    from finance_analysis.domain.cover_metrics import fractions as _fractions
+    from finance_analysis.domain.cover_metrics import npv as _npv
+    from finance_analysis.domain.cover_metrics import ordered as _ordered
+    from finance_analysis.domain.cover_metrics import ratio as _ratio
     from finance_analysis.domain.metrics import quantize_ratio
 
     named = (

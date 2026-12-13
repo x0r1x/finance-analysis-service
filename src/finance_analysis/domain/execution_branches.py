@@ -18,11 +18,13 @@ from finance_analysis.domain.execution_contract import (
     ExecutionBranchDefinition,
     ExecutionContractError,
     ExecutionTrace,
-    _from_expression,
     bind_branch,
     read_input,
     reset_branch,
     trace_for,
+)
+from finance_analysis.domain.execution_contract import (
+    from_expression as _from_expression,
 )
 from finance_analysis.domain.metric_contract import UndeclaredInput
 

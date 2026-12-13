@@ -267,3 +267,5 @@ def _path(row: dict) -> tuple[str, ...]:
     if not isinstance(found, list):
         return ()
     return tuple(str(part) for part in found)
+
+path = _path

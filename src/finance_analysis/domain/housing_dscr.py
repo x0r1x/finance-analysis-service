@@ -9,6 +9,13 @@ import re
 from decimal import Decimal, localcontext
 
 from finance_analysis.domain.binding_resolution import declared_concept
+from finance_analysis.domain.fact_reading import BOUND as _BOUND
+from finance_analysis.domain.fact_reading import (
+    HUMAN_SOURCES,
+    aligned_keys,
+)
+from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
+from finance_analysis.domain.fact_reading import payment as _payment
 from finance_analysis.domain.mapping import debt_seniority, marked_line_code
 from finance_analysis.domain.metric_contract import (
     ConceptDependency,
@@ -16,15 +23,8 @@ from finance_analysis.domain.metric_contract import (
     DynamicInputs,
     implements,
 )
-from finance_analysis.domain.metrics import (
-    _BOUND,
-    HUMAN_SOURCES,
-    _binding_evidence,
-    _figure,
-    _payment,
-    aligned_keys,
-    quantize_ratio,
-)
+from finance_analysis.domain.metrics import figure as _figure
+from finance_analysis.domain.metrics import quantize_ratio
 
 _NUMERATOR = ("cfo_statement", "cfi_statement", "financing_inflows")
 _DEBT = frozenset({"senior_principal", "senior_interest_paid", "principal", "interest", "debt_service"})
@@ -566,6 +566,8 @@ def _amount(facts, row, key, aligned):
         return None, cells, True
     return total, cells, False
 
+amount = _amount
+
 
 def _bound(bindings, concept, absent, *, primary: bool = True) -> list[dict]:
     found = []
@@ -578,6 +580,8 @@ def _bound(bindings, concept, absent, *, primary: bool = True) -> list[dict]:
             continue
         found.append(row)
     return found
+
+bound = _bound
 
 
 def _code(row: dict) -> str | None:

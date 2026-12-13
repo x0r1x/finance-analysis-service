@@ -65,6 +65,8 @@ def marker_class(
 def _month_end(year: int, month: int) -> date:
     return date(year, month, calendar.monthrange(year, month)[1])
 
+month_end = _month_end
+
 
 def resolve_period_dates(
     period_key_base: str,

@@ -23,10 +23,11 @@ from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.cash_formula import condition_only_refs, signed_refs
 from finance_analysis.domain.components import debt_instrument, scenario_of
+from finance_analysis.domain.fact_reading import HUMAN_SOURCES
+from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
 from finance_analysis.domain.glossary import label_scan, normalize_label
-from finance_analysis.domain.gross_margin_pair import _eligible
+from finance_analysis.domain.gross_margin_pair import eligible as _eligible
 from finance_analysis.domain.measure import metadata_factor
-from finance_analysis.domain.metrics import HUMAN_SOURCES, _binding_evidence
 from finance_analysis.domain.periods import resolve_period_dates, split_period_key
 
 TOLERANCE = Decimal("0.005")

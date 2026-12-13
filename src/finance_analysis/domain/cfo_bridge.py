@@ -10,10 +10,11 @@ from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.cash_formula import signed_refs
-from finance_analysis.domain.components import _path, scenario_of
+from finance_analysis.domain.components import path as _path
+from finance_analysis.domain.components import scenario_of
+from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
 from finance_analysis.domain.glossary import normalize_label
 from finance_analysis.domain.measure import metadata_factor
-from finance_analysis.domain.metrics import _binding_evidence
 from finance_analysis.domain.period_basis import basis_of
 
 TOLERANCE = Decimal("0.005")

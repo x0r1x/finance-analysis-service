@@ -10,7 +10,8 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 
 from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.metrics import _BOUND, HUMAN_SOURCES
+from finance_analysis.domain.fact_reading import BOUND as _BOUND
+from finance_analysis.domain.fact_reading import HUMAN_SOURCES
 
 # Порядок — как в утверждении среза: сначала MOIC, затем стоимость на выходе.
 CITED_CONCEPTS = ("moic", "exit_enterprise_value")

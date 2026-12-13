@@ -23,12 +23,10 @@ from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.cash_formula import condition_only_refs, signed_refs
-from finance_analysis.domain.gross_margin_pair import (
-    _eligible,
-    _perimeter,
-    _period_key,
-    _scenario,
-)
+from finance_analysis.domain.gross_margin_pair import eligible as _eligible
+from finance_analysis.domain.gross_margin_pair import perimeter as _perimeter
+from finance_analysis.domain.gross_margin_pair import period_key as _period_key
+from finance_analysis.domain.gross_margin_pair import scenario as _scenario
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.period_basis import basis_of
 from finance_analysis.domain.periods import marker_class

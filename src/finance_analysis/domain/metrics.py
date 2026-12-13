@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, localcontext
 from types import MappingProxyType
 from typing import Any
 
@@ -25,10 +25,42 @@ from finance_analysis.domain.calculation_evidence import (
     TransformationStep,
     definition_fields,
 )
+from finance_analysis.domain.fact_reading import BOUND as _BOUND
+from finance_analysis.domain.fact_reading import (
+    HUMAN_SOURCES,
+    absent_concepts,
+    aligned_keys,
+    unconfirmed_scale,
+)
+from finance_analysis.domain.fact_reading import as_decimal as _decimal
+from finance_analysis.domain.fact_reading import (
+    assume_sheet_units as _assume_sheet_units,
+)
+from finance_analysis.domain.fact_reading import axes_of as _axes_of
+from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
+from finance_analysis.domain.fact_reading import bound_name as _bound_name
+from finance_analysis.domain.fact_reading import close as _close
+from finance_analysis.domain.fact_reading import component_cells as _component_cells
+from finance_analysis.domain.fact_reading import dated_periods as _dated_periods
+from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
+from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
+from finance_analysis.domain.fact_reading import groups as _groups
+from finance_analysis.domain.fact_reading import home_period as _home_period
+from finance_analysis.domain.fact_reading import output_sheet as _output_sheet
+from finance_analysis.domain.fact_reading import payment as _payment
+from finance_analysis.domain.fact_reading import primaries as _primaries
+from finance_analysis.domain.fact_reading import row as _row
+from finance_analysis.domain.fact_reading import scale as _scale
+from finance_analysis.domain.fact_reading import scale_bundle as _scale_bundle
+from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
+from finance_analysis.domain.fact_reading import stored_scale as _stored_scale
 from finance_analysis.domain.mapping import marked_line_code
 from finance_analysis.domain.metric_contract import BoundInputs, implements
-from finance_analysis.domain.model_type import sheet_name_key
-from finance_analysis.domain.period_basis import _year_of, basis_of, restate_series
+from finance_analysis.domain.period_basis import (
+    basis_of,
+    restate_series,
+)
+from finance_analysis.domain.period_basis import year_of as _year_of
 
 MONEY = Decimal("0.000001")
 RATIO = Decimal("0.0000000001")
@@ -38,10 +70,6 @@ PARTIAL_DENOMINATOR = (
     "Коэффициент не рассчитан."
 )
 SCALE_UNCONFIRMED = "Масштаб числителя и знаменателя не подтверждён. Коэффициент не рассчитан."
-SCALE_ASSUMED = (
-    "Масштаб одной стороны не подтверждён. Принято, что обе стороны выражены в единицах книги, "
-    "и коэффициент рассчитан по числам на листе."
-)
 INTEREST_BASIS_FALLBACK = "В знаменателе взяты уплаченные проценты: строки начисленных процентов нет."
 MIXED_BASIS = "Способ показа числителя и знаменателя различается. Коэффициент не рассчитан."
 LEASE_OVERLAP = (
@@ -55,9 +83,6 @@ OPERATING_LEASE_NUMERATOR = (
     "Расход по операционной аренде входит в операционную прибыль. "
     "Числитель EBITDA на лизинговый платёж не увеличен."
 )
-_BOUND = frozenset({"bound", "bound_with_warning"})
-# Источники привязки от человека: только они отменяют `concept.absent` (§5.10.5).
-HUMAN_SOURCES = frozenset({"confirmed", "profile"})
 
 
 def quantize_ratio(value: Decimal) -> Decimal:
@@ -106,8 +131,6 @@ def interest_choice(
     return None, None
 
 
-# shortcut: имена листов Outputs скопированы из sheet_roles.yaml. У привязки нет колонки листа: имя берётся из sheet, иначе из первого сегмента row_key. Поднять, когда привязка хранит лист.
-_OUTPUT_SHEETS = frozenset({"outputs", "output", "итоги", "сводка"})
 _PAID_INTEREST_CODE = "4123"
 
 
@@ -142,14 +165,6 @@ def paid_interest_row(row: dict, absent: frozenset[str]) -> bool:
     return _stated_digits(row) == _PAID_INTEREST_CODE
 
 
-def _output_sheet(row: dict) -> bool:
-    sheet = row.get("sheet")
-    if not isinstance(sheet, str) or not sheet.strip():
-        key = row.get("row_key")
-        sheet = key.split("|", 1)[0] if isinstance(key, str) and "|" in key else ""
-    return bool(sheet) and sheet_name_key(str(sheet)) in _OUTPUT_SHEETS
-
-
 def _stated_digits(row: dict) -> str | None:
     raw = row.get("line_code")
     if not isinstance(raw, str) or not raw:
@@ -167,6 +182,8 @@ def _stated_digits(row: dict) -> str | None:
         return None
     digits = code.removeprefix("стр. ")
     return digits if digits.isdigit() else None
+
+stated_digits = _stated_digits
 
 
 _EBITDA_DEFINITION = frozenset({"book", "ras", "ifrs", "gaap"})
@@ -346,6 +363,8 @@ def _rows_from_slots(slots, bindings) -> dict:
             found[concept] = copy
     return found
 
+rows_from_slots = _rows_from_slots
+
 
 def _warnings_from_slots(slots) -> list[dict]:
     """Текст предупреждения уже на слоте. План заново не читается.
@@ -358,6 +377,8 @@ def _warnings_from_slots(slots) -> list[dict]:
         if slot.warning_code and slot.warning_params is not None:
             found.append({"code": slot.warning_code, "params": dict(slot.warning_params)})
     return found
+
+warnings_from_slots = _warnings_from_slots
 
 
 def _plan_roles(metric: str, plan: Any) -> tuple[tuple[str, str] | None, tuple[str, ...], str, str]:
@@ -409,6 +430,8 @@ def _step(steps: list, operation: str, refs, output, **parameters) -> None:
             parameters=MappingProxyType(parameters),
         )
     )
+
+step = _step
 
 
 def _finish(book: EvidenceBook | None, result: dict) -> CalculationOutcome:
@@ -505,6 +528,8 @@ def _note(book: EvidenceBook | None, concept: str | None, key) -> dict | None:
             return item
     return None
 
+note = _note
+
 
 def _exclusion(book: EvidenceBook | None, key) -> dict | None:
     if book is None:
@@ -547,6 +572,8 @@ def _restate_step(steps: list, note: dict, refs=None) -> None:
         reset_rule=note["reset_rule"],
         reason=note["reason"],
     )
+
+restate_step = _restate_step
 
 
 def _scale_steps(steps: list, uses) -> None:
@@ -788,6 +815,8 @@ def _guard_declared(definition, plan, slots) -> None:
     for item in plan.inputs:
         if item.confirmed and not item.ambiguous and item.concept not in declared:
             raise UndeclaredInput(item.concept)
+
+guard_declared = _guard_declared
 
 
 def _roles_from_definition(definition, plan, slots=None):
@@ -1414,6 +1443,8 @@ def _origin_refs(book, concept, key) -> tuple[str, ...]:
     origin = (book.origins or {}).get(concept, {}).get(key) or {}
     return tuple(origin.get("refs") or ())
 
+origin_refs = _origin_refs
+
 
 def _numerator_steps(steps, book, concept, key, aligned, value) -> None:
     direct = _part_terminal(steps, book, concept, key, aligned)
@@ -1479,6 +1510,8 @@ def _adopt(book, period, aligned, slots, extra_cells) -> None:
                 binding_key=obs.binding_key,
             )
         )
+
+adopt = _adopt
 
 
 def _scale_mark(fact: dict, *, sheet: bool, policy: str) -> tuple[Decimal | None, str, bool, str]:
@@ -1842,24 +1875,6 @@ def _lease_stop(metric: str, periods: list[dict], status: str, reason: str, mess
     }
 
 
-def _binding_evidence(binding: dict) -> dict:
-    evidence = binding.get("evidence")
-    if isinstance(evidence, dict):
-        return evidence
-    raw = binding.get("evidence_json")
-    if isinstance(raw, dict):
-        return raw
-    if isinstance(raw, str) and raw:
-        import json
-
-        try:
-            loaded = json.loads(raw)
-        except json.JSONDecodeError:
-            return {}
-        return loaded if isinstance(loaded, dict) else {}
-    return {}
-
-
 def _excludes_lease(binding: dict) -> bool:
     """Проценты по кредитам и займам, либо явный флаг. Метка «2330» сама по себе не годится."""
 
@@ -2047,7 +2062,7 @@ def _lease_ltm_rows(
 ) -> tuple[list[dict], bool]:
     """Числитель `ltm` делится на сумму знаменателя за двенадцать месяцев, как у ICR."""
 
-    from finance_analysis.domain.cover_metrics import _window
+    from finance_analysis.domain.cover_metrics import window as _window
 
     ordered = _dated_periods([period for period in periods if period.get("axis_id") in home])
     numerator_axes = _axes_of(facts, primaries["ebitda"])
@@ -2112,7 +2127,7 @@ def _definition_ltm(
     остаются на прежнем проходе по периодам. Фаза и маркер те же, что у частного за период.
     """
 
-    from finance_analysis.domain.cover_metrics import _window
+    from finance_analysis.domain.cover_metrics import window as _window
     from finance_analysis.domain.coverage import is_coverage_test_period
 
     ordered = _dated_periods([item for item in periods if item.get("axis_id") in home])
@@ -2250,6 +2265,8 @@ def _definition_ltm(
         )
     return {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": "succeeded"}
 
+definition_ltm = _definition_ltm
+
 
 def _ltm_numerator(
     metric: str,
@@ -2278,7 +2295,7 @@ def _ltm_numerator(
     чистого долга к EBITDA.
     """
 
-    from finance_analysis.domain.cover_metrics import _window
+    from finance_analysis.domain.cover_metrics import window as _window
     from finance_analysis.domain.coverage import is_coverage_test_period
 
     aligned = aligned_keys(periods)
@@ -2484,31 +2501,15 @@ def _ltm_numerator(
         result["message"] = PARTIAL_DENOMINATOR
     return result
 
+ltm_numerator = _ltm_numerator
+
 
 def _noted(metric: str, period: dict, status: str, message: str) -> dict:
     row = _row(metric, period, None, status, status)
     row["message"] = message
     return row
 
-
-def _dated_periods(periods: list[dict]) -> list[dict]:
-    found = []
-    for period in periods:
-        start = _as_date(period.get("period_start"))
-        end = _as_date(period.get("period_end"))
-        found.append({**period, "period_start": start, "period_end": end})
-    return sorted(found, key=lambda item: (item["period_end"] or date.min, int(item.get("period_index") or 0)))
-
-
-def _as_date(value) -> date | None:
-    if isinstance(value, date):
-        return value
-    if isinstance(value, str) and value:
-        try:
-            return date.fromisoformat(value[:10])
-        except ValueError:
-            return None
-    return None
+noted = _noted
 
 
 def _explained(
@@ -2550,6 +2551,8 @@ def _explained(
         row["scale_factor"] = scales
     return {"metric": metric, "rows": [row], "needs_input": [], "warnings": warnings, "status": status, "message": message}
 
+explained = _explained
+
 
 def _basis_message(numerator_name: str, numerator: dict, denominator: dict) -> str | None:
     """Сообщение, если способ показа числителя нельзя делить на проценты за период."""
@@ -2564,18 +2567,7 @@ def _basis_message(numerator_name: str, numerator: dict, denominator: dict) -> s
         "ICR по этим строкам не рассчитан."
     )
 
-
-def _bound_name(binding: dict, default: str) -> str:
-    """Имя понятия основной строки: ``effective_concept``, иначе ``concept``."""
-
-    return declared_concept(binding) or default
-
-
-def _flow_basis(binding: dict) -> str:
-    basis, source = basis_of(binding)
-    if basis == "ytd" and source in {"header", "formula"}:
-        return "period"
-    return basis
+basis_message = _basis_message
 
 
 def _numerator_misses_axis(numerator: dict, denominator: dict, periods: list[dict], aligned: dict, home: set[str]) -> bool:
@@ -2593,57 +2585,7 @@ def _numerator_misses_axis(numerator: dict, denominator: dict, periods: list[dic
             return False
     return seen_denominator
 
-
-def _primaries(bindings: list[dict], absent: frozenset[str] = frozenset()) -> dict[str, dict]:
-    found = {}
-    for row in bindings:
-        concept = declared_concept(row)
-        if not (row.get("is_primary") and row.get("status") in _BOUND and concept):
-            continue
-        # Устаревшая основная строка не входит в расчёт: её отбрасывает и резолвер входа.
-        if row.get("stale"):
-            continue
-        if concept in absent and row.get("source") not in HUMAN_SOURCES:
-            continue
-        found[concept] = row
-    return found
-
-
-def absent_concepts(bindings: list[dict], absent: frozenset[str] = frozenset()) -> set[str]:
-    """`concept.absent` из журнала и строки, которые человек снял с отсутствующего понятия."""
-
-    marked = {
-        declared_concept(row)
-        for row in bindings
-        if row.get("source") == "confirmed" and row.get("status") == "unknown" and declared_concept(row)
-    }
-    restored = {concept for concept, row in _primaries(bindings).items() if row.get("source") in HUMAN_SOURCES}
-    return (marked | set(absent)) - restored
-
-
-def _groups(bindings: list[dict]) -> dict[str, list[dict]]:
-    grouped: dict[str, list[dict]] = {}
-    for row in bindings:
-        concept = declared_concept(row)
-        if row.get("is_primary") and concept and not row.get("stale"):
-            grouped.setdefault(concept, []).append(row)
-    return grouped
-
-
-def aligned_keys(periods: list[dict]) -> dict[tuple[str, str], tuple]:
-    """(axis_id, period_id) → ключ шкалы: (`timeline_id`, `period_index`), иначе свой."""
-
-    found = {}
-    for period in periods:
-        timeline = period.get("timeline_id")
-        index = period.get("period_index")
-        if timeline and index is not None:
-            found[(period["axis_id"], period["period_id"])] = (timeline, int(index))
-    return found
-
-
-def _axes_of(facts: list[dict], binding: dict) -> set[str]:
-    return {fact["axis_id"] for fact in facts if fact.get("row_key") == binding["row_key"]}
+numerator_misses_axis = _numerator_misses_axis
 
 
 def _sums(
@@ -2783,112 +2725,7 @@ def _sums(
         book.notes.extend(journal)
     return restated
 
-
-def _component_cells(facts: list[dict], binding: dict, periods: list[dict]) -> list[str]:
-    """Ячейки строки понятия за указанные периоды. Пустой список, если ячеек нет."""
-
-    wanted = {(item.get("axis_id"), item.get("period_id")) for item in periods}
-    found = []
-    for fact in facts:
-        if fact.get("row_key") != binding.get("row_key"):
-            continue
-        if (fact.get("axis_id"), fact.get("period_id")) not in wanted:
-            continue
-        cell = fact.get("cell_id")
-        if cell and cell not in found:
-            found.append(str(cell))
-    return found
-
-
-def unconfirmed_scale(facts: list[dict], bindings: list[dict]) -> bool:
-    """Число строки спорит с её масштабом.
-
-    Отсутствие масштаба у одной стороны отказом не является: тогда обе стороны
-    берутся числами на листе.
-    """
-
-    return any(_scale_kind(facts, binding) == "unconfirmed" for binding in bindings)
-
-
-def _assume_sheet_units(facts: list[dict], bindings: list[dict], warnings: list[dict]) -> bool:
-    """Масштаб умножает коэффициент, только если он есть у каждой стороны.
-
-    Иначе стороны считаются в единицах книги. Предупреждение одно на расчёт.
-    """
-
-    if _scale_policy(facts, bindings) != "sheet":
-        return False
-    warnings.append({"code": "scale_assumed", "params": {"message": SCALE_ASSUMED}})
-    return True
-
-
-def _scale_policy(facts: list[dict], bindings: list[dict]) -> str:
-    known = sum(_stored_scale(facts, binding) is not None for binding in bindings)
-    if known == 0 or known == len(bindings):
-        return "plain" if known == 0 else "apply"
-    return "sheet"
-
-
-def _home_period(facts: list[dict], binding: dict, periods: list[dict]) -> dict | None:
-    """Первый период оси числителя. Чужая ось в начале списка периодов не годится."""
-
-    axes = {fact.get("axis_id") for fact in facts if fact.get("row_key") == binding.get("row_key")}
-    for period in periods:
-        if period.get("axis_id") in axes:
-            return period
-    return None
-
-
-def _scale_bundle(facts: list[dict], named: dict[str, dict]) -> tuple[dict, dict]:
-    components = {}
-    scales = {}
-    for name, binding in named.items():
-        cells: list[str] = []
-        for fact in facts:
-            if fact.get("row_key") != binding.get("row_key"):
-                continue
-            cell = fact.get("cell_id")
-            if cell and str(cell) not in cells:
-                cells.append(str(cell))
-        components[name] = cells
-        scales[name] = _stored_scale(facts, binding)
-    return components, scales
-
-
-def _stored_scale(facts: list[dict], binding: dict):
-    for fact in facts:
-        if fact.get("row_key") != binding.get("row_key"):
-            continue
-        scale = fact.get("scale_factor")
-        if scale not in (None, ""):
-            return scale
-    return None
-
-
-def _scale_kind(facts: list[dict], binding: dict) -> str:
-    kinds = {_one_scale(fact) for fact in facts if fact.get("row_key") == binding.get("row_key")}
-    if not kinds:
-        return "raw"
-    if kinds == {"raw"} or kinds == {"base"}:
-        return next(iter(kinds))
-    return "unconfirmed"
-
-
-def _one_scale(fact: dict) -> str:
-    raw = _decimal(fact.get("value_dec"))
-    if raw is None:
-        raw = _decimal(fact.get("value"))
-    norm = _decimal(fact.get("normalized_value"))
-    scale = _scale(fact.get("scale_factor"))
-    if scale is None:
-        return "raw"
-    if scale == 1:
-        return "base"
-    if raw is not None and norm is not None and _close(norm, raw * scale):
-        return "base"
-    if raw is not None and (norm is None or norm == raw):
-        return "base"
-    return "unconfirmed"
+sums = _sums
 
 
 def _figure(fact: dict, *, sheet: bool = False) -> Decimal | None:
@@ -2906,73 +2743,6 @@ def _figure(fact: dict, *, sheet: bool = False) -> Decimal | None:
         note_fact(fact)
     return value
 
-
-def _figure_taken(fact: dict, *, sheet: bool = False) -> tuple[Decimal | None, str | None, Decimal | None]:
-    """Эффективное значение, поле, из которого оно взято, и сырое значение этого поля."""
-
-    raw_dec = _decimal(fact.get("value_dec"))
-    raw_val = _decimal(fact.get("value"))
-    norm = _decimal(fact.get("normalized_value"))
-    sheet_field = "value_dec" if raw_dec is not None else ("value" if raw_val is not None else None)
-    sheet_raw = raw_dec if raw_dec is not None else raw_val
-    if sheet:
-        if sheet_raw is not None:
-            return sheet_raw, sheet_field, sheet_raw
-        if norm is not None:
-            return norm, "normalized_value", norm
-        return None, None, None
-    scale = _scale(fact.get("scale_factor"))
-    if scale is None or scale == 1:
-        if norm is not None:
-            return norm, "normalized_value", norm
-        if sheet_raw is not None:
-            return sheet_raw, sheet_field, sheet_raw
-        return None, None, None
-    if sheet_raw is not None and norm is not None and _close(norm, sheet_raw * scale):
-        return norm, "normalized_value", norm
-    if sheet_raw is not None and (norm is None or norm == sheet_raw):
-        return sheet_raw * scale, sheet_field, sheet_raw
-    if norm is not None:
-        return norm, "normalized_value", norm
-    return None, None, None
+figure = _figure
 
 
-def _decimal(value) -> Decimal | None:
-    if value is None or value == "":
-        return None
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
-        return None
-
-
-def _scale(value) -> Decimal | None:
-    number = _decimal(value)
-    if number is None or number == 0:
-        return None
-    return number
-
-
-def _close(left: Decimal, right: Decimal) -> bool:
-    return abs(left - right) <= max(abs(right) * Decimal("0.0001"), Decimal("0.01"))
-
-
-def _payment(value: Decimal, convention: str) -> Decimal:
-    if convention == "outflow_positive":
-        return value
-    return -value if value < 0 else value
-
-
-def _row(metric, period, value, status, reason) -> dict:
-    return {
-        "metric": metric,
-        "axis_id": period["axis_id"],
-        "period_id": period["period_id"],
-        "period_key_base": period.get("period_key_base"),
-        "period_marker": period.get("period_marker"),
-        "value": value,
-        "status": status,
-        "reason": reason,
-    }

@@ -176,6 +176,8 @@ def _peel(text: str) -> _Peeled:
         stem,
     )
 
+peel = _peel
+
 
 def _plural(word: str) -> str:
     # Простое -s. Аббревиатура из заглавных и короткое слово без двух гласных не режутся (CFADS).
@@ -194,6 +196,8 @@ def _fold(text: str) -> str:
             token = _plural(token)
         parts.append(token)
     return " ".join(parts).casefold().replace("ё", "е")
+
+fold = _fold
 
 
 def label_keys(text: str) -> tuple[str, ...]:
