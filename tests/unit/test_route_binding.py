@@ -7,6 +7,7 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _BOOKS = _ROOT / "src/finance_analysis/adapters/api/route/books.py"
+_OPERATIONS = _ROOT / "src/finance_analysis/adapters/api/route/operations.py"
 
 
 def _attr_chain(node: ast.AST) -> tuple[str, ...] | None:
@@ -34,3 +35,8 @@ def test_http_routes_bind_queries_and_ops() -> None:
     assert ("svc", "queries", "series") in books
     assert ("svc", "queries", "slice") in books
     assert ("svc", "queries", "expression") in books
+    operations = _chains(_OPERATIONS)
+    assert ("svc", "ops", "wait_op") in operations
+    assert ("svc", "ops", "get_op") in operations
+    assert ("svc", "ops", "list_ops") in operations
+    assert ("svc", "ops", "cancel_op") in operations
