@@ -18,6 +18,7 @@ from prometheus_client import (
     generate_latest,
 )
 
+from finance_analysis.adapters.api.deps import ServiceDep
 from finance_analysis.adapters.api.http import (
     accept_ok,
     actor,
@@ -200,8 +201,8 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         return {"status": "live"}
 
     @app.get("/health/ready")
-    async def ready():
-        body = await _svc().ready()
+    async def ready(service: ServiceDep):
+        body = await service.ready()
         workers = embedded_workers_ready()
         if workers is not None and any(state != "up" for state in workers.values()):
             body["status"] = "degraded"
@@ -214,11 +215,11 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/v1/capabilities")
-    async def capabilities(request: Request):
+    async def capabilities(request: Request, service: ServiceDep):
         who = actor(request)
         await _limited(request, who)
         try:
-            return _svc().capabilities()
+            return service.capabilities()
         finally:
             app.state.inflight -= 1
 
