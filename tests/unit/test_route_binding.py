@@ -176,9 +176,9 @@ def _books_mentions(cls: ast.ClassDef) -> list[tuple[int, str]]:
 
 def test_http_routes_bind_queries_and_ops() -> None:
     books = _chains(_BOOKS)
-    assert ("svc", "queries", "series") in books
-    assert ("svc", "queries", "slice") in books
-    assert ("svc", "queries", "expression") in books
+    assert ("service", "queries", "series") in books
+    assert ("service", "queries", "slice") in books
+    assert ("service", "queries", "expression") in books
     operations = _chains(_OPERATIONS)
     assert ("service", "ops", "wait_op") in operations
     assert ("service", "ops", "get_op") in operations
@@ -217,6 +217,29 @@ def test_calc_and_write_take_optional_service() -> None:
         index = names.index("service")
         default = fn.args.kw_defaults[index]
         assert isinstance(default, ast.Constant) and default.value is None
+
+
+# Пока service=None ещё необязателен. Список растёт с переведёнными модулями и снимается,
+# когда аргумент станет обязательным.
+_MIGRATED_CALC_WRITE = (
+    _ROOT / "src/finance_analysis/adapters/api/route/analyses.py",
+    _ROOT / "src/finance_analysis/adapters/api/route/books.py",
+)
+
+
+def test_migrated_modules_pass_service_into_calc_and_write() -> None:
+    for path in _MIGRATED_CALC_WRITE:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        calls = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"calc", "write"}
+        ]
+        assert calls, path
+        for call in calls:
+            assert any(kw.arg == "service" for kw in call.keywords), (path.name, call.lineno)
 
 
 def test_journal_gate_sees_multiline_bare_call_and_getattr() -> None:

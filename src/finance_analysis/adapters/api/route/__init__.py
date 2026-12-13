@@ -231,13 +231,12 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
             return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
         return result
 
-    books.register(app, settings, actor=actor, limited=limited, svc=svc, support=support, calc=calc)
+    books.register(app, settings, actor=actor, limited=limited, support=support, calc=calc)
     analyses.register(
         app,
         settings,
         actor=actor,
         limited=limited,
-        svc=svc,
         support=support,
         calc=calc,
         findings_read=findings_read,
