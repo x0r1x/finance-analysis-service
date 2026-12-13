@@ -762,7 +762,7 @@ async def test_untracked_publication_failure_reports_recorded_not_applied(
     save = local_service.store.put_if_absent
     entered = asyncio.Event()
     resume = asyncio.Event()
-    read_head = local_service._read_head
+    read_head = local_service.books.read_head
     failed_fold = False
     calls = 0
 
@@ -786,7 +786,7 @@ async def test_untracked_publication_failure_reports_recorded_not_applied(
 
     monkeypatch.setattr(local_service.store, "put_if_absent", unavailable_op)
     monkeypatch.setattr(local_service, "_fold_coalesced", fail_fold)
-    monkeypatch.setattr(local_service, "_read_head", check_head)
+    monkeypatch.setattr(local_service.books, "read_head", check_head)
     data = decision(target)
     try:
         response = await http.post(URL, headers=SHORT, json=data)
@@ -809,7 +809,7 @@ async def test_untracked_publication_failure_reports_recorded_not_applied(
     assert calls == 1
     assert [event["seq"] for event in await journal(http)] == [1]
     # The old published snapshot is still usable, not overwritten under a failed fold.
-    monkeypatch.setattr(local_service, "_read_head", read_head)
+    monkeypatch.setattr(local_service.books, "read_head", read_head)
     assert (await read_head(JOB))[0] == before
     build = await http.get(f"{BOOK}/builds/{before.build_key}", headers=HEADERS)
     assert build.status_code == 200, build.text
@@ -869,7 +869,7 @@ async def test_tracked_decision_proves_publication(http, loaded, local_service, 
     entered = asyncio.Event()
     resume = asyncio.Event()
     fold = local_service._fold_coalesced
-    read_head = local_service._read_head
+    read_head = local_service.books.read_head
     unreadable = False
 
     async def broken_fold(job):
@@ -887,7 +887,7 @@ async def test_tracked_decision_proves_publication(http, loaded, local_service, 
         return await read_head(job)
 
     monkeypatch.setattr(local_service, "_fold_coalesced", broken_fold)
-    monkeypatch.setattr(local_service, "_read_head", read)
+    monkeypatch.setattr(local_service.books, "read_head", read)
     data = decision(target)
     try:
         first = await http.post(URL, headers=SHORT, json=data)
@@ -947,7 +947,7 @@ async def test_analysis_version_barrier_precedes_book_load(
 @pytest.mark.parametrize("mixed", [False, True])
 async def test_duplicate_decision_reports_the_original_question(http, loaded, local_service, monkeypatch, mixed):
     _, target = loaded
-    read_head = local_service._read_head
+    read_head = local_service.books.read_head
     broken = False
 
     async def fail_fold(job):
@@ -961,7 +961,7 @@ async def test_duplicate_decision_reports_the_original_question(http, loaded, lo
         return await read_head(job)
 
     monkeypatch.setattr(local_service, "_fold_coalesced", fail_fold)
-    monkeypatch.setattr(local_service, "_read_head", read)
+    monkeypatch.setattr(local_service.books, "read_head", read)
     first_data = decision(target)
     first_data["decisions"][0]["question_id"] = "a" * 40
     first = await http.post(URL, headers=HEADERS, json=first_data)

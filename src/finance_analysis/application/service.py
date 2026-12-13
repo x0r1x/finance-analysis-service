@@ -661,7 +661,7 @@ class FasService:
         return files
 
     async def materialize_derived(self, job_id: str, *, glossary_version: str, projected: dict | None = None) -> str:
-        head, token = await self._read_head(job_id)
+        head, token = await self.books.read_head(job_id)
         if head is None:
             raise NotFound("книга не загружена")
         # Сохраняем прочие поля головы, меняется только глоссарий и derive_key.
@@ -894,7 +894,7 @@ class FasService:
         """
 
         del token
-        current, current_token = await self._read_head(job_id)
+        current, current_token = await self.books.read_head(job_id)
         if current and fence < current.fence:
             raise PreconditionFailed("устаревший fencing-токен", extra={"fence": current.fence})
         payload = _dumps(body)
@@ -903,7 +903,7 @@ class FasService:
                 await self.store.put_if_absent(keys.head_key(job_id), payload)
                 return
             except AlreadyExists:
-                current, current_token = await self._read_head(job_id)
+                current, current_token = await self.books.read_head(job_id)
                 if current is None or fence < current.fence:
                     raise PreconditionFailed(
                         "устаревший fencing-токен",
@@ -946,7 +946,7 @@ class FasService:
         summary: Summary | None = None,
     ) -> Head:
         check_job(job_id)
-        head, token = await self._read_head(job_id)
+        head, token = await self.books.read_head(job_id)
         if summary is None:
             known = None if head is None else await self._known_etag(job_id, head)
             loaded = await self.load_consistent(job_id, known_etag=known)
@@ -1059,11 +1059,11 @@ class FasService:
         try:
             await self._publish_head(job_id, body, token, fence)
         except PreconditionFailed:
-            fresh, _token = await self._read_head(job_id)
+            fresh, _token = await self.books.read_head(job_id)
             if fresh is None or fresh.build_key != build:
                 raise
             return fresh
-        fresh, _token = await self._read_head(job_id)
+        fresh, _token = await self.books.read_head(job_id)
         assert fresh is not None
         return fresh
 
@@ -1076,7 +1076,7 @@ class FasService:
         check_job(job_id)
         if prefer_async:
             return await self._defer_load(job_id, actor)
-        head, _token = await self._read_head(job_id)
+        head, _token = await self.books.read_head(job_id)
         known = None if head is None else await self._known_etag(job_id, head)
         try:
             probe = await self.builder.summary(job_id, known)
@@ -1135,7 +1135,7 @@ class FasService:
         if current["status"] == "failed":
             raise _error_from_operation(current.get("error") or {})
         if current["status"] == "succeeded":
-            head, _ = await self._read_head(job_id)
+            head, _ = await self.books.read_head(job_id)
             if head is not None:
                 return head
         return Accepted(current)
@@ -1159,7 +1159,7 @@ class FasService:
         if op["status"] == "succeeded":
             # The current request may have read the previous head while the
             # shared load was finishing. Reuse publication, not its old ID.
-            head, _ = await self._read_head(job_id)
+            head, _ = await self.books.read_head(job_id)
             if head is not None and head.build_key == (op.get("result") or {}).get("build_key"):
                 return head
         return None
@@ -1224,7 +1224,7 @@ class FasService:
 
     async def _rederive_under_lock(self, job_id: str) -> Head:
         async def work(fence):
-            head, token = await self._read_head(job_id)
+            head, token = await self.books.read_head(job_id)
             if head is None:
                 raise NotFound("книга не загружена")
             return await self._fold_derived(job_id, head, token, fence.fence)
@@ -1356,7 +1356,7 @@ class FasService:
             floor = max(floor or 0, await self.guard.last_seq(job_id))
         if floor is not None and (head is None or head.state_seq < floor):
             # Publication may have won a race with the first _head read.
-            head, _token = await self._read_head(job_id)
+            head, _token = await self.books.read_head(job_id)
             if head is None or head.state_seq < floor:
                 raise RequestInProgress(
                     "опубликованная версия книги ещё не включает запрошенные решения",
@@ -1563,7 +1563,7 @@ class FasService:
 
         # A post-publication side effect can fail after the head was committed.
         try:
-            published, _token = await self._read_head(job_id)
+            published, _token = await self.books.read_head(job_id)
         except Exception as exc:  # noqa: BLE001 — decoding or reading the head may fail
             published = None
             fold_error = exc
@@ -1603,7 +1603,7 @@ class FasService:
         self, job_id: str, body: dict, actor: Actor, if_match: str | None,
     ) -> tuple[Head, dict]:
         async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms):
-            head, _token = await self._read_head(job_id)
+            head, _token = await self.books.read_head(job_id)
             if head is None:
                 raise NotFound("книга не загружена")
             if if_match:
@@ -1723,7 +1723,7 @@ class FasService:
         lock = self._fold_locks.setdefault(job_id, asyncio.Lock())
         await asyncio.sleep(0)
         async with lock, self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as held:
-            head, token = await self._read_head(job_id)
+            head, token = await self.books.read_head(job_id)
             if head is None:
                 raise NotFound("книга не загружена")
             return await self._fold_derived(job_id, head, token, held.fence)
@@ -1930,7 +1930,7 @@ class FasService:
         await self._publish_head(job_id, body, token, fence)
         await self.glossary.note_bindings(job_id, derived["bindings"])
         self.fold_runs += 1
-        fresh, _token = await self._read_head(job_id)
+        fresh, _token = await self.books.read_head(job_id)
         return fresh or head
 
     async def resolve_periods(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
@@ -2065,7 +2065,7 @@ class FasService:
                 continue
             records.append(json.loads(await self.store.get(item.key)))
         records.sort(key=lambda row: (row.get("created_at_utc") or "", row.get("build_key") or ""), reverse=True)
-        head, _token = await self._read_head(job_id)
+        head, _token = await self.books.read_head(job_id)
         current = head.build_key if head else None
         views = []
         for record in records:
@@ -2100,7 +2100,7 @@ class FasService:
         async for item in self.store.list(f"books/{job_id}/{build}/results/"):
             if item.key.endswith("/result.json") or item.key.endswith("/_done.json"):
                 analyses.append({"key": item.key})
-        head, _token = await self._read_head(job_id)
+        head, _token = await self.books.read_head(job_id)
         index = dict(index)
         index["current"] = bool(head and head.build_key == build)
         return {"index": index, "manifest": manifest, "derived": derived, "analyses": analyses}
@@ -2934,7 +2934,7 @@ class FasService:
             await self._close_cancelled_glossary(op_id)
             return {"skipped": True}
         async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as held:
-            head, token = await self._read_head(job_id)
+            head, token = await self.books.read_head(job_id)
             if head is None:
                 raise NotFound("книга не загружена")
             fresh = await self._fold_derived(job_id, head, token, held.fence)
@@ -2963,12 +2963,12 @@ class FasService:
                 continue
             target = glossary_for_job(state, job_id)
             async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as held:
-                head, token = await self._read_head(job_id)
+                head, token = await self.books.read_head(job_id)
                 if head is None or head.versions.get("glossary") == target:
                     continue
                 pinned = {**head.as_dict(), "versions": {**head.versions, "glossary": target}}
                 await self._publish_head(job_id, pinned, token, held.fence)
-                head, token = await self._read_head(job_id)
+                head, token = await self.books.read_head(job_id)
                 if head is None:
                     continue
                 await self._fold_derived(job_id, head, token, held.fence)
