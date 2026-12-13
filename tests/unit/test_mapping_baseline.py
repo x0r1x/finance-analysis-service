@@ -6,6 +6,7 @@ import hashlib
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -188,7 +189,10 @@ async def test_eval_mapping_writes_the_baseline(tmp_path, monkeypatch):
         calibrators = type("C", (), {"version": "none"})()
         settings = Settings()
 
-        async def _read_head(self, _job_id):
+        def __init__(self) -> None:
+            self.books = SimpleNamespace(read_head=self.read_head)
+
+        async def read_head(self, _job_id):
             return Head(), None
 
     report = {
@@ -263,7 +267,10 @@ def _service(tmp_path, heads: dict[str, object]):
         calibrators = type("C", (), {"version": "none"})()
         settings = Settings()
 
-        async def _read_head(self, job_id):
+        def __init__(self) -> None:
+            self.books = SimpleNamespace(read_head=self.read_head)
+
+        async def read_head(self, job_id):
             return heads[job_id], None
 
     return Service()

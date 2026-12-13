@@ -78,24 +78,24 @@ class Evaluator:
 
     async def book(self, job_id: str, package, *, calibrator=None, use_models: bool = True, document=None) -> tuple[list[dict], list[dict]]:
         svc = self.service
-        head, _token = await svc._read_head(job_id)
+        head, _token = await svc.books.read_head(job_id)
         if head is None:
             raise NotFound(f"книга {job_id} не загружена")
         if document is not None:
             package = with_profile(package, document, _profile_of(head))
         projected = {
-            "dim_row": await svc._dataset_rows(job_id, head, "dim_row"),
-            "dim_period": await svc._dataset_rows(job_id, head, "dim_period"),
+            "dim_row": await svc.books.dataset_rows(job_id, head, "dim_row"),
+            "dim_period": await svc.books.dataset_rows(job_id, head, "dim_period"),
         }
         try:
-            links = await svc._dataset_rows(job_id, head, "graph_links")
+            links = await svc.books.dataset_rows(job_id, head, "graph_links")
         except (NotFound, StopIteration):
             links = []
         projected = attach_graph_links(projected, links)
-        facts = await svc._dataset_rows(job_id, head, "fact_observation")
+        facts = await svc.books.dataset_rows(job_id, head, "fact_observation")
         events = await svc.guard.read_all(job_id)
         try:
-            current = await svc._dataset_rows(job_id, head, "bindings")
+            current = await svc.books.dataset_rows(job_id, head, "bindings")
         except (NotFound, StopIteration):
             current = []
         derived = derive_rows(

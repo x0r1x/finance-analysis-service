@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.evaluation import Evaluator
@@ -41,11 +42,12 @@ class _Service:
     def __init__(self, tables: dict) -> None:
         self.tables = tables
         self.guard = _Guard()
+        self.books = SimpleNamespace(read_head=self.read_head, dataset_rows=self.dataset_rows)
 
-    async def _read_head(self, _job_id: str):
+    async def read_head(self, _job_id: str):
         return _Head(), None
 
-    async def _dataset_rows(self, _job_id: str, _head, name: str):
+    async def dataset_rows(self, _job_id: str, _head, name: str):
         if name not in self.tables:
             raise NotFound(name)
         return self.tables[name]

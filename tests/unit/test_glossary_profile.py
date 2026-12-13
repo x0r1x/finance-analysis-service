@@ -1,5 +1,7 @@
 """Профиль глоссария перекрывает общий пакет только для этого профиля."""
 
+from types import SimpleNamespace
+
 from finance_analysis.adapters.ml.cluster import HdbscanCluster
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.storage.store import LocalStore
@@ -62,10 +64,15 @@ async def test_shadow_book_uses_the_profile_label():
             return []
 
     class Svc:
-        async def _read_head(self, job_id):
+        guard = Guard()
+
+        def __init__(self) -> None:
+            self.books = SimpleNamespace(read_head=self.read_head, dataset_rows=self.dataset_rows)
+
+        async def read_head(self, job_id):
             return head, "t"
 
-        async def _dataset_rows(self, job_id, got, name):
+        async def dataset_rows(self, job_id, got, name):
             if name == "dim_row":
                 return [
                     {
@@ -82,8 +89,6 @@ async def test_shadow_book_uses_the_profile_label():
             if name == "fact_observation":
                 return [{"row_key": "k", "value_status": "value", "value": "1"}]
             return []
-
-        guard = Guard()
 
     bindings, _rows = await Evaluator(Svc()).book("job", package, document=document, use_models=False)
     found = next(row for row in bindings if row["binding_key"] == "k")
