@@ -1410,7 +1410,7 @@ async def test_reconciler_does_not_close_a_live_decision(
     monkeypatch.setattr(local_service, "_fold_coalesced", held_fold)
     monkeypatch.setattr(settings, "op_stale_sec", 0.3)
     monkeypatch.setattr(settings, "op_heartbeat_sec", 0.05)
-    await redis_runtime.cache_set(f"fas:api:{local_service.instance_id}", b"alive", 10)
+    await redis_runtime.cache_set(f"fas:api:{local_service.ops.instance_id}", b"alive", 10)
     try:
         posted = await http.post(URL, headers=SHORT, json=decision(target))
         assert posted.status_code == 202, posted.text

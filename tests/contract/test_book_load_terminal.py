@@ -694,7 +694,7 @@ async def test_recovers_when_first_two_passes_save_no_load_evidence(
     await asyncio.wait_for(local_service.settle(), 10)
     current = await operation(http, accepted)
     head, _ = await local_service.books.read_head(JOB)
-    assert await redis_runtime.cache_get(f"fas:api:{local_service.instance_id}")
+    assert await redis_runtime.cache_get(f"fas:api:{local_service.ops.instance_id}")
     assert head.derive_key != published["derive_key"]
     assert head.state_seq != published["state_seq"]
     assert loads == [1]
@@ -824,7 +824,7 @@ async def test_slow_initial_stage_keeps_native_storage_budget(
 
     await asyncio.wait_for(local_service.settle(), 10)
     current = await operation(http, accepted)
-    assert await redis_runtime.cache_get(f"fas:api:{local_service.instance_id}")
+    assert await redis_runtime.cache_get(f"fas:api:{local_service.ops.instance_id}")
     assert (await http.get(BOOK, headers=HEADERS)).status_code == 200
     assert loads == [1]
     assert stages == [keys.operation_load_terminal_key(current["id"])]

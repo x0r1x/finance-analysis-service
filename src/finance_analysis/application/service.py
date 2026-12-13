@@ -1294,7 +1294,7 @@ class FasService:
                             await self._wake_operation(op_id, current["status"])
                             return current
                         owner = current.get("owner")
-                        if owner and owner != self.instance_id and await self.support.cache_get(f"fas:api:{owner}"):
+                        if owner and owner != self.ops.instance_id and await self.support.cache_get(f"fas:api:{owner}"):
                             return current
                         if staged is None:
                             try:
@@ -1502,7 +1502,7 @@ class FasService:
         op_id = str(ULID())
         try:
             op = await create_op(
-                self.store, "book.decisions", job_id, actor, payload, owner=self.instance_id, op_id=op_id,
+                self.store, "book.decisions", job_id, actor, payload, owner=self.ops.instance_id, op_id=op_id,
             )
         except Exception:
             LOG.warning("не удалось зарегистрировать операцию решения %s", op_id, exc_info=True)
@@ -1977,7 +1977,7 @@ class FasService:
 
     async def refresh_owner_lease(self) -> None:
         ttl = max(int(self.settings.op_heartbeat_sec) * 3, 5)
-        await self.support.cache_set(f"fas:api:{self.instance_id}", b"1", ttl)
+        await self.support.cache_set(f"fas:api:{self.ops.instance_id}", b"1", ttl)
 
     def hold_owner(self) -> None:
         if self._owner_held:
@@ -2044,7 +2044,7 @@ class FasService:
         if await self.support.cache_get(f"fas:op:{op['id']}:hb"):
             return True
         owner = op.get("owner")
-        if owner == self.instance_id:
+        if owner == self.ops.instance_id:
             return True
         return bool(owner and await self.support.cache_get(f"fas:api:{owner}"))
 
