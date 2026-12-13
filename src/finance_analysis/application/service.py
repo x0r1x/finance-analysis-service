@@ -69,6 +69,7 @@ from finance_analysis.application.sheet_roles import (
     load_sheet_roles,
     sheet_roles_version,
 )
+from finance_analysis.application.stage_registry import bind_stages
 from finance_analysis.application.tools import build_tools
 from finance_analysis.domain.audit import actuals_end_value_error
 from finance_analysis.domain.binding_evidence import depreciation_evidence_error
@@ -420,6 +421,7 @@ class FasService:
         self.learning.calibrators = self.calibrators
         self.learning.recal_gate = self._calibrator_ok
         self.learning.on_release = self.begin_remap
+        self.stages = bind_stages(self)
 
     @property
     def instance_id(self) -> str:
