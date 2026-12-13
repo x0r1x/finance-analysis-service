@@ -14,7 +14,7 @@ JOB = "a" * 64
 
 
 async def test_read_cash_profile_uses_published_projection_and_returns_exact_citation(
-    settings, redis_runtime, monkeypatch,
+    settings, redis_runtime,
 ):
     service = object.__new__(FasService)
     expected = {
@@ -52,8 +52,7 @@ async def test_read_cash_profile_uses_published_projection_and_returns_exact_cit
         calls.append(dataset)
         return expected[dataset]
 
-    monkeypatch.setattr(service, "_head_ready", read_head)
-    monkeypatch.setattr(service, "_dataset_rows", read_dataset)
+    service.books = SimpleNamespace(head_ready=read_head, dataset_rows=read_dataset)
     app = create_app(settings, service=service, support=redis_runtime)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
         response = await client.get(
@@ -93,7 +92,7 @@ async def test_read_cash_profile_uses_published_projection_and_returns_exact_cit
 
 @pytest.mark.parametrize("reverse", [False, True])
 async def test_cash_profile_filters_calendar_before_axis_selection(
-    settings, redis_runtime, monkeypatch, reverse,
+    settings, redis_runtime, reverse,
 ):
     def period(axis, quarter, start, end):
         return {
@@ -142,8 +141,7 @@ async def test_cash_profile_filters_calendar_before_axis_selection(
     async def read_dataset(job_id, selected_head, dataset):
         return expected.get(dataset, [])
 
-    monkeypatch.setattr(service, "_head_ready", read_head)
-    monkeypatch.setattr(service, "_dataset_rows", read_dataset)
+    service.books = SimpleNamespace(head_ready=read_head, dataset_rows=read_dataset)
     app = create_app(settings, service=service, support=redis_runtime)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
         async def get(params=None):

@@ -744,15 +744,15 @@ class FasService:
             fence=head.fence,
         )
         projected = {
-            "dim_row": await self._dataset_rows(job_id, past, "dim_row"),
-            "dim_period": await self._dataset_rows(job_id, past, "dim_period"),
+            "dim_row": await self.books.dataset_rows(job_id, past, "dim_row"),
+            "dim_period": await self.books.dataset_rows(job_id, past, "dim_period"),
         }
         try:
-            links = await self._dataset_rows(job_id, past, "graph_links")
+            links = await self.books.dataset_rows(job_id, past, "graph_links")
         except (NotFound, StopIteration):
             links = []
         projected = attach_graph_links(projected, links)
-        facts = await self._dataset_rows(job_id, past, "fact_observation")
+        facts = await self.books.dataset_rows(job_id, past, "fact_observation")
         events = [event for event in await self.guard.read_all(job_id) if int(event["seq"]) <= head.state_seq]
         derived = await self._derive(
             job_id,
@@ -1457,7 +1457,7 @@ class FasService:
 
     async def _coverage_public(self, job_id: str, head: Head) -> dict:
         try:
-            bindings = await self._dataset_rows(job_id, head, "bindings")
+            bindings = await self.books.dataset_rows(job_id, head, "bindings")
         except (NotFound, StopIteration):
             bindings = []
         counts: dict[str, int] = {}
@@ -1699,9 +1699,9 @@ class FasService:
         """Решения людей → сигналы S и examples/ по привязкам той сборки, на которой решали (§4.5)."""
 
         try:
-            rows = {row["binding_key"]: row for row in await self._dataset_rows(job_id, head, "dim_row")}
+            rows = {row["binding_key"]: row for row in await self.books.dataset_rows(job_id, head, "dim_row")}
             try:
-                bindings = {row["binding_key"]: row for row in await self._dataset_rows(job_id, head, "bindings")}
+                bindings = {row["binding_key"]: row for row in await self.books.dataset_rows(job_id, head, "bindings")}
             except (NotFound, StopIteration):
                 bindings = {}
             events = await self.guard.read_all(job_id)
@@ -1736,10 +1736,10 @@ class FasService:
             raise InvalidArgument("decisions должен быть списком")
         periods = [
             period
-            for period in await self._dataset_rows(job_id, head, "dim_period")
+            for period in await self.books.dataset_rows(job_id, head, "dim_period")
             if period["axis_kind"] == "time"
         ]
-        rows = await self._dataset_rows(job_id, head, "dim_row")
+        rows = await self.books.dataset_rows(job_id, head, "dim_row")
         known = _decision_targets(periods, rows)
         events = await self.guard.read_all(job_id)
         results = []
@@ -1891,12 +1891,12 @@ class FasService:
         if state_seq == head.state_seq and derive == head.derive_key:
             return head
         projected = {
-            "dim_row": await self._dataset_rows(job_id, head, "dim_row"),
-            "dim_period": await self._dataset_rows(job_id, head, "dim_period"),
+            "dim_row": await self.books.dataset_rows(job_id, head, "dim_row"),
+            "dim_period": await self.books.dataset_rows(job_id, head, "dim_period"),
         }
-        facts = await self._dataset_rows(job_id, head, "fact_observation")
+        facts = await self.books.dataset_rows(job_id, head, "fact_observation")
         try:
-            links = await self._dataset_rows(job_id, head, "graph_links")
+            links = await self.books.dataset_rows(job_id, head, "graph_links")
         except (NotFound, StopIteration):
             links = []
         projected = attach_graph_links(projected, links)
@@ -1949,10 +1949,10 @@ class FasService:
                 }
             else:
                 resolved = resolve_operational_year(
-                    await self._dataset_rows(job_id, head, "dim_period"),
-                    await self._dataset_rows(job_id, head, "period_semantics"),
-                    await self._dataset_rows(job_id, head, "bindings"),
-                    await self._dataset_rows(job_id, head, "fact_observation"),
+                    await self.books.dataset_rows(job_id, head, "dim_period"),
+                    await self.books.dataset_rows(job_id, head, "period_semantics"),
+                    await self.books.dataset_rows(job_id, head, "bindings"),
+                    await self.books.dataset_rows(job_id, head, "fact_observation"),
                     events=await self.guard.read_all(job_id),
                 )
             payload = {
@@ -2122,26 +2122,23 @@ class FasService:
         nxt = str(start + page_size) if start + page_size < len(events) else None
         return {"items": page, "next_page_token": nxt}
 
-    async def _head_ready(self, job_id: str, actor: Actor, wait_sec: float) -> Head | Accepted:
-        return await self.books.head_ready(job_id, actor, wait_sec)
-
     async def _rows_or_accepted(self, job_id: str, head: Head, dataset: str, actor: Actor, kind: str):
         try:
-            return await self._dataset_rows(job_id, head, dataset)
+            return await self.books.dataset_rows(job_id, head, dataset)
         except (NotFound, StopIteration):
             op = await self.ops.create_op(kind, job_id, actor, {"dataset": dataset})
             return Accepted(op)
 
     async def semantics_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
-        head = await self._head_ready(job_id, actor, wait_sec)
+        head = await self.books.head_ready(job_id, actor, wait_sec)
         if isinstance(head, Accepted):
             return head
         rows = await self._rows_or_accepted(job_id, head, "row_semantics", actor, "semantics")
         if isinstance(rows, Accepted):
             return rows
-        periods = await self._dataset_rows(job_id, head, "dim_period")
+        periods = await self.books.dataset_rows(job_id, head, "dim_period")
         try:
-            semantics = await self._dataset_rows(job_id, head, "period_semantics")
+            semantics = await self.books.dataset_rows(job_id, head, "period_semantics")
         except (NotFound, StopIteration):
             semantics = []
         phase_of = {(row["axis_id"], row["period_id"]): row.get("phase") for row in semantics}
@@ -2162,19 +2159,19 @@ class FasService:
     async def cash_balance_profile_view(
         self, job_id: str, actor: Actor, *, wait_sec: float, query: CashProfileQuery,
     ) -> dict | Accepted:
-        head = await self._head_ready(job_id, actor, wait_sec)
+        head = await self.books.head_ready(job_id, actor, wait_sec)
         if isinstance(head, Accepted):
             return head
         try:
-            rows = await self._dataset_rows(job_id, head, "dim_row")
-            periods = await self._dataset_rows(job_id, head, "dim_period")
-            facts = await self._dataset_rows(job_id, head, "fact_observation")
+            rows = await self.books.dataset_rows(job_id, head, "dim_row")
+            periods = await self.books.dataset_rows(job_id, head, "dim_period")
+            facts = await self.books.dataset_rows(job_id, head, "fact_observation")
         except (NotFound, StopIteration) as exc:
             raise PreconditionFailed("Нет опубликованной проекции для профиля остатков") from exc
         links = []
         if query.before_row_key and query.after_row_key:
             try:
-                links = await self._dataset_rows(job_id, head, "graph_links")
+                links = await self.books.dataset_rows(job_id, head, "graph_links")
             except (NotFound, StopIteration):
                 pass  # Межблочная пара без подтверждения не сопоставляется.
         return {
@@ -2183,7 +2180,7 @@ class FasService:
         }
 
     async def mapping_view(self, job_id: str, actor: Actor, *, wait_sec: float, query: dict | None = None) -> dict | Accepted:
-        head = await self._head_ready(job_id, actor, wait_sec)
+        head = await self.books.head_ready(job_id, actor, wait_sec)
         if isinstance(head, Accepted):
             return head
         rows = await self._rows_or_accepted(job_id, head, "bindings", actor, "mapping")
@@ -2198,11 +2195,11 @@ class FasService:
         """Score типов по привязанным понятиям и именам листов. `other` не голосует."""
 
         try:
-            bindings = await self._dataset_rows(job_id, head, "bindings")
+            bindings = await self.books.dataset_rows(job_id, head, "bindings")
         except (NotFound, StopIteration):
             bindings = []
         try:
-            rows = await self._dataset_rows(job_id, head, "dim_row")
+            rows = await self.books.dataset_rows(job_id, head, "dim_row")
         except (NotFound, StopIteration):
             rows = []
         return infer(
@@ -2264,7 +2261,7 @@ class FasService:
         return name
 
     async def questions_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
-        head = await self._head_ready(job_id, actor, wait_sec)
+        head = await self.books.head_ready(job_id, actor, wait_sec)
         if isinstance(head, Accepted):
             return head
         mapped = await self.mapping_view(job_id, actor, wait_sec=wait_sec)
@@ -2274,7 +2271,7 @@ class FasService:
         labels = decision_labels(verdict)
         events = await self.guard.read_all(job_id)
         try:
-            dim_rows = await self._dataset_rows(job_id, head, "dim_row")
+            dim_rows = await self.books.dataset_rows(job_id, head, "dim_row")
         except (NotFound, StopIteration):
             dim_rows = []
         package = await self._book_package(str(head.versions.get("glossary") or "none"), events)
@@ -2307,7 +2304,7 @@ class FasService:
         return {"questions": questions, "build_key": mapped["build_key"], "model_type": verdict.as_dict()}
 
     async def coverage_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
-        head = await self._head_ready(job_id, actor, wait_sec)
+        head = await self.books.head_ready(job_id, actor, wait_sec)
         if isinstance(head, Accepted):
             return head
         rows = await self._rows_or_accepted(job_id, head, "coverage", actor, "coverage")
@@ -3291,26 +3288,26 @@ class FasService:
             check_metric_physical_trace,
         )
 
-        head = await self._head_ready(job_id, actor, wait_sec)
+        head = await self.books.head_ready(job_id, actor, wait_sec)
         if isinstance(head, Accepted):
             return head
         bindings = await self._rows_or_accepted(job_id, head, "bindings", actor, "metric_trace")
         if isinstance(bindings, Accepted):
             return bindings
         try:
-            rows = await self._dataset_rows(job_id, head, "dim_row")
+            rows = await self.books.dataset_rows(job_id, head, "dim_row")
         except (NotFound, StopIteration) as exc:
             raise PreconditionFailed(
                 "трассировка недоступна: нет dim_row в сборке"
             ) from exc
         try:
-            facts = await self._dataset_rows(job_id, head, "fact_observation")
+            facts = await self.books.dataset_rows(job_id, head, "fact_observation")
         except (NotFound, StopIteration) as exc:
             raise PreconditionFailed(
                 "трассировка недоступна: нет fact_observation в сборке"
             ) from exc
         try:
-            links = await self._dataset_rows(job_id, head, "graph_links")
+            links = await self.books.dataset_rows(job_id, head, "graph_links")
             graph_links_available = True
         except (NotFound, StopIteration):
             links = []
