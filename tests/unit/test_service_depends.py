@@ -11,44 +11,17 @@ from finance_analysis.adapters.api.deps import get_service
 from finance_analysis.domain.errors import DependencyUnavailable
 from finance_analysis.settings import Settings
 
-# Растёт вместе с переводом маршрутов. Метод нужен: GET и POST делят часть путей.
-_SERVICE_ROUTES = frozenset({
-    ("GET", "/health/ready"),
-    ("GET", "/v1/capabilities"),
-    ("GET", "/v1/metrics"),
-    ("GET", "/v1/metrics/{metric_id}"),
-    ("GET", "/v1/books/{job_id}/semantics"),
-    ("GET", "/v1/books/{job_id}/mapping"),
-    ("GET", "/v1/books/{job_id}/cash-balance-profile"),
-    ("GET", "/v1/books/{job_id}/questions"),
-    ("GET", "/v1/books/{job_id}/coverage"),
-    ("GET", "/v1/books/{job_id}/metrics/{metric_id}/trace"),
-    ("GET", "/v1/books/{job_id}/decisions"),
-    ("POST", "/v1/books/{job_id}/mapping:infer"),
-    ("GET", "/v1/operations/{op_id}"),
-    ("GET", "/v1/operations/{op_id}/events"),
-    ("GET", "/v1/operations"),
-    ("POST", "/v1/operations/{op_id}:cancel"),
-    ("POST", "/v1/books/{job_id}/analyses"),
-    ("POST", "/v1/books/{job_id}:compare"),
-    ("GET", "/v1/books/{job_id}/analyses"),
-    ("DELETE", "/v1/books/{job_id}/analyses/{analysis_id}"),
-    ("GET", "/v1/books/{job_id}/analyses/{analysis_id}"),
-    ("GET", "/v1/books/{job_id}/analyses/{analysis_id}/report"),
-    ("GET", "/v1/books/{job_id}/analyses/{analysis_id}/traces"),
-    ("GET", "/v1/books/{job_id}/analyses/{analysis_id}/traces/{execution_id}"),
-    ("GET", "/v1/books/{job_id}/findings"),
-    ("GET", "/v1/books/{job_id}/findings/{fingerprint}"),
-    ("POST", "/v1/books/{job_id}:load"),
-    ("GET", "/v1/books/{job_id}/builds"),
-    ("GET", "/v1/books/{job_id}/builds/{build_key}"),
-    ("GET", "/v1/books/{job_id}"),
-    ("POST", "/v1/books/{job_id}/series"),
-    ("POST", "/v1/books/{job_id}/slice"),
-    ("POST", "/v1/books/{job_id}/expression"),
-    ("POST", "/v1/books/{job_id}/periods:resolve"),
-    ("POST", "/v1/books/{job_id}/decisions"),
+# Служебные маршруты без сервиса: живость, метрики процесса и страницы документации.
+_WITHOUT_SERVICE = frozenset({
+    "/openapi.json",
+    "/docs",
+    "/docs/oauth2-redirect",
+    "/redoc",
+    "/health/live",
+    "/metrics",
 })
+# 55 обработчиков route/ плюс ready и capabilities.
+_SERVICE_ROUTE_COUNT = 57
 
 
 def _fastapi():
@@ -70,18 +43,15 @@ def test_openapi_has_no_service_parameter_and_selected_routes_depend() -> None:
     for route in app.routes:
         path = getattr(route, "path", None)
         dependant = getattr(route, "dependant", None)
-        if dependant is None:
+        if dependant is None or path in _WITHOUT_SERVICE:
             continue
         for method in getattr(route, "methods", None) or ():
             if method in {"HEAD", "OPTIONS"}:
                 continue
-            key = (method, path)
-            if key not in _SERVICE_ROUTES:
-                continue
             calls = [item.call for item in dependant.dependencies]
-            assert get_service in calls, key
-            seen.add(key)
-    assert seen == _SERVICE_ROUTES
+            assert get_service in calls, (method, path)
+            seen.add((method, path))
+    assert len(seen) == _SERVICE_ROUTE_COUNT
 
 
 async def test_ready_and_metrics_see_the_override() -> None:

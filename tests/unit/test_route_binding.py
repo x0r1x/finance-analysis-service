@@ -224,6 +224,8 @@ def test_calc_and_write_take_optional_service() -> None:
 _MIGRATED_CALC_WRITE = (
     _ROOT / "src/finance_analysis/adapters/api/route/analyses.py",
     _ROOT / "src/finance_analysis/adapters/api/route/books.py",
+    _ROOT / "src/finance_analysis/adapters/api/route/glossary.py",
+    _ROOT / "src/finance_analysis/adapters/api/route/profiles.py",
 )
 
 
