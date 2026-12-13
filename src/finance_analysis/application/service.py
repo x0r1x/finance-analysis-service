@@ -432,10 +432,6 @@ class FasService:
         self.learning.on_release = self.begin_remap
         self.stages = bind_stages(self)
 
-    @property
-    def instance_id(self) -> str:
-        return self.ops.instance_id
-
     def spawn(self, coro, *, inherit_deadline: bool = False, log_failure: bool = True) -> asyncio.Task:
         # Фоновая работа не наследует дедлайн запроса, который её запустил.
         context = contextvars.copy_context()
@@ -3244,11 +3240,6 @@ class FasService:
             return None
         chosen = decide(row, evidence, package, await self.calibrators.active())
         return chosen, evidence
-
-    def financial_model_catalog(self) -> dict:
-        """Снимок Financial Model Catalog (фаза 3): показатели + версия."""
-
-        return self.financial_catalog.as_dict()
 
     def financial_model_indicator(self, metric_id: str) -> dict | None:
         item = self.financial_catalog.get(metric_id)
