@@ -459,15 +459,6 @@ class FasService:
         if exc is not None and log_failure:
             LOG.error("фоновая задача завершилась с ошибкой", exc_info=exc)
 
-    async def _read_head(self, job_id: str) -> tuple[Head | None, str | None]:
-        return await self.books.read_head(job_id)
-
-    async def _manifest(self, job_id: str, build: str) -> dict:
-        return await self.books.manifest(job_id, build)
-
-    async def _dataset_rows(self, job_id: str, head: Head, dataset: str) -> list[dict]:
-        return await self.books.dataset_rows(job_id, head, dataset)
-
     async def _use_active_catalog(self) -> None:
         state = await self.glossary.peek()
         version = (state or {}).get("active")

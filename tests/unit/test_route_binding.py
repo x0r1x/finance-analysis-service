@@ -1,4 +1,7 @@
-"""Маршруты series, slice, expression и операций смотрят в соседние объекты."""
+"""Маршруты series, slice, expression и операций смотрят в соседние объекты.
+
+Фасад не держит швы журнала и BookReader: вызовы идут в self.ops и self.books.
+"""
 
 from __future__ import annotations
 
@@ -63,39 +66,107 @@ def _class_named(source: str, name: str) -> ast.ClassDef:
     raise AssertionError(name)
 
 
-def _journal_methods(cls: ast.ClassDef) -> set[str]:
+def _method_names(cls: ast.ClassDef, names: frozenset[str]) -> set[str]:
     return {
         item.name
         for item in cls.body
-        if isinstance(item, ast.AsyncFunctionDef | ast.FunctionDef) and item.name in _JOURNAL
+        if isinstance(item, ast.AsyncFunctionDef | ast.FunctionDef) and item.name in names
     }
 
 
-def _bare_journal_uses(cls: ast.ClassDef) -> list[tuple[int, str]]:
-    """Голый self.<имя>(...) и getattr(self, "<имя>"), в том числе без await и на нескольких строках."""
+def _self_mentions(cls: ast.ClassDef, names: frozenset[str]) -> list[tuple[int, str]]:
+    """self.<имя> (вызов, голое имя, присваивание) и getattr/setattr(self, "<имя>")."""
     found: list[tuple[int, str]] = []
     for node in ast.walk(cls):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
         if (
-            isinstance(func, ast.Attribute)
-            and isinstance(func.value, ast.Name)
-            and func.value.id == "self"
-            and func.attr in _JOURNAL
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "self"
+            and node.attr in names
         ):
-            found.append((node.lineno, func.attr))
+            found.append((node.lineno, node.attr))
             continue
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        if node.func.id not in {"getattr", "setattr"} or len(node.args) < 2:
+            continue
+        receiver, key = node.args[0], node.args[1]
         if (
-            isinstance(func, ast.Name)
-            and func.id == "getattr"
-            and len(node.args) >= 2
-            and isinstance(node.args[0], ast.Name)
-            and node.args[0].id == "self"
-            and isinstance(node.args[1], ast.Constant)
-            and node.args[1].value in _JOURNAL
+            isinstance(receiver, ast.Name)
+            and receiver.id == "self"
+            and isinstance(key, ast.Constant)
+            and key.value in names
         ):
-            found.append((node.lineno, str(node.args[1].value)))
+            found.append((node.lineno, str(key.value)))
+    return found
+
+
+def _journal_methods(cls: ast.ClassDef) -> set[str]:
+    return _method_names(cls, _JOURNAL)
+
+
+def _bare_journal_uses(cls: ast.ClassDef) -> list[tuple[int, str]]:
+    return _self_mentions(cls, _JOURNAL)
+
+
+_SEAMS = frozenset({"_read_head", "_dataset_rows", "_head_ready", "_manifest"})
+
+_SEAM_SAMPLE = """
+class Facade:
+    async def _read_head(self, job_id):
+        return await self.books.read_head(job_id)
+
+    async def _dataset_rows(self, job_id, head, dataset):
+        return await self.books.dataset_rows(job_id, head, dataset)
+
+    async def _head_ready(self, job_id, actor, wait_sec):
+        return await self.books.head_ready(job_id, actor, wait_sec)
+
+    async def _manifest(self, job_id, build):
+        return await self.books.manifest(job_id, build)
+
+    async def work(self):
+        await self._read_head(
+            "job",
+        )
+        self._dataset_rows("job", None, "dim_row")
+        saved = self._head_ready
+        self._manifest = None
+        getattr(self, "_read_head")
+        setattr(self, "_dataset_rows", None)
+        await self.books.manifest("job", "build")
+        getattr(self.books, "dataset_rows")
+        setattr(self.books, "read_head", None)
+"""
+
+
+def _books_mentions(cls: ast.ClassDef) -> list[tuple[int, str]]:
+    """self.books.<имя> и getattr/setattr(self.books, "<имя>")."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(cls):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Attribute)
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "self"
+            and node.value.attr == "books"
+        ):
+            found.append((node.lineno, node.attr))
+            continue
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        if node.func.id not in {"getattr", "setattr"} or len(node.args) < 2:
+            continue
+        receiver, key = node.args[0], node.args[1]
+        if (
+            isinstance(receiver, ast.Attribute)
+            and isinstance(receiver.value, ast.Name)
+            and receiver.value.id == "self"
+            and receiver.attr == "books"
+            and isinstance(key, ast.Constant)
+            and isinstance(key.value, str)
+        ):
+            found.append((node.lineno, key.value))
     return found
 
 
@@ -121,3 +192,21 @@ def test_facade_journal_aliases_are_gone() -> None:
     cls = _facade()
     assert _bare_journal_uses(cls) == []
     assert _journal_methods(cls) == set()
+
+
+def test_seam_gate_sees_defs_bare_refs_and_spares_books() -> None:
+    cls = _class_named(_SEAM_SAMPLE, "Facade")
+    uses = _self_mentions(cls, _SEAMS)
+    assert {name for _, name in uses} == set(_SEAMS)
+    assert len(uses) == 6
+    assert _method_names(cls, _SEAMS) == set(_SEAMS)
+    allowed = _books_mentions(cls)
+    assert {name for _, name in allowed} == {"read_head", "dataset_rows", "head_ready", "manifest"}
+    assert len(allowed) == 7
+    assert {line for line, _ in allowed}.isdisjoint({line for line, _ in uses})
+
+
+def test_facade_book_reader_seams_are_gone() -> None:
+    cls = _facade()
+    assert _self_mentions(cls, _SEAMS) == []
+    assert _method_names(cls, _SEAMS) == set()
