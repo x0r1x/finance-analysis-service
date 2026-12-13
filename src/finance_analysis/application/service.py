@@ -1478,15 +1478,6 @@ class FasService:
             "critical_unknown": critical_unknown,
         }
 
-    async def series(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
-        return await self.queries.series(job_id, body, actor, wait_sec=wait_sec)
-
-    async def slice(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
-        return await self.queries.slice(job_id, body, actor, wait_sec=wait_sec)
-
-    async def expression(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
-        return await self.queries.expression(job_id, body, actor, wait_sec=wait_sec)
-
     async def submit_decisions(
         self,
         job_id: str,

@@ -121,7 +121,7 @@ async def test_corpus_book_loads(book: Path | None, tmp_path, settings, redis_ru
     index = json.loads(await service.store.get(build_index_key(job_id, head.build_key)))
     assert index["stats"]["rows"] > 0
     if book.name == "packt-project-finance.xlsx":
-        series = await service.series(
+        series = await service.queries.series(
             job_id,
             {"row_keys": [PACKT_REVENUE_ROW], "periods": [PACKT_PERIOD]},
             actor,

@@ -33,14 +33,14 @@ async def test_series_expression_on_minio(tmp_path, minio_endpoint, redis_runtim
     service = FasService(settings, store, __import__("finance_analysis.adapters.storage.parquet_io", fromlist=["PyarrowParquet"]).PyarrowParquet(), builder, WrenQuery(settings), redis_runtime)
     actor = Actor(user_id="alex", client_id="desk")
     await service.perform_load(JOB, actor=actor, fence=1)
-    series = await service.series(
+    series = await service.queries.series(
         JOB,
         {"row_keys": [PACKT_TRAFFIC_PC_ROW], "periods": [PACKT_PERIOD]},
         actor,
         wait_sec=30,
     )
     assert series["result_data"]["series"][0]["value"] == "3125000"
-    expression = await service.expression(
+    expression = await service.queries.expression(
         JOB,
         {
             "expression": "a - b",
