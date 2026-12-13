@@ -337,7 +337,7 @@ async def test_describe_marks_estimated_smv_for_old_books(tmp_path: Path):
         }
 
     service.store.list = _list
-    service._manifest = _manifest
+    service.books = SimpleNamespace(manifest=_manifest)
     service._coverage_public = _coverage
     service.describe = FasService.describe.__get__(service, SimpleNamespace)
     head = Head(

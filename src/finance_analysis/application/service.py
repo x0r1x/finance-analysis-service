@@ -998,11 +998,11 @@ class FasService:
         try:
             await self.store.put_if_absent(keys.manifest_key(job_id, build), _dumps(manifest))
         except AlreadyExists:
-            manifest = await self._manifest(job_id, build)
+            manifest = await self.books.manifest(job_id, build)
         previous_manifest = None
         if head is not None:
             try:
-                previous_manifest = await self._manifest(job_id, head.build_key)
+                previous_manifest = await self.books.manifest(job_id, head.build_key)
             except NotFound:
                 previous_manifest = None
         reason = rebuild_reason(previous_manifest, ref, projection=FAS_PROJECTION_VERSION)
@@ -1245,7 +1245,7 @@ class FasService:
         """
 
         try:
-            manifest = await self._manifest(job_id, head.build_key)
+            manifest = await self.books.manifest(job_id, head.build_key)
         except NotFound:
             return None
         if projection_of(manifest) != FAS_PROJECTION_VERSION:
@@ -1415,7 +1415,7 @@ class FasService:
             )
         warnings = [{"code": "freshness_unknown", "params": {}}] if fresh else []
         builds = [item.key async for item in self.store.list(f"books/{job_id}/_builds")]
-        manifest = await self._manifest(job_id, head.build_key)
+        manifest = await self.books.manifest(job_id, head.build_key)
         warnings.extend(_builder_warnings(manifest))
         versions = dict(head.versions)
         stored_smv = versions.get("semantic_model")
@@ -2089,7 +2089,7 @@ class FasService:
             index = json.loads(await self.store.get(keys.build_index_key(job_id, build)))
         except NotFound:
             raise NotFound("сборка не найдена") from None
-        manifest = await self._manifest(job_id, build)
+        manifest = await self.books.manifest(job_id, build)
         derived = []
         async for item in self.store.list(f"books/{job_id}/{build}/derived/"):
             if not item.key.endswith("/_done.json"):
