@@ -116,7 +116,7 @@ async def test_corpus_book_loads(book: Path | None, tmp_path, settings, redis_ru
     )
     actor = Actor(user_id="alex", client_id="desk")
     head = await service.perform_load(job_id, actor=actor, fence=1)
-    manifest = await service._manifest(job_id, head.build_key)
+    manifest = await service.books.manifest(job_id, head.build_key)
     assert manifest["builder_ref"]["job_id"] == job_id
     index = json.loads(await service.store.get(build_index_key(job_id, head.build_key)))
     assert index["stats"]["rows"] > 0

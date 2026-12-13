@@ -114,7 +114,7 @@ async def test_attempts_and_gc(local_service):
         service.perform_load(JOB, actor=actor, fence=2),
     )
     assert first.build_key == second.build_key
-    manifest = await service._manifest(JOB, first.build_key)
+    manifest = await service.books.manifest(JOB, first.build_key)
     referenced = []
     for rel, meta in manifest["files"].items():
         key = f"books/{JOB}/{first.build_key}/{rel}"

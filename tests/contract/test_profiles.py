@@ -46,7 +46,7 @@ async def test_profile_etag_and_derive_key(app, local_service):
         assert wrong.json()["etag"] == "p-1"
 
     await local_service.perform_load(JOB, actor=Actor(), fence=1)
-    head = (await local_service._read_head(JOB))[0]
+    head = (await local_service.books.read_head(JOB))[0]
     posted = await local_service.submit_decisions(
         JOB,
         {"decisions": [{"kind": "profile.set", "target": "book", "value": "bank", "expected_seq": None}]},
@@ -54,7 +54,7 @@ async def test_profile_etag_and_derive_key(app, local_service):
         wait_sec=60,
     )
     assert posted["results"][0]["status"] == "accepted", posted
-    fresh = (await local_service._read_head(JOB))[0]
+    fresh = (await local_service.books.read_head(JOB))[0]
     assert fresh.derive_key != head.derive_key
     assert fresh.versions["profile"] == "bank@p-1"
 

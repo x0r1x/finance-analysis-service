@@ -40,7 +40,7 @@ def _jobs() -> tuple[Path, list[str]]:
 async def _assert_job(service: FasService, job_id: str) -> None:
     actor = Actor()
     head = await service.perform_load(job_id, actor=actor, fence=1)
-    manifest = await service._manifest(job_id, head.build_key)
+    manifest = await service.books.manifest(job_id, head.build_key)
     ref = manifest["builder_ref"]
     assert ref["job_id"] == job_id
     assert ref["summary_etag"].startswith('"summary-2:')

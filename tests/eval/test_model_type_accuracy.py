@@ -45,9 +45,9 @@ async def _inputs(service, case: dict) -> tuple[frozenset[str], frozenset[str]]:
         return resolved_workbook(case["book"])
     job = job_id(case["alias"])
     await service.perform_load(job, actor=Actor(), fence=1)
-    head = (await service._read_head(job))[0]
-    bindings = await service._dataset_rows(job, head, "bindings")
-    rows = await service._dataset_rows(job, head, "dim_row")
+    head = (await service.books.read_head(job))[0]
+    bindings = await service.books.dataset_rows(job, head, "bindings")
+    rows = await service.books.dataset_rows(job, head, "dim_row")
     verdict = await service.resolve_model_type(job, head)
     guessed = infer(
         service.model_types,

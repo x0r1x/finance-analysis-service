@@ -115,15 +115,15 @@ async def test_remap_batch_snapshot_and_rollback_restores_inferred(local_service
     moved = await local_service.remap_glossary(limit=1)
     first, second = sorted((JOB, RVI))
     assert moved["jobs"] == [first] and second in moved["remaining"]
-    stayed = (await local_service._read_head(second))[0]
-    shifted = (await local_service._read_head(first))[0]
+    stayed = (await local_service.books.read_head(second))[0]
+    shifted = (await local_service.books.read_head(first))[0]
     assert stayed.versions["glossary"] == before
     assert shifted.versions["glossary"] == released["version"]
     view = await local_service.describe(second, stayed, fresh=False)
     assert view.body["versions"]["glossary"] == before
 
-    head = (await local_service._read_head(RVI))[0]
-    rows = await local_service._dataset_rows(RVI, head, "dim_row")
+    head = (await local_service.books.read_head(RVI))[0]
+    rows = await local_service.books.dataset_rows(RVI, head, "dim_row")
     cfads = next(row for row in rows if row["label"] == "CFADS" and row["kind"] == "fact")
     debt = next(row for row in rows if row["label"] == "Total debt service" and row["kind"] == "fact")
     posted = await local_service.submit_decisions(
@@ -144,8 +144,8 @@ async def test_remap_batch_snapshot_and_rollback_restores_inferred(local_service
         removed["version"], "active", removed["etag"], force=True, reason="тест отката метки"
     )
     await local_service.remap_glossary()
-    fresh = (await local_service._read_head(RVI))[0]
-    bindings = await local_service._dataset_rows(RVI, fresh, "bindings")
+    fresh = (await local_service.books.read_head(RVI))[0]
+    bindings = await local_service.books.dataset_rows(RVI, fresh, "bindings")
     dropped = next(row for row in bindings if row["binding_key"] == cfads["binding_key"])
     kept = next(row for row in bindings if row["binding_key"] == debt["binding_key"])
     assert dropped["status"] == "unknown"
@@ -153,8 +153,8 @@ async def test_remap_batch_snapshot_and_rollback_restores_inferred(local_service
 
     await local_service.glossary.rollback(f"h-{(await local_service.glossary.bootstrap())['seq']}")
     await local_service.remap_glossary()
-    restored_head = (await local_service._read_head(RVI))[0]
-    restored = await local_service._dataset_rows(RVI, restored_head, "bindings")
+    restored_head = (await local_service.books.read_head(RVI))[0]
+    restored = await local_service.books.dataset_rows(RVI, restored_head, "bindings")
     back = next(row for row in restored if row["binding_key"] == cfads["binding_key"])
     still = next(row for row in restored if row["binding_key"] == debt["binding_key"])
     # Стадия 6 поднимает лексическую строку до verified, когда cfads, debt_service и dscr сходятся.

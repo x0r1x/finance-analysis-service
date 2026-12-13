@@ -36,14 +36,14 @@ async def _ratios(service, metrics: list[str]) -> dict:
     operation = await service.ops.wait_op(result.operation["id"], 120_000)
     assert operation["status"] == "succeeded", operation
     analysis_id = operation["result"]["analysis_id"]
-    head = (await service._read_head(RVI))[0]
+    head = (await service.books.read_head(RVI))[0]
     marker = json.loads(await service.store.get(f"books/{RVI}/{head.build_key}/results/{analysis_id}/result.json"))
     return marker["result"]
 
 
 async def _row(service, label: str) -> dict:
-    head = (await service._read_head(RVI))[0]
-    rows = await service._dataset_rows(RVI, head, "dim_row")
+    head = (await service.books.read_head(RVI))[0]
+    rows = await service.books.dataset_rows(RVI, head, "dim_row")
     return next(row for row in rows if row["label"] == label and row["kind"] == "fact")
 
 
@@ -70,9 +70,9 @@ async def test_rvi_dscr_quotient_and_icr(local_service, task_workers):
     got = await _ratios(local_service, ["dscr"])
     rows = [row for row in got["result_data"]["ratios"] if row.get("value") is not None]
     assert rows
-    head = (await local_service._read_head(RVI))[0]
-    facts = await local_service._dataset_rows(RVI, head, "fact_observation")
-    bindings = await local_service._dataset_rows(RVI, head, "bindings")
+    head = (await local_service.books.read_head(RVI))[0]
+    facts = await local_service.books.dataset_rows(RVI, head, "fact_observation")
+    bindings = await local_service.books.dataset_rows(RVI, head, "bindings")
     cfads = next(row for row in bindings if row.get("effective_concept") == "cfads" and row.get("is_primary"))
     debt_binding = next(row for row in bindings if row.get("effective_concept") == "debt_service" and row.get("is_primary"))
     cited = {item["cell_id"]: item for item in got["citations"]}
@@ -132,8 +132,8 @@ async def test_rvi_min_and_average_dscr_match_the_model_summary(local_service, t
     )
     got = await _ratios(local_service, ["dscr_min", "dscr_avg", "llcr", "adscr"])
     rows = got["result_data"]["ratios"]
-    head = (await local_service._read_head(RVI))[0]
-    facts = await local_service._dataset_rows(RVI, head, "fact_observation")
+    head = (await local_service.books.read_head(RVI))[0]
+    facts = await local_service.books.dataset_rows(RVI, head, "fact_observation")
     lowest = next(row for row in rows if row["metric"] == "dscr_min")
     model_min = _first_value(facts, (await _row(local_service, "Minimum Debt Service Coverage Ratio (DSCR)"))["row_key"])
     assert abs(Decimal(lowest["value"]) - model_min) <= Decimal("0.005")

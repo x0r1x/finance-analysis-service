@@ -1,5 +1,7 @@
 """Трассировка DSCR следует варианту типа, а не базовой формуле."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from finance_analysis.application.financial_catalog import load_financial_catalog
@@ -119,9 +121,8 @@ async def test_metric_trace_view_omitted_variant_uses_book_covenant(source):
         async def read_all(self, _job_id):
             return []
 
-    service._head_ready = head_ready
+    service.books = SimpleNamespace(head_ready=head_ready, dataset_rows=dataset_rows)
     service._rows_or_accepted = rows_or_accepted
-    service._dataset_rows = dataset_rows
     service.resolve_model_type = resolve_model_type
     service.guard = _Guard()
 
@@ -172,9 +173,8 @@ async def test_profile_variant_overrides_omitted_query():
             assert profile_id == "auchan@1"
             return {"dscr_definition": {"variant": "ocf_covenant", "basis_ref": "Формулы!B53"}}
 
-    service._head_ready = head_ready
+    service.books = SimpleNamespace(head_ready=head_ready, dataset_rows=dataset_rows)
     service._rows_or_accepted = rows_or_accepted
-    service._dataset_rows = dataset_rows
     service.resolve_model_type = resolve_model_type
     service.guard = _Guard()
     service.glossary = _Glossary()
@@ -252,9 +252,8 @@ async def _traced(profile: dict) -> dict:
             assert profile_id == "desk@1"
             return profile
 
-    service._head_ready = head_ready
+    service.books = SimpleNamespace(head_ready=head_ready, dataset_rows=dataset_rows)
     service._rows_or_accepted = rows_or_accepted
-    service._dataset_rows = dataset_rows
     service.resolve_model_type = resolve_model_type
     service.guard = _Guard()
     service.glossary = _Glossary()

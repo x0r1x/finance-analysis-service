@@ -16,7 +16,7 @@ pytestmark = pytest.mark.asyncio
 
 async def test_closed_mapping_infer_skips_the_write(local_service, redis_runtime, monkeypatch):
     await local_service.perform_load(JOB, actor=Actor(), fence=1)
-    head, _token = await local_service._read_head(JOB)
+    head, _token = await local_service.books.read_head(JOB)
     build_key, derive_key = head.build_key, head.derive_key
 
     async def _mine():
@@ -67,6 +67,6 @@ async def test_closed_mapping_infer_skips_the_write(local_service, redis_runtime
     assert skipped["status"] == "skipped"
     assert (await local_service.ops.get_op(cancelled["id"]))["status"] == "cancelled"
 
-    fresh, _token = await local_service._read_head(JOB)
+    fresh, _token = await local_service.books.read_head(JOB)
     assert fresh.build_key == build_key
     assert fresh.derive_key == derive_key

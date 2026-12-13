@@ -282,7 +282,7 @@ async def _record_mapping_baseline(service, report: dict, calibrator, parent: st
     books = []
     for item in service.evaluator.eval_set():
         bindings, _rows = await service.evaluator.book(item["job_id"], package, calibrator=calibrator)
-        head, _token = await service._read_head(item["job_id"])
+        head, _token = await service.books.read_head(item["job_id"])
         if head is None:
             raise RuntimeError(f"нет головы книги {item['id']}")
         current = derive_inputs_of(head)

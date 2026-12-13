@@ -18,8 +18,8 @@ async def test_impact_returns_the_cell_and_unknown_cell_is_404(app, local_servic
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     await local_service.settle()
     async with _client(app, timeout=120) as client:
-        head = (await local_service._read_head(RVI))[0]
-        periods = await local_service._dataset_rows(RVI, head, "dim_period")
+        head = (await local_service.books.read_head(RVI))[0]
+        periods = await local_service.books.dataset_rows(RVI, head, "dim_period")
         impact = await client.post(
             f"/v1/books/{RVI}/analyses",
             headers=HEADERS,

@@ -15,7 +15,7 @@ async def _decide(service, job: str, decisions: list[dict]) -> dict:
 
 async def _binding(service, job: str, label: str) -> str:
     head = await service.perform_load(job, actor=Actor(), fence=1)
-    rows = await service._dataset_rows(job, head, "dim_row")
+    rows = await service.books.dataset_rows(job, head, "dim_row")
     found = next(row for row in rows if row["label"] == label and row["kind"] == "fact")
     return found["binding_key"]
 
@@ -86,13 +86,13 @@ async def test_phase_set_is_explicit_and_ordered(local_service):
     assert broken["results"][0]["status"] == "rejected"
     assert "порядок" in broken["results"][0]["errors"][0]["message"]
 
-    head = await local_service._read_head(JOB)
-    semantics = await local_service._dataset_rows(JOB, head[0], "period_semantics")
+    head = await local_service.books.read_head(JOB)
+    semantics = await local_service.books.dataset_rows(JOB, head[0], "period_semantics")
     y2 = next(row for row in semantics if row["axis_id"] == "TBA!r2" and row["period_id"] == "Y2")
     assert y2["phase"] == "operation"
     assert y2["source"] == "decision"
     assert y2["phase_year"] == 1
-    flags = await local_service._dataset_rows(JOB, head[0], "dim_period")
+    flags = await local_service.books.dataset_rows(JOB, head[0], "dim_period")
     copied = [row for row in flags if row["period_id"] == "Y1" and row["axis_kind"] == "time"]
     assert len(copied) == 9
     assert len({row["col"] for row in copied}) > 1
