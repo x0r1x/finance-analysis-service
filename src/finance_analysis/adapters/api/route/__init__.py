@@ -242,8 +242,8 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
         calc=calc,
         findings_read=findings_read,
     )
-    operations.register(app, settings, actor=actor, limited=limited, svc=svc, support=support)
+    operations.register(app, settings, actor=actor, limited=limited, support=support)
     glossary.register(app, settings, svc=svc, write=write, read=read)
     profiles.register(app, svc=svc, write=write, read=read)
-    metrics_catalog.register(app, svc=svc, read=read)
-    book_views.register(app, settings, svc=svc, book_get=book_get, read=read, op_headers=op_headers)
+    metrics_catalog.register(app, read=read)
+    book_views.register(app, settings, book_get=book_get, read=read, op_headers=op_headers)

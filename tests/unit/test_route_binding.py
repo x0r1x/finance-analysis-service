@@ -180,10 +180,10 @@ def test_http_routes_bind_queries_and_ops() -> None:
     assert ("svc", "queries", "slice") in books
     assert ("svc", "queries", "expression") in books
     operations = _chains(_OPERATIONS)
-    assert ("svc", "ops", "wait_op") in operations
-    assert ("svc", "ops", "get_op") in operations
-    assert ("svc", "ops", "list_ops") in operations
-    assert ("svc", "ops", "cancel_op") in operations
+    assert ("service", "ops", "wait_op") in operations
+    assert ("service", "ops", "get_op") in operations
+    assert ("service", "ops", "list_ops") in operations
+    assert ("service", "ops", "cancel_op") in operations
 
 
 _SERVICE_ROOT_SAMPLE = """
@@ -386,5 +386,5 @@ def test_removed_seams_stay_off_svc_and_service() -> None:
                 continue
             assert chain[1] not in _REMOVED, (path, chain)
     metrics = _chains(route / "metrics_catalog.py")
-    assert ("svc", "financial_catalog", "as_dict") in metrics
-    assert ("svc", "financial_model_indicator") in metrics
+    assert ("service", "financial_catalog", "as_dict") in metrics
+    assert ("service", "financial_model_indicator") in metrics
