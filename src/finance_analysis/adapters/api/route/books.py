@@ -109,15 +109,15 @@ def register(app, settings, *, actor, limited, svc, support, calc) -> None:
 
     @app.post("/v1/books/{job_id}/series")
     async def series(job_id: str, request: Request):
-        return await calc(job_id, request, svc().series)
+        return await calc(job_id, request, svc().queries.series)
 
     @app.post("/v1/books/{job_id}/slice")
     async def slice_route(job_id: str, request: Request):
-        return await calc(job_id, request, svc().slice)
+        return await calc(job_id, request, svc().queries.slice)
 
     @app.post("/v1/books/{job_id}/expression")
     async def expression(job_id: str, request: Request):
-        return await calc(job_id, request, svc().expression)
+        return await calc(job_id, request, svc().queries.expression)
 
     @app.post("/v1/books/{job_id}/periods:resolve")
     async def periods(job_id: str, request: Request):

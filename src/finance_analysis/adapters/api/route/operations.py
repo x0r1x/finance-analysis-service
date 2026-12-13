@@ -36,7 +36,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
         who = actor(request)
         await limited(request, who)
         try:
-            body = await svc().wait_op(op_id, wait_ms)
+            body = await svc().ops.wait_op(op_id, wait_ms)
         finally:
             app.state.inflight -= 1
         return body
@@ -48,7 +48,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
         who = actor(request)
         await limited(request, who)
         try:
-            op = await svc().get_op(op_id)
+            op = await svc().ops.get_op(op_id)
         except Exception:
             app.state.inflight -= 1
             raise
@@ -124,7 +124,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
         try:
             if job_id:
                 check_job(job_id)
-            rows = await svc().list_ops(kind=kind, job_id=job_id, status=status)
+            rows = await svc().ops.list_ops(kind=kind, job_id=job_id, status=status)
         finally:
             app.state.inflight -= 1
         return {"operations": rows}
@@ -136,6 +136,6 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
         try:
             await request.body()
             async with runtime.user_inflight(who):
-                return await svc().cancel_op(op_id, who)
+                return await svc().ops.cancel_op(op_id, who)
         finally:
             app.state.inflight -= 1
