@@ -14,11 +14,11 @@ from finance_analysis.application.project import attach_graph_links
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.cover_metrics import adscr, dscr_reductions, ratio_cells
+from finance_analysis.domain.fact_reading import SCALE_ASSUMED
 from finance_analysis.domain.mapping import _by_basis
 from finance_analysis.domain.metrics import (
     MIXED_BASIS,
     PARTIAL_DENOMINATOR,
-    SCALE_ASSUMED,
     SCALE_UNCONFIRMED,
     coverage_ratio,
 )

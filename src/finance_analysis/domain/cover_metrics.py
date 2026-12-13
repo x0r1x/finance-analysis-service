@@ -25,27 +25,29 @@ from finance_analysis.domain.calculation_evidence import (
     trace_fields,
 )
 from finance_analysis.domain.coverage import is_coverage_test_period
+from finance_analysis.domain.fact_reading import (
+    absent_concepts,
+    aligned_keys,
+)
+from finance_analysis.domain.fact_reading import (
+    assume_sheet_units as _assume_sheet_units,
+)
+from finance_analysis.domain.fact_reading import axes_of as _axes_of
+from finance_analysis.domain.fact_reading import groups as _groups
+from finance_analysis.domain.fact_reading import payment as _payment
+from finance_analysis.domain.fact_reading import primaries as _primaries
+from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
 from finance_analysis.domain.metric_contract import REGISTRY, BoundInputs, implements
 from finance_analysis.domain.metrics import (
     RATIO,
-    _adopt,
-    _assume_sheet_units,
-    _axes_of,
-    _groups,
-    _payment,
-    _primaries,
-    _scale_policy,
-    _sums,
-    absent_concepts,
-    aligned_keys,
     calculate_coverage,
     coverage_ratio,
     quantize_ratio,
 )
-from finance_analysis.domain.period_basis import keys_for_basis
+from finance_analysis.domain.metrics import adopt as _adopt
+from finance_analysis.domain.metrics import sums as _sums
+from finance_analysis.domain.period_basis import GRAIN_MONTHS, keys_for_basis
 
-# Длина периода по `grain` оси builder. Неизвестный grain — длина неизвестна.
-GRAIN_MONTHS = {"year": 12, "model_year": 12, "half": 6, "half_year": 6, "quarter": 3, "month": 1}
 WINDOW_MONTHS = 12
 DAYS_IN_YEAR = Decimal(365)
 LOAN_LIFE = ("llcr", "plcr")
@@ -82,6 +84,8 @@ def _month_last(year: int, month: int) -> int:
     following = date(year + month // 12, month % 12 + 1, 1)
     return (following - timedelta(days=1)).day
 
+month_last = _month_last
+
 
 def grain_months(grain: str | None) -> int | None:
     return GRAIN_MONTHS.get(str(grain or "").lower())
@@ -91,15 +95,21 @@ def _ctx(ctx) -> None:
     ctx.prec = 38
     ctx.rounding = "ROUND_HALF_EVEN"
 
+ctx = _ctx
+
 
 def _dated(period: dict) -> bool:
     return period.get("period_start") is not None and period.get("period_end") is not None
+
+dated = _dated
 
 
 def _as_date(value) -> date | None:
     if value is None or isinstance(value, date):
         return value
     return date.fromisoformat(str(value)[:10])
+
+as_date = _as_date
 
 
 def _ordered(periods: list[dict], axis: str) -> list[dict]:
@@ -109,6 +119,8 @@ def _ordered(periods: list[dict], axis: str) -> list[dict]:
         if period["axis_id"] == axis
     ]
     return sorted(found, key=lambda item: int(item.get("period_index") or 0))
+
+ordered = _ordered
 
 
 def _result(metric: str, rows: list[dict], *, needs=None, warnings=None, status="succeeded") -> dict:
@@ -133,6 +145,8 @@ def _ratio(num: Decimal, den: Decimal) -> Decimal:
     with localcontext() as ctx:
         _ctx(ctx)
         return quantize_ratio(num / den)
+
+ratio = _ratio
 
 
 def _missing(metric: str, bindings: list[dict], needed: tuple[str, ...], absent: frozenset[str]) -> dict | None:
@@ -163,6 +177,8 @@ def _missing(metric: str, bindings: list[dict], needed: tuple[str, ...], absent:
             result["missing_inputs"] = names
             return result
     return None
+
+missing = _missing
 
 
 _DSCR_CORE = ("cfads", "debt_service")
@@ -341,6 +357,8 @@ def _window(ordered: list[dict], period: dict, direction: str) -> list[dict] | N
         if before["period_end"] + timedelta(days=1) != after["period_start"]:
             return None
     return window
+
+window = _window
 
 
 @implements("dscr_min", "dscr_min", implementation_version="dscr_min@1", inputs=_DSCR_CORE)
@@ -992,6 +1010,8 @@ def _fractions(ordered: list[dict]) -> list[Decimal] | None:
         found.append(Decimal(months) / Decimal(12))
     return found
 
+fractions = _fractions
+
 
 def _npv(window, fractions, cfads, rate_by_key, rates, valuation_key, audit: dict | None = None) -> tuple[Decimal, int, str | None]:
     """NPV CFADS окна на дату оценки; дисконт накапливается по периодам.
@@ -1034,6 +1054,8 @@ def _npv(window, fractions, cfads, rate_by_key, rates, valuation_key, audit: dic
             audit["time_fractions"] = seen_fractions
             audit["discount_result"] = total
         return total, used, None
+
+npv = _npv
 
 
 # Метрика → понятия, чьи ячейки цитируются за периоды окна строки (§5.7).

@@ -12,13 +12,17 @@ from datetime import date
 from decimal import Decimal
 
 from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.fact_reading import (
     HUMAN_SOURCES,
-    _binding_evidence,
-    _figure_taken,
     unconfirmed_scale,
 )
-from finance_analysis.domain.period_basis import _as_date, basis_of, restate_series
+from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
+from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
+from finance_analysis.domain.period_basis import as_date as _as_date
+from finance_analysis.domain.period_basis import (
+    basis_of,
+    restate_series,
+)
 
 NO_COMPARABLE_PAIR = (
     "Нет пары валовой прибыли и выручки, сопоставимой по оси, сценарию, "
@@ -75,9 +79,13 @@ def _perimeter(row: dict) -> tuple:
         return "", "", parent
     return parts[0], parts[-1], parent
 
+perimeter = _perimeter
+
 
 def _scenario(row: dict) -> str:
     return str(_binding_evidence(row).get("scenario") or "base")
+
+scenario = _scenario
 
 
 def _eligible(bindings: list[dict], concept: str, absent: frozenset[str]) -> list[dict]:
@@ -89,6 +97,8 @@ def _eligible(bindings: list[dict], concept: str, absent: frozenset[str]) -> lis
             or (concept not in absent and _binding_evidence(row).get("role") not in _DROPPED_ROLES)
         )
     ]
+
+eligible = _eligible
 
 
 def _pairs(profits: list[dict], revenues: list[dict], axes: dict[str, set[str]]) -> list[_Pair]:
@@ -119,6 +129,8 @@ def _period_key(period: dict) -> tuple:
         return start, end, grain, marker
     # Без календарных границ сопоставление ограничено физической осью.
     return period["axis_id"], period["period_id"]
+
+period_key = _period_key
 
 
 def _operands(row: dict, periods: list[dict], observations: dict) -> tuple[dict, dict]:

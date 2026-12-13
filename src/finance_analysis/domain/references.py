@@ -286,6 +286,8 @@ def _cell_address(text: str, default_sheet: str) -> tuple[str, int, str] | None:
         return None
     return _sheet_name(matched.group("sheet"), default_sheet), int(matched.group("row")), matched.group("col")
 
+cell_address = _cell_address
+
 
 def _cell_row(cell: str) -> tuple[str, int] | None:
     if "!" not in cell:
@@ -328,6 +330,8 @@ def _column_number(letters: str) -> int:
     for char in letters.upper():
         number = number * 26 + (ord(char) - ord("A") + 1)
     return number
+
+column_number = _column_number
 
 
 def _origin_row(row: dict) -> int | None:

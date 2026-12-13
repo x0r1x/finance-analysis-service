@@ -13,7 +13,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.metrics import SCALE_ASSUMED, coverage_ratio
+from finance_analysis.domain.fact_reading import SCALE_ASSUMED
+from finance_analysis.domain.metrics import coverage_ratio
 from finance_analysis.domain.period_basis import classify_period_basis
 from tests.unit.test_row_selection import _assigned, _row
 

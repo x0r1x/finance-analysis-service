@@ -7,8 +7,9 @@ from collections.abc import Mapping
 
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import question_digest
+from finance_analysis.domain.fact_reading import absent_concepts
+from finance_analysis.domain.fact_reading import primaries as _primaries
 from finance_analysis.domain.mapping import absent_in_journal
-from finance_analysis.domain.metrics import _primaries, absent_concepts
 from finance_analysis.domain.model_type import (
     ModelTypeCatalog,
     concept_metrics,

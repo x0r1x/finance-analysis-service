@@ -12,18 +12,18 @@ from decimal import Decimal, localcontext
 
 from finance_analysis.domain.cover_metrics import (
     WINDOW_MONTHS,
-    _ordered,
-    _window,
     grain_months,
 )
+from finance_analysis.domain.cover_metrics import ordered as _ordered
+from finance_analysis.domain.cover_metrics import window as _window
 from finance_analysis.domain.housing_dscr import (
     COMPOSITION,
     SERVICE_NOTE,
-    _amount,
-    _bound,
     collect_interval,
     housing_dscr,
 )
+from finance_analysis.domain.housing_dscr import amount as _amount
+from finance_analysis.domain.housing_dscr import bound as _bound
 from finance_analysis.domain.metric_contract import (
     ConceptDependency,
     ConceptGroup,

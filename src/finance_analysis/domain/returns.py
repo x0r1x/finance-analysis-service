@@ -9,12 +9,17 @@ from __future__ import annotations
 
 from decimal import Decimal, localcontext
 
+from finance_analysis.domain.fact_reading import payment as _payment
+from finance_analysis.domain.fact_reading import primaries as _primaries
 from finance_analysis.domain.metric_contract import (
     ConceptGroup,
     DynamicInputs,
     implements,
 )
-from finance_analysis.domain.metrics import MONEY, _payment, _primaries, quantize_ratio
+from finance_analysis.domain.metrics import (
+    MONEY,
+    quantize_ratio,
+)
 
 _NPV_TOL = Decimal("0.01")
 _IRR_TOL = Decimal("1e-9")

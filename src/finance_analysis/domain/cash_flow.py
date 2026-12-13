@@ -10,18 +10,18 @@ from __future__ import annotations
 from decimal import Decimal
 
 from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.glossary import normalize_label
-from finance_analysis.domain.metric_contract import implements
-from finance_analysis.domain.metrics import (
-    MONEY,
-    _flow_basis,
-    _payment,
-    _row,
-    _scale_policy,
-    _sums,
+from finance_analysis.domain.fact_reading import (
     aligned_keys,
     unconfirmed_scale,
 )
+from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
+from finance_analysis.domain.fact_reading import payment as _payment
+from finance_analysis.domain.fact_reading import row as _row
+from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
+from finance_analysis.domain.glossary import normalize_label
+from finance_analysis.domain.metric_contract import implements
+from finance_analysis.domain.metrics import MONEY
+from finance_analysis.domain.metrics import sums as _sums
 
 _TOL = Decimal("0.01")
 _BOUND = frozenset({"bound", "bound_with_warning"})
@@ -35,10 +35,14 @@ def _folded(texts: tuple[str, ...]) -> frozenset[str]:
 _COMPANY_IN = _folded(
     ("Приток денежных средств", "Поступление денежных средств за период", "cash inflows")
 )
+
+COMPANY_IN = _COMPANY_IN
 _SECTION_IN = _folded(("Поступления — всего", "Поступления - всего"))
 _COMPANY_OUT = _folded(
     ("Отток денежных средств", "Выбытие денежных средств за период", "cash outflows")
 )
+
+COMPANY_OUT = _COMPANY_OUT
 _SECTION_OUT = _folded(("Платежи — всего", "Платежи - всего"))
 
 
@@ -185,6 +189,8 @@ def _label_key(row: dict) -> str:
     if not isinstance(text, str) or not text.strip():
         return ""
     return normalize_label(text)
+
+label_key = _label_key
 
 
 def _section_key(row: dict) -> str:

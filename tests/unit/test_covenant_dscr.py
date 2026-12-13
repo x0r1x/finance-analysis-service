@@ -489,7 +489,7 @@ def test_net_debt_ebitda_uses_the_ending_stock_and_raw_ebitda():
 
 def test_net_debt_with_one_scale_divides_the_sheet_figures():
     from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.metrics import SCALE_ASSUMED
+    from finance_analysis.domain.fact_reading import SCALE_ASSUMED
 
     catalog = _catalog()
     periods = [

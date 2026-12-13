@@ -17,14 +17,14 @@ from typing import Any
 
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.binding_resolution import select_primary as _select_primary
+from finance_analysis.domain.fact_reading import HUMAN_SOURCES
+from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
+from finance_analysis.domain.fact_reading import primaries as _primaries
 from finance_analysis.domain.free_cash_flow import (
-    _ambiguous_primary,
-    _basis,
+    ambiguous_primary as _ambiguous_primary,
 )
+from finance_analysis.domain.free_cash_flow import basis as _basis
 from finance_analysis.domain.metrics import (
-    HUMAN_SOURCES,
-    _binding_evidence,
-    _primaries,
     choose_one_of,
     confirm_paid_interest,
     dscr_denominator_plan,
@@ -384,6 +384,8 @@ def _marked(evidence: Mapping[str, Any], name: str):
     value = evidence.get(name)
     return None if value in (None, "") else value
 
+marked = _marked
+
 
 def inventory_window_inputs(
     metric: str,
@@ -443,6 +445,8 @@ def _opening_candidate(
         and evidence.get("match_strength") in (None, "exact")
         and all(_marked(evidence, name) == _marked(flow_evidence, name) for name in _OPENING_SCOPE)
     )
+
+opening_candidate = _opening_candidate
 
 
 def _execution_control(
@@ -515,6 +519,8 @@ def _row_identity(
     binding_key = str(raw) if raw else None
     row_key = str(row.get("row_key") or (row_keys or {}).get(binding_key or "") or "") or None
     return binding_key, row_key
+
+row_identity = _row_identity
 
 
 def _control_absence(
@@ -825,9 +831,7 @@ def _definition_expressions(
 
     if getattr(definition, "metric_id", None) != metric or getattr(definition, "variant", None) != variant:
         return expressions
-    from finance_analysis.domain.execution_contract import (
-        ExecutionContractError,
-    )
+    from finance_analysis.domain.execution_contract import ExecutionContractError
 
     normalized = getattr(definition, "normalized_expression", None)
     source = getattr(definition, "variant_source", None)
@@ -891,9 +895,7 @@ def _bound_definition(definition: object | None, metric: str, variant: str | Non
 
     if definition is None:
         return None
-    from finance_analysis.domain.execution_contract import (
-        ExecutionContractError,
-    )
+    from finance_analysis.domain.execution_contract import ExecutionContractError
 
     if getattr(definition, "metric_id", None) != metric:
         raise ExecutionContractError("metric_mismatch")
@@ -950,6 +952,8 @@ def _active(
         if base is not None:
             return base, f"base:{expr.base}", expr.base
     return expr, "formula", metric
+
+active = _active
 
 
 def _listed(
@@ -1088,6 +1092,8 @@ def _interest_slot(metric: str, variant: str | None) -> str | None:
     if metric == "dscr" and variant in {None, "pf", "corporate_covenant", "ocf_covenant"}:
         return "pf" if variant in {None, "pf"} else variant
     return None
+
+interest_slot = _interest_slot
 
 
 def _interest_pick(

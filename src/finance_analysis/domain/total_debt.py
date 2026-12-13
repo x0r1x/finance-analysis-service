@@ -13,6 +13,9 @@ from itertools import product
 
 from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
+from finance_analysis.domain.fact_reading import HUMAN_SOURCES
+from finance_analysis.domain.fact_reading import as_decimal as _decimal
+from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.metric_contract import (
     ConceptDependency,
@@ -20,12 +23,7 @@ from finance_analysis.domain.metric_contract import (
     DynamicInputs,
     implements,
 )
-from finance_analysis.domain.metrics import (
-    HUMAN_SOURCES,
-    _decimal,
-    _figure,
-    _figure_taken,
-)
+from finance_analysis.domain.metrics import figure as _figure
 
 _STANDARDS = frozenset({"ras", "ifrs", "gaap"})
 _METHODOLOGY = {

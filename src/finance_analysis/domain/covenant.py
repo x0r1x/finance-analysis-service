@@ -27,13 +27,30 @@ from finance_analysis.domain.calculation_evidence import (
 )
 from finance_analysis.domain.cash_flow import net_cash_flow as period_net_cash_flow
 from finance_analysis.domain.cover_metrics import (
-    _missing,
-    _ordered,
-    _ratio,
-    _window,
     add_months,
     grain_months,
 )
+from finance_analysis.domain.cover_metrics import missing as _missing
+from finance_analysis.domain.cover_metrics import ordered as _ordered
+from finance_analysis.domain.cover_metrics import ratio as _ratio
+from finance_analysis.domain.cover_metrics import window as _window
+from finance_analysis.domain.fact_reading import (
+    HUMAN_SOURCES,
+    SCALE_ASSUMED,
+    aligned_keys,
+    unconfirmed_scale,
+)
+from finance_analysis.domain.fact_reading import (
+    assume_sheet_units as _assume_sheet_units,
+)
+from finance_analysis.domain.fact_reading import axes_of as _axes_of
+from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
+from finance_analysis.domain.fact_reading import component_cells as _component_cells
+from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
+from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
+from finance_analysis.domain.fact_reading import payment as _payment
+from finance_analysis.domain.fact_reading import primaries as _primaries
+from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
 from finance_analysis.domain.free_cash_flow import free_cash_flow
 from finance_analysis.domain.gross_margin_pair import select_gross_margin_pairs
 from finance_analysis.domain.mapping import marked_line_code
@@ -46,26 +63,9 @@ from finance_analysis.domain.metric_contract import (
     implements,
 )
 from finance_analysis.domain.metrics import (
-    HUMAN_SOURCES,
     MIXED_BASIS,
     PARTIAL_DENOMINATOR,
-    SCALE_ASSUMED,
     SCALE_UNCONFIRMED,
-    _assume_sheet_units,
-    _axes_of,
-    _binding_evidence,
-    _component_cells,
-    _figure_taken,
-    _flow_basis,
-    _note,
-    _origin_refs,
-    _payment,
-    _primaries,
-    _restate_step,
-    _scale_policy,
-    _step,
-    _sums,
-    aligned_keys,
     calculate_coverage,
     calculate_dscr_pf,
     confirm_paid_interest,
@@ -76,11 +76,19 @@ from finance_analysis.domain.metrics import (
     lease_interest_coverage,
     methodology_block,
     remembered,
-    unconfirmed_scale,
 )
+from finance_analysis.domain.metrics import note as _note
+from finance_analysis.domain.metrics import origin_refs as _origin_refs
+from finance_analysis.domain.metrics import restate_step as _restate_step
+from finance_analysis.domain.metrics import step as _step
+from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.model_type import Composed, MetricExpression, Side
 from finance_analysis.domain.net_cash_flow import net_cash_flow
-from finance_analysis.domain.period_basis import _as_date, basis_of, restate_series
+from finance_analysis.domain.period_basis import as_date as _as_date
+from finance_analysis.domain.period_basis import (
+    basis_of,
+    restate_series,
+)
 from finance_analysis.domain.resolved_plan import ResolvedInput, recover_row
 from finance_analysis.domain.returns import fcf_identity, project_return
 from finance_analysis.domain.semantic_input import (
@@ -507,6 +515,8 @@ def _definition_formula(definition) -> Composed | str | None:
         expr.window,
     )
 
+definition_formula = _definition_formula
+
 
 def _composed_stop(metric: str, reason: str) -> dict:
     return {
@@ -744,7 +754,9 @@ def composed_ratio(
     primaries: dict | None = None
     if plan is not None:
         if slots is not None:
-            from finance_analysis.domain.metrics import _rows_from_slots
+            from finance_analysis.domain.metrics import (
+                rows_from_slots as _rows_from_slots,
+            )
 
             # Строку называет слот. plan.inputs на этом пути не читается.
             # https://www.w3.org/TR/prov-dm/#term-Plan
@@ -825,7 +837,9 @@ def composed_ratio(
         return finish(_refused(metric, periods, "basis_mismatch", MIXED_BASIS, inputs))
     warnings: list[dict] = []
     if slots is not None:
-        from finance_analysis.domain.metrics import _warnings_from_slots
+        from finance_analysis.domain.metrics import (
+            warnings_from_slots as _warnings_from_slots,
+        )
 
         # Текст уже на слоте. plan.warnings на этом пути не читается.
         # https://www.w3.org/TR/prov-dm/#term-Plan
@@ -1304,13 +1318,17 @@ def _margin_messages(numerator: str) -> dict[str, str]:
         "unit_mismatch": f"{nominative} и выручка указаны в несопоставимых единицах.",
     }
 
+margin_messages = _margin_messages
+
 
 def _period_margin(
     metric, numerator_name, facts, bindings, periods, absent, marker_class, slots,
     book, formula, aggregations, sign_convention,
 ):
     from finance_analysis.domain.execution_branches import note_fact
-    from finance_analysis.domain.metrics import _warnings_from_slots
+    from finance_analysis.domain.metrics import (
+        warnings_from_slots as _warnings_from_slots,
+    )
 
     inputs = [numerator_name, "revenue"]
     messages = _margin_messages(numerator_name)
@@ -1383,6 +1401,8 @@ def _period_margin(
             if "message" in refused:
                 result["message"] = refused["message"]
     return result
+
+period_margin = _period_margin
 
 
 def _trace_period_margin(book, metric, numerator_name, traced, facts, periods, formula, aggregations, sign_convention):
@@ -1479,6 +1499,8 @@ def _trace_period_margin(book, metric, numerator_name, traced, facts, periods, f
         book.fact_uses.extend((scratch.fact_uses or [])[used_before:])
     return folded
 
+trace_period_margin = _trace_period_margin
+
 
 def _opening_rows(metric, bindings, primaries, absent, plan, stock, flow):
     """Строки знаменателя, которые план уже допустил как более ранний остаток."""
@@ -1498,6 +1520,8 @@ def _opening_rows(metric, bindings, primaries, absent, plan, stock, flow):
         for item in controls if item.concept == stock and item.role == "earlier_stock"
         if (row := recover_row(bindings, item)) is not None
     ]
+
+opening_rows = _opening_rows
 
 
 def _earlier_inventory(facts, periods, candidates, primaries, home_axes, sheet, stock, flow):
@@ -1540,6 +1564,8 @@ def _earlier_inventory(facts, periods, candidates, primaries, home_axes, sheet, 
         return None
     return axis, first, chosen, stock_facts
 
+earlier_inventory = _earlier_inventory
+
 
 def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock):
     """Подтверждённый масштаб и не более одного числа на ключ остатка."""
@@ -1579,6 +1605,8 @@ def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock
             usable.append((row, values, slots))
     return usable, ambiguous
 
+usable_openings = _usable_openings
+
 
 def _borrowed_openings(primary: dict, candidates: list, ambiguous: set[tuple]) -> tuple[dict, dict, set[tuple]]:
     """Резервные остатки: ключ отсутствует в основном ряду и имеет единственный источник."""
@@ -1601,6 +1629,8 @@ def _borrowed_openings(primary: dict, candidates: list, ambiguous: set[tuple]) -
         slots.add(slot)
     return borrowed, owners, slots
 
+borrowed_openings = _borrowed_openings
+
 
 def _first_forecast_start(ordered: list[dict]) -> date | None:
     """Начало видно из календаря, не из полноты первого расчёта."""
@@ -1615,6 +1645,8 @@ def _first_forecast_start(ordered: list[dict]) -> date | None:
         candidates = ordered
     return min((start for item in candidates if (start := item.get("period_start")) is not None), default=None)
 
+first_forecast_start = _first_forecast_start
+
 
 def _turnover_selected_facts(facts, aligned, sheet):
     selected: dict[tuple, list[dict]] = {}
@@ -1623,6 +1655,8 @@ def _turnover_selected_facts(facts, aligned, sheet):
             own = (fact["axis_id"], fact["period_id"])
             selected.setdefault((fact["row_key"], aligned.get(own, own)), []).append(fact)
     return selected
+
+turnover_selected_facts = _turnover_selected_facts
 
 
 def _turnover_currency_issue(opening, others, selected_facts) -> str | None:
@@ -1643,6 +1677,8 @@ def _turnover_currency_issue(opening, others, selected_facts) -> str | None:
     if known and not opening_codes:
         return "unit_unknown"
     return None
+
+turnover_currency_issue = _turnover_currency_issue
 
 
 _FLOW_DISAGREE = (
@@ -1682,10 +1718,14 @@ def _scope_key(row: dict) -> tuple:
         str(evidence.get("forecast_version") or ""),
     )
 
+scope_key = _scope_key
+
 
 def _aligned_period(period: dict, aligned: dict):
     own = (period.get("axis_id"), period.get("period_id"))
     return aligned.get(own, own)
+
+aligned_period = _aligned_period
 
 
 def _calendar_token(period: dict):
@@ -1701,6 +1741,8 @@ def _calendar_token(period: dict):
         marker = period_id.split("@", 1)[1] if isinstance(period_id, str) and "@" in period_id else ""
     return start, end, period.get("grain"), marker.strip().casefold()
 
+calendar_token = _calendar_token
+
 
 def _named_currencies(row: dict, facts: list[dict]) -> set[str]:
     found = set()
@@ -1709,6 +1751,8 @@ def _named_currencies(row: dict, facts: list[dict]) -> set[str]:
         if isinstance(raw, str) and raw.strip():
             found.add(raw.strip().casefold())
     return found
+
+named_currencies = _named_currencies
 
 
 def _facts_on_keys(facts, row_key, aligned, keys: set) -> list[dict]:
@@ -1720,6 +1764,8 @@ def _facts_on_keys(facts, row_key, aligned, keys: set) -> list[dict]:
         if aligned.get(own, own) in keys:
             found.append(fact)
     return found
+
+facts_on_keys = _facts_on_keys
 
 
 _PERIOD_CONFLICT = object()
@@ -1797,6 +1843,8 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
         alias[window_key] = source_key
     return rekeyed, alias
 
+rekey_flow = _rekey_flow
+
 
 def _ytd_predecessors(row, periods, aligned, keys) -> set:
     """Ключи нарастающего итога, которые вычитаются из значений окна.
@@ -1819,6 +1867,8 @@ def _ytd_predecessors(row, periods, aligned, keys) -> set:
         for note in notes
         if note.get("previous_key") is not None and note.get("key") in keys
     }
+
+ytd_predecessors = _ytd_predecessors
 
 
 def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end) -> str | None:
@@ -1849,6 +1899,8 @@ def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end
         return "unit_unknown"
     return None
 
+flow_conflict = _flow_conflict
+
 
 def _cogs_rows(bindings, primary, stock) -> list[dict]:
     wanted = _scope_key(stock)
@@ -1870,6 +1922,8 @@ def _cogs_rows(bindings, primary, stock) -> list[dict]:
     if primary.get("source") in HUMAN_SOURCES:
         return [row for row in rows if row.get("row_key") == primary.get("row_key")]
     return rows
+
+cogs_rows = _cogs_rows
 
 
 def _bounds_cover(row, facts, periods, aligned, fresh, row_keys):
@@ -1940,6 +1994,8 @@ def _bounds_cover(row, facts, periods, aligned, fresh, row_keys):
     last = row_keys[-1]
     return {last: amount}, {last: source_key}, [last], [fresh[-1]["period_id"]]
 
+bounds_cover = _bounds_cover
+
 
 def _shifted_year(row, facts, periods, aligned, fresh) -> bool:
     """Год пересекает окно, но даты границ другие. Это не покрытие."""
@@ -1969,6 +2025,8 @@ def _shifted_year(row, facts, periods, aligned, fresh) -> bool:
         if opened <= end and closed >= start:
             return True
     return False
+
+shifted_year = _shifted_year
 
 
 def _select_cogs_window(
@@ -2052,6 +2110,8 @@ def _select_cogs_window(
     binding_key = row.get("binding_key") if isinstance(row.get("binding_key"), str) else None
     return (rekeyed, alias, binding_key, row, row_keys, row_window, fold_basis), None
 
+select_cogs_window = _select_cogs_window
+
 
 def _stock_rank(facts, period):
     def rank(item):
@@ -2063,6 +2123,8 @@ def _stock_rank(facts, period):
         return 0 if same else 1, str(row.get("row_key") or "")
 
     return rank
+
+stock_rank = _stock_rank
 
 
 def _other_stock_window(facts, located, row, opening_end, period) -> bool:
@@ -2082,6 +2144,8 @@ def _other_stock_window(facts, located, row, opening_end, period) -> bool:
         if other in found and (end, other) != (opening_end, close):
             return True
     return False
+
+other_stock_window = _other_stock_window
 
 
 def _select_stock_window(
@@ -2187,10 +2251,14 @@ def _select_stock_window(
     merged[key] = amount
     return (merged, active_binding, {key: _binding_id(row)}, {key: row}), None
 
+select_stock_window = _select_stock_window
+
 
 def _binding_id(row: dict) -> str | None:
     raw = row.get("binding_key")
     return raw if isinstance(raw, str) else None
+
+binding_id = _binding_id
 
 
 _KNOWN_FOLDS = frozenset({"sum", "last", "average", "none"})
@@ -2199,6 +2267,8 @@ STATEMENT_TRACE_METRICS = frozenset({"net_margin", "operating_margin", "quick_ra
 _POSITIVE_DENOMINATOR_METRICS = frozenset({
     "debt_to_equity", "gross_margin", "operating_margin", "net_margin", "cfo_margin", "working_capital_turnover",
 })
+
+POSITIVE_DENOMINATOR_METRICS = _POSITIVE_DENOMINATOR_METRICS
 
 
 def _term_fold(name: str, aggregations: Mapping[str, str] | None, default: str) -> str | None:
@@ -2209,13 +2279,19 @@ def _term_fold(name: str, aggregations: Mapping[str, str] | None, default: str) 
         return None
     return fold
 
+term_fold = _term_fold
+
 
 def _all_last(names: tuple[str, ...], aggregations: Mapping[str, str] | None, default: str) -> bool:
     return bool(names) and all(_term_fold(name, aggregations, default) == "last" for name in names)
 
+all_last = _all_last
+
 
 def _series_present(keys, series: dict, names: tuple[str, ...]) -> bool:
     return any(key in (series.get(name) or {}) for name in names for key in keys)
+
+series_present = _series_present
 
 
 def _stock_message(names: tuple[str, ...]) -> str:
@@ -2295,6 +2371,8 @@ def _fold_side(
             terms.append({"concept": name, "coefficient": sign, "value": value})
     return total, None, tuple(used)
 
+fold_side = _fold_side
+
 
 def _rolls(primaries: dict, formula: Composed) -> bool:
     """Числитель `ltm` и знаменатель за период: знаменатель собирается окном LTM.
@@ -2309,6 +2387,8 @@ def _rolls(primaries: dict, formula: Composed) -> bool:
     if any(_flow_basis(primaries[name]) != "ltm" for name in numerator):
         return False
     return all(_flow_basis(primaries[name]) == "period" for name in denominator)
+
+rolls = _rolls
 
 
 _LEASE_MODES = frozenset({"in_interest", "add_interest", "nominal"})
@@ -4144,7 +4224,7 @@ def _rename(formula: Composed, chosen: str) -> Composed:
 def _paid_from_slot(slots, bindings):
     from types import SimpleNamespace
 
-    from finance_analysis.domain.metrics import _rows_from_slots
+    from finance_analysis.domain.metrics import rows_from_slots as _rows_from_slots
 
     paid = tuple(
         SimpleNamespace(term_rows=tuple(row for row in slot.term_rows if row[0] == "interest_paid"))
@@ -4210,6 +4290,8 @@ def _span(window: str, ordered: list[dict], period: dict, aligned: dict, axis: s
     keys = [aligned.get((axis, item["period_id"]), (axis, item["period_id"])) for item in span]
     return keys, [item["period_id"] for item in span], None
 
+span = _span
+
 
 _AMBIGUOUS_STOCK = (
     "На одну дату конца периода приходится несколько остатков одной зернистости. "
@@ -4254,6 +4336,8 @@ def _stock_choice(
     if len(pool) > 1:
         return None, "ambiguous_stock", None
     return None, None, None
+
+stock_choice = _stock_choice
 
 
 def _stock_numerator(
@@ -4333,6 +4417,8 @@ def _chosen_keys(keys, name: str, basis: dict | None, aggregations: Mapping[str,
     if fold == "none" and len(keys) > 1:
         return None, "not_folded"
     return list(keys), None
+
+chosen_keys = _chosen_keys
 
 
 def _missing_ytd_steps(book, keys, concepts, basis, aggregations) -> list[TransformationStep]:
@@ -4433,6 +4519,8 @@ def _cite_used(
                 )
             )
 
+cite_used = _cite_used
+
 
 def _operand_refs(book, period: dict, operand: str) -> tuple[str, ...]:
     if book is None:
@@ -4487,6 +4575,8 @@ def _part(
         value = series[name][key]
         total += _payment(value, convention) if pay else value
     return total, None
+
+part = _part
 
 
 _NET_DEBT_ABSENT = (

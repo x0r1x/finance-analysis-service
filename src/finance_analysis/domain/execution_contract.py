@@ -21,11 +21,9 @@ from finance_analysis.domain.resolved_plan import (
     ResolvedMetricPlan,
     content_digest,
 )
-from finance_analysis.domain.semantic_input import (
-    _active,
-    _interest_slot,
-    with_profile_dscr,
-)
+from finance_analysis.domain.semantic_input import active as _active
+from finance_analysis.domain.semantic_input import interest_slot as _interest_slot
+from finance_analysis.domain.semantic_input import with_profile_dscr
 
 _WINDOWS = frozenset({"LTM", "period"})
 
@@ -408,7 +406,7 @@ def execute_bound(
     slots = slots_for(definition, plan)
     if definition.executor_key in {"coverage", "composed"}:
         from finance_analysis.domain.metric_contract import UndeclaredInput
-        from finance_analysis.domain.metrics import _guard_declared
+        from finance_analysis.domain.metrics import guard_declared as _guard_declared
 
         # UndeclaredInput — это KeyError. Отказ деятельности должен остаться исходом.
         # https://www.w3.org/TR/prov-dm/#term-Activity
@@ -465,6 +463,8 @@ def _from_expression(expression: MetricExpression, window: str | None) -> Normal
         compare_with=expression.compare_with,
         add_back=expression.add_back,
     )
+
+from_expression = _from_expression
 
 
 def _overlay(expression: NormalizedExpression, composed: Composed) -> NormalizedExpression:

@@ -12,20 +12,20 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation, localcontext
 
 from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.metric_contract import implements
-from finance_analysis.domain.metrics import (
-    _BOUND,
+from finance_analysis.domain.fact_reading import BOUND as _BOUND
+from finance_analysis.domain.fact_reading import (
     HUMAN_SOURCES,
-    MONEY,
-    _figure,
-    _one_scale,
-    _primaries,
-    _scale,
-    _stated_digits,
-    _sums,
     aligned_keys,
     unconfirmed_scale,
 )
+from finance_analysis.domain.fact_reading import one_scale as _one_scale
+from finance_analysis.domain.fact_reading import primaries as _primaries
+from finance_analysis.domain.fact_reading import scale as _scale
+from finance_analysis.domain.metric_contract import implements
+from finance_analysis.domain.metrics import MONEY
+from finance_analysis.domain.metrics import figure as _figure
+from finance_analysis.domain.metrics import stated_digits as _stated_digits
+from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.model_type import sheet_name_key
 from finance_analysis.domain.period_basis import basis_of, keys_for_basis
 
