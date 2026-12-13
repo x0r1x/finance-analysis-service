@@ -262,6 +262,16 @@ _KNOWN = {"metrics", "mapping", "validation", "validation.catalog"}
             "finance_analysis.domain.validation",
             True,
         ),
+        (
+            "from ..fold import _span\n",
+            "finance_analysis.domain.composed_ratio.calculation",
+            True,
+        ),
+        (
+            "from ..fold import span as _span\n",
+            "finance_analysis.domain.composed_ratio.calculation",
+            False,
+        ),
     ],
 )
 def test_private_import_gate_branches(source: str, package: str, hit: bool):
