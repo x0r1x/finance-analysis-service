@@ -256,6 +256,7 @@ _IMPLEMENTATION_MODULES = (
     "finance_analysis.domain.free_cash_flow",
     "finance_analysis.domain.housing_cover",
     "finance_analysis.domain.housing_dscr",
+    "finance_analysis.domain.icr_lease",
     "finance_analysis.domain.metrics",
     "finance_analysis.domain.net_cash_flow",
     "finance_analysis.domain.returns",

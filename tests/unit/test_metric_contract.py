@@ -84,7 +84,7 @@ _ROUTE = {
         ("operating_cash_flow", "investing_cash_flow", "financing_cash_flow"),
     ),
     ("icr_lease", "icr_lease"): (
-        "metrics",
+        "icr_lease",
         "lease_interest_coverage",
         ("ebitda", "interest", "lease_interest", "lease_payment", "lease_principal"),
     ),
@@ -917,7 +917,7 @@ def test_dscr_pf_reads_through_bound_inputs(monkeypatch):
 
 
 def test_icr_lease_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.metrics import lease_interest_coverage
+    from finance_analysis.domain.icr_lease import lease_interest_coverage
 
     seen: list[str] = []
     real = BoundInputs.__contains__
