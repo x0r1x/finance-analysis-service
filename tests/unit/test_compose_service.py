@@ -274,6 +274,7 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     assert worker.jobs is None
     from finance_analysis.application.operations import Operations
     from finance_analysis.application.queries import Queries
+    from finance_analysis.application.stage_registry import STAGE_CALLS
 
     assert isinstance(service.ops, Operations)
     assert isinstance(worker.ops, Operations)
@@ -288,6 +289,24 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     assert service.instance_id == service.ops.instance_id
     assert worker.instance_id == worker.ops.instance_id
     assert service.instance_id != worker.instance_id
+    assert set(service.stages) == set(STAGE_CALLS)
+    assert set(worker.stages) == set(STAGE_CALLS)
+    assert service.stages is not worker.stages
+    paired = (
+        ("glossary.transition", FasService.perform_glossary_transition),
+        ("glossary.decide", FasService.perform_proposal_decision),
+        ("glossary.remap", FasService.perform_glossary_remap),
+        ("mapping.infer", FasService.perform_mapping_infer),
+        ("analysis.full", FasService.perform_analysis_full),
+        ("analysis.audit", FasService.perform_analysis_audit),
+        ("analysis.ratios", FasService.perform_analysis_ratios),
+        ("analysis.impact", FasService.perform_analysis_impact),
+    )
+    for name, method in paired:
+        assert service.stages[name].__func__ is method
+        assert worker.stages[name].__func__ is method
+        assert service.stages[name].__self__ is service
+        assert worker.stages[name].__self__ is worker
     assert opened == ["jobs"]
     assert storages == [settings]
     assert connects == [settings]

@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from finance_analysis.adapters.queue.tasks import _SERVICE_STAGES
+from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.errors import GlossaryRegression
 from tests.books import job_id
@@ -59,7 +59,8 @@ async def test_remap_stays_running_with_heartbeat_until_the_tail_is_done(local_s
     assert current["payload"]["stage_args"]["cursor"] == "job-a"
     assert current["payload"]["queue"] == "fas:glossary"
     assert await local_service.support.cache_get(f"fas:op:{op_id}:hb")
-    assert _SERVICE_STAGES["glossary.remap"] == "perform_glossary_remap"
+    assert local_service.stages["glossary.remap"].__func__ is FasService.perform_glossary_remap
+    assert local_service.stages["glossary.remap"].__self__ is local_service
 
     gate.set()
     done = await local_service.wait_op(op_id, 5000)

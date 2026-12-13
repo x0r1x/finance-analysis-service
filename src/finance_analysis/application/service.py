@@ -70,6 +70,7 @@ from finance_analysis.application.sheet_roles import (
     load_sheet_roles,
     sheet_roles_version,
 )
+from finance_analysis.application.stage_registry import bind_stages
 from finance_analysis.application.tools import build_tools
 from finance_analysis.domain.audit import actuals_end_value_error
 from finance_analysis.domain.binding_evidence import depreciation_evidence_error
@@ -429,6 +430,7 @@ class FasService:
         self.learning.calibrators = self.calibrators
         self.learning.recal_gate = self._calibrator_ok
         self.learning.on_release = self.begin_remap
+        self.stages = bind_stages(self)
 
     @property
     def instance_id(self) -> str:
@@ -462,12 +464,6 @@ class FasService:
 
     async def _manifest(self, job_id: str, build: str) -> dict:
         return await self.books.manifest(job_id, build)
-
-    async def _done(self, job_id: str, build: str, derive: str) -> dict:
-        return await self.books.done(job_id, build, derive)
-
-    def _paths(self, job_id: str, build: str, manifest: dict, done: dict) -> dict[str, str]:
-        return self.books.paths(job_id, build, manifest, done)
 
     async def _pin(self, job_id: str, head: Head) -> dict:
         return await self.books.pin(job_id, head)
@@ -519,11 +515,8 @@ class FasService:
         ref = await self.glossary.profile_ref(chosen)
         return ref or current
 
-    async def _package_for(self, version: str):
-        return await self.books.package_for(version)
-
     async def _book_package(self, version: str, events: list[dict]):
-        package = await self._package_for(version)
+        package = await self.books.package_for(version)
         profile = _profile_name(events)
         if not profile or not str(version or "").startswith("g-"):
             return package
@@ -1649,7 +1642,7 @@ class FasService:
         fold: asyncio.Task | None = None, report_write: bool | None = None,
     ) -> None:
         stop = asyncio.Event()
-        beater = self.spawn(self._beat_op(op_id, stop))
+        beater = self.spawn(self.ops.beat(op_id, stop))
         try:
             status, fields = await self._decisions_outcome(op_id, job_id, write, fold, report_write)
             await self._save_decisions_outcome(op_id, status, fields)
@@ -2078,9 +2071,6 @@ class FasService:
         if owner == self.instance_id:
             return True
         return bool(owner and await self.support.cache_get(f"fas:api:{owner}"))
-
-    async def progress_op(self, op_id: str, stage: str) -> None:
-        await self.ops.progress_op(op_id, stage)
 
     async def finish_op(self, op_id: str, status: str, **fields) -> dict:
         return await self.ops.finish_op(op_id, status, **fields)
@@ -3039,7 +3029,7 @@ class FasService:
             {"stage": "glossary.remap", "stage_args": {}, "queue": "fas:glossary"},
         )
         stop = asyncio.Event()
-        beater = asyncio.create_task(self._beat_op(op["id"], stop))
+        beater = asyncio.create_task(self.ops.beat(op["id"], stop))
         handed = False
         try:
             try:
@@ -3123,7 +3113,7 @@ class FasService:
             args = ((current.get("payload") or {}).get("stage_args") or {})
             cursor = args.get("cursor") or (current.get("result") or {}).get("cursor")
         stop = asyncio.Event()
-        beater = asyncio.create_task(self._beat_op(op_id, stop)) if op_id else None
+        beater = asyncio.create_task(self.ops.beat(op_id, stop)) if op_id else None
         try:
             while True:
                 if op_id:
@@ -3147,9 +3137,6 @@ class FasService:
                 await asyncio.gather(beater, return_exceptions=True)
                 if op_id:
                     await self.support.cache_delete(f"fas:op:{op_id}:hb")
-
-    async def _beat_op(self, op_id: str, stop: asyncio.Event) -> None:
-        await self.ops.beat(op_id, stop)
 
     async def _calibrator_ok(self, body: dict) -> bool:
         state = await self.glossary.peek()

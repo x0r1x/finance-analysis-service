@@ -40,6 +40,7 @@ from finance_analysis.application.operations import (
     read_op,
     recover_load_terminal,
 )
+from finance_analysis.application.stage_registry import STAGE_CALLS
 from finance_analysis.domain.errors import FasError
 
 LOG = logging.getLogger(__name__)
@@ -55,16 +56,6 @@ _IDEMPOTENT = {"book.load", "glossary.remap"}
 # Один analysis_id и одна публикация результата. Повтор доставки считает снова,
 # второй result.json не пишет. analysis.full в этот набор не входит.
 _RESULT_ONCE = {"analysis.audit", "analysis.ratios", "analysis.impact"}
-_SERVICE_STAGES = {
-    "glossary.transition": "perform_glossary_transition",
-    "glossary.decide": "perform_proposal_decision",
-    "glossary.remap": "perform_glossary_remap",
-    "mapping.infer": "perform_mapping_infer",
-    "analysis.full": "perform_analysis_full",
-    "analysis.audit": "perform_analysis_audit",
-    "analysis.ratios": "perform_analysis_ratios",
-    "analysis.impact": "perform_analysis_impact",
-}
 
 
 def _rt():
@@ -252,7 +243,7 @@ async def _stage(rt, payload: dict, attempt: int) -> dict:
         await rt.redis.set(f"fas:marker:{op_id}", "1", nx=True)
         await _sleep(rt, op_id, attempt, float(args.get("seconds") or 0))
         return {"ok": True, "status": "succeeded"}
-    if name in _SERVICE_STAGES:
+    if name in STAGE_CALLS:
         return await _service_stage(name, args, op_id)
     return {"ok": True, "status": "succeeded"}
 
@@ -277,11 +268,11 @@ async def _service_stage(name: str, args: dict, op_id: str) -> dict:
     from finance_analysis.application.service import _operation_problem
 
     service = await _mine_service()
-    method = getattr(service, _SERVICE_STAGES[name])
+    handler = service.stages[name]
     call = dict(args)
     call["op_id"] = op_id
     try:
-        value = await method(**call)
+        value = await handler(**call)
     except Exception as exc:  # noqa: BLE001 — ошибка шага закрывает операцию и не уходит в повтор Taskiq
         return {"ok": False, "status": "failed", "error": _operation_problem(exc)}
     if isinstance(value, dict) and value.get("skipped"):
