@@ -1114,13 +1114,13 @@ class FasService:
                 active = await self._prepared_operation(pending_key, job_id, actor)
                 if active is not None:
                     return active
-                op = await self.create_op("book.load", job_id, actor, {})
+                op = await self.ops.create_op("book.load", job_id, actor, {})
                 try:
                     await self.support.cache_set(
                         pending_key, op["id"].encode(), self.settings.idempotency_ttl,
                     )
                 except DependencyUnavailable as exc:
-                    await self.finish_op(op["id"], "failed", error=_operation_problem(exc))
+                    await self.ops.finish_op(op["id"], "failed", error=_operation_problem(exc))
                     raise
                 self.spawn(self._finish_preparation(op["id"], prepare))
                 return op
@@ -1131,7 +1131,7 @@ class FasService:
         if isinstance(active, Head):
             return active
 
-        current = await self.wait_op(active["id"], int(sync_wait(wait_sec) * 1000))
+        current = await self.ops.wait_op(active["id"], int(sync_wait(wait_sec) * 1000))
         if current["status"] == "failed":
             raise _error_from_operation(current.get("error") or {})
         if current["status"] == "succeeded":
@@ -1145,7 +1145,7 @@ class FasService:
         if not raw:
             return None
         try:
-            op = await self.get_op(raw.decode())
+            op = await self.ops.get_op(raw.decode())
         except NotFound:
             return None
         owner = op.get("actor") or {}
@@ -1183,7 +1183,7 @@ class FasService:
             return await self._defer_load(job_id, actor)
         except TimeoutError:
             if not task.done():
-                op = await self.create_op("book.load", job_id, actor, {})
+                op = await self.ops.create_op("book.load", job_id, actor, {})
                 self.spawn(self._attach(task, op["id"]))
                 return Accepted(op)
             if task.cancelled():
@@ -1264,7 +1264,7 @@ class FasService:
         await self._complete_load_op(op_id, "succeeded", result=_published_load_result(head))
 
     async def _defer_load(self, job_id: str, actor: Actor) -> Accepted:
-        op = await self.create_op("book.load", job_id, actor, {})
+        op = await self.ops.create_op("book.load", job_id, actor, {})
 
         async def _run() -> None:
             try:
@@ -1298,7 +1298,7 @@ class FasService:
                     if delay:
                         await asyncio.sleep(delay)
                     try:
-                        current = await self.get_op(op_id)
+                        current = await self.ops.get_op(op_id)
                         if is_terminal(current["status"]):
                             await self._wake_operation(op_id, current["status"])
                             return current
@@ -1317,9 +1317,9 @@ class FasService:
                             self.store, op_id, **(staged if staged is not None else {"status": status, **fields}),
                         )
                         if terminal is None or terminal["status"] != status:
-                            return await self.get_op(op_id)
+                            return await self.ops.get_op(op_id)
                         durable = True
-                        return await self.finish_op(op_id, **terminal)
+                        return await self.ops.finish_op(op_id, **terminal)
                     except Exception:  # an unsuccessful write or lost ACK is not a new load outcome
                         LOG.warning("не удалось сохранить статус загрузки %s", op_id, exc_info=True)
         except TimeoutError:
@@ -1386,7 +1386,7 @@ class FasService:
         fresh = isinstance(ensured, Freshness)
         head = ensured.head if fresh else ensured
         if min_state_seq is not None and (head is None or head.state_seq < min_state_seq):
-            op = await self.create_op("book.read", job_id, actor, {"min_state_seq": min_state_seq})
+            op = await self.ops.create_op("book.read", job_id, actor, {"min_state_seq": min_state_seq})
             return Accepted(op)
         return await self.describe(job_id, head, fresh=fresh)
 
@@ -1517,7 +1517,7 @@ class FasService:
             LOG.warning("не удалось зарегистрировать операцию решения %s", op_id, exc_info=True)
             try:
                 # Запись op.json могла состояться, даже если ответ хранилища потерян.
-                op = await self.get_op(op_id)
+                op = await self.ops.get_op(op_id)
             except NotFound:
                 return await self._untracked_decisions(job_id, write, fold=fold, recover_op=None)
             except Exception:  # noqa: BLE001 — недоступность op не должна терять начатую запись
@@ -1584,7 +1584,7 @@ class FasService:
         deadline = loop.time() + self.settings.op_stale_sec
         while True:
             try:
-                op = await self.get_op(op_id)
+                op = await self.ops.get_op(op_id)
                 if is_terminal(op["status"]):
                     return
                 report_write = op["payload"].get("stage") == "decisions.write"
@@ -1685,7 +1685,7 @@ class FasService:
         deadline = loop.time() + self.settings.op_stale_sec
         while True:
             try:
-                await self.finish_op(op_id, status, **fields)
+                await self.ops.finish_op(op_id, status, **fields)
                 return
             except NotFound:
                 raise
@@ -2024,7 +2024,7 @@ class FasService:
         """
 
         closed = 0
-        for op in await self.list_ops(kind=None, job_id=None, status=None):
+        for op in await self.ops.list_ops(kind=None, job_id=None, status=None):
             if is_terminal(op.get("status") or ""):
                 continue
             if api_book_load(op):
@@ -2035,7 +2035,7 @@ class FasService:
                             self.store, op["id"], "failed", error=_operation_problem(Interrupted()),
                         )
                     if terminal is not None:
-                        await self.finish_op(op["id"], **terminal)
+                        await self.ops.finish_op(op["id"], **terminal)
                         closed += 1
                 except (FasError, OSError, ValueError, TypeError):
                     LOG.warning("не удалось восстановить исход загрузки %s", op["id"], exc_info=True)
@@ -2045,7 +2045,7 @@ class FasService:
             error = _operation_problem(Interrupted())
             if op.get("kind") == "book.decisions":
                 error.update(decision_orphan_evidence(op))
-            await self.finish_op(op["id"], "failed", error=error)
+            await self.ops.finish_op(op["id"], "failed", error=error)
             closed += 1
         return closed
 
@@ -2147,7 +2147,7 @@ class FasService:
         try:
             return await self._dataset_rows(job_id, head, dataset)
         except (NotFound, StopIteration):
-            op = await self.create_op(kind, job_id, actor, {"dataset": dataset})
+            op = await self.ops.create_op(kind, job_id, actor, {"dataset": dataset})
             return Accepted(op)
 
     async def semantics_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
@@ -2569,7 +2569,7 @@ class FasService:
 
         if await self.support.cache_get(f"fas:op:{op_id}:cancel"):
             return False
-        current = await self.get_op(op_id)
+        current = await self.ops.get_op(op_id)
         return not is_terminal(current["status"])
 
     async def reject_glossary_busy(self) -> None:
@@ -2582,7 +2582,7 @@ class FasService:
         """
 
         for kind in ("glossary.validate", "glossary.remap"):
-            if await self.list_ops(kind=kind, job_id=None, status="running"):
+            if await self.ops.list_ops(kind=kind, job_id=None, status="running"):
                 raise GlossaryBusy("уже идёт операция по глоссарию")
 
     async def _close_cancelled_glossary(self, op_id: str) -> None:
@@ -2593,9 +2593,9 @@ class FasService:
         операцию, в том числе проваленную проверкой зависания, метод не трогает.
         """
 
-        current = await self.get_op(op_id)
+        current = await self.ops.get_op(op_id)
         if current["status"] == "running":
-            await self.finish_op(op_id, "cancelled")
+            await self.ops.finish_op(op_id, "cancelled")
 
     async def begin_analysis_full(
         self,
@@ -2681,7 +2681,7 @@ class FasService:
             return {"skipped": True}
         actor = Actor()
         if op_id:
-            info = (await self.get_op(op_id)).get("actor") or {}
+            info = (await self.ops.get_op(op_id)).get("actor") or {}
             actor = Actor(
                 user_id=str(info.get("user_id") or "system"),
                 client_id=str(info.get("client_id") or "worker"),
@@ -2855,7 +2855,7 @@ class FasService:
             return {"skipped": True}
         actor = Actor()
         if op_id:
-            info = (await self.get_op(op_id)).get("actor") or {}
+            info = (await self.ops.get_op(op_id)).get("actor") or {}
             actor = Actor(
                 user_id=str(info.get("user_id") or "system"),
                 client_id=str(info.get("client_id") or "worker"),
@@ -3007,10 +3007,10 @@ class FasService:
         Пока идёт пачка, обновляется метка живости `fas:op:{id}:hb`.
         """
 
-        running = await self.list_ops(kind="glossary.remap", job_id=None, status="running")
+        running = await self.ops.list_ops(kind="glossary.remap", job_id=None, status="running")
         if running:
             return {"operation": running[0], "jobs": [], "remaining": None, "busy": True}
-        op = await self.create_op(
+        op = await self.ops.create_op(
             "glossary.remap",
             None,
             Actor(user_id="system"),
@@ -3023,10 +3023,10 @@ class FasService:
             try:
                 batch = await self.remap_glossary(limit=self.settings.remap_batch_books)
             except Exception as exc:
-                await self.finish_op(op["id"], "failed", error={"detail": str(exc)})
+                await self.ops.finish_op(op["id"], "failed", error={"detail": str(exc)})
                 raise
             if not batch["remaining"]:
-                await self.finish_op(
+                await self.ops.finish_op(
                     op["id"], "succeeded", result={"jobs": batch["jobs"], "glossary": batch["glossary"]}
                 )
                 return {**batch, "operation": op["id"], "busy": False}
@@ -3076,11 +3076,11 @@ class FasService:
             result = await self.perform_glossary_remap(op_id=op_id)
             if result.get("skipped"):
                 return
-            await self.finish_op(
+            await self.ops.finish_op(
                 op_id, "succeeded", result={"jobs": result.get("jobs"), "glossary": result.get("glossary")}
             )
         except Exception as exc:  # noqa: BLE001 — хвост ремапа закрывает операцию
-            await self.finish_op(op_id, "failed", error={"detail": str(exc)})
+            await self.ops.finish_op(op_id, "failed", error={"detail": str(exc)})
 
     async def perform_glossary_remap(self, cursor: str | None = None, *, op_id: str | None = None) -> dict:
         """Доводит пересчёт книг до конца и возвращает итог.
@@ -3097,7 +3097,7 @@ class FasService:
         """
 
         if op_id and cursor is None:
-            current = await self.get_op(op_id)
+            current = await self.ops.get_op(op_id)
             args = ((current.get("payload") or {}).get("stage_args") or {})
             cursor = args.get("cursor") or (current.get("result") or {}).get("cursor")
         stop = asyncio.Event()
@@ -3105,7 +3105,7 @@ class FasService:
         try:
             while True:
                 if op_id:
-                    current = await self.get_op(op_id)
+                    current = await self.ops.get_op(op_id)
                     if current["status"] != "running":
                         return {"skipped": True}
                 batch = await self.remap_glossary(limit=self.settings.remap_batch_books, cursor=cursor)
