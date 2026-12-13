@@ -6,6 +6,7 @@ import asyncio
 import contextvars
 import json
 import logging
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -98,6 +99,7 @@ from finance_analysis.domain.cash_balance_profile import (
 from finance_analysis.domain.deadline import bind_request_deadline, effective, sync_wait
 from finance_analysis.domain.errors import (
     AlreadyExists,
+    BookBusy,
     BuilderUnstable,
     DecisionApplyFailed,
     DependencyUnavailable,
@@ -218,8 +220,15 @@ def _load_failure(exc: BaseException) -> dict:
     return {"code": getattr(exc, "code", "failed"), "detail": str(exc)}
 
 
+def _book_busy_error() -> dict:
+    return _operation_problem(BookBusy("книга занята"))
+
+
 class _LockTimeout(Exception):
-    """Замок книги не взят за отведённое время."""
+    """Замок книги не взят за отведённое время.
+
+    Это не таймаут работы, которая замок уже держит.
+    """
 
 
 @dataclass
@@ -1168,6 +1177,8 @@ class FasService:
     async def _finish_preparation(self, op_id: str, prepare) -> None:
         try:
             head = await prepare()
+        except _LockTimeout:
+            await self._complete_load_op(op_id, "failed", error=_book_busy_error())
         except Exception as exc:  # noqa: BLE001 — операция должна сохранить ошибку фоновой подготовки
             await self._complete_load_op(op_id, "failed", error=_operation_problem(exc))
         else:
@@ -1178,6 +1189,8 @@ class FasService:
     ) -> Head | Accepted:
         try:
             return await asyncio.wait_for(asyncio.shield(task), timeout=sync_wait(wait_sec))
+        except _LockTimeout:
+            return await self._defer_load(job_id, actor)
         except TimeoutError:
             if not task.done():
                 op = await self.create_op("book.load", job_id, actor, {})
@@ -1186,8 +1199,6 @@ class FasService:
             if task.cancelled():
                 raise
             exc = task.exception()
-            if isinstance(exc, _LockTimeout):
-                return await self._defer_load(job_id, actor)
             if exc is not None:
                 raise exc
             return task.result()
@@ -1198,22 +1209,43 @@ class FasService:
         state_seq = int(events[-1]["seq"]) if events else head.state_seq
         return versions.derive(state_seq)
 
-    async def _rederive_under_lock(self, job_id: str) -> Head:
-        try:
-            async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as fence:
-                head, token = await self._read_head(job_id)
-                if head is None:
-                    raise NotFound("книга не загружена")
-                return await self._fold_derived(job_id, head, token, fence.fence)
-        except TimeoutError as exc:
-            raise _LockTimeout(job_id) from exc
+    def _book_lock_attempts(self) -> int:
+        # shortcut: LOAD_SYNC_SEC плюс один TTL; поднять, если держатель живёт
+        # дольше, а операция всё ещё обязана завершиться успехом.
+        ttl_sec = self.settings.lock_ttl_ms / 1000
+        if ttl_sec <= 0:
+            return 2
+        return max(2, math.ceil(self.settings.load_sync_sec / ttl_sec) + 1)
 
-    async def _load_under_lock(self, job_id: str, actor: Actor, probe: Summary):
-        try:
-            async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as fence:
-                return await self.perform_load(job_id, actor=actor, fence=fence.fence, summary=probe)
-        except TimeoutError as exc:
-            raise _LockTimeout(job_id) from exc
+    async def _under_book_lock(self, job_id: str, work):
+        last: BaseException | None = None
+        for _ in range(self._book_lock_attempts()):
+            held = self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms)
+            try:
+                fence = await held.__aenter__()
+            except TimeoutError as exc:
+                last = exc
+                continue
+            try:
+                return await work(fence)
+            finally:
+                await held.__aexit__(None, None, None)
+        raise _LockTimeout(job_id) from last
+
+    async def _rederive_under_lock(self, job_id: str) -> Head:
+        async def work(fence):
+            head, token = await self._read_head(job_id)
+            if head is None:
+                raise NotFound("книга не загружена")
+            return await self._fold_derived(job_id, head, token, fence.fence)
+
+        return await self._under_book_lock(job_id, work)
+
+    async def _load_under_lock(self, job_id: str, actor: Actor, probe: Summary | None):
+        async def work(fence):
+            return await self.perform_load(job_id, actor=actor, fence=fence.fence, summary=probe)
+
+        return await self._under_book_lock(job_id, work)
 
     async def _known_etag(self, job_id: str, head: Head) -> str | None:
         """ETag для `If-None-Match`. Сборка старой проекции его не получает.
@@ -1233,6 +1265,9 @@ class FasService:
     async def _attach(self, task: asyncio.Task, op_id: str) -> None:
         try:
             head = await task
+        except _LockTimeout:
+            await self._complete_load_op(op_id, "failed", error=_book_busy_error())
+            return
         except Exception as exc:  # noqa: BLE001 — ошибка загрузки не есть ошибка записи её статуса
             await self._complete_load_op(op_id, "failed", error=_load_failure(exc))
             return
@@ -1243,8 +1278,10 @@ class FasService:
 
         async def _run() -> None:
             try:
-                async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as fence:
-                    head = await self.perform_load(job_id, actor=actor, fence=fence.fence)
+                head = await self._load_under_lock(job_id, actor, None)
+            except _LockTimeout:
+                await self._complete_load_op(op["id"], "failed", error=_book_busy_error())
+                return
             except Exception as exc:  # noqa: BLE001 — ошибка загрузки не есть ошибка записи её статуса
                 await self._complete_load_op(op["id"], "failed", error=_load_failure(exc))
                 return
