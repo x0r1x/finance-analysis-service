@@ -20,6 +20,9 @@ def _attr_chain(node: ast.AST) -> tuple[str, ...] | None:
     while isinstance(current, ast.Attribute):
         parts.append(current.attr)
         current = current.value
+    if isinstance(current, ast.Name) and current.id == "service":
+        parts.append("service")
+        return tuple(reversed(parts))
     if not isinstance(current, ast.Call):
         return None
     func = current.func
@@ -181,6 +184,39 @@ def test_http_routes_bind_queries_and_ops() -> None:
     assert ("svc", "ops", "get_op") in operations
     assert ("svc", "ops", "list_ops") in operations
     assert ("svc", "ops", "cancel_op") in operations
+
+
+_SERVICE_ROOT_SAMPLE = """
+def work(service, local_service):
+    return service.queries.series
+    return local_service.queries.slice
+"""
+
+
+def test_attr_chain_accepts_service_name() -> None:
+    tree = ast.parse(_SERVICE_ROOT_SAMPLE)
+    chains = {chain for node in ast.walk(tree) if (chain := _attr_chain(node)) is not None}
+    assert ("service", "queries", "series") in chains
+    assert all(chain[0] != "local_service" for chain in chains)
+
+
+def _nested_helper(name: str) -> ast.AsyncFunctionDef:
+    tree = ast.parse((_ROOT / "src/finance_analysis/adapters/api/route/__init__.py").read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == name:
+            return node
+    raise AssertionError(name)
+
+
+def test_calc_and_write_take_optional_service() -> None:
+    source = (_ROOT / "src/finance_analysis/adapters/api/route/__init__.py").read_text()
+    assert source.count("service if service is not None else svc()") == 2
+    for name in ("calc", "write"):
+        fn = _nested_helper(name)
+        names = [arg.arg for arg in fn.args.kwonlyargs]
+        index = names.index("service")
+        default = fn.args.kw_defaults[index]
+        assert isinstance(default, ast.Constant) and default.value is None
 
 
 def test_journal_gate_sees_multiline_bare_call_and_getattr() -> None:
