@@ -33,7 +33,7 @@
 - Consumes: `FasService._load_under_lock(job_id, actor, probe)`, `FasService._rederive_under_lock(job_id)`, `FasService.ensure_for_read`, `POST /v1/books/{job_id}:load`, `RedisRuntime.lock`
 - Produces: tests that fail on current `main` because one acquire timeout becomes HTTP 500 or a `failed` operation, and because a body `TimeoutError` is wrapped in `_LockTimeout`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Cover four behaviors:
 
@@ -44,7 +44,7 @@ Cover four behaviors:
 
 The scripted lock fails only `book:{JOB}`. The first enter holds the real lock. The next enter raises `TimeoutError` once and signals an event. The enter after that waits for `release` and then takes the real lock. `perform_load` waits only on its first call.
 
-- [ ] **Step 2: Run the tests and confirm they fail**
+- [x] **Step 2: Run the tests and confirm they fail**
 
 Run: `uv run pytest tests/contract/test_book_lock_contention.py -v`
 
@@ -59,7 +59,7 @@ Expected: the 200/202/`ensure_for_read` tests fail with HTTP 500 or `code: faile
 - Consumes: `support.lock(name, ttl_ms)` async context manager; `BookBusy`; `_operation_problem`
 - Produces: `_book_lock_attempts() -> int`, `_under_book_lock(job_id, work)`, `_book_busy_error() -> dict`. `_LockTimeout` stays a bare `Exception` and is raised only after the acquire budget.
 
-- [ ] **Step 1: Implement the minimum**
+- [x] **Step 1: Implement the minimum**
 
 ```python
 def _book_busy_error() -> dict:
@@ -97,19 +97,19 @@ async def _under_book_lock(self, job_id: str, work):
 
 `_load_under_lock` and `_rederive_under_lock` call `_under_book_lock` and no longer wrap the whole `async with` in `except TimeoutError`. `_defer_load` loads through `_under_book_lock`. `_finish_preparation`, `_attach`, and `_defer_load` catch `_LockTimeout` before `Exception` and store `_book_busy_error()`. `_wait_preparation` catches `_LockTimeout` on its own and returns `_defer_load`. The old `_LockTimeout` branch inside `except TimeoutError` is removed.
 
-- [ ] **Step 2: Re-run the new tests**
+- [x] **Step 2: Re-run the new tests**
 
 Run: `uv run pytest tests/contract/test_book_lock_contention.py -v`
 
 Expected: all pass.
 
-- [ ] **Step 3: Lint**
+- [x] **Step 3: Lint**
 
 Run: `uv run ruff check src tests` and `uv run lint-imports`
 
 Expected: both exit 0.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/finance_analysis/application/service.py tests/contract/test_book_lock_contention.py
