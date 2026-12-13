@@ -465,9 +465,6 @@ class FasService:
     async def _manifest(self, job_id: str, build: str) -> dict:
         return await self.books.manifest(job_id, build)
 
-    async def _pin(self, job_id: str, head: Head) -> dict:
-        return await self.books.pin(job_id, head)
-
     async def _dataset_rows(self, job_id: str, head: Head, dataset: str) -> list[dict]:
         return await self.books.dataset_rows(job_id, head, dataset)
 
@@ -1973,7 +1970,7 @@ class FasService:
                 "is_latest": None,
                 "warnings": _freshness_warning(),
             }
-        pin = await self._pin(job_id, head)
+        pin = await self.books.pin(job_id, head)
         table = await self.query.sql(
             job_id,
             "SELECT axis_id, period_id, period_key_base, period_marker, period_start, period_end, "

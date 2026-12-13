@@ -60,7 +60,7 @@ async def test_rlac_and_unscoped_sql(local_service):
     actor = Actor()
     await local_service.perform_load(JOB, actor=actor, fence=1)
     head = (await local_service._read_head(JOB))[0]
-    pin = await local_service._pin(JOB, head)
+    pin = await local_service.books.pin(JOB, head)
     with pytest.raises(InvalidArgument):
         await local_service.query.sql(JOB, "SELECT 1", pin=None)
     table = await local_service.query.sql(JOB, "SELECT cell_id FROM series", pin=pin)
@@ -121,7 +121,7 @@ async def test_pool_memory_and_gil(local_service):
     actor = Actor()
     await local_service.perform_load(JOB, actor=actor, fence=1)
     head = (await local_service._read_head(JOB))[0]
-    pin = await local_service._pin(JOB, head)
+    pin = await local_service.books.pin(JOB, head)
     notes = {}
 
     async def factory():
