@@ -253,6 +253,17 @@ async def work(svc, service):
     self.instance_id
 """
 
+_ALIAS_SAMPLE = """
+def bind():
+    service = svc()
+    service.instance_id
+    service.financial_model_catalog()
+    getattr(service, "instance_id")
+    service.spawn(None)
+    service.ops.instance_id
+    service.financial_catalog.as_dict()
+"""
+
 
 def _is_receiver(node: ast.AST) -> bool:
     if isinstance(node, ast.Name) and node.id in _RECEIVERS:
@@ -305,6 +316,14 @@ def test_outside_gate_flags_svc_and_service_and_spares_nested() -> None:
     assert len(uses) == 6
     assert [name for _, name in uses].count("instance_id") == 1
     assert "spawn" not in names
+
+
+def test_outside_gate_flags_service_alias_of_svc() -> None:
+    uses = _receiver_mentions(ast.parse(_ALIAS_SAMPLE), _REMOVED)
+    assert len(uses) == 3
+    assert [name for _, name in uses].count("instance_id") == 2
+    assert [name for _, name in uses].count("financial_model_catalog") == 1
+    assert {name for _, name in uses} == {"instance_id", "financial_model_catalog"}
 
 
 def test_facade_removed_names_are_gone() -> None:
