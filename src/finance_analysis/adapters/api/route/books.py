@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from finance_analysis.adapters.api.deps import ServiceDep
 from finance_analysis.adapters.api.http import (
     idem_abort,
     idem_begin,
@@ -20,9 +21,9 @@ from finance_analysis.domain.ids import build_key as check_build
 from finance_analysis.domain.ids import job_id as check_job
 
 
-def register(app, settings, *, actor, limited, svc, support, calc) -> None:
+def register(app, settings, *, actor, limited, support, calc) -> None:
     @app.post("/v1/books/{job_id}:load")
-    async def load_book(job_id: str, request: Request):
+    async def load_book(job_id: str, request: Request, service: ServiceDep):
         checked = check_job(job_id)
         who = actor(request)
         runtime = await limited(request, who)
@@ -36,7 +37,7 @@ def register(app, settings, *, actor, limited, svc, support, calc) -> None:
                 return idem_response(cached)
             pending = idem_key(request) is not None
             async with runtime.user_inflight(who):
-                result = await svc().ensure(
+                result = await service.ensure(
                     checked,
                     who,
                     wait_sec=settings.load_sync_sec,
@@ -48,9 +49,9 @@ def register(app, settings, *, actor, limited, svc, support, calc) -> None:
                 pending = False
                 return response
             if isinstance(result, Freshness):
-                view = await svc().describe(checked, result.head, fresh=True)
+                view = await service.describe(checked, result.head, fresh=True)
             else:
-                view = await svc().describe(checked, result, fresh=False)
+                view = await service.describe(checked, result, fresh=False)
             if isinstance(view, Accepted):
                 response = JSONResponse(view.operation, status_code=202, headers=op_headers(view))
                 await idem_finish(runtime, who, method, route, request, raw, view.operation, 202)
@@ -67,7 +68,13 @@ def register(app, settings, *, actor, limited, svc, support, calc) -> None:
             app.state.inflight -= 1
 
     @app.get("/v1/books/{job_id}/builds")
-    async def list_builds(job_id: str, request: Request, page_size: int = 50, page_token: str | None = None):
+    async def list_builds(
+        job_id: str,
+        request: Request,
+        service: ServiceDep,
+        page_size: int = 50,
+        page_token: str | None = None,
+    ):
         checked = check_job(job_id)
         who = actor(request)
         await limited(request, who)
@@ -75,30 +82,32 @@ def register(app, settings, *, actor, limited, svc, support, calc) -> None:
             if page_size < 1 or page_size > 1000:
                 raise InvalidArgument("page_size должен быть от 1 до 1000")
             async with support().user_inflight(who):
-                return await svc().list_builds(checked, page_size=page_size, page_token=page_token)
+                return await service.list_builds(checked, page_size=page_size, page_token=page_token)
         finally:
             app.state.inflight -= 1
 
     @app.get("/v1/books/{job_id}/builds/{build_key}")
-    async def get_build(job_id: str, build_key: str, request: Request):
+    async def get_build(job_id: str, build_key: str, request: Request, service: ServiceDep):
         checked = check_job(job_id)
         build = check_build(build_key)
         who = actor(request)
         await limited(request, who)
         try:
             async with support().user_inflight(who):
-                return await svc().get_build(checked, build)
+                return await service.get_build(checked, build)
         finally:
             app.state.inflight -= 1
 
     @app.get("/v1/books/{job_id}")
-    async def get_book(job_id: str, request: Request, min_state_seq: int | None = None):
+    async def get_book(
+        job_id: str, request: Request, service: ServiceDep, min_state_seq: int | None = None,
+    ):
         checked = check_job(job_id)
         who = actor(request)
         await limited(request, who)
         try:
             async with support().user_inflight(who):
-                view = await svc().book_view(
+                view = await service.book_view(
                     checked, who, wait_sec=settings.load_sync_sec, min_state_seq=min_state_seq,
                 )
         finally:
@@ -108,26 +117,26 @@ def register(app, settings, *, actor, limited, svc, support, calc) -> None:
         return view.body
 
     @app.post("/v1/books/{job_id}/series")
-    async def series(job_id: str, request: Request):
-        return await calc(job_id, request, svc().queries.series)
+    async def series(job_id: str, request: Request, service: ServiceDep):
+        return await calc(job_id, request, service.queries.series, service=service)
 
     @app.post("/v1/books/{job_id}/slice")
-    async def slice_route(job_id: str, request: Request):
-        return await calc(job_id, request, svc().queries.slice)
+    async def slice_route(job_id: str, request: Request, service: ServiceDep):
+        return await calc(job_id, request, service.queries.slice, service=service)
 
     @app.post("/v1/books/{job_id}/expression")
-    async def expression(job_id: str, request: Request):
-        return await calc(job_id, request, svc().queries.expression)
+    async def expression(job_id: str, request: Request, service: ServiceDep):
+        return await calc(job_id, request, service.queries.expression, service=service)
 
     @app.post("/v1/books/{job_id}/periods:resolve")
-    async def periods(job_id: str, request: Request):
-        return await calc(job_id, request, svc().resolve_periods)
+    async def periods(job_id: str, request: Request, service: ServiceDep):
+        return await calc(job_id, request, service.resolve_periods, service=service)
 
     @app.post("/v1/books/{job_id}/decisions")
-    async def decisions(job_id: str, request: Request):
+    async def decisions(job_id: str, request: Request, service: ServiceDep):
         header = request.headers.get("if-match")
 
         async def method(checked, body, who, *, wait_sec: float):
-            return await svc().submit_decisions(checked, body, who, wait_sec=wait_sec, if_match=header)
+            return await service.submit_decisions(checked, body, who, wait_sec=wait_sec, if_match=header)
 
-        return await calc(job_id, request, method, mutating=True)
+        return await calc(job_id, request, method, mutating=True, service=service)

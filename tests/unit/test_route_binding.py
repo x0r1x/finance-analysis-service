@@ -20,6 +20,9 @@ def _attr_chain(node: ast.AST) -> tuple[str, ...] | None:
     while isinstance(current, ast.Attribute):
         parts.append(current.attr)
         current = current.value
+    if isinstance(current, ast.Name) and current.id == "service":
+        parts.append("service")
+        return tuple(reversed(parts))
     if not isinstance(current, ast.Call):
         return None
     func = current.func
@@ -173,14 +176,192 @@ def _books_mentions(cls: ast.ClassDef) -> list[tuple[int, str]]:
 
 def test_http_routes_bind_queries_and_ops() -> None:
     books = _chains(_BOOKS)
-    assert ("svc", "queries", "series") in books
-    assert ("svc", "queries", "slice") in books
-    assert ("svc", "queries", "expression") in books
+    assert ("service", "queries", "series") in books
+    assert ("service", "queries", "slice") in books
+    assert ("service", "queries", "expression") in books
     operations = _chains(_OPERATIONS)
-    assert ("svc", "ops", "wait_op") in operations
-    assert ("svc", "ops", "get_op") in operations
-    assert ("svc", "ops", "list_ops") in operations
-    assert ("svc", "ops", "cancel_op") in operations
+    assert ("service", "ops", "wait_op") in operations
+    assert ("service", "ops", "get_op") in operations
+    assert ("service", "ops", "list_ops") in operations
+    assert ("service", "ops", "cancel_op") in operations
+
+
+_SERVICE_ROOT_SAMPLE = """
+def work(service, local_service):
+    return service.queries.series
+    return local_service.queries.slice
+"""
+
+
+def test_attr_chain_accepts_service_name() -> None:
+    tree = ast.parse(_SERVICE_ROOT_SAMPLE)
+    chains = {chain for node in ast.walk(tree) if (chain := _attr_chain(node)) is not None}
+    assert ("service", "queries", "series") in chains
+    assert all(chain[0] != "local_service" for chain in chains)
+
+
+def _nested_helper(name: str) -> ast.AsyncFunctionDef:
+    tree = ast.parse((_ROOT / "src/finance_analysis/adapters/api/route/__init__.py").read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == name:
+            return node
+    raise AssertionError(name)
+
+
+def test_calc_and_write_require_service() -> None:
+    for name in ("calc", "write"):
+        fn = _nested_helper(name)
+        names = [arg.arg for arg in fn.args.kwonlyargs]
+        index = names.index("service")
+        assert fn.args.kw_defaults[index] is None
+
+
+def _state_service_read(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
+        if len(node.args) >= 2 and isinstance(node.args[0], ast.Attribute) and node.args[0].attr == "state":
+            key = node.args[1]
+            if isinstance(key, ast.Constant) and key.value == "service":
+                return "getattr state.service"
+        return None
+    if not isinstance(node, ast.Attribute) or node.attr != "service" or not isinstance(node.ctx, ast.Load):
+        return None
+    state = node.value
+    if not isinstance(state, ast.Attribute) or state.attr != "state":
+        return None
+    owner = state.value
+    if isinstance(owner, ast.Attribute) and owner.attr == "fastapi":
+        return "fastapi.state.service"
+    if isinstance(owner, ast.Attribute) and owner.attr == "app":
+        return "app.state.service"
+    if isinstance(owner, ast.Name) and owner.id == "app":
+        return "app.state.service"
+    return None
+
+
+def _calls_get_service(func: ast.AST) -> bool:
+    if isinstance(func, ast.Name):
+        return func.id == "get_service"
+    return isinstance(func, ast.Attribute) and func.attr == "get_service"
+
+
+def _banned_calls(tree: ast.AST) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in {"svc", "_svc"}:
+            found.append((node.lineno, node.id))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
+            node.name == "register" or node.name.startswith("register_")
+        ):
+            params = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+            for arg in params:
+                if arg.arg == "svc":
+                    found.append((arg.lineno, "svc"))
+        if isinstance(node, ast.keyword) and node.arg == "svc":
+            found.append((node.lineno, "svc="))
+        read = _state_service_read(node)
+        if read is not None:
+            found.append((node.lineno, read))
+        if isinstance(node, ast.Call) and _calls_get_service(node.func):
+            found.append((node.lineno, "get_service()"))
+        aliases = node.names if isinstance(node, ast.Import | ast.ImportFrom) else ()
+        for alias in aliases:
+            if alias.name != "get_service":
+                continue
+            reason = "import get_service as" if alias.asname else "import get_service"
+            found.append((node.lineno, reason))
+    return found
+
+
+_BANNED_POSITIVE = """
+import get_service
+from finance_analysis.adapters.api.deps import get_service
+
+def register_routes(app, svc):
+    register_routes(app, svc=_svc)
+    x = request.app.state.service
+    y = box.fastapi.state.service
+    z = getattr(box.state, "service")
+    seen = svc
+    import get_service as hidden
+    deps.get_service(request)
+    return get_service(request)
+"""
+
+_BANNED_NEGATIVE = """
+from fastapi import Depends
+from finance_analysis.adapters.api.deps import ServiceDep
+
+def work(service: ServiceDep, app):
+    Depends(get_service)
+    app.state.service = service
+    getattr(service, "queries")
+    return service.queries.series
+"""
+
+
+def test_banned_calls_see_svc_keyword_and_state_read() -> None:
+    reasons = [reason for _, reason in _banned_calls(ast.parse(_BANNED_POSITIVE))]
+    assert reasons.count("svc") >= 2
+    assert {"svc=", "_svc", "app.state.service", "fastapi.state.service", "getattr state.service"} <= set(reasons)
+    assert "import get_service as" in reasons
+    assert reasons.count("import get_service") >= 2
+    assert reasons.count("get_service()") >= 2
+
+
+def test_banned_calls_spare_depends_and_service_chain() -> None:
+    assert _banned_calls(ast.parse(_BANNED_NEGATIVE)) == []
+
+
+_ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch", "api_route"})
+
+
+def _is_route_handler(node: ast.AST) -> bool:
+    if not isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef):
+        return False
+    for deco in node.decorator_list:
+        func = deco.func if isinstance(deco, ast.Call) else deco
+        if isinstance(func, ast.Attribute) and func.attr in _ROUTE_METHODS:
+            return True
+    return False
+
+
+def test_handler_modules_import_service_dep() -> None:
+    route = _ROOT / "src/finance_analysis/adapters/api/route"
+    found = []
+    for path in sorted(route.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if not any(_is_route_handler(node) for node in ast.walk(tree)):
+            continue
+        imported = [
+            alias.name
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom)
+            for alias in node.names
+            if alias.name == "ServiceDep" and alias.asname is None
+        ]
+        assert imported, path.name
+        found.append(path.name)
+    assert found == [
+        "analyses.py",
+        "book_views.py",
+        "books.py",
+        "glossary.py",
+        "metrics_catalog.py",
+        "operations.py",
+        "profiles.py",
+    ]
+
+
+def test_routes_and_app_do_not_name_svc() -> None:
+    roots = (
+        _ROOT / "src/finance_analysis/adapters/api/route",
+        _ROOT / "src/finance_analysis/adapters/api/app.py",
+    )
+    for root in roots:
+        paths = sorted(root.rglob("*.py")) if root.is_dir() else (root,)
+        for path in paths:
+            hits = _banned_calls(ast.parse(path.read_text(encoding="utf-8")))
+            assert hits == [], (path, hits)
 
 
 def test_journal_gate_sees_multiline_bare_call_and_getattr() -> None:
@@ -350,5 +531,5 @@ def test_removed_seams_stay_off_svc_and_service() -> None:
                 continue
             assert chain[1] not in _REMOVED, (path, chain)
     metrics = _chains(route / "metrics_catalog.py")
-    assert ("svc", "financial_catalog", "as_dict") in metrics
-    assert ("svc", "financial_model_indicator") in metrics
+    assert ("service", "financial_catalog", "as_dict") in metrics
+    assert ("service", "financial_model_indicator") in metrics

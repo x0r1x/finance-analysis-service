@@ -373,7 +373,7 @@ def problem_bindings(sources: dict[str, str]) -> tuple[ProblemBinding, ...]:
         endpoint = sources[key]
         blob = _evidence(endpoint)
         statuses = {500}
-        if "limited(request" in blob or "svc()" in blob or "503" in endpoint:
+        if "limited(request" in blob or "503" in endpoint:
             statuses.add(503)
         if not any(path.startswith(prefix) for prefix in _SYNC_SKIP) and ":load" not in path:
             statuses.add(504)
