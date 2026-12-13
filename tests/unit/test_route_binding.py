@@ -1,6 +1,7 @@
 """Маршруты series, slice, expression и операций смотрят в соседние объекты.
 
-Фасад не держит швы журнала и BookReader: вызовы идут в self.ops и self.books.
+Фасад не держит швы журнала, BookReader, instance_id и снимок каталога.
+Снаружи класса имена svc и service тоже не зовут снятые швы.
 """
 
 from __future__ import annotations
@@ -210,3 +211,144 @@ def test_facade_book_reader_seams_are_gone() -> None:
     cls = _facade()
     assert _self_mentions(cls, _SEAMS) == []
     assert _method_names(cls, _SEAMS) == set()
+
+
+_REMOVED = _JOURNAL | _SEAMS | frozenset({"instance_id", "financial_model_catalog"})
+_RECEIVERS = frozenset({"svc", "service"})
+
+_FACADE_SAMPLE = """
+class Facade:
+    @property
+    def instance_id(self):
+        return self.ops.instance_id
+
+    def financial_model_catalog(self):
+        return self.financial_catalog.as_dict()
+
+    def work(self):
+        owner = self.instance_id
+        self.instance_id = "x"
+        getattr(self, "financial_model_catalog")
+        setattr(self, "instance_id", "y")
+        return self.financial_catalog.as_dict()
+        await self.ops.get_op("id")
+"""
+
+_OUTSIDE_SAMPLE = """
+async def work(svc, service):
+    svc._read_head(
+        "job",
+    )
+    service.create_op("k", None, None, {})
+    svc().financial_model_catalog()
+    service.instance_id
+    getattr(svc, "_manifest")
+    setattr(service, "list_ops", None)
+    svc().ops.get_op("id")
+    service.ops.instance_id
+    svc().financial_catalog.as_dict()
+    await svc.books.read_head("job")
+    service.financial_model_indicator("dscr")
+    service.spawn(None)
+    self.instance_id
+"""
+
+_ALIAS_SAMPLE = """
+def bind():
+    service = svc()
+    service.instance_id
+    service.financial_model_catalog()
+    getattr(service, "instance_id")
+    service.spawn(None)
+    service.ops.instance_id
+    service.financial_catalog.as_dict()
+"""
+
+
+def _is_receiver(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name) and node.id in _RECEIVERS:
+        return True
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in _RECEIVERS
+        and not node.args
+        and not node.keywords
+    )
+
+
+def _receiver_mentions(tree: ast.AST, names: frozenset[str]) -> list[tuple[int, str]]:
+    """Ближний атрибут svc/service и getattr/setattr на них. Цепочка ops/books не шов."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and _is_receiver(node.value) and node.attr in names:
+            found.append((node.lineno, node.attr))
+            continue
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        if node.func.id not in {"getattr", "setattr"} or len(node.args) < 2:
+            continue
+        receiver, key = node.args[0], node.args[1]
+        if _is_receiver(receiver) and isinstance(key, ast.Constant) and key.value in names:
+            found.append((node.lineno, str(key.value)))
+    return found
+
+
+def test_facade_gate_flags_instance_and_catalog_and_spares_owners() -> None:
+    cls = _class_named(_FACADE_SAMPLE, "Facade")
+    uses = _self_mentions(cls, _REMOVED)
+    assert {name for _, name in uses} == {"instance_id", "financial_model_catalog"}
+    assert len(uses) == 4
+    assert _method_names(cls, _REMOVED) == {"instance_id", "financial_model_catalog"}
+
+
+def test_outside_gate_flags_svc_and_service_and_spares_nested() -> None:
+    uses = _receiver_mentions(ast.parse(_OUTSIDE_SAMPLE), _REMOVED)
+    names = {name for _, name in uses}
+    assert names == {
+        "_read_head",
+        "create_op",
+        "financial_model_catalog",
+        "instance_id",
+        "_manifest",
+        "list_ops",
+    }
+    assert len(uses) == 6
+    assert [name for _, name in uses].count("instance_id") == 1
+    assert "spawn" not in names
+
+
+def test_outside_gate_flags_service_alias_of_svc() -> None:
+    uses = _receiver_mentions(ast.parse(_ALIAS_SAMPLE), _REMOVED)
+    assert len(uses) == 3
+    assert [name for _, name in uses].count("instance_id") == 2
+    assert [name for _, name in uses].count("financial_model_catalog") == 1
+    assert {name for _, name in uses} == {"instance_id", "financial_model_catalog"}
+
+
+def test_facade_removed_names_are_gone() -> None:
+    cls = _facade()
+    assert _self_mentions(cls, _REMOVED) == []
+    assert _method_names(cls, _REMOVED) == set()
+
+
+def test_removed_seams_stay_off_svc_and_service() -> None:
+    roots = (
+        _ROOT / "src/finance_analysis/application",
+        _ROOT / "tests",
+        _ROOT / "src/finance_analysis/adapters/api/route",
+    )
+    for root in roots:
+        for path in sorted(root.rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            assert _receiver_mentions(tree, _REMOVED) == [], path
+    route = roots[2]
+    for path in route.glob("*.py"):
+        for chain in _chains(path):
+            # Голый svc() — это service = svc(), у вызова нет атрибута шва.
+            if len(chain) < 2:
+                continue
+            assert chain[1] not in _REMOVED, (path, chain)
+    metrics = _chains(route / "metrics_catalog.py")
+    assert ("svc", "financial_catalog", "as_dict") in metrics
+    assert ("svc", "financial_model_indicator") in metrics

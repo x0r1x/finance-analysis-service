@@ -286,9 +286,7 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     assert service.queries.query is service.query
     assert worker.queries.books is worker.books
     assert worker.queries.query is worker.query
-    assert service.instance_id == service.ops.instance_id
-    assert worker.instance_id == worker.ops.instance_id
-    assert service.instance_id != worker.instance_id
+    assert service.ops.instance_id != worker.ops.instance_id
     assert set(service.stages) == set(STAGE_CALLS)
     assert set(worker.stages) == set(STAGE_CALLS)
     assert service.stages is not worker.stages

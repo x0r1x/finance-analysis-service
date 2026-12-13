@@ -11,7 +11,7 @@ def register(app, *, svc, read) -> None:
     @app.get("/v1/metrics")
     async def list_metrics(request: Request):
         async def load(_who):
-            return svc().financial_model_catalog()
+            return svc().financial_catalog.as_dict()
 
         return await read(request, load)
 
