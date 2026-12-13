@@ -687,7 +687,7 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     assert "metric_trace_view" in handlers[metric_trace.routes[0]]
     catalog = by_name["financialModelCatalog"]
     assert catalog.routes == ("GET /v1/metrics",)
-    assert "financial_model_catalog" in handlers[catalog.routes[0]]
+    assert "financial_catalog.as_dict" in handlers[catalog.routes[0]]
     assert "GET /v1/metrics/{metric_id}" not in catalog.routes
 
     assert by_name["book_rows"].role == "component"
