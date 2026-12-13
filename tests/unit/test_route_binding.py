@@ -208,40 +208,79 @@ def _nested_helper(name: str) -> ast.AsyncFunctionDef:
     raise AssertionError(name)
 
 
-def test_calc_and_write_take_optional_service() -> None:
-    source = (_ROOT / "src/finance_analysis/adapters/api/route/__init__.py").read_text()
-    assert source.count("service if service is not None else svc()") == 2
+def test_calc_and_write_require_service() -> None:
     for name in ("calc", "write"):
         fn = _nested_helper(name)
         names = [arg.arg for arg in fn.args.kwonlyargs]
         index = names.index("service")
-        default = fn.args.kw_defaults[index]
-        assert isinstance(default, ast.Constant) and default.value is None
+        assert fn.args.kw_defaults[index] is None
 
 
-# Пока service=None ещё необязателен. Список растёт с переведёнными модулями и снимается,
-# когда аргумент станет обязательным.
-_MIGRATED_CALC_WRITE = (
-    _ROOT / "src/finance_analysis/adapters/api/route/analyses.py",
-    _ROOT / "src/finance_analysis/adapters/api/route/books.py",
-    _ROOT / "src/finance_analysis/adapters/api/route/glossary.py",
-    _ROOT / "src/finance_analysis/adapters/api/route/profiles.py",
-)
+def _is_app_state_service_read(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Attribute) or node.attr != "service" or not isinstance(node.ctx, ast.Load):
+        return False
+    state = node.value
+    if not isinstance(state, ast.Attribute) or state.attr != "state":
+        return False
+    app = state.value
+    if isinstance(app, ast.Attribute):
+        return app.attr == "app"
+    return isinstance(app, ast.Name) and app.id == "app"
 
 
-def test_migrated_modules_pass_service_into_calc_and_write() -> None:
-    for path in _MIGRATED_CALC_WRITE:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        calls = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id in {"calc", "write"}
-        ]
-        assert calls, path
-        for call in calls:
-            assert any(kw.arg == "service" for kw in call.keywords), (path.name, call.lineno)
+def _banned_calls(tree: ast.AST) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in {"svc", "_svc"}:
+            found.append((node.lineno, node.id))
+        if isinstance(node, ast.keyword) and node.arg == "svc":
+            found.append((node.lineno, "svc="))
+        if _is_app_state_service_read(node):
+            found.append((node.lineno, "app.state.service"))
+        aliases = node.names if isinstance(node, ast.Import | ast.ImportFrom) else ()
+        for alias in aliases:
+            if alias.name == "get_service" and alias.asname:
+                found.append((node.lineno, "import get_service as"))
+    return found
+
+
+_BANNED_POSITIVE = """
+def register_routes(app, svc):
+    register_routes(app, svc=_svc)
+    x = request.app.state.service
+    import get_service as hidden
+"""
+
+_BANNED_NEGATIVE = """
+from fastapi import Depends
+from finance_analysis.adapters.api.deps import get_service
+
+def work(service, app):
+    Depends(get_service)
+    app.state.service = service
+    return service.queries.series
+"""
+
+
+def test_banned_calls_see_svc_keyword_and_state_read() -> None:
+    reasons = {reason for _, reason in _banned_calls(ast.parse(_BANNED_POSITIVE))}
+    assert {"svc=", "_svc", "app.state.service", "import get_service as"} <= reasons
+
+
+def test_banned_calls_spare_depends_and_service_chain() -> None:
+    assert _banned_calls(ast.parse(_BANNED_NEGATIVE)) == []
+
+
+def test_routes_and_app_do_not_name_svc() -> None:
+    roots = (
+        _ROOT / "src/finance_analysis/adapters/api/route",
+        _ROOT / "src/finance_analysis/adapters/api/app.py",
+    )
+    for root in roots:
+        paths = sorted(root.rglob("*.py")) if root.is_dir() else (root,)
+        for path in paths:
+            hits = _banned_calls(ast.parse(path.read_text(encoding="utf-8")))
+            assert hits == [], (path, hits)
 
 
 def test_journal_gate_sees_multiline_bare_call_and_getattr() -> None:

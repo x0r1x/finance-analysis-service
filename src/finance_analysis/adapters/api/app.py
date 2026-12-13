@@ -173,12 +173,6 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         request.scope["fas.fallback_error"] = exc
         return response
 
-    def _svc():
-        current = app.state.service
-        if current is None:
-            raise DependencyUnavailable("сервис не собран")
-        return current
-
     def _support():
         current = app.state.support
         if current is None:
@@ -223,7 +217,7 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         finally:
             app.state.inflight -= 1
 
-    register_routes(app, settings, actor=actor, limited=_limited, svc=_svc, support=_support)
+    register_routes(app, settings, actor=actor, limited=_limited, support=_support)
 
     wrapped = CancelOnDisconnect(app)
     wrapped.fastapi = app

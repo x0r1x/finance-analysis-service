@@ -55,11 +55,8 @@ def _json_object(raw: bytes) -> dict:
     return body
 
 
-def register(app, settings, *, actor, limited, svc, support) -> None:
-    async def write(request: Request, run, *, fingerprint=None, admin: bool = False, service=None):
-        def current():
-            return service if service is not None else svc()
-
+def register(app, settings, *, actor, limited, support) -> None:
+    async def write(request: Request, run, *, service, fingerprint=None, admin: bool = False):
         # fingerprint(raw, body) добавляет к телу то, что меняет смысл запроса.
         # Без него ключ идемпотентности по-прежнему считается только по байтам тела.
         # admin=True: require_admin before idem_begin so replays without token stay 403.
@@ -81,7 +78,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                 return idem_response(cached)
             pending = bool(request.headers.get("idempotency-key"))
             body = parsed if parsed is not None else _json_object(raw)
-            result = await run(current().glossary, body, request.headers.get("if-match"))
+            result = await run(service.glossary, body, request.headers.get("if-match"))
             if isinstance(result, Accepted):
                 await idem_finish(runtime, who, method, route, request, hashed, result.operation, 202)
                 pending = False
@@ -123,12 +120,8 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
 
     async def calc(
         job_id: str, request: Request, method, *,
-        prefer_async: bool = False, mutating: bool = False, coalesce: bool = True,
-        service=None,
+        service, prefer_async: bool = False, mutating: bool = False, coalesce: bool = True,
     ):
-        def current():
-            return service if service is not None else svc()
-
         checked = check_job(job_id)
         who = actor(request)
         runtime = await limited(request, who)
@@ -156,7 +149,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                     await lease.enter_async_context(runtime.user_inflight(who))
                     result = await method(checked, body, who, wait_sec=settings.sync_deadline_ms / 1000)
                     if isinstance(result, Accepted) and result.completion is not None:
-                        current().spawn(release_after(result.completion, lease.pop_all()))
+                        service.spawn(release_after(result.completion, lease.pop_all()))
                     return result
 
             async def respond():
@@ -198,8 +191,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                 return await respond()
             # Решение может записаться после обрыва HTTP. Резервом ключа владеет
             # задача, которая сохраняет результат, даже если клиент уже отключился.
-            bound = current()
-            task = bound.spawn(protected_response(), inherit_deadline=True, log_failure=False)
+            task = service.spawn(protected_response(), inherit_deadline=True, log_failure=False)
             pending = False
             try:
                 return await asyncio.shield(task)
@@ -209,7 +201,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                     with suppress(FasError):
                         await task
 
-                bound.spawn(observe_after_disconnect())
+                service.spawn(observe_after_disconnect())
                 raise
         except BaseException:
             if pending:
