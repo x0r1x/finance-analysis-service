@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 
 from httpx import ASGITransport, AsyncClient
 
@@ -76,3 +77,62 @@ async def test_ready_and_metrics_see_the_override() -> None:
     assert metrics.status_code == 503, metrics.text
     assert metrics.json()["detail"] == "override"
     assert app.fastapi.dependency_overrides == {}
+
+
+class _UnusedState:
+    def __getattr__(self, name):
+        raise AssertionError(name)
+
+
+class _Support:
+    async def rate_limit(self, _who):
+        return None
+
+    @asynccontextmanager
+    async def user_inflight(self, _who):
+        yield
+
+    async def singleflight(self, _key, factory):
+        return await factory()
+
+
+class _Queries:
+    def __init__(self, calls: list) -> None:
+        self.calls = calls
+
+    async def series(self, checked, body, who, *, wait_sec):
+        del who, wait_sec
+        self.calls.append(("calc", checked, body))
+        return {"via": "calc"}
+
+
+class _Stub:
+    def __init__(self) -> None:
+        self.calls: list = []
+        self.queries = _Queries(self.calls)
+        self.glossary = object()
+
+    async def resolve_concept(self, body):
+        self.calls.append(("write", body))
+        return {"via": "write"}
+
+
+async def test_calc_and_write_use_the_override() -> None:
+    stub = _Stub()
+    built = create_app(Settings(_env_file=None), service=_UnusedState(), support=_Support())
+    app = built.fastapi
+    app.dependency_overrides[get_service] = lambda: stub
+    job = "a" * 64
+    try:
+        async with AsyncClient(transport=ASGITransport(app=built), base_url="http://fas") as client:
+            series = await client.post(f"/v1/books/{job}/series", json={})
+            resolve = await client.post("/v1/glossary:resolve", json={"q": "cash"})
+    finally:
+        app.dependency_overrides.clear()
+    assert series.status_code == 200, series.text
+    assert series.json() == {"via": "calc"}
+    assert resolve.status_code == 200, resolve.text
+    assert resolve.json() == {"via": "write"}
+    assert ("calc", job, {}) in stub.calls
+    assert ("write", {"q": "cash"}) in stub.calls
+    assert app.dependency_overrides == {}

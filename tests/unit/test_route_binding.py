@@ -216,16 +216,32 @@ def test_calc_and_write_require_service() -> None:
         assert fn.args.kw_defaults[index] is None
 
 
-def _is_app_state_service_read(node: ast.AST) -> bool:
+def _state_service_read(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
+        if len(node.args) >= 2 and isinstance(node.args[0], ast.Attribute) and node.args[0].attr == "state":
+            key = node.args[1]
+            if isinstance(key, ast.Constant) and key.value == "service":
+                return "getattr state.service"
+        return None
     if not isinstance(node, ast.Attribute) or node.attr != "service" or not isinstance(node.ctx, ast.Load):
-        return False
+        return None
     state = node.value
     if not isinstance(state, ast.Attribute) or state.attr != "state":
-        return False
-    app = state.value
-    if isinstance(app, ast.Attribute):
-        return app.attr == "app"
-    return isinstance(app, ast.Name) and app.id == "app"
+        return None
+    owner = state.value
+    if isinstance(owner, ast.Attribute) and owner.attr == "fastapi":
+        return "fastapi.state.service"
+    if isinstance(owner, ast.Attribute) and owner.attr == "app":
+        return "app.state.service"
+    if isinstance(owner, ast.Name) and owner.id == "app":
+        return "app.state.service"
+    return None
+
+
+def _calls_get_service(func: ast.AST) -> bool:
+    if isinstance(func, ast.Name):
+        return func.id == "get_service"
+    return isinstance(func, ast.Attribute) and func.attr == "get_service"
 
 
 def _banned_calls(tree: ast.AST) -> list[tuple[int, str]]:
@@ -233,42 +249,107 @@ def _banned_calls(tree: ast.AST) -> list[tuple[int, str]]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and node.id in {"svc", "_svc"}:
             found.append((node.lineno, node.id))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
+            node.name == "register" or node.name.startswith("register_")
+        ):
+            params = (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+            for arg in params:
+                if arg.arg == "svc":
+                    found.append((arg.lineno, "svc"))
         if isinstance(node, ast.keyword) and node.arg == "svc":
             found.append((node.lineno, "svc="))
-        if _is_app_state_service_read(node):
-            found.append((node.lineno, "app.state.service"))
+        read = _state_service_read(node)
+        if read is not None:
+            found.append((node.lineno, read))
+        if isinstance(node, ast.Call) and _calls_get_service(node.func):
+            found.append((node.lineno, "get_service()"))
         aliases = node.names if isinstance(node, ast.Import | ast.ImportFrom) else ()
         for alias in aliases:
-            if alias.name == "get_service" and alias.asname:
-                found.append((node.lineno, "import get_service as"))
+            if alias.name != "get_service":
+                continue
+            reason = "import get_service as" if alias.asname else "import get_service"
+            found.append((node.lineno, reason))
     return found
 
 
 _BANNED_POSITIVE = """
+import get_service
+from finance_analysis.adapters.api.deps import get_service
+
 def register_routes(app, svc):
     register_routes(app, svc=_svc)
     x = request.app.state.service
+    y = box.fastapi.state.service
+    z = getattr(box.state, "service")
+    seen = svc
     import get_service as hidden
+    deps.get_service(request)
+    return get_service(request)
 """
 
 _BANNED_NEGATIVE = """
 from fastapi import Depends
-from finance_analysis.adapters.api.deps import get_service
+from finance_analysis.adapters.api.deps import ServiceDep
 
-def work(service, app):
+def work(service: ServiceDep, app):
     Depends(get_service)
     app.state.service = service
+    getattr(service, "queries")
     return service.queries.series
 """
 
 
 def test_banned_calls_see_svc_keyword_and_state_read() -> None:
-    reasons = {reason for _, reason in _banned_calls(ast.parse(_BANNED_POSITIVE))}
-    assert {"svc=", "_svc", "app.state.service", "import get_service as"} <= reasons
+    reasons = [reason for _, reason in _banned_calls(ast.parse(_BANNED_POSITIVE))]
+    assert reasons.count("svc") >= 2
+    assert {"svc=", "_svc", "app.state.service", "fastapi.state.service", "getattr state.service"} <= set(reasons)
+    assert "import get_service as" in reasons
+    assert reasons.count("import get_service") >= 2
+    assert reasons.count("get_service()") >= 2
 
 
 def test_banned_calls_spare_depends_and_service_chain() -> None:
     assert _banned_calls(ast.parse(_BANNED_NEGATIVE)) == []
+
+
+_ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch", "api_route"})
+
+
+def _is_route_handler(node: ast.AST) -> bool:
+    if not isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef):
+        return False
+    for deco in node.decorator_list:
+        func = deco.func if isinstance(deco, ast.Call) else deco
+        if isinstance(func, ast.Attribute) and func.attr in _ROUTE_METHODS:
+            return True
+    return False
+
+
+def test_handler_modules_import_service_dep() -> None:
+    route = _ROOT / "src/finance_analysis/adapters/api/route"
+    found = []
+    for path in sorted(route.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if not any(_is_route_handler(node) for node in ast.walk(tree)):
+            continue
+        imported = [
+            alias.name
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom)
+            for alias in node.names
+            if alias.name == "ServiceDep" and alias.asname is None
+        ]
+        assert imported, path.name
+        found.append(path.name)
+    assert found == [
+        "analyses.py",
+        "book_views.py",
+        "books.py",
+        "glossary.py",
+        "metrics_catalog.py",
+        "operations.py",
+        "profiles.py",
+    ]
 
 
 def test_routes_and_app_do_not_name_svc() -> None:
