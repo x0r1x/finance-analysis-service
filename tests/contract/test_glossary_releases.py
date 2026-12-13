@@ -38,7 +38,7 @@ async def _transition(client: AsyncClient, service, headers: dict, body: dict) -
     assert operation["payload"]["queue"] == "fas:glossary"
     assert operation["payload"]["stage"] == "glossary.transition"
     assert response.headers["operation-location"] == f"/v1/operations/{operation['id']}"
-    done = await service.wait_op(operation["id"], 120_000)
+    done = await service.ops.wait_op(operation["id"], 120_000)
     assert done["status"] == "succeeded", done
     return done["result"]
 
@@ -150,7 +150,7 @@ async def test_stale_parent_and_idempotent_release(app, local_service, task_work
             json={"version": second.json()["version"], "status": "active"},
         )
         assert conflict.status_code == 202, conflict.text
-        failed = await local_service.wait_op(conflict.json()["id"], 120_000)
+        failed = await local_service.ops.wait_op(conflict.json()["id"], 120_000)
         assert failed["status"] == "failed", failed
         assert failed["error"]["code"] == "stale_parent"
 

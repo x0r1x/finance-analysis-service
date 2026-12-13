@@ -80,7 +80,7 @@ async def test_operation_survives_crash_after_create_op_before_kick(
                 wait_sec=30,
                 queue=INTERACTIVE,
             )
-        running = await local_service.list_ops(kind="analysis", job_id=RVI, status="running")
+        running = await local_service.ops.list_ops(kind="analysis", job_id=RVI, status="running")
         assert len(running) == 1
         operation = running[0]
         assert operation["status"] == "running"
@@ -118,7 +118,7 @@ async def test_operation_survives_crash_after_create_op_before_kick(
         )
         resumed = await reconcile_operations()
         assert resumed == {"resent": 1, "closed": 0}
-        assert (await local_service.get_op(operation["id"]))["status"] == "running"
+        assert (await local_service.ops.get_op(operation["id"]))["status"] == "running"
 
         worker = WorkerProc(
             settings,
@@ -128,7 +128,7 @@ async def test_operation_survives_crash_after_create_op_before_kick(
             extra={"FAS_FIXTURE_DIR": str(BUILDER_ROOT)},
         )
         worker.wait_ready(40)
-        done = await local_service.wait_op(operation["id"], 120_000)
+        done = await local_service.ops.wait_op(operation["id"], 120_000)
         assert done["status"] == "succeeded", done
         assert done["result"]["analysis_id"] == analysis_id
         stored = await local_service.analyses.result(RVI, analysis_id)
@@ -231,7 +231,7 @@ async def test_operation_survives_crash_after_redis_before_kick(
                 wait_sec=30,
                 queue=INTERACTIVE,
             )
-        running = await local_service.list_ops(kind="analysis", job_id=RVI, status="running")
+        running = await local_service.ops.list_ops(kind="analysis", job_id=RVI, status="running")
         assert len(running) == 1
         operation = running[0]
         assert operation["status"] == "running"
@@ -274,7 +274,7 @@ async def test_operation_survives_crash_after_redis_before_kick(
             extra={"FAS_FIXTURE_DIR": str(BUILDER_ROOT)},
         )
         worker.wait_ready(40)
-        done = await local_service.wait_op(operation["id"], 120_000)
+        done = await local_service.ops.wait_op(operation["id"], 120_000)
         assert done["status"] == "succeeded", done
         assert done["result"]["analysis_id"] == analysis_id
         reports = await local_service.analyses._reports(RVI)
@@ -306,7 +306,7 @@ async def test_crash_during_worker_keeps_one_analysis(local_service, settings, r
                 await run_operation(_task(operation))
         finally:
             Analyses._execute_ratios = real
-        assert (await local_service.get_op(operation["id"]))["status"] == "running"
+        assert (await local_service.ops.get_op(operation["id"]))["status"] == "running"
         with pytest.raises(NotFound):
             await local_service.analyses.result(RVI, analysis_id)
         done = await run_operation(_task(operation))
@@ -337,7 +337,7 @@ async def test_crash_after_result_object_before_pointer(local_service, settings,
                 await run_operation(_task(operation))
         finally:
             local_service.store.put_if_absent = real_put
-        assert (await local_service.get_op(operation["id"]))["status"] == "running"
+        assert (await local_service.ops.get_op(operation["id"]))["status"] == "running"
         first = await local_service.store.get(marker_key)
         assert await local_service.store.stat(index_key) is None
         done = await run_operation(_task(operation))
@@ -362,7 +362,7 @@ async def test_redelivery_does_not_create_a_second_result(local_service, setting
         again = await run_operation(_task(operation))
         assert again["status"] == "skipped"
         assert await local_service.store.get(marker_key) == body
-        assert (await local_service.get_op(operation["id"]))["status"] == "succeeded"
+        assert (await local_service.ops.get_op(operation["id"]))["status"] == "succeeded"
         reports = await local_service.analyses._reports(RVI)
         assert [item["analysis_id"] for item in reports] == [analysis_id]
 
@@ -393,14 +393,14 @@ async def test_cancel_after_last_check_publishes_nothing(local_service, settings
         task = asyncio.create_task(run_operation(_task(operation)))
         try:
             await asyncio.wait_for(gate.wait(), timeout=60)
-            cancelled = await local_service.cancel_op(operation["id"], ACTOR)
+            cancelled = await local_service.ops.cancel_op(operation["id"], ACTOR)
             assert cancelled["status"] == "cancelled"
             release.set()
             await task
         finally:
             release.set()
             Analyses._cancelled = real
-        closed = await local_service.get_op(operation["id"])
+        closed = await local_service.ops.get_op(operation["id"])
         assert closed["status"] == "cancelled"
         assert "outcome" not in closed
         assert "queued" not in closed.values()
@@ -438,7 +438,7 @@ async def test_cancel_during_publish_does_not_override_commit(
         task = asyncio.create_task(run_operation(_task(operation)))
         try:
             await asyncio.wait_for(gate.wait(), timeout=60)
-            answer = await local_service.cancel_op(operation["id"], ACTOR)
+            answer = await local_service.ops.cancel_op(operation["id"], ACTOR)
             assert answer["status"] != "cancelled"
             release.set()
             done = await task
@@ -446,7 +446,7 @@ async def test_cancel_during_publish_does_not_override_commit(
             release.set()
             local_service.store.put_if_absent = real_put
         assert done["status"] == "succeeded"
-        assert (await local_service.get_op(operation["id"]))["status"] == "succeeded"
+        assert (await local_service.ops.get_op(operation["id"]))["status"] == "succeeded"
         assert await local_service.store.stat(marker_key) is not None
 
 
@@ -473,14 +473,14 @@ async def test_cancel_after_compute_publishes_no_traces(local_service, settings,
         task = asyncio.create_task(run_operation(_task(operation)))
         try:
             await asyncio.wait_for(gate.wait(), timeout=60)
-            cancelled = await local_service.cancel_op(operation["id"], ACTOR)
+            cancelled = await local_service.ops.cancel_op(operation["id"], ACTOR)
             assert cancelled["status"] == "cancelled"
             release.set()
             await task
         finally:
             release.set()
             Analyses.compute_metrics = real
-        assert (await local_service.get_op(operation["id"]))["status"] == "cancelled"
+        assert (await local_service.ops.get_op(operation["id"]))["status"] == "cancelled"
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         index_key = keys.report_index_key(RVI, analysis_id)
         assert await local_service.store.stat(marker_key) is None
@@ -623,11 +623,11 @@ async def test_cancelled_operation_is_not_rewritten(local_service, settings, red
         assert "verified_actor" not in args
         assert "user_id" not in args
         assert _resumable(operation) is True
-        cancelled = await local_service.cancel_op(operation["id"], ACTOR)
+        cancelled = await local_service.ops.cancel_op(operation["id"], ACTOR)
         assert cancelled["status"] == "cancelled"
         delivered = await run_operation(_task(operation))
         assert delivered["status"] == "cancelled"
-        assert (await local_service.get_op(operation["id"]))["status"] == "cancelled"
+        assert (await local_service.ops.get_op(operation["id"]))["status"] == "cancelled"
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         assert await local_service.store.stat(marker_key) is None
 
@@ -666,7 +666,7 @@ async def test_analysis_full_is_not_resumed_as_the_same_analysis(local_service, 
         await _backdate(local_service.store, stuck["id"])
         resumed = await reconcile_operations()
         assert resumed == {"resent": 0, "closed": 1}
-        failed = await local_service.get_op(stuck["id"])
+        failed = await local_service.ops.get_op(stuck["id"])
         assert failed["status"] == "failed"
         assert failed["error"]["code"] == "dependency_unavailable"
         assert _resumable(stuck) is False

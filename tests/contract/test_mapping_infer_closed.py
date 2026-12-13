@@ -23,20 +23,20 @@ async def test_closed_mapping_infer_skips_the_write(local_service, redis_runtime
         return local_service
 
     monkeypatch.setattr(learning_tasks, "_mine_service", _mine)
-    failed = await local_service.create_op(
+    failed = await local_service.ops.create_op(
         "mapping.infer",
         JOB,
         Actor(user_id="alex"),
         {"stage": "mapping.infer", "stage_args": {"job_id": JOB}, "job_id": JOB},
     )
-    await local_service.finish_op(
+    await local_service.ops.finish_op(
         failed["id"],
         "failed",
         error={"code": "dependency_unavailable", "title": "Нет heartbeat операции"},
     )
     staged = await _service_stage("mapping.infer", {"job_id": JOB}, failed["id"])
     assert staged["status"] == "skipped"
-    assert (await local_service.get_op(failed["id"]))["status"] == "failed"
+    assert (await local_service.ops.get_op(failed["id"]))["status"] == "failed"
 
     runtime_mod.RUNTIME = WorkerRuntime(
         settings=local_service.settings,
@@ -54,18 +54,18 @@ async def test_closed_mapping_infer_skips_the_write(local_service, redis_runtime
     finally:
         runtime_mod.RUNTIME = None
     assert played["status"] == "skipped"
-    assert (await local_service.get_op(failed["id"]))["status"] == "failed"
+    assert (await local_service.ops.get_op(failed["id"]))["status"] == "failed"
 
-    cancelled = await local_service.create_op(
+    cancelled = await local_service.ops.create_op(
         "mapping.infer",
         JOB,
         Actor(user_id="alex"),
         {"stage": "mapping.infer", "stage_args": {"job_id": JOB}, "job_id": JOB},
     )
-    await local_service.cancel_op(cancelled["id"], Actor(user_id="alex"))
+    await local_service.ops.cancel_op(cancelled["id"], Actor(user_id="alex"))
     skipped = await _service_stage("mapping.infer", {"job_id": JOB}, cancelled["id"])
     assert skipped["status"] == "skipped"
-    assert (await local_service.get_op(cancelled["id"]))["status"] == "cancelled"
+    assert (await local_service.ops.get_op(cancelled["id"]))["status"] == "cancelled"
 
     fresh, _token = await local_service._read_head(JOB)
     assert fresh.build_key == build_key

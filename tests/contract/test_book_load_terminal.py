@@ -867,7 +867,7 @@ async def test_cold_analysis_shares_load_but_applies_its_own_floor(
         *same, floor_0, floor_1 = await asyncio.gather(*requests)
         assert all(r.status_code == 202 and r.json()["kind"] == "book.load" for r in same)
         assert len({r.headers["operation-location"] for r in same}) == count == 1
-        assert len(await local_service.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
+        assert len(await local_service.ops.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
         for floor, response in enumerate((floor_0, floor_1)):
             assert response.status_code == 409 and response.json()["code"] == "request_in_progress"
             assert response.json()["min_state_seq"] == floor
@@ -1023,7 +1023,7 @@ async def test_cold_preparation_survives_timeout_during_id_registration(
         release_registration.set()
         posted = await submit("after-registration-timeout")
         assert posted.status_code == 202 and calls == 1
-        assert len(await local_service.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
+        assert len(await local_service.ops.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
         release_load.set()
         assert (await operation(http, posted, wait_ms=10000))["status"] == "succeeded"
     finally:

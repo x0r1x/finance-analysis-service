@@ -611,7 +611,7 @@ async def test_saved_reports_follow_the_derive_key_without_losing_old_results(ap
         async def run(body):
             response = await client.post(root + "/analyses", headers={**HEADERS, "Prefer": "respond-async"}, json=body)
             assert response.status_code == 202, response.text
-            done = await local_service.wait_op(response.json()["id"], 120_000)
+            done = await local_service.ops.wait_op(response.json()["id"], 120_000)
             assert done["status"] == "succeeded", done
             return await get(f"/analyses/{done['result']['analysis_id']}")
 

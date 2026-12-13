@@ -53,7 +53,7 @@ async def test_remap_stays_running_with_heartbeat_until_the_tail_is_done(local_s
     op_id = started["operation"]
     await _wait_calls(calls, lambda: (1, "job-a") in calls)
 
-    current = await local_service.get_op(op_id)
+    current = await local_service.ops.get_op(op_id)
     assert current["status"] == "running"
     assert current["payload"]["stage"] == "glossary.remap"
     assert current["payload"]["stage_args"]["cursor"] == "job-a"
@@ -63,7 +63,7 @@ async def test_remap_stays_running_with_heartbeat_until_the_tail_is_done(local_s
     assert local_service.stages["glossary.remap"].__self__ is local_service
 
     gate.set()
-    done = await local_service.wait_op(op_id, 5000)
+    done = await local_service.ops.wait_op(op_id, 5000)
     assert done["status"] == "succeeded", done
     assert any(limit is None for limit, _cursor in calls)
     assert (1, "job-b") in calls
@@ -83,7 +83,7 @@ async def test_remap_requeue_resumes_from_the_payload_cursor(local_service):
         raise AssertionError(f"пересчёт начался не с курсора: {limit} {cursor}")
 
     _install(local_service, fake)
-    op = await local_service.create_op(
+    op = await local_service.ops.create_op(
         "glossary.remap",
         None,
         Actor(user_id="system"),
@@ -91,12 +91,12 @@ async def test_remap_requeue_resumes_from_the_payload_cursor(local_service):
     )
     task = asyncio.create_task(local_service.perform_glossary_remap(op_id=op["id"]))
     await _wait_calls(calls, lambda: calls == [(1, "job-a")])
-    assert (await local_service.get_op(op["id"]))["status"] == "running"
+    assert (await local_service.ops.get_op(op["id"]))["status"] == "running"
     assert await local_service.support.cache_get(f"fas:op:{op['id']}:hb")
     gate.set()
     result = await task
     assert result["remaining"] == []
-    assert (await local_service.get_op(op["id"]))["status"] == "running"
+    assert (await local_service.ops.get_op(op["id"]))["status"] == "running"
     assert any(limit is None for limit, _cursor in calls)
 
 

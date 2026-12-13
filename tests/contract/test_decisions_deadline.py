@@ -630,7 +630,7 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
         await blocked("floor-sync")
         await blocked("floor-async", prefer_async=True)
         await blocked("floor-explicit", explicit_floor=True)
-        assert await local_service.list_ops(kind="analysis", job_id=JOB, status=None) == []
+        assert await local_service.ops.list_ops(kind="analysis", job_id=JOB, status=None) == []
         data = {"type": "ratios", "metrics": ["gross_margin"]}
         headers = {**SHORT, "Idempotency-Key": "floor-analysis"}
 
@@ -933,7 +933,7 @@ async def test_analysis_version_barrier_precedes_book_load(
         assert response.json()["min_state_seq"] == floor
         assert response.json()["state_seq"] is None
         assert await journal(http) == []
-        assert await local_service.list_ops(kind="analysis", job_id=JOB, status=None) == []
+        assert await local_service.ops.list_ops(kind="analysis", job_id=JOB, status=None) == []
         no_floor = await http.post(
             f"{BOOK}/analyses", headers={**headers, "Idempotency-Key": "no-floor"},
             json={key: value for key, value in data.items() if key != "min_state_seq"},
@@ -1125,8 +1125,8 @@ async def test_pending_builder_refresh_does_not_pin_analysis_to_old_build(
         assert asked.json()["code"] == "request_in_progress"
         assert asked.json()["min_state_seq"] == asked.json()["state_seq"] == 1
         assert asked.headers["Retry-After"] == "1"
-        assert await local_service.list_ops(kind="analysis", job_id=JOB, status=None) == []
-        loads = await local_service.list_ops(kind="book.load", job_id=JOB, status=None)
+        assert await local_service.ops.list_ops(kind="analysis", job_id=JOB, status=None) == []
+        loads = await local_service.ops.list_ops(kind="book.load", job_id=JOB, status=None)
         assert len(loads) == 1
         release.set()
         finished = await http.get(f"/v1/operations/{loads[0]['id']}", params={"wait_ms": 10000}, headers=HEADERS)

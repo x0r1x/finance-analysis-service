@@ -115,7 +115,7 @@ async def test_sse_reads_the_store_when_pubsub_is_quiet(app, local_service, redi
     redis_runtime.messages = quiet
     task: asyncio.Task | None = None
     try:
-        op = await local_service.create_op("analysis", None, Actor(), {"type": "full"})
+        op = await local_service.ops.create_op("analysis", None, Actor(), {"type": "full"})
         async with _client(app, timeout=120) as client:
             task = asyncio.create_task(
                 client.get(
@@ -124,7 +124,7 @@ async def test_sse_reads_the_store_when_pubsub_is_quiet(app, local_service, redi
                 )
             )
             await asyncio.wait_for(entered.wait(), timeout=5)
-            await local_service.finish_op(
+            await local_service.ops.finish_op(
                 op["id"], "succeeded", result={"analysis_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV"}
             )
             response = await asyncio.wait_for(task, timeout=5)
