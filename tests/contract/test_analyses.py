@@ -766,7 +766,7 @@ async def test_projection_upgrade_rebuilds_with_same_etag(app, local_service, mo
         )
         assert filtered.status_code == 200, filtered.text
         assert filtered.json()["build_key"] == old.build_key
-        old_bindings = await local_service._dataset_rows(RVI, old, "bindings")
+        old_bindings = await local_service.books.dataset_rows(RVI, old, "bindings")
         cfads = {row["binding_key"] for row in old_bindings if row.get("effective_concept") == "cfads"}
         got = {item["binding_key"] for item in filtered.json()["items"]}
         assert got and got <= cfads
@@ -804,8 +804,8 @@ async def test_scope_periods_concepts_and_trace_fallback(app, local_service, tas
         # В RVI нет периодов с маркером: из находок со ссылкой на ячейку не остаётся ни одной.
         assert all(not item["locations"] for item in marked.json()["result_data"]["findings"])
 
-        head = (await local_service._read_head(RVI))[0]
-        facts = {row["binding_key"] for row in await local_service._dataset_rows(RVI, head, "bindings")}
+        head = (await local_service.books.read_head(RVI))[0]
+        facts = {row["binding_key"] for row in await local_service.books.dataset_rows(RVI, head, "bindings")}
         chosen = next(item for item in findings if item["binding_key"] in facts)
         decided = await client.post(
             f"/v1/books/{RVI}/decisions",
@@ -818,8 +818,8 @@ async def test_scope_periods_concepts_and_trace_fallback(app, local_service, tas
         )
         assert bound.status_code == 200, bound.text
         kept = [item for item in bound.json()["result_data"]["findings"] if item["locations"]]
-        head_after = (await local_service._read_head(RVI))[0]
-        debt_rows = await local_service._dataset_rows(RVI, head_after, "bindings")
+        head_after = (await local_service.books.read_head(RVI))[0]
+        debt_rows = await local_service.books.dataset_rows(RVI, head_after, "bindings")
         debt = {row["binding_key"] for row in debt_rows if row.get("effective_concept") == "debt_service"}
         assert kept and chosen["binding_key"] in {item["binding_key"] for item in kept}
         assert {item["binding_key"] for item in kept} <= debt

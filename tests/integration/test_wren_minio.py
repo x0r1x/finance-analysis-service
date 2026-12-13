@@ -59,7 +59,7 @@ async def test_series_expression_on_minio(tmp_path, minio_endpoint, redis_runtim
 async def test_rlac_and_unscoped_sql(local_service):
     actor = Actor()
     await local_service.perform_load(JOB, actor=actor, fence=1)
-    head = (await local_service._read_head(JOB))[0]
+    head = (await local_service.books.read_head(JOB))[0]
     pin = await local_service.books.pin(JOB, head)
     with pytest.raises(InvalidArgument):
         await local_service.query.sql(JOB, "SELECT 1", pin=None)
@@ -120,7 +120,7 @@ async def test_minio_region_and_conditional(minio_endpoint, tmp_path):
 async def test_pool_memory_and_gil(local_service):
     actor = Actor()
     await local_service.perform_load(JOB, actor=actor, fence=1)
-    head = (await local_service._read_head(JOB))[0]
+    head = (await local_service.books.read_head(JOB))[0]
     pin = await local_service.books.pin(JOB, head)
     notes = {}
 

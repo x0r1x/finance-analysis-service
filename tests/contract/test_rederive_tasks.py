@@ -86,7 +86,7 @@ async def test_slow_rederive_answers_202_and_finishes_operation(
                     assert outcome["status"] == "failed", outcome
                     assert outcome["error"]["detail"] == str(problem)
                     assert any(record.exc_info and record.exc_info[1] is problem for record in caplog.records)
-                    current, _ = await local_service._read_head(JOB)
+                    current, _ = await local_service.books.read_head(JOB)
                     assert current.derive_key == first.derive_key
                 else:
                     assert outcome["status"] == "succeeded", outcome

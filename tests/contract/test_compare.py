@@ -40,8 +40,8 @@ def _double_debt_service(folder) -> None:
 
 
 async def _bind(service, label: str, concept: str) -> None:
-    head = (await service._read_head(RVI))[0]
-    rows = await service._dataset_rows(RVI, head, "dim_row")
+    head = (await service.books.read_head(RVI))[0]
+    rows = await service.books.dataset_rows(RVI, head, "dim_row")
     row = next(item for item in rows if item["label"] == label and item["kind"] == "fact")
     posted = await service.submit_decisions(
         RVI,
@@ -78,7 +78,7 @@ async def test_ratios_on_a_past_build_and_compare_two_builds(tmp_path, settings,
 
         # Новое подтверждение после пересборки: на прошлой сборке нужна свёртка на новом state_seq.
         await _bind(service, "Interest", "interest")
-        head = (await service._read_head(RVI))[0]
+        head = (await service.books.read_head(RVI))[0]
         assert await service.analyses._derived_at(RVI, old_build, head.state_seq) is None
         past = await client.post(
             f"/v1/books/{RVI}/analyses",

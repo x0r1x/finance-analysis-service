@@ -47,7 +47,7 @@ async def http(settings, local_service, redis_runtime):
 @pytest.fixture
 async def loaded(local_service):
     head = await local_service.ensure(JOB, Actor(), wait_sec=60)
-    rows = await local_service._dataset_rows(JOB, head, "dim_row")
+    rows = await local_service.books.dataset_rows(JOB, head, "dim_row")
     debt = next(row["binding_key"] for row in rows if row["label"] == "Debt service" and row["kind"] == "fact")
     return head, debt
 
@@ -74,7 +74,7 @@ async def operation(http, response, *, wait_ms=0):
 
 async def inspect_stage(http, service, response):
     items = await journal(http)
-    head, _ = await service._read_head(JOB)
+    head, _ = await service.books.read_head(JOB)
     ops = await http.get("/v1/operations", params={"job_id": JOB}, headers=HEADERS)
     assert ops.status_code == 200, ops.text
     snapshot = {
@@ -279,7 +279,7 @@ async def test_decision_progress_storage_error_does_not_lose_recorded_result(
     assert replay.headers["operation-location"] == accepted.headers["operation-location"]
     assert await operation(http, replay) == closed
     assert await journal(http) == items
-    head, _ = await local_service._read_head(JOB)
+    head, _ = await local_service.books.read_head(JOB)
     if fail_apply:
         assert closed["error"]["code"] == "decision_apply_failed"
         assert closed["error"]["publication_status"] == "failed"
@@ -373,7 +373,7 @@ async def test_deferred_decision_registration_fault_preserves_publication(
         result = replay.json()
         # Prove that the detached task, not a read that triggers a fold, published.
         async with asyncio.timeout(10):
-            while (await local_service._read_head(JOB))[0].state_seq != 1:
+            while (await local_service.books.read_head(JOB))[0].state_seq != 1:
                 await asyncio.sleep(0.05)
     else:
         finished = await operation(http, posted, wait_ms=10000)
@@ -446,14 +446,14 @@ async def test_registration_fault_after_disconnect_keeps_the_original_write(
         pending = await http.post(URL, headers=SHORT, json=data)
         assert pending.status_code == 409, pending.text
         assert pending.json()["code"] == "request_in_progress"
-        assert (await local_service._read_head(JOB))[0].state_seq == before.state_seq
+        assert (await local_service.books.read_head(JOB))[0].state_seq == before.state_seq
         assert [item["seq"] for item in await journal(http)] == [1]
     finally:
         finish_fold.set()
         await local_service.settle()
 
     assert await redis_runtime.redis.zcard(slot) == 0
-    head, _ = await local_service._read_head(JOB)
+    head, _ = await local_service.books.read_head(JOB)
     assert head.state_seq == 1 and head.derive_key != before.derive_key
     replay = await http.post(URL, headers=SHORT, json=data)
     assert replay.status_code == 200, replay.text
@@ -528,7 +528,7 @@ async def test_load_is_a_distinct_operation(http, local_service, redis_runtime, 
         assert loading["kind"] == "book.load"
         assert loading["status"] == "running"
         assert await journal(http) == []
-        assert (await local_service._read_head(JOB))[0] is None
+        assert (await local_service.books.read_head(JOB))[0] is None
         print({"http": accepted.status_code, "operation": loading["kind"], "status": loading["status"],
                "journal": [], "book": None})
 
@@ -607,7 +607,7 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
         assert recorded.status_code == 202, recorded.text
         assert applied.is_set()
         assert recorded.json()["payload"]["recorded_state_seq"] == 1
-        assert (await local_service._read_head(JOB))[0].state_seq == before.state_seq == 0
+        assert (await local_service.books.read_head(JOB))[0].state_seq == before.state_seq == 0
 
         monkeypatch.setattr(local_service.builder, "summary", offline_builder)
 
@@ -642,7 +642,7 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
         queued = await http.post(f"{BOOK}/analyses", json=data, headers={**headers, "Prefer": "respond-async"})
         assert queued.status_code == 202, queued.text
         args = queued.json()["payload"]["stage_args"]
-        now, _ = await local_service._read_head(JOB)
+        now, _ = await local_service.books.read_head(JOB)
         assert args["state_seq"] == now.state_seq == 1
         assert args["derive_key"] == now.derive_key != before.derive_key
         explicit = await http.post(
@@ -685,7 +685,7 @@ async def test_untracked_record_is_not_acknowledged_as_published(
         early = await http.post(URL, headers=SHORT, json=data)
         assert folding.is_set()
         assert [record["seq"] for record in await journal(http)] == [1]
-        assert (await local_service._read_head(JOB))[0].state_seq == before.state_seq == 0
+        assert (await local_service.books.read_head(JOB))[0].state_seq == before.state_seq == 0
         assert early.status_code == 504, early.text
         pending = await http.post(URL, headers=SHORT, json=data)
         assert pending.status_code == 409, pending.text
@@ -696,7 +696,7 @@ async def test_untracked_record_is_not_acknowledged_as_published(
         replay = await http.post(URL, headers=SHORT, json=data)
         assert replay.status_code == 200, replay.text
         assert replay.json()["results"][0]["status"] == "accepted"
-        assert replay.json()["pending_state_seq"] == (await local_service._read_head(JOB))[0].state_seq == 1
+        assert replay.json()["pending_state_seq"] == (await local_service.books.read_head(JOB))[0].state_seq == 1
         assert (await http.post(URL, headers=SHORT, json=data)).json() == replay.json()
         assert [record["seq"] for record in await journal(http)] == [1]
     finally:
@@ -941,7 +941,7 @@ async def test_analysis_version_barrier_precedes_book_load(
         assert no_floor.status_code == 202, no_floor.text
         assert no_floor.json()["kind"] == "book.load"
     assert (await operation(http, no_floor, wait_ms=10000))["status"] == "succeeded"
-    assert (await local_service._read_head(JOB))[0].state_seq == 0
+    assert (await local_service.books.read_head(JOB))[0].state_seq == 0
 
 
 @pytest.mark.parametrize("mixed", [False, True])
@@ -1052,7 +1052,7 @@ async def test_background_decision_holds_user_slot(http, loaded, local_service, 
     completed = await operation(http, accepted)
     assert completed["status"] == ("failed" if fails else "succeeded")
     assert [item["seq"] for item in await journal(http)] == [1]
-    assert (await local_service._read_head(JOB))[0].state_seq == (0 if fails else 1)
+    assert (await local_service.books.read_head(JOB))[0].state_seq == (0 if fails else 1)
     sibling_data["decisions"][0].update(value="revenue", expected_seq=previous)
     response = await http.post(f"{sibling}/decisions", headers={**HEADERS, "Idempotency-Key": "sibling"}, json=sibling_data)
     assert response.status_code == 200, response.text
@@ -1065,7 +1065,7 @@ async def test_published_decision_is_pinned_by_analysis_worker(http, loaded, loc
     data = decision(target)
     posted = await http.post(URL, headers=HEADERS, json=data)
     assert posted.status_code == 200, posted.text
-    head, _ = await local_service._read_head(JOB)
+    head, _ = await local_service.books.read_head(JOB)
     assert posted.json()["pending_state_seq"] == head.state_seq == 1
     assert [item["seq"] for item in await journal(http)] == [1]
     assert head.derive_key != before.derive_key
@@ -1135,7 +1135,7 @@ async def test_pending_builder_refresh_does_not_pin_analysis_to_old_build(
         assert rerun.status_code == 202, rerun.text
         assert rerun.json()["kind"] == "analysis"
         stage = rerun.json()["payload"]["stage_args"]
-        current, _ = await local_service._read_head(JOB)
+        current, _ = await local_service.books.read_head(JOB)
         assert stage["build_key"] == current.build_key != before.build_key
         assert stage["state_seq"] == current.state_seq == 1
     finally:
@@ -1191,7 +1191,7 @@ async def test_recovery_publishes_durable_seq_while_original_fold_is_blocked(
             assert posted.status_code == 504, posted.text
             assert op_key and lost_read
         await asyncio.wait_for(entered.wait(), 5)
-        assert (await local_service._read_head(JOB))[0] == before
+        assert (await local_service.books.read_head(JOB))[0] == before
         assert [item["seq"] for item in await journal(http)] == [1]
         location = f"/v1/operations/{op_key.split('/')[1]}"
         async with asyncio.timeout(5):
@@ -1421,7 +1421,7 @@ async def test_reconciler_does_not_close_a_live_decision(
         release.set()
         final = await operation(http, posted, wait_ms=10000)
         assert final["status"] == "succeeded", final
-        assert (await local_service._read_head(JOB))[0].state_seq == 1
+        assert (await local_service.books.read_head(JOB))[0].state_seq == 1
     finally:
         release.set()
 
@@ -1450,6 +1450,6 @@ async def test_reconciler_keeps_durable_evidence_for_orphaned_decision(
     assert outcome["error"].get("recorded_state_seq") == (1 if written else None)
     assert outcome["error"].get("publication_status") == ("unconfirmed" if written else None)
     assert [item["seq"] for item in await journal(http)] == ([1] if written else [])
-    assert (await local_service._read_head(JOB))[0].state_seq == 0
+    assert (await local_service.books.read_head(JOB))[0].state_seq == 0
 
 

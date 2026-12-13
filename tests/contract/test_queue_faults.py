@@ -70,7 +70,7 @@ async def test_operation_survives_crash_after_create_op_before_kick(
     jobs.redis.publish = _crash_before_redis
     try:
         await local_service.perform_load(RVI, actor=Actor(), fence=1)
-        head, _token = await local_service._read_head(RVI)
+        head, _token = await local_service.books.read_head(RVI)
         assert head is not None
         with pytest.raises(DependencyUnavailable):
             await local_service.analyses.run(
@@ -159,7 +159,7 @@ def _task(operation: dict) -> dict:
 
 async def _load(local_service):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
-    head, token = await local_service._read_head(RVI)
+    head, token = await local_service.books.read_head(RVI)
     assert head is not None and token
     return head, token
 
