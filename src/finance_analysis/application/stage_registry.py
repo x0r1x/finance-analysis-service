@@ -3,70 +3,89 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class StageRegistryError(Exception):
     """Реестр шагов неполон. Это ошибка сборки, не ответ HTTP."""
 
 
-class StageHandler(Protocol):
-    async def __call__(self, **kwargs) -> dict: ...
+type StageHandler = Callable[..., Awaitable[dict[str, Any]]]
 
 
-STAGE_CALLS: dict[str, tuple[str, ...]] = {
-    "glossary.transition": ("version", "status", "if_match", "force", "reason", "op_id"),
-    "glossary.decide": ("decisions", "op_id"),
-    "glossary.remap": ("cursor", "op_id"),
-    "mapping.infer": ("job_id", "op_id"),
-    "analysis.full": (
-        "job_id",
-        "analysis_id",
-        "metrics",
-        "body",
-        "build_key",
-        "state_seq",
-        "derive_key",
-        "analysis_semantic_model",
-        "op_id",
-    ),
-    "analysis.audit": (
-        "job_id",
-        "analysis_id",
-        "body",
-        "build_key",
-        "state_seq",
-        "derive_key",
-        "analysis_semantic_model",
-        "op_id",
-    ),
-    "analysis.ratios": (
-        "job_id",
-        "analysis_id",
-        "body",
-        "metrics",
-        "build_key",
-        "state_seq",
-        "derive_key",
-        "analysis_semantic_model",
-        "op_id",
-    ),
-    "analysis.impact": (
-        "job_id",
-        "analysis_id",
-        "body",
-        "build_key",
-        "state_seq",
-        "derive_key",
-        "analysis_semantic_model",
-        "op_id",
-    ),
-}
+class StageHost(Protocol):
+    async def perform_glossary_transition(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+
+    async def perform_proposal_decision(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+
+    async def perform_glossary_remap(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+
+    async def perform_mapping_infer(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+
+    async def perform_analysis_full(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+
+    async def perform_analysis_audit(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+
+    async def perform_analysis_ratios(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+
+    async def perform_analysis_impact(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
 
 
-def bind_stages(service) -> Mapping[str, StageHandler]:
+STAGE_CALLS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "glossary.transition": ("version", "status", "if_match", "force", "reason", "op_id"),
+        "glossary.decide": ("decisions", "op_id"),
+        "glossary.remap": ("cursor", "op_id"),
+        "mapping.infer": ("job_id", "op_id"),
+        "analysis.full": (
+            "job_id",
+            "analysis_id",
+            "metrics",
+            "body",
+            "build_key",
+            "state_seq",
+            "derive_key",
+            "analysis_semantic_model",
+            "op_id",
+        ),
+        "analysis.audit": (
+            "job_id",
+            "analysis_id",
+            "body",
+            "build_key",
+            "state_seq",
+            "derive_key",
+            "analysis_semantic_model",
+            "op_id",
+        ),
+        "analysis.ratios": (
+            "job_id",
+            "analysis_id",
+            "body",
+            "metrics",
+            "build_key",
+            "state_seq",
+            "derive_key",
+            "analysis_semantic_model",
+            "op_id",
+        ),
+        "analysis.impact": (
+            "job_id",
+            "analysis_id",
+            "body",
+            "build_key",
+            "state_seq",
+            "derive_key",
+            "analysis_semantic_model",
+            "op_id",
+        ),
+    }
+)
+
+
+def bind_stages(service: StageHost) -> Mapping[str, StageHandler]:
     try:
         bound = {
             "glossary.transition": service.perform_glossary_transition,

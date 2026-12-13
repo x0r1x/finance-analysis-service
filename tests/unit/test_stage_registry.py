@@ -9,6 +9,7 @@ from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
+from finance_analysis.application import stage_registry
 from finance_analysis.application.service import FasService
 from finance_analysis.application.stage_registry import (
     STAGE_CALLS,
@@ -108,9 +109,18 @@ def test_missing_method_raises() -> None:
 
 
 def test_extra_stage_name_raises(monkeypatch) -> None:
-    monkeypatch.setitem(STAGE_CALLS, "extra.step", ("op_id",))
+    monkeypatch.setattr(
+        stage_registry,
+        "STAGE_CALLS",
+        MappingProxyType({**stage_registry.STAGE_CALLS, "extra.step": ("op_id",)}),
+    )
     with pytest.raises(StageRegistryError):
         bind_stages(_host())
+
+
+def test_stage_calls_rejects_assignment() -> None:
+    with pytest.raises(TypeError):
+        STAGE_CALLS["extra.step"] = ("op_id",)
 
 
 def test_method_without_op_id_raises() -> None:
