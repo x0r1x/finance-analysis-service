@@ -3,11 +3,24 @@
 grimp не строит граф пакета, у которого родитель — обычный модуль.
 Граф собирается по ``finance_analysis``, в тест входят только модули
 ``finance_analysis.domain`` и рёбра между ними.
+
+Ленивая бочка ``calculation`` для grimp невидима: ``__getattr__`` не импорт.
+Имена из ``from finance_analysis.domain.calculation import X`` дописываются
+ребром к модулю ``_EXPORTS[X]``. Иначе цикл audit теряет ``measure``:
+тождества берут ``metadata_factor`` через бочку, а ``measure`` импортирует ``audit``.
 """
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import grimp
+
+_ROOT = Path(__file__).resolve().parents[2]
+_SRC = _ROOT / "src"
+_DOMAIN = _SRC / "finance_analysis" / "domain"
+_BARREL = "finance_analysis.domain.calculation"
 
 _SIX = frozenset(
     {
@@ -19,18 +32,86 @@ _SIX = frozenset(
         "finance_analysis.domain.calculation.plan.semantic_input",
     }
 )
-# measure импортирует audit, но в компоненту не входит: снаружи слоя
-# metadata_factor читают из бочки, а grimp не раскрывает __getattr__.
 _AUDIT = frozenset(
     {
         "finance_analysis.domain.audit",
+        "finance_analysis.domain.calculation.evidence.measure",
         "finance_analysis.domain.cash_section_identity",
         "finance_analysis.domain.cfo_bridge",
         "finance_analysis.domain.gross_profit_identity",
         "finance_analysis.domain.debt_rollforward_identity",
     }
 )
-_MEASURE = "finance_analysis.domain.calculation.evidence.measure"
+
+
+def _module_name(path: Path) -> str:
+    parts = list(path.relative_to(_SRC).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _exports() -> dict[str, str]:
+    tree = ast.parse((_DOMAIN / "calculation" / "__init__.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if not any(isinstance(target, ast.Name) and target.id == "_EXPORTS" for target in node.targets):
+            continue
+        if not isinstance(node.value, ast.Dict):
+            break
+        found = {
+            key.value: value.value
+            for key, value in zip(node.value.keys, node.value.values, strict=True)
+        }
+        assert all(isinstance(name, str) and isinstance(module, str) for name, module in found.items())
+        return found
+    raise AssertionError("в бочке calculation нет _EXPORTS")
+
+
+def _barrel_names(tree: ast.AST) -> set[str]:
+    """Имена, которые модуль берёт из бочки calculation."""
+
+    names: set[str] = set()
+    aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or node.level != 0:
+            continue
+        if node.module == _BARREL:
+            for alias in node.names:
+                if alias.name == "*":
+                    raise AssertionError("звёздный импорт бочки calculation не раскрыть по именам")
+                names.add(alias.name)
+        elif node.module == "finance_analysis.domain":
+            for alias in node.names:
+                if alias.name == "calculation":
+                    aliases.add(alias.asname or alias.name)
+    if aliases:
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in aliases
+            ):
+                names.add(node.attr)
+    return names
+
+
+def _reveal_barrel(graph: grimp.ImportGraph, domain: set[str]) -> None:
+    exports = _exports()
+    for path in sorted(_DOMAIN.rglob("*.py")):
+        importer = _module_name(path)
+        if importer not in domain:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for name in _barrel_names(tree):
+            relative = exports.get(name)
+            if relative is None:
+                raise AssertionError(f"{importer}: {name} нет в _EXPORTS")
+            target = f"{_BARREL}.{relative}"
+            if target not in domain:
+                raise AssertionError(f"{importer}: {name} не разрешилось в модуль {target}")
+            graph.add_import(importer=importer, imported=target)
 
 
 def _domain_graph() -> grimp.ImportGraph:
@@ -47,6 +128,7 @@ def _domain_graph() -> grimp.ImportGraph:
         for imported in full.find_modules_directly_imported_by(module):
             if imported in domain:
                 graph.add_import(importer=module, imported=imported)
+    _reveal_barrel(graph, domain)
     return graph
 
 
@@ -72,6 +154,3 @@ def test_larger_components_are_the_six_or_the_audit_cycle() -> None:
         seen.add(component)
         assert component in {_SIX, _AUDIT}, sorted(component)
     assert seen == {_SIX, _AUDIT}
-    measure = _component(graph, _MEASURE)
-    assert measure == {_MEASURE}
-    assert "finance_analysis.domain.audit" in graph.find_modules_directly_imported_by(_MEASURE)
