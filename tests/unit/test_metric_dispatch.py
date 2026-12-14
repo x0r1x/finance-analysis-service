@@ -1556,10 +1556,8 @@ def test_composed_ratio_bound_slots_follow_the_coverage_contract(terms, rows, re
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation import (
-        ExecutionContractError,
-        composed_ratio,
-    )
+    from finance_analysis.domain.calculation import ExecutionContractError
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
@@ -1615,7 +1613,7 @@ def test_bound_composed_ratio_reads_the_slot_row_not_the_plan():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
@@ -1824,11 +1822,8 @@ def test_composed_ratio_copies_the_slot_warning_into_the_result():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation import (
-        PlanWarning,
-        composed_ratio,
-        slots_for,
-    )
+    from finance_analysis.domain.calculation import PlanWarning, slots_for
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     definition = _coverage_definition(

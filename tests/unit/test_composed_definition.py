@@ -13,10 +13,10 @@ from finance_analysis.domain.calculation import (
     ResolvedInput,
     UndeclaredInput,
     compile_definition,
-    composed_ratio,
     run_calculation,
     select_ratio,
 )
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 from finance_analysis.domain.calculation.plan.resolved_plan import seal
 from finance_analysis.domain.model_types import Composed, MetricExpression, Side
 

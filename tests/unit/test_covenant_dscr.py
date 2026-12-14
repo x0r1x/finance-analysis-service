@@ -417,7 +417,7 @@ def test_hybrid_of_escrow_and_project_finance_keeps_both_labels():
 def test_ltm_ebitda_is_one_cell_and_cites_the_net_debt_cell():
     import json
 
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = [
@@ -454,7 +454,7 @@ def test_ltm_ebitda_is_one_cell_and_cites_the_net_debt_cell():
 
 
 def test_net_debt_ebitda_uses_the_ending_stock_and_raw_ebitda():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     formula = catalog.composed["net_debt_ebitda"]
@@ -488,7 +488,7 @@ def test_net_debt_ebitda_uses_the_ending_stock_and_raw_ebitda():
 
 
 def test_net_debt_with_one_scale_divides_the_sheet_figures():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
     from finance_analysis.domain.mapping import SCALE_ASSUMED
 
     catalog = _catalog()
@@ -520,7 +520,7 @@ def test_net_debt_with_one_scale_divides_the_sheet_figures():
 
 
 def test_net_debt_ebitda_reports_when_net_debt_is_off_the_ratio_axis():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = [
@@ -552,7 +552,7 @@ def test_net_debt_ebitda_reports_when_net_debt_is_off_the_ratio_axis():
 
 
 def test_net_debt_on_another_axis_is_read_at_the_same_period_end():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = [
@@ -582,7 +582,7 @@ def test_net_debt_on_another_axis_is_read_at_the_same_period_end():
 
 
 def test_two_stocks_with_one_period_end_follow_grain_not_list_order():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     quarters = [
@@ -641,7 +641,7 @@ def test_two_stocks_with_one_period_end_follow_grain_not_list_order():
 
 
 def test_net_debt_off_the_ratio_axis_is_reported_before_the_window_is_full():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = [
@@ -667,7 +667,7 @@ def test_net_debt_off_the_ratio_axis_is_reported_before_the_window_is_full():
 
 
 def test_escrow_coverage_is_balance_over_outstanding():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     got = composed_ratio(
@@ -683,7 +683,7 @@ def test_escrow_coverage_is_balance_over_outstanding():
 
 
 def _coverage(facts, bindings=None):
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     return composed_ratio(
@@ -731,7 +731,7 @@ def test_escrow_coverage_warns_when_the_book_row_is_outside_tolerance():
 def test_coverage_on_the_other_axis_of_the_same_period_warns():
     """Остаток на Model и долг на Debt — один период шкалы. Покрытие 9 лежит на Model."""
 
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     common = {
@@ -890,7 +890,7 @@ def test_icr_uses_accrued_interest_before_paid_interest():
 
 def test_corporate_dscr_names_each_missing_input():
     from finance_analysis.application.analyses import _absent_params
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     got = composed_ratio(
@@ -1108,7 +1108,8 @@ def test_ocf_label_does_not_bind_a_tax_row():
 
 def test_total_debt_ebitda_uses_the_ending_stock_not_the_sum_of_quarters():
     from finance_analysis.application.model_types import load_metric_inputs
-    from finance_analysis.domain.calculation import composed_ratio, metric_formula_edges
+    from finance_analysis.domain.calculation import metric_formula_edges
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = _four_quarters()
@@ -1145,7 +1146,7 @@ def test_total_debt_ebitda_uses_the_ending_stock_not_the_sum_of_quarters():
 
 
 def test_off_balance_debt_is_one_stock_and_absent_without_its_row():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = _four_quarters()
@@ -1190,7 +1191,7 @@ def test_off_balance_debt_is_one_stock_and_absent_without_its_row():
 def test_ytd_ebitda_is_restated_before_the_four_quarter_sum():
     import json
 
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = _four_quarters()
@@ -1636,7 +1637,7 @@ def test_ocf_covenant_falls_back_to_interest_paid():
 async def test_window_fold_follows_concept_aggregation(monkeypatch):
     from pathlib import Path
 
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     periods = [
@@ -1803,7 +1804,7 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
 
 
 def test_named_average_is_not_last_when_the_row_is_ltm():
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     periods = [

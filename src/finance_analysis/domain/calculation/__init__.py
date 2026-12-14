@@ -2,6 +2,7 @@
 
 ``seal`` в бочке — ``calculation_evidence.seal``. ``resolved_plan.seal`` импортируется глубоким путём.
 ``net_cash_flow`` в бочке — функция модуля ``cashflow/net_cash_flow.py``. Функция ``cash_flow.net_cash_flow`` импортируется глубоким путём.
+Функция ``composed_ratio`` тоже глубоким путём, из пакета ``composed_ratio``: имя пакета затеняет бочку.
 """
 
 from __future__ import annotations
@@ -56,7 +57,6 @@ if TYPE_CHECKING:
     )
     from .coverage.covenant.bank import bank_icr as bank_icr
     from .coverage.covenant.bank import cash_covenant_dscr as cash_covenant_dscr
-    from .coverage.covenant.bank import composed_ratio as composed_ratio
     from .coverage.covenant.bank import covenant_dscr as covenant_dscr
     from .coverage.covenant.bank import dscr_definition_error as dscr_definition_error
     from .coverage.covenant.bank import dscr_ocf_covenant as dscr_ocf_covenant
@@ -331,7 +331,6 @@ __all__ = (
     "claim",
     "classify_actor",
     "compile_definition",
-    "composed_ratio",
     "composition_concepts",
     "concrete_unit",
     "condition_only_refs",
@@ -519,7 +518,6 @@ _EXPORTS = {
     "claim": "plan.execution_branches",
     "classify_actor": "evidence.actor",
     "compile_definition": "plan.execution_contract",
-    "composed_ratio": "coverage.covenant.bank",
     "composition_concepts": "plan.metric_contract",
     "concrete_unit": "evidence.measure",
     "condition_only_refs": "cashflow.cash_formula",

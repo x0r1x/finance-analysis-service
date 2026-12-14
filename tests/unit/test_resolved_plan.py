@@ -573,7 +573,7 @@ def test_profile_definition_builds_a_plan_from_that_composition():
 def test_composed_ratio_does_not_enlarge_confirmed_inputs():
     """Формула шире плана не подтягивает лишнее понятие из привязок."""
 
-    from finance_analysis.domain.calculation import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     bindings = [

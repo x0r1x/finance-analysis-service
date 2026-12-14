@@ -13,11 +13,11 @@ from finance_analysis.application.analyses import _composed_definitions
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.calculation import (
-    composed_ratio,
     ratio_cells,
     resolve_metric_plan,
     slots_for,
 )
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
 BALANCE = "balance"
 CASH = "cash"
