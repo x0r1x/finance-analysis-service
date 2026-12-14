@@ -927,34 +927,6 @@ def test_every_exit_publishes_the_definition_and_the_execution_status():
     assert evidence.evidence_status != "evidence_available"
 
 
-def test_composed_stamp_changes_when_a_declared_dependency_changes():
-    import hashlib
-    import inspect
-
-    from finance_analysis.domain.calculation_evidence import (
-        composed_calculation_sources,
-        composed_calculation_stamp,
-        declared_calculation_dependencies,
-        declared_composed_dependencies,
-    )
-    from tests.unit.test_calculation_outcome import EXCLUDED, _project_calls
-
-    declared = {name for name, _obj in declared_composed_dependencies()}
-    for required in ("composed_ratio", "_fold_side", "_term_fold", "_stock_choice", "_span", "_part"):
-        assert required in declared
-    base = composed_calculation_stamp()
-    changed = [
-        (name, source + "\n" if name == "_fold_side" else source)
-        for name, source in composed_calculation_sources()
-    ]
-    text = "\n".join(f"{name}\n{source}" for name, source in changed)
-    assert hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] != base
-    covered = declared | {name for name, _obj in declared_calculation_dependencies()}
-    calls = set()
-    for name, obj in declared_composed_dependencies():
-        if inspect.isfunction(obj):
-            calls |= _project_calls(obj)
-    assert calls - covered - EXCLUDED - _COMPOSED_STAMP_EXCLUDED == set()
 
 
 async def test_compute_metrics_does_not_treat_an_incomplete_trace_as_support():
@@ -1303,34 +1275,6 @@ async def _metrics(metrics, *, facts, bindings, periods, profile=None):
         analyses_mod.applicability = original
 
 
-_COMPOSED_STAMP_EXCLUDED = frozenset(
-    {
-        "Composed",
-        "Side",
-        "UndeclaredInput",
-        "_cite",
-        "_cite_used",
-        "_assembly_refs",
-        "_composed_stop",
-        "_escrow_coverage_book",
-        "_line",
-        "_mark_profile",
-        "_missing",
-        "_missing_ytd_steps",
-        "_open_trace",
-        "_operand_refs",
-        "_publish_composed",
-        "_record_period",
-        "_refused",
-        "_remember_composed",
-        "_same_end",
-        "_stock_message",
-        "_trace_ready",
-        "_unplanned",
-        "bound_rows",
-        "composed_calculation_stamp",
-    }
-)
 
 
 def _quarters() -> list[dict]:

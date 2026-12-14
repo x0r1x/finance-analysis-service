@@ -596,7 +596,6 @@ def _evidence_of(*uses) -> object:
         metric="dscr",
         execution_status="succeeded",
         implementation="dscr@1",
-        calculation_stamp="stamp",
         plan_content_sha256=None,
         sign_convention="outflow_negative",
         marker_class=None,

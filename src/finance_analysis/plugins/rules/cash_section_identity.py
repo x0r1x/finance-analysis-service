@@ -91,7 +91,7 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[SectionCheck]):
         book.periods.append(PeriodResult(
             check.axis_id, check.period_id, "computed", None, check.residual, None, None, (step,),
         ))
-    return book.freeze("executed", rule.code, stamp=f"{rule.code}@{rule.version}")
+    return book.freeze("executed", rule.code)
 
 
 CASH_SECTION_IDENTITY_BREAK = CashSectionIdentity(

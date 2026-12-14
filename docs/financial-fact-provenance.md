@@ -10,6 +10,8 @@
 
 Код: `finance_analysis.domain.provenance.assemble_financial_fact_provenance`.
 
+`evidence_id` улики расчёта больше не включает `calculation_stamp`. Смена кода расчёта при тех же входах улики `evidence_id` не меняет.
+
 ## 1. Правило join
 
 ```text

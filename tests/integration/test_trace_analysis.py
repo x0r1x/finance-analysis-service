@@ -35,7 +35,7 @@ async def test_ratios_analysis_writes_the_trace_outside_the_result(local_service
     assert rows[0]["state"] == "committed"
     payload = json.loads(await local_service.store.get(rows[0]["object_key"]))
     assert payload["trace"]["implementation"]
-    assert payload["trace"]["calculation_stamp"]
+    assert "calculation" + "_stamp" not in payload["trace"]
     assert "evidence=False" in inspect.getsource(coverage_ratio)
     assert "evidence=False" in inspect.getsource(dscr_pf)
     assert "analyses.delete" in inspect.getsource(analyses_route.register)

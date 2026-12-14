@@ -13,19 +13,14 @@ from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.project import project
 from finance_analysis.domain import periods
-from finance_analysis.domain.book import FAS_PROJECTION_VERSION
-from finance_analysis.domain.derive_fingerprint import (
-    CONFIG_SOURCES,
-    PACKAGE_SOURCES,
-    configs_root,
-    derive_fingerprint,
-)
+from finance_analysis.domain.book import FAS_PROJECTION_VERSION, _dictionaries_stamp
 from finance_analysis.domain.dictionaries import (
     clear_dictionaries_cache,
     load_dictionaries,
     marker_token_sets,
 )
 from finance_analysis.domain.glossary import GlossaryInvalid, parse_dictionary_groups
+from finance_analysis.domain.paths import configs_root
 from finance_analysis.domain.periods import marker_class, split_period_key
 from tests.conftest import JOB
 
@@ -170,13 +165,16 @@ def test_missing_marker_class_raises():
     assert "actual" in caught.value.labels
 
 
-def test_dictionaries_yaml_in_derive_fingerprint_and_projection_stamp():
-    assert "configs/glossary/dictionaries.yaml" in CONFIG_SOURCES
-    assert "domain/dictionaries.py" in PACKAGE_SOURCES
+def test_projection_version_includes_the_dictionary_file(tmp_path: Path):
     generation, separator, digest = FAS_PROJECTION_VERSION.partition(":")
     assert (generation, separator) == ("8", ":")
-    assert len(digest) == 12 and all(char in "0123456789abcdef" for char in digest)
-    assert derive_fingerprint() == derive_fingerprint()
+    assert digest == _dictionaries_stamp()
+
+    original = tmp_path / "dictionaries.yaml"
+    original.write_bytes(b"markers:\n  actual: [fact]\n")
+    changed = tmp_path / "dictionaries-changed.yaml"
+    changed.write_bytes(b"markers:\n  actual: [fact, extra]\n")
+    assert _dictionaries_stamp(original) != _dictionaries_stamp(changed)
 
 
 def test_period_keys_classify_through_project_path():

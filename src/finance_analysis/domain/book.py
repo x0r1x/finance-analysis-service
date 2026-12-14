@@ -7,19 +7,20 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from pathlib import Path
 
-from finance_analysis.domain.derive_fingerprint import configs_root, derive_fingerprint
+from finance_analysis.domain.paths import configs_root
 
 FAS_VERSION = "0.23.0"
 FAS_SCHEMA_VERSION = "1.1"
 SEP = "›"
 
 
-def _dictionaries_stamp() -> str:
+def _dictionaries_stamp(path: Path | None = None) -> str:
     """Короткий хеш dictionaries.yaml: правка маркеров меняет build_key после рестарта."""
 
-    path = configs_root() / "configs" / "glossary" / "dictionaries.yaml"
-    body = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    file = configs_root() / "configs" / "glossary" / "dictionaries.yaml" if path is None else path
+    body = file.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     return hashlib.sha256(body).hexdigest()[:12]
 
 
@@ -60,6 +61,10 @@ def canonical_json(payload: dict) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+# поднять, если правка кода меняет производные таблицы
+DERIVE_SCHEMA = "1"
+
+
 def derive_key_for(
     *,
     state_seq: int,
@@ -70,16 +75,15 @@ def derive_key_for(
     rerank_model: str,
     clm_model: str,
     profile_version: str,
-    fas_derive_version: str | None = None,
+    derive_schema: str | None = None,
     model_types_version: str = "none",
     model_type_seq: int = 0,
     sheet_roles_version: str = "none",
 ) -> str:
     """Возвращает ключ производного состояния.
 
-    `fas_derive_version` — отпечаток файлов свёртки. Если аргумент не передан,
-    берётся отпечаток текущего репозитория. Остальные аргументы — прежние
-    входы ключа, включая версию глоссария и `sheet_roles_version`.
+    `derive_schema` — ручная отметка. Без аргумента берётся `DERIVE_SCHEMA`
+    в момент вызова. Остальные аргументы — входы ключа.
     """
 
     payload = {
@@ -91,7 +95,7 @@ def derive_key_for(
         "rerank_model": rerank_model,
         "clm_model": clm_model,
         "profile_version": profile_version,
-        "fas_derive_version": derive_fingerprint() if fas_derive_version is None else fas_derive_version,
+        "derive_schema": DERIVE_SCHEMA if derive_schema is None else derive_schema,
         "model_types_version": model_types_version,
         "model_type_seq": model_type_seq,
         "sheet_roles_version": sheet_roles_version,

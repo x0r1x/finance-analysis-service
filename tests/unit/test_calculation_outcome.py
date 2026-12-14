@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import ast
-import hashlib
 import inspect
-import textwrap
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -27,61 +24,6 @@ EXPRESSIONS = {
         denominator_plus=("interest",),
     ),
 }
-# Выбор входа уже в штампе разрешения. Адреса ячеек на число не влияют.
-# Ранний заслон методики и типы улики не входят в хеш арифметики.
-EXCLUDED = frozenset(
-    {
-        "choose_one_of",
-        "interest_choice",
-        "dscr_denominator_plan",
-        "confirm_paid_interest",
-        "_primaries",
-        "_groups",
-        "declared_concept",
-        "absent_concepts",
-        "_plan_rows",
-        "_rows_from_slots",
-        "_warnings_from_slots",
-        "_plan_roles",
-        "_roles_from_definition",
-        "_not_computed",
-        "_coverage_from_plan",
-        "BoundInputs",
-        "methodology_block",
-        "_component_cells",
-        "CalculationOutcome",
-        "EvidenceBook",
-        "FactUse",
-        "PeriodResult",
-        "TransformationStep",
-        "_step",
-        "_remember",
-        "_seal",
-        "_note",
-        "note_fact",
-        "_uses",
-        "_restate_step",
-        "_exclusion",
-        "_ytd_note",
-        "_scale_steps",
-        "_bound_rows",
-        "_consider",
-        "_adopt_side",
-        "_denominator_names",
-        "_part_terminal",
-        "_skipped_restatement",
-        "_period_steps",
-        "_origin_refs",
-        "_finish",
-        "_numerator_steps",
-        "_adopt",
-        "_cell_roles",
-        "_scale_mark",
-        "_window_gap",
-        "FactObservation",
-    }
-)
-
 
 def _binding(concept: str, row_key: str, **extra) -> dict:
     return {
@@ -163,7 +105,6 @@ def test_ordinary_dscr_records_material_steps_once():
     assert evidence is not None
     assert evidence.execution_status == "succeeded"
     assert evidence.implementation == "dscr@1"
-    assert len(evidence.calculation_stamp) == 16
     period = evidence.period_results[0]
     assert period.status == "computed"
     assert _ops(period) == ["aggregation", "sign_conversion", "division", "quantization"]
@@ -1329,66 +1270,3 @@ def test_phase_exclusion_uses_the_denominator_for_eligibility():
     assert {item.operand for item in icr.evidence.fact_uses} == {"numerator", "denominator"}
 
 
-def test_stamp_rejects_an_unlisted_call_and_does_not_hash_metrics():
-    from finance_analysis.domain import metrics
-    from finance_analysis.domain.calculation_evidence import (
-        calculation_sources,
-        calculation_stamp,
-        declared_calculation_dependencies,
-    )
-
-    declared = {name for name, _obj in declared_calculation_dependencies()}
-    calls = set()
-    for _name, obj in declared_calculation_dependencies():
-        if inspect.isfunction(obj):
-            calls |= _project_calls(obj)
-    unknown = calls - declared - EXCLUDED
-    assert unknown == set()
-    material = "\n".join(source for _name, source in calculation_sources())
-    file_text = inspect.getsource(metrics)
-    assert file_text not in material
-    assert "def lease_interest_coverage" not in material
-    assert hashlib.sha256(file_text.encode("utf-8")).hexdigest()[:16] != calculation_stamp()
-    planted = _project_calls_from_source(
-        "def probe():\n    _brand_new_helper(1)\n",
-        defined={"_brand_new_helper"},
-    )
-    assert planted - declared == {"_brand_new_helper"}
-
-
-def _project_calls(fn: object) -> set[str]:
-    module = inspect.getmodule(fn)
-    assert module is not None
-    defined, imported = _module_names(module)
-    return _project_calls_from_source(inspect.getsource(fn), defined=defined, imported=imported)
-
-
-def _module_names(module: object) -> tuple[set[str], set[str]]:
-    tree = ast.parse(inspect.getsource(module))
-    defined = set()
-    imported = set()
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            defined.add(node.name)
-        elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("finance_analysis."):
-            imported.update(alias.asname or alias.name for alias in node.names)
-    return defined, imported
-
-
-def _project_calls_from_source(
-    source: str,
-    *,
-    defined: set[str] | None = None,
-    imported: set[str] | None = None,
-) -> set[str]:
-    tree = ast.parse(textwrap.dedent(source))
-    known = set(defined or set())
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("finance_analysis."):
-            known.update(alias.asname or alias.name for alias in node.names)
-    known.update(imported or set())
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in known:
-            found.add(node.func.id)
-    return found

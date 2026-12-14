@@ -142,7 +142,7 @@ def test_state_seq_changes_derive_key_not_smv():
         "rerank_model": "",
         "clm_model": "",
         "profile_version": "p-0",
-        "fas_derive_version": "1",
+        "derive_schema": "1",
         "model_types_version": "cccccccccccccccc",
         "model_type_seq": 0,
         "sheet_roles_version": "none",

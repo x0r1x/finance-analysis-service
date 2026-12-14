@@ -222,7 +222,6 @@ def test_same_plan_hash_with_a_different_definition_hash_does_not_share_an_evide
         definition_version="dscr@1",
         executor_id="calculate_coverage",
         executor_version="calculate_coverage@1",
-        stamp="stamp",
     )
     right = _identity_book().freeze(
         "succeeded",
@@ -231,7 +230,6 @@ def test_same_plan_hash_with_a_different_definition_hash_does_not_share_an_evide
         definition_version="dscr@1",
         executor_id="calculate_coverage",
         executor_version="calculate_coverage@1",
-        stamp="stamp",
     )
     assert left.plan_content_sha256 == right.plan_content_sha256 == "same-plan"
     assert left.evidence_id != right.evidence_id
@@ -241,20 +239,21 @@ def test_same_plan_hash_with_a_different_definition_hash_does_not_share_an_evide
 
 
 def test_same_plan_hash_with_a_different_sign_convention_does_not_share_an_evidence_id():
-    left = _identity_book("outflow_negative").freeze("succeeded", "dscr@1", stamp="stamp")
-    right = _identity_book("outflow_positive").freeze("succeeded", "dscr@1", stamp="stamp")
+    left = _identity_book("outflow_negative").freeze("succeeded", "dscr@1")
+    right = _identity_book("outflow_positive").freeze("succeeded", "dscr@1")
     assert left.plan_content_sha256 == right.plan_content_sha256
     assert left.evidence_id != right.evidence_id
 
 
-def test_stamp_marker_and_facts_change_the_evidence_id():
-    plain = _identity_book().freeze("succeeded", "dscr@1", stamp="stamp-a")
-    other_stamp = _identity_book().freeze("succeeded", "dscr@1", stamp="stamp-b")
-    marked = _identity_book(marker_class="housing").freeze("succeeded", "dscr@1", stamp="stamp-a")
+def test_marker_and_facts_change_the_evidence_id_and_repeat_does_not():
+    plain = _identity_book().freeze("succeeded", "dscr@1")
+    again = _identity_book().freeze("succeeded", "dscr@1")
+    marked = _identity_book(marker_class="housing").freeze("succeeded", "dscr@1")
     used = _identity_book()
     used.fact_uses.append(_one_fact())
-    with_fact = used.freeze("succeeded", "dscr@1", stamp="stamp-a")
-    assert len({plain.evidence_id, other_stamp.evidence_id, marked.evidence_id, with_fact.evidence_id}) == 4
+    with_fact = used.freeze("succeeded", "dscr@1")
+    assert plain.evidence_id == again.evidence_id
+    assert len({plain.evidence_id, marked.evidence_id, with_fact.evidence_id}) == 3
 
 
 def _use(**overrides) -> FactUse:
@@ -309,7 +308,6 @@ def _freeze_book(*, uses=(), observations=(), periods=()):
     return book.freeze(
         "succeeded",
         "dscr@1",
-        stamp="stamp",
         executor_id="calculate_coverage",
         executor_version="calculate_coverage@1",
     )
@@ -510,7 +508,6 @@ def test_basis_source_changes_the_evidence_id():
         return book.freeze(
             "succeeded",
             "dscr@1",
-            stamp="stamp",
             executor_id="calculate_coverage",
             executor_version="calculate_coverage@1",
         )
@@ -1227,7 +1224,6 @@ def test_expected_sign_change_moves_the_semantic_version_and_refuses_a_stale_pla
                 metric="net_debt_ebitda",
                 execution_status="succeeded",
                 implementation="",
-                calculation_stamp="stamp",
                 plan_content_sha256=plan(semantic).content_sha256,
                 sign_convention="outflow_negative",
                 marker_class=None,

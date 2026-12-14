@@ -17,9 +17,9 @@ import yaml
 
 from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.derive_fingerprint import configs_root
 from finance_analysis.domain.errors import InvalidArgument
 from finance_analysis.domain.ids import concept_id
+from finance_analysis.domain.paths import configs_root
 
 _BOUND = frozenset({"bound", "bound_with_warning"})
 _VALUED = frozenset({"cached", "zero_explicit"})

@@ -171,7 +171,6 @@ def test_evidence_keeps_roles_window_and_step_links():
         metric="dscr",
         execution_status="computed",
         implementation="dscr@1",
-        calculation_stamp="abcd",
         plan_content_sha256=None,
         sign_convention="outflow_negative",
         marker_class=None,
@@ -403,7 +402,6 @@ def _rich_evidence() -> CalculationEvidence:
         metric="dscr",
         execution_status="succeeded",
         implementation="dscr@1",
-        calculation_stamp="abcd1234abcd1234",
         plan_content_sha256="plan-sha",
         sign_convention="outflow_negative",
         marker_class="actual",
@@ -480,7 +478,7 @@ def _rich_evidence() -> CalculationEvidence:
 def test_trace_schema_keeps_identity_stamp_and_fact_provenance():
     view = view_from_evidence(_rich_evidence())
     assert view["implementation"] == "dscr@1"
-    assert view["calculation_stamp"] == "abcd1234abcd1234"
+    assert "calculation" + "_stamp" not in view
     assert view["plan_content_sha256"] == "plan-sha"
     assert view["execution_status"] == "succeeded"
     assert view["sign_convention"] == "outflow_negative"
@@ -935,7 +933,6 @@ def test_observation_cap_strips_values_past_the_limit():
         metric="dscr",
         execution_status="succeeded",
         implementation="dscr@1",
-        calculation_stamp="abcd1234abcd1234",
         plan_content_sha256=None,
         sign_convention="outflow_negative",
         marker_class=None,
@@ -1521,7 +1518,6 @@ def _llcr_evidence(status: str) -> CalculationEvidence:
         metric="llcr",
         execution_status="succeeded" if status == "evidence_available" else "not_run",
         implementation="llcr@1",
-        calculation_stamp="50160077790a4188",
         plan_content_sha256=None,
         sign_convention="outflow_negative",
         marker_class=None,
