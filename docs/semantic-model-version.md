@@ -33,7 +33,7 @@ components = canonical{
 SemanticModelVersion = sha256(canonical_json(components))[:16]
 ```
 
-Одинаковые входы → одинаковый id. Отпечатки файлов нормализуют перевод строк к LF (как `derive_fingerprint`).
+Одинаковые входы → одинаковый id. Отпечатки файлов SMV нормализуют перевод строк к LF.
 
 ## 2. Отличие от `derive_key`
 
@@ -41,11 +41,11 @@ SemanticModelVersion = sha256(canonical_json(components))[:16]
 |---|---|---|
 | Слой | Versioned Metadata Contract (публичный) | Bindings / Analytical (внутренний) |
 | Вопрос | какая **семантика определений** действовала | какая **папка свёртки** книги |
-| Входы | каталоги + релиз глоссария + схема | `state_seq`, глоссарий, таксономия, калибратор, embed/rerank/clm, профиль, `fas_derive_version`, model_types, `model_type_seq`, sheet_roles |
+| Входы | каталоги + релиз глоссария + схема | `state_seq`, глоссарий, таксономия, калибратор, embed/rerank/clm, профиль, `derive_schema`, model_types, `model_type_seq`, sheet_roles |
 | Путь | `semantic_models/{version}.json` | `derived/{derive_key}/` |
 | API | рядом с `derive_key` в книге / `versions` / `run` | без переименования и удаления |
 
-SMV **не** включает журнал решений, модели эмбеддинга, профиль книги, калибратор и отпечаток кода свёртки — это зона `derive_key`.
+SMV **не** включает журнал решений, модели эмбеддинга, профиль книги и калибратор. Это зона `derive_key`. Код свёртки в `derive_key` не входит: его отмечает константа `derive_schema`.
 
 ## 3. Правила bump
 
@@ -56,7 +56,7 @@ SMV **не** включает журнал решений, модели эмбе
 - смена версий правил аудита (`Rule.version`) → новый `rules`;  
 - MINOR/MAJOR `fas_schema_version` → новый `schema`.
 
-Не бампают SMV сами по себе: запись в журнал книги, смена профиля, калибратора, embed-моделей, `sheet_roles_version`, `fas_derive_version`, `state_seq` — они бампают `derive_key`.
+Не бампают SMV сами по себе: запись в журнал книги, смена профиля, калибратора, embed-моделей, `sheet_roles_version`, `derive_schema`, `state_seq` — они бампают `derive_key`.
 
 ### Запись в object store
 
@@ -123,18 +123,18 @@ SMV учитывает `Rule.version`. Изменение реализации �
 
 | Артефакт | SMV | `derive_key` |
 |---|---|---|
-| Таксономия понятий (`configs/concepts/`) | да | да (через `taxonomy_version` + часть `fas_derive_version`) |
+| Таксономия понятий (`configs/concepts/`) | да | да (через `taxonomy_version`) |
 | Релиз глоссария | да | да (`glossary_version`) |
 | Метрики / Financial Model Catalog (`configs/metrics/`) | да (`metrics.version` + `stamp`) | нет |
 | Типы моделей (`configs/model_types/`) | да | да (`model_types_version`) |
-| Единицы / размерности (`dimensions.yaml`) | да | нет (косвенно через код/конфиг свёртки) |
+| Единицы / размерности (`dimensions.yaml`) | да | нет |
 | Правила аудита (`Rule.code`/`version`) | да | нет |
 | `fas_schema_version` / схемы датасетов | да | нет |
 | Журнал решений / `state_seq` | нет | да |
 | Профиль книги | нет | да |
 | Калибратор | нет | да |
 | Embed / rerank / CLM | нет | да |
-| `fas_derive_version` (PACKAGE/CONFIG свёртки) | нет | да |
+| `derive_schema` (константа, не хеш файлов) | нет | да |
 | `sheet_roles_version` | нет | да |
 | `model_type_seq` (журнал типа модели) | нет | да |
 

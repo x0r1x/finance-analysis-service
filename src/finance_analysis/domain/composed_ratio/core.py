@@ -245,15 +245,12 @@ def _remember_composed(
         execution = "refused"
     else:
         execution = "not_run"
-    from finance_analysis.domain.calculation_evidence import composed_calculation_stamp
-
     ready = execution == "succeeded" and _trace_ready(book)
     collect.append(
         book.freeze(
             execution,
             "",
             evidence_status="evidence_available" if ready else "evidence_unavailable",
-            stamp=composed_calculation_stamp(),
             calculation_origin="calculated",
             **definition_fields(definition),
         )

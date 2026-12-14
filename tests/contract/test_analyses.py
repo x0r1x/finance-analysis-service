@@ -640,7 +640,7 @@ async def test_saved_reports_follow_the_derive_key_without_losing_old_results(ap
         await strip_derive(audit)
         assert (await get(f"/analyses/{old_id}"))["is_latest"] is True
 
-        monkeypatch.setattr(book_module, "derive_fingerprint", lambda: "contract-test-changed-derive")
+        monkeypatch.setattr(book_module, "DERIVE_SCHEMA", "contract-test-changed-derive")
         await local_service._rederive_under_lock(RVI)
         book = await get("")
         assert book["derive_key"] != old["versions"]["derive_key"]

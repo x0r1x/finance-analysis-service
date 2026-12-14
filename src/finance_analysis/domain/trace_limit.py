@@ -157,7 +157,6 @@ def view_from_evidence(evidence: CalculationEvidence) -> dict:
     limited["evidence_status"] = evidence.evidence_status
     limited["execution_status"] = evidence.execution_status
     limited["implementation"] = evidence.implementation
-    limited["calculation_stamp"] = evidence.calculation_stamp
     limited["plan_content_sha256"] = evidence.plan_content_sha256
     limited["sign_convention"] = evidence.sign_convention
     limited["marker_class"] = evidence.marker_class

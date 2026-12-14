@@ -962,7 +962,6 @@ def _stage_llcr_evidence(result: dict, plan) -> None:
         return
     if not _llcr_audit_ready(book):
         return
-    from finance_analysis.domain.calculation_evidence import llcr_calculation_stamp
     from finance_analysis.domain.execution_branches import peek_trace
 
     fields = trace_fields(peek_trace())
@@ -975,7 +974,6 @@ def _stage_llcr_evidence(result: dict, plan) -> None:
             executor_version=version,
             definition_hash=getattr(plan, "definition_hash", None),
             calculation_origin="calculated",
-            stamp=llcr_calculation_stamp(),
             evidence_status="evidence_available",
             **fields,
         )

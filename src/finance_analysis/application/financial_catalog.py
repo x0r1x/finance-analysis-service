@@ -9,7 +9,6 @@ from finance_analysis.application.model_types import (
     load_coverage_document,
     load_model_types,
 )
-from finance_analysis.domain.derive_fingerprint import configs_root
 from finance_analysis.domain.financial_catalog import (
     INDICATOR_STATUSES,
     WINDOWS,
@@ -17,6 +16,7 @@ from finance_analysis.domain.financial_catalog import (
     build_financial_catalog,
 )
 from finance_analysis.domain.model_type import ModelTypeCatalog
+from finance_analysis.domain.paths import configs_root
 from finance_analysis.domain.semantic_model import stamp_path
 from finance_analysis.domain.validation.model_types import ModelTypeInvalid
 

@@ -162,7 +162,7 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[DebtCheck]):
         book.periods.append(PeriodResult(
             item.axis_id, item.period_id, "computed", None, item.delta, item.expected, item.published, (step,),
         ))
-    return book.freeze("executed", rule.code, stamp=f"{rule.code}@{rule.version}")
+    return book.freeze("executed", rule.code)
 
 
 DEBT_ROLLFORWARD_IDENTITY_BREAK = DebtRollforwardIdentity(

@@ -133,16 +133,11 @@ def test_engine_version_changes_the_digest():
     assert content_digest(body) != content_digest({**body, "resolution_engine_version": "2"})
 
 
-def test_reader_stamp_and_semantic_model_version_are_in_the_hash():
-    """Как читается строка и семантическая версия входят в хеш."""
+def test_semantic_model_version_is_in_the_hash():
+    """Семантическая версия входит в хеш. Исходник модуля разрешения — нет."""
 
-    from finance_analysis.domain.resolved_plan import (
-        content_digest,
-        hashed_body,
-        input_read_stamp,
-    )
+    from finance_analysis.domain.resolved_plan import content_digest, hashed_body
 
-    assert input_read_stamp()
     bindings = [_bind("cfads", 1), _bind("debt_service", 2)]
     left = resolve_metric_plan("dscr", bindings, EXPRESSIONS, semantic_model_version="smv-a")
     right = resolve_metric_plan("dscr", bindings, EXPRESSIONS, semantic_model_version="smv-b")
@@ -167,136 +162,10 @@ def test_reader_stamp_and_semantic_model_version_are_in_the_hash():
         shield=left.shield,
         lineage=left.lineage,
     )
-    assert body["input_read_stamp"] == input_read_stamp()
+    assert "input_read" + "_stamp" not in body
     assert body["semantic_model_version"] == "smv-a"
     assert content_digest(body) == left.content_sha256
-    changed = {**body, "input_read_stamp": "0" * 16}
-    assert content_digest(changed) != left.content_sha256
 
-
-def test_resolution_stamp_covers_every_selection_function():
-    """Штамп входит в content_sha256. Смена версии движка двигает штамп при тех же исходниках."""
-
-    import hashlib
-    import inspect
-
-    import finance_analysis.domain.semantic_input as engine
-    from finance_analysis.domain.resolved_plan import (
-        RESOLUTION_ENGINE_VERSION,
-        content_digest,
-        declared_resolution_dependencies,
-        hashed_body,
-        input_read_stamp,
-    )
-
-    source = inspect.getsource(engine)
-    text = "\n".join(
-        [
-            RESOLUTION_ENGINE_VERSION,
-            source,
-            *(f"{name}\n{_dependency_text(obj)}" for name, obj in declared_resolution_dependencies()),
-        ]
-    )
-    stamp = input_read_stamp()
-    assert stamp == hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-    assert len(stamp) == 16
-    body = hashed_body(
-        resolution_engine_version=RESOLUTION_ENGINE_VERSION,
-        metric_id="dscr",
-        variant=None,
-        variant_source="formula",
-        catalog_version=None,
-        build_key=None,
-        model_id=None,
-        status="resolved",
-        inputs=(),
-        diagnostic=(),
-        rejected=(),
-        fallbacks=(),
-        warnings=(),
-        needs_input=(),
-        shield=None,
-    )
-    assert body["input_read_stamp"] == stamp
-    assert body["semantic_model_version"] == ""
-    assert content_digest(body) != content_digest({**body, "input_read_stamp": "0" * 16})
-    bumped = text.replace(RESOLUTION_ENGINE_VERSION, RESOLUTION_ENGINE_VERSION + "-other", 1)
-    assert hashlib.sha256(bumped.encode("utf-8")).hexdigest()[:16] != stamp
-
-
-def test_stamp_hashes_the_engine_module_and_declared_dependencies():
-    """Новая функция модуля меняет штамп сама. Новый внешний вызов без объявления не проходит."""
-
-    import ast
-    import hashlib
-    import inspect
-
-    import finance_analysis.domain.semantic_input as engine
-    from finance_analysis.domain.resolved_plan import (
-        RESOLUTION_ENGINE_VERSION,
-        declared_resolution_dependencies,
-        input_read_stamp,
-    )
-
-    source = inspect.getsource(engine)
-    for name in (
-        "_visible",
-        "_materialize",
-        "_with_confirmed_paid",
-        "_with_shield",
-        "_active",
-        "_split",
-        "_outcome",
-        "_coverage_status",
-    ):
-        assert f"def {name}(" in source
-    dependencies = declared_resolution_dependencies()
-    text = "\n".join(
-        [
-            RESOLUTION_ENGINE_VERSION,
-            source,
-            *(f"{name}\n{_dependency_text(obj)}" for name, obj in dependencies),
-        ]
-    )
-    stamp = input_read_stamp()
-    assert stamp == hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-    added = text + "\ndef _new_influence():\n    return None\n"
-    assert hashlib.sha256(added.encode("utf-8")).hexdigest()[:16] != stamp
-
-    imported = _imported_project_names(ast.parse(source))
-    used = _loaded_names(ast.parse(source), imported)
-    used.discard("RESOLUTION_ENGINE_VERSION")
-    assert used == {name for name, _obj in dependencies}
-
-
-def _dependency_text(obj: object) -> str:
-    import inspect
-
-    if inspect.isfunction(obj) or inspect.isclass(obj):
-        return inspect.getsource(obj)
-    if isinstance(obj, (set, frozenset)):
-        return repr(tuple(sorted(obj)))
-    raise TypeError(type(obj))
-
-
-def _imported_project_names(tree: object) -> set[str]:
-    import ast
-
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("finance_analysis."):
-            names.update(alias.asname or alias.name for alias in node.names)
-    return names
-
-
-def _loaded_names(tree: object, imported: set[str]) -> set[str]:
-    import ast
-
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in imported:
-            found.add(node.id)
-    return found
 
 
 def test_trace_and_origin_read_one_plan_and_do_not_select(monkeypatch):

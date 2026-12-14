@@ -11,8 +11,7 @@
 canary / rollback глоссария несут свои ``dictionaries`` в документе релиза и
 не подменяют этот файл; сбрасывать кэш при activate не требуется.
 ``FAS_PROJECTION_VERSION`` включает хеш этого файла: после рестарта правка
-токенов меняет ``build_key`` и пересобирает проекцию. Файл также в
-``CONFIG_SOURCES`` отпечатка свёртки.
+токенов меняет ``build_key`` и пересобирает проекцию.
 
 Alt-каталог: ``marker_class(marker)`` без ``markers=`` всегда читает
 ``dictionaries_file()`` (configs_root). ``load_catalog(custom_path)`` кладёт
@@ -31,8 +30,8 @@ from types import MappingProxyType
 
 import yaml
 
-from finance_analysis.domain.derive_fingerprint import configs_root
 from finance_analysis.domain.glossary import GlossaryInvalid, parse_dictionary_groups
+from finance_analysis.domain.paths import configs_root
 
 
 def dictionaries_file() -> Path:
