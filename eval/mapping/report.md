@@ -1,5 +1,7 @@
 # Mapping eval report (Phase 2 slice)
 
+**Исторический снимок до PR #211.** Этот файл описывает прогоны до того изменения. `eval/mapping/baseline.json`, флаг `--write-baseline` и `fas_derive_version` удалены в PR #211. Доля строк `ambiguous` (порог 0.05) теперь считается в обычном отчёте `fas eval mapping`. Команды и имена файлов ниже — запись тех прогонов, не текущая процедура.
+
 **Scope:** measured on the **labeled set only** (`eval/labels/packt.json`, `eval/labels/rvi.json`) — **2 books**, not the 20–30-book target. Phase 2b gates remain **assumptions** until the corpus grows.
 
 **Metric deltas without the pin set below are invalid** (not comparable across runs).
@@ -127,7 +129,7 @@ The two runs use the same Packt and RVI fixture books and leave the model server
 
 The glossary pin is `version_for(1, load_git_document())`. On `01a5b5ac` that seed is `g-0001:f4927b7adafa`. On `91f4f015` the glossary files differ, so the seed is `g-0001:abb472e2c064`. Repeating the earlier command on this SHA still publishes the new seed. The same pin and the same command cannot both be had here, so the activities are not comparable ([PROV-DM, Activity](https://www.w3.org/TR/prov-dm/#term-Activity)). The labeled set was not edited to fit either run ([Rules of Machine Learning](https://developers.google.com/machine-learning/guides/rules-of-ml)).
 
-Auchan was not loaded. Machine-readable record, without workbooks: [eval/mapping/baseline.json](baseline.json).
+Auchan was not loaded. The machine-readable record was `eval/mapping/baseline.json` (removed in PR #211).
 
 `origin/main` for this baseline is `91f4f0151c9b04030abb47b1ad5aa94ce6589d64` (merge of PR #122, 28 Nov 2026, 16:45 Moscow, UTC+3). The parent of that merge is `068b24cd0145ba432e6adc6bece6a91e08b18d3b`.
 
