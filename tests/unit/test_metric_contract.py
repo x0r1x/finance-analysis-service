@@ -796,8 +796,11 @@ def test_dynamic_code_reads_only_declared_concepts():
         extra = sorted(found - allowed)
         if extra:
             gaps.append(f"{item.formula_id}: {', '.join(extra)}")
-        if item.formula_id in {"icr.bank", "dscr.corporate_covenant"}:
-            assert found, item.formula_id
+        # Банковский ICR и корпоративный DSCR обязаны прочитать объявленное имя.
+        if item.formula_id == "icr.bank":
+            assert found, "icr.bank"
+        if item.formula_id == "dscr.corporate_covenant":
+            assert found, "dscr.corporate_covenant"
     assert gaps == []
 
 
