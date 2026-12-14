@@ -15,7 +15,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _DOMAIN = _ROOT / "src" / "finance_analysis" / "domain"
 _PREFIX = "finance_analysis.domain"
 
-# Девять операторов ImportFrom. У coverage один оператор несёт два имени.
+# Восемь операторов ImportFrom. У coverage один оператор несёт два имени.
 _ALLOWED_OUTSIDE = frozenset(
     {
         (
@@ -37,11 +37,6 @@ _ALLOWED_OUTSIDE = frozenset(
             "src/finance_analysis/application/compare.py",
             "finance_analysis.domain.metrics",
             ("_primaries",),
-        ),
-        (
-            "src/finance_analysis/application/mapping_baseline.py",
-            "finance_analysis.domain.derive_fingerprint",
-            ("_files",),
         ),
         (
             "src/finance_analysis/application/runtime_matrix.py",

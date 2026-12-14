@@ -122,7 +122,6 @@ source_modules = [
   "finance_analysis.application.impact",
   "finance_analysis.application.keys",
   "finance_analysis.application.learning",
-  "finance_analysis.application.mapping_baseline",
   "finance_analysis.application.mapping_pipeline",
   "finance_analysis.application.metrics",
   "finance_analysis.application.model_types",

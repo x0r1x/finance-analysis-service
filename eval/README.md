@@ -68,7 +68,7 @@
 Нужны `FAS_REDIS_URL` и хранилище FAS; каталог задаёт `FAS_EVAL_DIR`, по умолчанию `eval`:
 
 - `fas eval mapping` — top-1 по понятиям (агрегат + `top1_by_book`), доля ложных привязок (вся и по понятиям метрик), NIL precision/recall
-  (и на critical-строках), ECE и Brier по `confidence`, проверка целей фазы 2b;
+  (и на critical-строках), ECE и Brier по `confidence`, доля строк `ambiguous` (порог 0.05 на книгу), проверка целей фазы 2b;
 - `fas eval mapping --prune cfads,debt_service` — eval с удалённым понятием (BLINKout): строки понятия
   не должны уйти в соседнее;
 - `fas calibrator train` — калибратор-кандидат по `examples/` (Platt, isotonic при > 1000 пар, cv по книгам);
