@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 import pytest
 
+import finance_analysis.domain.model_types.relations as relations  # noqa: PLR0402
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.domain.model_types import (
     ACTIVE_RELATION_TYPES,
@@ -12,7 +13,6 @@ from finance_analysis.domain.model_types import (
     RESERVED_RELATION_TYPES,
     RelationType,
     permits,
-    relations,
 )
 from finance_analysis.domain.periods import GlossaryInvalid, build_package
 
