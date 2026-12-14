@@ -11,6 +11,7 @@ from finance_analysis.application.sheet_roles import load_sheet_roles
 from finance_analysis.domain.book import (
     SnapshotAxis,
     SnapshotPeriod,
+    SnapshotSeries,
     WorkbookSnapshot,
     binding_key,
     cell_id,
@@ -144,7 +145,7 @@ def project(
         if not series_list and snapshot.axes:
             axis_id = next(iter(snapshot.axes))
             series_list = [
-                type(row.series[0]) if False else __import__("finance_analysis.domain.book", fromlist=["SnapshotSeries"]).SnapshotSeries(
+                SnapshotSeries(
                     axis_id=axis_id,
                     values=row.values,
                     value_statuses=row.value_statuses or tuple("cached" for _ in row.values),

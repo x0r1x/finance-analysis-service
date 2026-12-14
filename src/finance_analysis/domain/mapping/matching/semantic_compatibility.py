@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from finance_analysis.domain.mapping.matching.candidates import Candidate
-from finance_analysis.domain.mapping.matching.mapping import structure_failures
+from finance_analysis.domain.mapping.rows.structure import structure_failures
 from finance_analysis.domain.periods import Concept
 
 

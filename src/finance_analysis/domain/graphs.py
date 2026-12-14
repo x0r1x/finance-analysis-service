@@ -13,7 +13,7 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import lru_cache
-from pathlib import Path
+from importlib.resources import files
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -21,7 +21,7 @@ from jsonschema import Draft202012Validator
 from finance_analysis.domain.mapping import MISSING_NO_PRIMARY, MISSING_STALE
 from finance_analysis.domain.net_cash_flow import DASH_NOTE, dashed_lines
 
-_SCHEMA_PATH = Path(__file__).resolve().parent / "contracts" / "meta_layer_graphs.json"
+_SCHEMA_PATH = files("finance_analysis.domain.contracts").joinpath("meta_layer_graphs.json")
 
 MISSING_METRIC_UNKNOWN = "metric_unknown"
 MISSING_NO_CELL = "no_cell"

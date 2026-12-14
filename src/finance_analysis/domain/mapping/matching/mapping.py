@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
@@ -27,6 +26,11 @@ from finance_analysis.domain.mapping.rows.references import (
     link_target,
     values_match,
 )
+from finance_analysis.domain.mapping.rows.structure import (
+    label_path,
+    structure_failures,
+    structure_pass,
+)
 from finance_analysis.domain.model_types import sheet_name_key
 from finance_analysis.domain.periods import (
     GlossaryPackage,
@@ -46,10 +50,6 @@ from finance_analysis.domain.periods import fold as _fold
 from finance_analysis.domain.periods import peel as _peel
 
 MATERIAL_SHARE = 0.05
-_NOT_MONEY = frozenset({"%", "percent", "rate", "ratio", "x", "count", "years", "date"})
-_MONEY = frozenset({"money", "price"})
-_DAY_UNITS = frozenset({"day", "days", "дн", "день", "дня", "дней"})
-_TURNOVER_LABEL = re.compile(r"\b(?:оборачиваемост\w*|turnover)\b", re.IGNORECASE)
 MODEL_LABEL = "model:"
 AGREE_SHARE = Decimal("0.8")
 _HUMAN = frozenset({"concept.set", "concept.confirmed"})
@@ -624,41 +624,8 @@ def assign_rows(
     return assigned
 
 
-def structure_failures(row: dict, concept, *, label: str) -> tuple[str, ...]:
-    """Коды жёсткого отсева стадии 4. Пустой кортеж — та же проверка, что `structure_pass`.
-
-    Вероятность по-прежнему обнуляется в калибраторе. Здесь только имена причин.
-    """
-
-    found: list[str] = []
-    unit = str(row.get("unit_decision") or row.get("unit") or "").lower()
-    if concept.unit == "money" and ("%" in label or unit in _NOT_MONEY):
-        found.append("unit_mismatch")
-    if concept.unit == "ratio" and unit in _MONEY:
-        found.append("unit_mismatch")
-    if concept.id == "inventory":
-        failure = _inventory_failure(row, label, unit)
-        if failure:
-            found.append(failure)
-    if (
-        concept.id == "working_capital"
-        and normalize_label(label) in {"working capital", "оборотный капитал"}
-        and "ЧОК" not in _peel(label).abbrevs
-    ):
-        found.append("negative_label")
-    scanned = label_scan(label)
-    if any(label_scan(item) in scanned for item in concept.negative):
-        found.append("negative_label")
-    return tuple(found)
 
 
-def _inventory_failure(row: dict, label: str, unit: str) -> str | None:
-    context = " ".join(
-        (*_label_path(row), str(row.get("parent_label") or ""), str(row.get("label_path_text") or ""))
-    )
-    if unit.strip(". ") in _DAY_UNITS or _TURNOVER_LABEL.search(f"{label} {context}"):
-        return "unit_mismatch"
-    return None
 
 
 def _detail_under_inclusion_total(row: dict, glossary: GlossaryPackage, concept: str) -> bool:
@@ -671,7 +638,7 @@ def _detail_under_inclusion_total(row: dict, glossary: GlossaryPackage, concept:
     label = str(row.get("label") or "")
     if inclusion_total_head(_peel(label).body) or inclusion_total_head(label):
         return False
-    for heading in (*_label_path(row), str(row.get("parent_label") or "")):
+    for heading in (*label_path(row), str(row.get("parent_label") or "")):
         head = inclusion_total_head(_peel(heading).body) or inclusion_total_head(heading)
         if not head:
             continue
@@ -681,10 +648,6 @@ def _detail_under_inclusion_total(row: dict, glossary: GlossaryPackage, concept:
     return False
 
 
-def structure_pass(row: dict, concept, *, label: str) -> bool:
-    """Стадия 4: единица, отсев %-строк и отрицательных меток понятия."""
-
-    return not structure_failures(row, concept, label=label)
 
 
 def _stamp_compatibility(
@@ -1087,7 +1050,7 @@ def _heading_hit(row: dict, glossary: GlossaryPackage, label: str):
 def _nearest_heading(row: dict) -> str | None:
     """Последняя часть пути метки. Без пути — родитель. Дальше предки не идут."""
 
-    path = _label_path(row)
+    path = label_path(row)
     if path:
         text = path[-1].strip()
         return text or None
@@ -1917,25 +1880,11 @@ def _is_parent(row: dict, rows: list[dict]) -> bool:
     for other in rows:
         if other is row:
             continue
-        if any(sheet_name_key(part) == label for part in _label_path(other)):
+        if any(sheet_name_key(part) == label for part in label_path(other)):
             return True
     return False
 
 
-def _label_path(row: dict) -> tuple[str, ...]:
-    raw = row.get("label_path")
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(part) for part in raw)
-    text = row.get("label_path_json")
-    if not isinstance(text, str) or not text:
-        return ()
-    try:
-        found = json.loads(text)
-    except json.JSONDecodeError:
-        return ()
-    if not isinstance(found, list):
-        return ()
-    return tuple(str(part) for part in found)
 
 
 def _indent(row: dict) -> int:

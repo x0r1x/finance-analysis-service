@@ -1,7 +1,7 @@
 """Published Parquet contract для внешнего DataMesh (фаза 5, G5).
 
 Документ: docs/published-parquet-contract.md.
-Индекс: domain/contracts/published_parquet.json.
+Индекс: domain/catalog/contracts/published_parquet.json.
 
 Чистая проверка обещаний: чтение только по маркеру, паритет schemas/*.json,
 аддитивная эволюция в пределах MAJOR (append-only), P5-ключи.
@@ -15,10 +15,11 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
+from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-_CONTRACT_PATH = Path(__file__).resolve().parent / "contracts" / "published_parquet.json"
+_CONTRACT_PATH = files("finance_analysis.domain.catalog.contracts").joinpath("published_parquet.json")
 _VERSION = re.compile(r"^(\d+)\.(\d+)$")
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _ALLOWED_TYPES = frozenset(

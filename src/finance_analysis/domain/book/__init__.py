@@ -363,4 +363,39 @@ def parse_decimal_text(raw: str | None):
 
 
 def utc_now() -> datetime:
-    return datetime.now(tz=__import__("datetime").timezone.utc)
+    return datetime.now(tz=datetime.timezone.utc)
+
+
+__all__ = (
+    "DERIVE_SCHEMA",
+    "FAS_PROJECTION_VERSION",
+    "FAS_SCHEMA_VERSION",
+    "FAS_VERSION",
+    "SEP",
+    "Actor",
+    "BuilderRef",
+    "Changed",
+    "GraphLink",
+    "Head",
+    "NotModified",
+    "ReportNotReady",
+    "SnapshotAxis",
+    "SnapshotPeriod",
+    "SnapshotRow",
+    "SnapshotSeries",
+    "Summary",
+    "Versions",
+    "WorkbookSnapshot",
+    "_dictionaries_stamp",
+    "binding_key",
+    "build_key_for",
+    "canonical_json",
+    "cell_id",
+    "derive_key_for",
+    "norm",
+    "parse_decimal_text",
+    "publication_aligned",
+    "question_digest",
+    "sha256_bytes",
+    "with_links",
+)

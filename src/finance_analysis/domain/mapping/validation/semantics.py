@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 
 from finance_analysis.domain.mapping.matching.mapping import (
     is_local_binding,
     many_primaries_ok,
 )
 from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
+from finance_analysis.domain.periods import Verdict
 
 EVENT_TYPES = frozenset(
     {
@@ -29,13 +29,6 @@ EVENT_TYPES = frozenset(
         "binding.suspended",
     }
 )
-
-
-@dataclass(frozen=True)
-class Verdict:
-    accepted: bool
-    code: str | None = None
-    detail: str = ""
 
 
 def check_event(

@@ -57,6 +57,7 @@ finance_analysis = [
   "adapters/storage/schemas/*.json",
   "adapters/queue/lua/*.lua",
   "adapters/redis/lua/*.lua",
+  "domain/catalog/contracts/*.json",
   "domain/contracts/*.json",
 ]
 
@@ -190,3 +191,24 @@ forbidden_modules = [
   "finance_analysis.cli",
 ]
 allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Domain layers"
+type = "layers"
+containers = ["finance_analysis.domain"]
+layers = [
+  "mapping",
+  "catalog | periods",
+  "model_types | book",
+  "kernel",
+]
+exhaustive = false
+
+[[tool.importlinter.contracts]]
+name = "Mapping layers"
+type = "layers"
+layers = [
+  "finance_analysis.domain.mapping.validation",
+  "finance_analysis.domain.mapping.matching",
+  "finance_analysis.domain.mapping.rows",
+]

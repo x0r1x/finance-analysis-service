@@ -12,7 +12,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
-from pathlib import Path
+from importlib.resources import files
 
 from jsonschema import Draft202012Validator
 
@@ -25,7 +25,9 @@ from finance_analysis.domain.model_types import (
     ModelTypeCatalog,
 )
 
-_SCHEMA_PATH = Path(__file__).resolve().parent / "contracts" / "financial_model_catalog.json"
+_SCHEMA_PATH = files("finance_analysis.domain.catalog.contracts").joinpath(
+    "financial_model_catalog.json"
+)
 
 INDICATOR_STATUSES = frozenset({"active", "deprecated"})
 WINDOWS = frozenset({"LTM", "period"})

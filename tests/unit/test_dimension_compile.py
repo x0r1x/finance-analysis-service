@@ -398,7 +398,10 @@ def test_compiler_mention_is_only_in_dimensions_until_wiring_pr_deletes_this():
         for path in sorted(_SRC.rglob("*.py"))
         if "compile_dimension" in path.read_text(encoding="utf-8")
     ]
-    assert found == ["domain/dimensions.py"]
+    assert found == [
+        "domain/model_types/__init__.py",
+        "domain/model_types/dimensions.py",
+    ]
 
 
 def _money() -> DimensionCatalog:

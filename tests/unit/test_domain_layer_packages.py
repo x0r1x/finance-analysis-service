@@ -1,0 +1,179 @@
+"""Импорт новых пакетов domain в чистом интерпретаторе и чтение JSON из wheel."""
+
+from __future__ import annotations
+
+import ast
+import os
+import subprocess
+import sys
+import warnings
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[2]
+_SRC = _ROOT / "src"
+_LAYERS = ("kernel", "book", "model_types", "catalog", "periods", "mapping")
+_CYCLE = (
+    "cover_metrics",
+    "execution_branches",
+    "execution_contract",
+    "free_cash_flow",
+    "metrics",
+    "semantic_input",
+)
+
+
+def _module_name(path: Path) -> str:
+    rel = path.relative_to(_SRC)
+    parts = list(rel.with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _layer_modules() -> list[str]:
+    names: list[str] = []
+    for layer in _LAYERS:
+        base = _SRC / "finance_analysis" / "domain" / layer
+        for path in sorted(base.rglob("*.py")):
+            names.append(_module_name(path))
+    return names
+
+
+def _run(code: str) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(_SRC)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return subprocess.run(
+        [sys.executable, "-W", "error", "-c", code],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=_ROOT,
+        env=env,
+    )
+
+
+def test_each_new_module_imports_in_a_fresh_interpreter():
+    modules = _layer_modules() + [f"finance_analysis.domain.{name}" for name in _CYCLE]
+    failed: list[str] = []
+    for module in modules:
+        result = _run(f"import {module}")
+        if result.returncode != 0:
+            failed.append(f"{module}\n{result.stderr}")
+    assert failed == []
+
+
+def test_periods_barrel_import_does_not_warn():
+    result = _run(
+        "import finance_analysis.domain.periods as periods\n"
+        "assert periods.MARKER_ACTUAL and periods.MARKER_PLAN and periods.MARKER_ESTIMATE\n"
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_importing_periods_barrel_here_does_not_warn():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        from finance_analysis.domain import periods
+
+        assert periods.MARKER_ACTUAL
+
+
+def _outside_barrel_names() -> dict[str, set[str]]:
+    found = {layer: set() for layer in _LAYERS}
+    files = list((_ROOT / "src").rglob("*.py")) + list((_ROOT / "tests").rglob("*.py"))
+    for path in files:
+        module = _module_name(path) if path.is_relative_to(_SRC) else ""
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
+                continue
+            prefix = "finance_analysis.domain."
+            if not node.module.startswith(prefix):
+                continue
+            layer = node.module[len(prefix) :]
+            if layer not in found:
+                continue
+            if module == f"finance_analysis.domain.{layer}" or module.startswith(
+                f"finance_analysis.domain.{layer}."
+            ):
+                continue
+            for alias in node.names:
+                if alias.name != "*":
+                    found[layer].add(alias.name)
+    return found
+
+
+def test_layer_all_matches_names_imported_from_outside():
+    imported = _outside_barrel_names()
+    for layer, names in imported.items():
+        namespace: dict[str, object] = {}
+        init = _SRC / "finance_analysis" / "domain" / layer / "__init__.py"
+        exec(compile(init.read_text(encoding="utf-8"), str(init), "exec"), namespace)  # noqa: S102
+        assert set(namespace["__all__"]) == names, layer
+
+
+def test_wheel_json_is_readable_and_yaml_configs_stay_out(tmp_path: Path):
+    out = tmp_path / "dist"
+    built = subprocess.run(
+        ["uv", "build", "--wheel", "--out-dir", str(out)],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=_ROOT,
+    )
+    assert built.returncode == 0, built.stderr
+    wheel = next(out.glob("*.whl"))
+    target = tmp_path / "prefix"
+    installed = subprocess.run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--target",
+            str(target),
+            "--no-deps",
+            "--offline",
+            str(wheel),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert installed.returncode == 0, installed.stderr
+    configs = _ROOT / "configs"
+    (target / "configs").symlink_to(configs)
+    code = """
+from finance_analysis.domain.catalog.financial_catalog import catalog_json_schema
+from finance_analysis.domain.catalog.published_parquet import load_published_contract
+from finance_analysis.domain.graphs import _trace_validator
+from importlib.resources import files
+import json
+
+assert catalog_json_schema()["$id"]
+assert load_published_contract()["contract_version"]
+assert _trace_validator() is not None
+cash = files("finance_analysis.domain.catalog.contracts").joinpath("cash_balance_profile.json")
+json.loads(cash.read_text(encoding="utf-8"))
+"""
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(target)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    read = subprocess.run(
+        [sys.executable, "-c", code],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env=env,
+    )
+    assert read.returncode == 0, read.stderr
+    packaged = {
+        path.relative_to(target).as_posix()
+        for path in (target / "finance_analysis").rglob("*")
+        if path.is_file()
+    }
+    assert not any(name.endswith((".yaml", ".yml")) for name in packaged)
+    assert "finance_analysis/domain/catalog/contracts/financial_model_catalog.json" in packaged
+    assert "finance_analysis/domain/catalog/contracts/published_parquet.json" in packaged
+    assert "finance_analysis/domain/contracts/meta_layer_graphs.json" in packaged
