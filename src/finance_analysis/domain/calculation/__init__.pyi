@@ -1,7 +1,7 @@
 """Публичные имена бочки calculation для проверки типов.
 
 Импорты живут в stub: в ``__init__.py`` grimp видит их и под ``TYPE_CHECKING``.
-Тогда бочка замыкает ``select`` на цикл audit. import-linter читает ``.py``.
+Тогда бочка замыкает ``selection`` на цикл audit. import-linter читает ``.py``.
 """
 
 from .cashflow.cash_flow import COMPANY_IN as COMPANY_IN
@@ -61,7 +61,7 @@ from .coverage.covenant.profile import profile_formula as profile_formula
 from .coverage.covenant.profile import variant_ids as variant_ids
 from .coverage.covenant.reported import covenant_dscr as covenant_dscr
 from .coverage.covenant.reported import dscr_ocf_covenant as dscr_ocf_covenant
-from .coverage.covenant.select import select_ratio as select_ratio
+from .coverage.covenant.selection import select_ratio as select_ratio
 from .coverage.engine.cover_metrics import BASES as BASES
 from .coverage.engine.cover_metrics import DIRECTIONS as DIRECTIONS
 from .coverage.engine.cover_metrics import LOAN_LIFE as LOAN_LIFE

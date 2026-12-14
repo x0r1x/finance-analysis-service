@@ -210,7 +210,7 @@ exhaustive = false
 name = "Covenant layers"
 type = "layers"
 layers = [
-  "finance_analysis.domain.calculation.coverage.covenant.select",
+  "finance_analysis.domain.calculation.coverage.covenant.selection",
   "finance_analysis.domain.calculation.coverage.covenant.reported | finance_analysis.domain.calculation.coverage.covenant.cash | finance_analysis.domain.calculation.coverage.covenant.bank",
   "finance_analysis.domain.calculation.coverage.covenant.profile",
 ]

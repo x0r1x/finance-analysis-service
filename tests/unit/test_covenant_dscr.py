@@ -1482,7 +1482,7 @@ def test_ocf_covenant_uses_the_catalog_formula_without_a_profile(monkeypatch):
     """OCF не равен CFADS: без профиля считается состав каталога, не coverage_ratio."""
 
     from finance_analysis.domain.calculation import coverage_ratio, quantize_ratio
-    from finance_analysis.domain.calculation.coverage.covenant import select
+    from finance_analysis.domain.calculation.coverage.covenant import selection
 
     called: list[str] = []
 
@@ -1493,11 +1493,11 @@ def test_ocf_covenant_uses_the_catalog_formula_without_a_profile(monkeypatch):
 
         return wrapped
 
-    monkeypatch.setattr(select, "cash_covenant_dscr", watch("cash_covenant_dscr", select.cash_covenant_dscr))
-    monkeypatch.setattr(select, "covenant_dscr", watch("covenant_dscr", select.covenant_dscr))
-    monkeypatch.setattr(select, "dscr_ocf_covenant", watch("dscr_ocf_covenant", select.dscr_ocf_covenant))
-    monkeypatch.setattr(select, "coverage_ratio", watch("coverage_ratio", coverage_ratio))
-    monkeypatch.setattr(select, "dscr_pf", watch("dscr_pf", select.dscr_pf))
+    monkeypatch.setattr(selection, "cash_covenant_dscr", watch("cash_covenant_dscr", selection.cash_covenant_dscr))
+    monkeypatch.setattr(selection, "covenant_dscr", watch("covenant_dscr", selection.covenant_dscr))
+    monkeypatch.setattr(selection, "dscr_ocf_covenant", watch("dscr_ocf_covenant", selection.dscr_ocf_covenant))
+    monkeypatch.setattr(selection, "coverage_ratio", watch("coverage_ratio", coverage_ratio))
+    monkeypatch.setattr(selection, "dscr_pf", watch("dscr_pf", selection.dscr_pf))
 
     catalog = _catalog()
     route = {

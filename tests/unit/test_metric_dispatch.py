@@ -177,7 +177,7 @@ def test_a_missing_executor_refuses_without_the_old_call(route, monkeypatch):
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.cover_metrics.loan_life_ratio", boom)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.cover_metrics.dscr_reductions", boom)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.cover_metrics.adscr", boom)
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     _, _, _, run_calculation = _dispatch()
     outcome = run_calculation(route, _request("dscr"), _context(), executors={})
     assert outcome.result["status"] == "not_computed"
@@ -195,7 +195,7 @@ def test_a_request_definition_is_checked_when_the_context_has_none(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("select_ratio")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.calculate_coverage", boom)
     definition = _definition(
         "dscr",
@@ -217,7 +217,7 @@ def test_two_different_definitions_refuse_before_the_calculator(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("select_ratio")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     one = _definition(
         "dscr",
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
@@ -288,7 +288,7 @@ def test_a_changed_formula_changes_definition_hash_and_refuses(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("select_ratio")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     catalog = _definition(
         "dscr",
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
@@ -355,7 +355,7 @@ def test_an_unregistered_executor_version_refuses(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("select_ratio")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     definition = _definition(
         "dscr",
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
@@ -391,7 +391,7 @@ def test_an_incompatible_executor_does_not_fall_through_to_select_ratio(monkeypa
     def boom(*_args, **_kwargs):
         raise AssertionError("select_ratio")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.calculate_coverage", boom)
     definition = _definition(
         "dscr",
@@ -700,7 +700,7 @@ def test_a_missing_plan_stays_on_todays_calculator(monkeypatch):
         calls.append("select_ratio")
         return {"metric": "dscr", "rows": [], "needs_input": [], "warnings": [], "status": "missing_input"}
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", select_ratio)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", select_ratio)
     definition = _coverage_definition(
         "dscr",
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
@@ -726,7 +726,7 @@ def test_an_unresolved_plan_stays_on_todays_calculator(monkeypatch):
         calls.append("select_ratio")
         return {"metric": "dscr", "rows": [], "needs_input": [], "warnings": [], "status": "needs_input"}
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", select_ratio)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", select_ratio)
     definition = _coverage_definition(
         "dscr",
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
@@ -753,7 +753,7 @@ def test_a_resolved_plan_without_a_definition_stays_on_todays_calculator(monkeyp
         calls.append("select_ratio")
         return {"metric": "dscr", "rows": [], "needs_input": [], "warnings": [], "status": "missing_input"}
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", select_ratio)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", select_ratio)
     definition = _coverage_definition(
         "dscr",
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
@@ -931,7 +931,7 @@ def test_a_matched_fallback_slot_is_passed_to_the_calculator(monkeypatch):
         return real_select(metric, variant, common, **kwargs)
 
     monkeypatch.setattr(SelectRatioExecutor, "execute", execute)
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", wrapped)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", wrapped)
     definition = _coverage_definition(
         "dscr",
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
@@ -996,7 +996,7 @@ def test_a_matched_one_of_slot_is_passed_to_the_calculator(monkeypatch):
         return real_select(metric, variant, common, **kwargs)
 
     monkeypatch.setattr(SelectRatioExecutor, "execute", execute)
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", wrapped)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", wrapped)
     definition = _coverage_definition(
         "icr",
         _expr(
@@ -1078,7 +1078,7 @@ def _spy_select(monkeypatch):
         passed["slots"] = kwargs.get("slots")
         return select_ratio(metric, variant, common, **kwargs)
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", wrapped)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", wrapped)
     return passed
 
 
@@ -2147,7 +2147,7 @@ def test_a_resolved_mismatch_is_an_integrity_error(monkeypatch, plan_metric, var
     def boom(*_args, **_kwargs):
         raise AssertionError("calculator")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.calculate_coverage", boom)
     definition = _coverage_definition(
         "dscr",
@@ -2209,7 +2209,7 @@ def test_a_definition_of_another_metric_is_an_integrity_error(
     def boom(*_args, **_kwargs):
         raise AssertionError("calculator")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.calculate_coverage", boom)
     definition = _definition(
         other,
@@ -2455,7 +2455,7 @@ def test_dispatch_cover_none_is_a_refusal_not_the_next_route(monkeypatch):
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.housing_cover.dispatch_cover", none_cover)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.cover_metrics.loan_life_ratio", boom)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.cover_metrics.adscr", boom)
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.select_ratio", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.select_ratio", boom)
     _, _, _, run_calculation = _dispatch()
     outcome = run_calculation("dispatch_cover", _request("llcr", common=_common([], [])), _context())
     assert outcome.result["status"] == "not_computed"

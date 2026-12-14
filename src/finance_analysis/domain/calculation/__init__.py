@@ -362,7 +362,7 @@ _EXPORTS = {
     "scale_error": "coverage.engine.housing_cover",
     "scenario": "composed_ratio.gross_margin_pair",
     "seal": "evidence.calculation_evidence",
-    "select_ratio": "coverage.covenant.select",
+    "select_ratio": "coverage.covenant.selection",
     "variant_ids": "coverage.covenant.profile",
     "semantic_binding_edge_id": "cashflow.graphs",
     "semantic_relation_edge_id": "cashflow.graphs",
