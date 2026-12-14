@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from finance_analysis.domain.calculation_evidence import CalculationEvidence
 from finance_analysis.domain.cover_metrics import loan_life_ratio
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.semantic_input import resolve_metric_plan
 
 _LOAN = {
@@ -56,8 +56,8 @@ def test_llcr_evidence_is_kept_when_the_analysis_is_unpacked():
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     periods, facts, bindings = _book()
 

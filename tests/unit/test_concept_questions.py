@@ -5,14 +5,14 @@ from __future__ import annotations
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import question_digest
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.mapping import concept_questions, question_id_problem
+from finance_analysis.domain.model_types import (
     MetricInputs,
     ModelTypeCatalog,
     TypeSpec,
     concept_metrics,
     open_concepts,
 )
-from finance_analysis.domain.questions import concept_questions, question_id_problem
 
 
 def _catalog():

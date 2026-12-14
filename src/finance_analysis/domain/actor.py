@@ -79,7 +79,7 @@ def confirmation_of(evidence, bindings) -> tuple[str, str | None, tuple[dict, ..
     общий вид и отдельный источник у каждого.
     """
 
-    from finance_analysis.domain.binding_resolution import declared_concept
+    from finance_analysis.domain.mapping import declared_concept
     from finance_analysis.domain.metrics import HUMAN_SOURCES
 
     by_key = {}

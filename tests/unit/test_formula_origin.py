@@ -9,7 +9,7 @@ from finance_analysis.application.rule_engine import (
 )
 from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.formula_origin import origin_view
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from tests.unit.rule_inputs import PERIODS, fact, link, row
 
 
@@ -391,8 +391,8 @@ async def test_audit_input_threads_graph_links_availability():
     from finance_analysis.application.analyses import Analyses, Target
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     class Store:
         async def get(self, _key):
@@ -476,8 +476,8 @@ async def test_book_without_formulas_publishes_empty_graph_links_and_stays_compl
     from finance_analysis.application.project import project
     from finance_analysis.application.service import FasService
     from finance_analysis.domain.book import Head, WorkbookSnapshot
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     job = "a" * 64
     build = "0123456789abcdef"

@@ -12,7 +12,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from finance_analysis.domain.candidates import FEATURES, Candidate, RowEvidence
+from finance_analysis.domain.mapping.matching.candidates import (
+    FEATURES,
+    Candidate,
+    RowEvidence,
+)
 
 ISOTONIC_MIN_PAIRS = 1000
 NIL_FEATURES = ("top1_p", "nearest_concept_cos", "nearest_example_cos", "clm_none_prob")

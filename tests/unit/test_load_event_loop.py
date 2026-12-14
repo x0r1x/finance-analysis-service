@@ -17,8 +17,8 @@ from finance_analysis.application.learning import Learning
 from finance_analysis.application.mapping_pipeline import MappingPipeline, expand
 from finance_analysis.application.project import derive_rows, prepare_rows
 from finance_analysis.application.service import FasService
-from finance_analysis.domain.candidates import Candidate
-from finance_analysis.domain.deadline import Deadline
+from finance_analysis.domain.kernel import Deadline
+from finance_analysis.domain.mapping import Candidate
 from finance_analysis.settings import Settings
 from tests.models import FakeRerank
 from tests.unit.loop_gap import LIMIT, loop_gaps

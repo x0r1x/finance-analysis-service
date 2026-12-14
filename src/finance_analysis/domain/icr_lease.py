@@ -5,25 +5,23 @@ from __future__ import annotations
 from decimal import Decimal, localcontext
 from typing import Any
 
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import (
     absent_concepts,
     aligned_keys,
     unconfirmed_scale,
 )
-from finance_analysis.domain.fact_reading import (
-    assume_sheet_units as _assume_sheet_units,
-)
-from finance_analysis.domain.fact_reading import axes_of as _axes_of
-from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
-from finance_analysis.domain.fact_reading import component_cells as _component_cells
-from finance_analysis.domain.fact_reading import dated_periods as _dated_periods
-from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
-from finance_analysis.domain.fact_reading import groups as _groups
-from finance_analysis.domain.fact_reading import home_period as _home_period
-from finance_analysis.domain.fact_reading import payment as _payment
-from finance_analysis.domain.fact_reading import primaries as _primaries
-from finance_analysis.domain.fact_reading import row as _row
-from finance_analysis.domain.fact_reading import scale_bundle as _scale_bundle
+from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
+from finance_analysis.domain.mapping import axes_of as _axes_of
+from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
+from finance_analysis.domain.mapping import component_cells as _component_cells
+from finance_analysis.domain.mapping import dated_periods as _dated_periods
+from finance_analysis.domain.mapping import flow_basis as _flow_basis
+from finance_analysis.domain.mapping import groups as _groups
+from finance_analysis.domain.mapping import home_period as _home_period
+from finance_analysis.domain.mapping import payment as _payment
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping import row as _row
+from finance_analysis.domain.mapping import scale_bundle as _scale_bundle
 from finance_analysis.domain.metric_contract import BoundInputs, implements
 from finance_analysis.domain.metrics import (
     MIXED_BASIS,
@@ -34,7 +32,7 @@ from finance_analysis.domain.metrics import (
 from finance_analysis.domain.metrics import explained as _explained
 from finance_analysis.domain.metrics import noted as _noted
 from finance_analysis.domain.metrics import sums as _sums
-from finance_analysis.domain.period_basis import year_of as _year_of
+from finance_analysis.domain.periods import year_of as _year_of
 
 LEASE_OVERLAP = (
     "Строка процентов не подтверждает, что процентов по лизингу в ней нет. "

@@ -10,7 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.application.analyses import ANALYSIS_TYPES, RATIO_METRICS
 from finance_analysis.application.model_types import load_metric_inputs
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 from tests.books import (
     PACKT_PERIOD,
     PACKT_REVENUE_CELL,

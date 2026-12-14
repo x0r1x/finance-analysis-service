@@ -8,7 +8,7 @@ import pytest
 
 from finance_analysis.application.model_types import load_metric_catalog
 from finance_analysis.domain.audit import AuditInput
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.resolved_plan import bindings_for_plan
 from finance_analysis.domain.semantic_input import resolve_metric_plan
 
@@ -191,7 +191,7 @@ def test_icr_reference_follows_the_numerator_the_plan_confirmed(monkeypatch):
 
 def test_composed_metric_receives_the_plan(monkeypatch):
     from finance_analysis.domain.covenant import select_ratio
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     stale = _bind("net_debt", 1, stale=True, row_key="stale")
     fresh = _bind("ebitda", 2, row_key="ebitda")
@@ -285,7 +285,7 @@ def _resolve(name: str, module: str, imported: dict, functions: dict):
 _ENGINE = frozenset(
     {
         "finance_analysis.domain.semantic_input",
-        "finance_analysis.domain.binding_resolution",
+        "finance_analysis.domain.mapping.rows.binding_resolution",
         "finance_analysis.domain.resolved_plan",
     }
 )

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.phases import split_phase_target
+from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
+from finance_analysis.domain.periods import split_phase_target
 
 DEBT_SERVICE = "debt_service"
 _BOUND = frozenset({"bound", "bound_with_warning"})

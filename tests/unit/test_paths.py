@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from finance_analysis.domain.paths import configs_root
+from finance_analysis.domain.kernel import configs_root
 
 
 def test_configs_root_finds_the_marker_above_a_nested_directory(tmp_path: Path):

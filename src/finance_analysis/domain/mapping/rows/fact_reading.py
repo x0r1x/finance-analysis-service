@@ -8,9 +8,9 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.model_type import sheet_name_key
-from finance_analysis.domain.period_basis import basis_of
+from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
+from finance_analysis.domain.model_types import sheet_name_key
+from finance_analysis.domain.periods import basis_of
 
 SCALE_ASSUMED = (
     "Масштаб одной стороны не подтверждён. Принято, что обе стороны выражены в единицах книги, "

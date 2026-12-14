@@ -11,7 +11,7 @@ from finance_analysis.application.examples import ExampleStore
 from finance_analysis.application.glossary_store import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.ports import Models
-from finance_analysis.domain.glossary_release import canary_verdict, glossary_for_job
+from finance_analysis.domain.periods import canary_verdict, glossary_for_job
 from finance_analysis.settings import Settings
 
 CATALOG = load_catalog()

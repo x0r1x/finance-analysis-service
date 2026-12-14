@@ -13,7 +13,7 @@ from finance_analysis.domain.metrics import (
     dscr_pf,
     quantize_ratio,
 )
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.semantic_input import resolve_metric_plan
 
 AXIS = "Debt!r3"

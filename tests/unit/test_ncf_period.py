@@ -13,7 +13,7 @@ from finance_analysis.application.model_types import (
 from finance_analysis.domain.cash_flow import net_cash_flow
 from finance_analysis.domain.covenant import select_ratio
 from finance_analysis.domain.mapping import Assignment, _one_primary
-from finance_analysis.domain.model_type import applicability
+from finance_analysis.domain.model_types import applicability
 
 _MONEY = Decimal("0.000001")
 

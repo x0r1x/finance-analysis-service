@@ -10,8 +10,8 @@ from fastapi.responses import StreamingResponse
 
 from finance_analysis.adapters.api.deps import ServiceDep
 from finance_analysis.application.operations import is_terminal, read_events
-from finance_analysis.domain.errors import NotFound
-from finance_analysis.domain.ids import job_id as check_job
+from finance_analysis.domain.kernel import NotFound
+from finance_analysis.domain.kernel import job_id as check_job
 
 
 def _resume_after(header: str | None) -> int:

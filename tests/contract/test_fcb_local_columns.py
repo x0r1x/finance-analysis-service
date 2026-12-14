@@ -11,8 +11,8 @@ from finance_analysis.adapters.builder.fixture import FixtureBuilder
 from finance_analysis.application import service as service_module
 from finance_analysis.application.project import derive_rows, project
 from finance_analysis.domain.book import FAS_PROJECTION_VERSION, Actor
-from finance_analysis.domain.errors import UnsupportedBuilderShape
-from finance_analysis.domain.operational_year import resolve_operational_year
+from finance_analysis.domain.kernel import UnsupportedBuilderShape
+from finance_analysis.domain.mapping import resolve_operational_year
 from tests.conftest import JOB
 
 

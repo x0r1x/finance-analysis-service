@@ -25,18 +25,18 @@ from finance_analysis.settings import Settings, load_settings
 
 async def assemble(settings: Settings) -> tuple[FasService, RedisRuntime]:
     if not settings.fas_redis_url:
-        from finance_analysis.domain.errors import StartupError
+        from finance_analysis.domain.kernel import StartupError
 
         raise StartupError("FAS_REDIS_URL не задан")
     store = await open_storage(settings)
     support = RedisRuntime.connect(settings)
     if not await support.ping():
-        from finance_analysis.domain.errors import StartupError
+        from finance_analysis.domain.kernel import StartupError
 
         raise StartupError("Redis не отвечает")
     version = await support.server_version()
     if not version_at_least(version):
-        from finance_analysis.domain.errors import StartupError
+        from finance_analysis.domain.kernel import StartupError
 
         raise StartupError(f"нужен Redis 8.6.5 или новее, сейчас {version}")
     cpu = anyio.CapacityLimiter(settings.cpu_threads)

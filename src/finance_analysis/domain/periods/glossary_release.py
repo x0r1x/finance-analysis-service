@@ -7,8 +7,8 @@ import hashlib
 from datetime import datetime
 
 from finance_analysis.domain.book import canonical_json
-from finance_analysis.domain.errors import InvalidArgument
-from finance_analysis.domain.glossary import (
+from finance_analysis.domain.kernel import InvalidArgument
+from finance_analysis.domain.periods.glossary import (
     GlossaryInvalid,
     build_package,
     label_phrase,

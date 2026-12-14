@@ -29,7 +29,7 @@ from finance_analysis.application.analyses import Analyses, _stamp
 from finance_analysis.application.operations import create_op
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor, sha256_bytes
-from finance_analysis.domain.errors import DependencyUnavailable, NotFound
+from finance_analysis.domain.kernel import DependencyUnavailable, NotFound
 from tests.books import job_id
 from tests.chaos.harness import WorkerProc
 from tests.conftest import BUILDER_ROOT

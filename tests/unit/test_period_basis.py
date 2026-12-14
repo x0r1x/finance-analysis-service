@@ -14,16 +14,15 @@ from finance_analysis.application.project import attach_graph_links
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.cover_metrics import adscr, dscr_reductions, ratio_cells
-from finance_analysis.domain.fact_reading import SCALE_ASSUMED
-from finance_analysis.domain.mapping import _by_basis
+from finance_analysis.domain.mapping import SCALE_ASSUMED, _by_basis
 from finance_analysis.domain.metrics import (
     MIXED_BASIS,
     PARTIAL_DENOMINATOR,
     SCALE_UNCONFIRMED,
     coverage_ratio,
 )
-from finance_analysis.domain.model_type import Composed, Side
-from finance_analysis.domain.period_basis import classify_period_basis, restate_series
+from finance_analysis.domain.model_types import Composed, Side
+from finance_analysis.domain.periods import classify_period_basis, restate_series
 from tests.unit.test_cover_metrics import _binding, _common, _quarters, _series
 from tests.unit.test_row_selection import _assigned, _calendar, _row
 
@@ -1398,8 +1397,8 @@ def _running_links(*, reset: bool) -> list[dict]:
 
 
 def test_mapping_indexes_period_graph_once_for_each_snapshot(monkeypatch):
-    from finance_analysis.domain import period_basis
     from finance_analysis.domain.mapping import Assignment, _mark_basis
+    from finance_analysis.domain.periods import period_basis
 
     periods = ["2024Q1", "2024Q2", "2024Q3", "2024Q4", "2025Q1", "2025Q2"]
     calendar = _quarter_calendar(periods)
@@ -1479,7 +1478,7 @@ def test_mapping_scans_global_edges_and_facts_linearly_only_for_formulas():
 
 
 def test_period_index_keeps_first_formula_all_references_and_last_location():
-    from finance_analysis.domain.period_basis import PeriodBasisResolver
+    from finance_analysis.domain.periods import PeriodBasisResolver
 
     cell = "Отчёт!G42"
     first = _formula_link(cell, "r", "2024Q2", "=D42+E42", "Отчёт!D42")

@@ -20,7 +20,7 @@ from finance_analysis.domain.book import Head
 from finance_analysis.domain.cash_formula import signed_refs
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.model_type import Composed, Effective, Side
+from finance_analysis.domain.model_types import Composed, Effective, Side
 from tests.unit.rule_inputs import fact, link, row
 
 BREAK = "gross_profit_identity_break"

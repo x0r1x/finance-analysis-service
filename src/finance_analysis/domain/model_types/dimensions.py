@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types.model_type import MetricExpression
 
 # «unnamed» — у карты степеней нет имени. combine(...) is None — «incompatible», не «unnamed».
 UNKNOWN = "unknown"

@@ -15,22 +15,21 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.binding_resolution import select_primary as _select_primary
-from finance_analysis.domain.fact_reading import HUMAN_SOURCES
-from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
-from finance_analysis.domain.fact_reading import primaries as _primaries
 from finance_analysis.domain.free_cash_flow import (
     ambiguous_primary as _ambiguous_primary,
 )
 from finance_analysis.domain.free_cash_flow import basis as _basis
+from finance_analysis.domain.mapping import HUMAN_SOURCES, declared_concept
+from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping import select_primary as _select_primary
 from finance_analysis.domain.metrics import (
     choose_one_of,
     confirm_paid_interest,
     dscr_denominator_plan,
     interest_choice,
 )
-from finance_analysis.domain.model_type import MetricExpression, sheet_name_key
+from finance_analysis.domain.model_types import MetricExpression, sheet_name_key
 from finance_analysis.domain.resolved_plan import (
     RESOLUTION_ENGINE_VERSION,
     AppliedFallback,

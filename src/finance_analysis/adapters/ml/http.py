@@ -10,8 +10,7 @@ from finance_analysis.adapters.ml.resilience import (
     RetryBudget,
 )
 from finance_analysis.application.ports import Models
-from finance_analysis.domain.deadline import Deadline
-from finance_analysis.domain.errors import ModelDegraded
+from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.settings import Settings
 
 

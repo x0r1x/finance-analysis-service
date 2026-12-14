@@ -16,7 +16,7 @@ from finance_analysis.domain.audit import (
     RuleRunResult,
     severity_rank,
 )
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 from finance_analysis.plugins.rules import RULES
 
 ENTRY_GROUP = "finance_analysis.rules"

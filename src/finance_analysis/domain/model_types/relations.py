@@ -25,7 +25,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from finance_analysis.domain.dimensions import ROLES
+from finance_analysis.domain.model_types.dimensions import ROLES
 
 _ANY_ROLE = frozenset(ROLES)
 _MEASURE = frozenset({"measure"})

@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.validation.semantics import Verdict
+from finance_analysis.domain.mapping import Verdict
 
 # Порядок словаря: строительство, затем эксплуатация.
 PHASES = ("construction", "operation")

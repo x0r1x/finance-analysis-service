@@ -13,7 +13,7 @@ from finance_analysis.domain.execution_contract import (
 )
 from finance_analysis.domain.metric_contract import REGISTRY, UndeclaredInput
 from finance_analysis.domain.metric_dispatch import CalculationRequest, run_calculation
-from finance_analysis.domain.model_type import Composed, MetricExpression, Side
+from finance_analysis.domain.model_types import Composed, MetricExpression, Side
 from finance_analysis.domain.resolved_plan import ResolvedInput, seal
 
 _EXECUTOR_ID = "composed_ratio"
@@ -1211,8 +1211,8 @@ async def _metrics(metrics, *, facts, bindings, periods, profile=None):
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     types = load_model_types()
     original = analyses_mod.applicability

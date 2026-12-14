@@ -14,7 +14,7 @@ from finance_analysis.adapters.storage.store import S3Store, open_storage
 from finance_analysis.adapters.wren.query import WrenQuery, _apply_limits
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 from tests.books import (
     PACKT_PERIOD,
     PACKT_TRAFFIC_DIFF,

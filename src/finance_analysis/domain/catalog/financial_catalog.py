@@ -17,9 +17,9 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 from finance_analysis.domain.book import canonical_json
-from finance_analysis.domain.dimensions import DimensionCatalog
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.model_types import (
     Composed,
+    DimensionCatalog,
     MetricExpression,
     MetricInputs,
     ModelTypeCatalog,

@@ -7,8 +7,8 @@ from decimal import (
     InvalidOperation,
 )
 
-from finance_analysis.domain.fact_reading import aligned_keys
-from finance_analysis.domain.fact_reading import primaries as _primaries
+from finance_analysis.domain.mapping import aligned_keys
+from finance_analysis.domain.mapping import primaries as _primaries
 
 _MISMATCH = Decimal("0.005")
 

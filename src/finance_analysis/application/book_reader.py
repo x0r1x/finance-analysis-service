@@ -13,8 +13,8 @@ from finance_analysis.application import keys
 from finance_analysis.application.acceptance import Accepted, Freshness, _serve
 from finance_analysis.application.ports import ParquetPort
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.errors import NotFound
-from finance_analysis.domain.glossary_release import package_of
+from finance_analysis.domain.kernel import NotFound
+from finance_analysis.domain.periods import package_of
 from finance_analysis.settings import Settings
 
 PINNED_DATASETS = frozenset({"bindings", "period_semantics", "row_semantics"})

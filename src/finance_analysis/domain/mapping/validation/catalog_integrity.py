@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from finance_analysis.domain.dimensions import DimensionCatalog
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.mapping.validation.model_types import (
+    ModelTypeInvalid,
+    validate_model_types,
+)
+from finance_analysis.domain.model_types import (
+    DimensionCatalog,
     MetricExpression,
     MetricInputs,
     RowFallback,
-)
-from finance_analysis.domain.validation.model_types import (
-    ModelTypeInvalid,
-    validate_model_types,
 )
 
 # Слоты, которые реально читает код (metrics.py / covenant.py).

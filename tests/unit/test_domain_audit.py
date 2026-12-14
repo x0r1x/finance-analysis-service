@@ -15,7 +15,7 @@ from finance_analysis.domain.audit import (
     fingerprint,
     promote_needs_findings,
 )
-from finance_analysis.domain.published_parquet import check_additive_evolution
+from finance_analysis.domain.catalog import check_additive_evolution
 
 
 def test_fingerprint_and_axis_ordinal():

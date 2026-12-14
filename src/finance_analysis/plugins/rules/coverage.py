@@ -20,12 +20,12 @@ from finance_analysis.domain.audit import (
     RuleRunResult,
     project_finance_dscr,
 )
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.cover_metrics import (
     METRIC_INPUTS,
     add_months,
     grain_months,
 )
+from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.metrics import (
     _groups,
     _primaries,

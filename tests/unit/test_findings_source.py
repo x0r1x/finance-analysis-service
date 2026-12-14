@@ -20,7 +20,7 @@ from finance_analysis.application.analyses import (
 )
 from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.errors import AlreadyExists, NoAudit, NotFound
+from finance_analysis.domain.kernel import AlreadyExists, NoAudit, NotFound
 from tests.books import job_id
 
 JOB = job_id("rvi")

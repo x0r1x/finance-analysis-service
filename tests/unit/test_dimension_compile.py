@@ -10,7 +10,7 @@ from pathlib import Path
 
 from finance_analysis.application.catalog import load_catalog, load_dimensions
 from finance_analysis.application.model_types import load_metric_catalog
-from finance_analysis.domain.dimensions import (
+from finance_analysis.domain.model_types import (
     ADD_BACK,
     BASE,
     COMPARE_WITH,
@@ -25,9 +25,9 @@ from finance_analysis.domain.dimensions import (
     UNREAD_ONE_OF,
     DimensionCatalog,
     DimensionRefusal,
+    MetricExpression,
     compile_dimension,
 )
-from finance_analysis.domain.model_type import MetricExpression
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "finance_analysis"
 # Отказ, не тихий пропуск. total_debt сюда не входит: обход даёт деньги.

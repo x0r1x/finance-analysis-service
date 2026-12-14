@@ -13,7 +13,7 @@ from finance_analysis.adapters.builder.acl import (
     parse_summary,
 )
 from finance_analysis.application.project import derive_rows, project
-from finance_analysis.domain.errors import UnsupportedBuilderShape
+from finance_analysis.domain.kernel import UnsupportedBuilderShape
 from finance_analysis.domain.periods import (
     marker_class,
     resolve_period_dates,

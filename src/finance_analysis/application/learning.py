@@ -24,9 +24,8 @@ from finance_analysis.application.examples import (
     unpack_vector,
 )
 from finance_analysis.application.mapping_pipeline import _breathe, few_shot_state
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.deadline import Deadline
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.kernel import (
+    Deadline,
     GlossaryRegression,
     InvalidArgument,
     ModelDegraded,
@@ -34,17 +33,17 @@ from finance_analysis.domain.errors import (
     PreconditionFailed,
     StaleParent,
 )
-from finance_analysis.domain.glossary import normalize_label
-from finance_analysis.domain.glossary_release import canary_verdict, label_diff
-from finance_analysis.domain.mapping import lexical_hit
-from finance_analysis.domain.signals import (
+from finance_analysis.domain.mapping import (
     STRONG_AGAINST,
     WEIGHTS,
     LabelingInput,
     MineThresholds,
+    declared_concept,
+    lexical_hit,
     lf_accuracy,
     mine,
 )
+from finance_analysis.domain.periods import canary_verdict, label_diff, normalize_label
 from finance_analysis.plugins.labeling import run_all
 
 IMPORTANCE_WEIGHT = {"critical": 4.0, "component": 2.0, "material": 1.5, "peripheral": 1.0, "normal": 1.0}
@@ -200,7 +199,7 @@ class Learning:
             if kind in {"concept.confirmed", "concept.set"} and concept and not label_is_known(package, label):
                 # Метки нет в глоссарии → предложение synonym_of с готовой меткой, без LLM (§5.10.4 п. 7).
                 known = [package.concepts[concept].pref.get(lang, "") for lang in ("ru", "en")] if concept in package.concepts else []
-                from finance_analysis.domain.signals import lexical_relation
+                from finance_analysis.domain.mapping import lexical_relation
 
                 await self.glossary.add_proposal(
                     {

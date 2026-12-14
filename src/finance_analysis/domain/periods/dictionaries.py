@@ -30,8 +30,11 @@ from types import MappingProxyType
 
 import yaml
 
-from finance_analysis.domain.glossary import GlossaryInvalid, parse_dictionary_groups
-from finance_analysis.domain.paths import configs_root
+from finance_analysis.domain.kernel import configs_root
+from finance_analysis.domain.periods.glossary import (
+    GlossaryInvalid,
+    parse_dictionary_groups,
+)
 
 
 def dictionaries_file() -> Path:

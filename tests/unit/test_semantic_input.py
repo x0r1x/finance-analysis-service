@@ -18,7 +18,7 @@ from finance_analysis.domain.formula_origin import origin_view
 from finance_analysis.domain.free_cash_flow import free_cash_flow
 from finance_analysis.domain.graphs import trace_metric
 from finance_analysis.domain.metrics import coverage_ratio
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.semantic_input import resolve_semantic_inputs
 
 

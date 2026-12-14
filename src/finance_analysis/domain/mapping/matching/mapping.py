@@ -7,41 +7,43 @@ import re
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
-from finance_analysis.domain.binding_evidence import (
-    depreciation_evidence_error,
-    stamped_depreciation_evidence,
-)
-from finance_analysis.domain.calibration import (
+from finance_analysis.domain.mapping.matching.calibration import (
     Calibrator,
     Thresholds,
     heuristic_probability,
 )
-from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.components import (
+from finance_analysis.domain.mapping.matching.candidates import Candidate, RowEvidence
+from finance_analysis.domain.mapping.rows.binding_evidence import (
+    depreciation_evidence_error,
+    stamped_depreciation_evidence,
+)
+from finance_analysis.domain.mapping.rows.components import (
     component_records,
     debt_instrument,
     scenario_of,
 )
-from finance_analysis.domain.glossary import (
+from finance_analysis.domain.mapping.rows.references import (
+    blank_series,
+    link_target,
+    values_match,
+)
+from finance_analysis.domain.model_types import sheet_name_key
+from finance_analysis.domain.periods import (
     GlossaryPackage,
     LabelHit,
+    PeriodBasisResolver,
+    apply_block_titles,
+    covered_months,
     generic_case_label,
+    grain_span,
     inclusion_total_head,
     label_scan,
     label_surface,
     normalize_label,
     stated_price_terms,
 )
-from finance_analysis.domain.glossary import fold as _fold
-from finance_analysis.domain.glossary import peel as _peel
-from finance_analysis.domain.model_type import sheet_name_key
-from finance_analysis.domain.period_basis import (
-    PeriodBasisResolver,
-    apply_block_titles,
-    covered_months,
-    grain_span,
-)
-from finance_analysis.domain.references import blank_series, link_target, values_match
+from finance_analysis.domain.periods import fold as _fold
+from finance_analysis.domain.periods import peel as _peel
 
 MATERIAL_SHARE = 0.05
 _NOT_MONEY = frozenset({"%", "percent", "rate", "ratio", "x", "count", "years", "date"})
@@ -705,7 +707,10 @@ def _stamp_compatibility(
     concept = glossary.concepts.get(name) if name else None
     if concept is None:
         return evidence
-    from finance_analysis.domain.semantic_compatibility import assess, basis_of
+    from finance_analysis.domain.mapping.matching.semantic_compatibility import (
+        assess,
+        basis_of,
+    )
 
     basis = ("lexical",) if lexical else basis_of(candidate) if candidate is not None else ()
     report = assess(
@@ -2054,7 +2059,7 @@ def _service_confirmation(event: dict) -> bool:
 
 
 def _decisions(events: list[dict]):
-    from finance_analysis.domain.state import fold
+    from finance_analysis.domain.kernel import fold
 
     human: dict[str, str] = {}
     automatic: dict[str, str] = {}

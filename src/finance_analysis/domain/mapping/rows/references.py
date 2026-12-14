@@ -11,7 +11,7 @@ import json
 import re
 from decimal import Decimal
 
-from finance_analysis.domain.model_type import sheet_name_key
+from finance_analysis.domain.model_types import sheet_name_key
 
 # Относительный допуск 0,01 % и пол абсолютной единицы 1e-6.
 # Ряд из одних нулей сюда не попадает: его снимает отдельное правило.

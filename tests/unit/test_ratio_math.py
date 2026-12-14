@@ -3,8 +3,8 @@
 from decimal import Decimal
 
 from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.mapping import pair_status
 from finance_analysis.domain.metrics import coverage_ratio
-from finance_analysis.domain.rematch import pair_status
 from finance_analysis.plugins.rules.coverage import (
     PERIOD_GRAIN_MISMATCH,
     SCULPTING_DEVIATION,

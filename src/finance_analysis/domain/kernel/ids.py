@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from finance_analysis.domain.errors import InvalidId
+from finance_analysis.domain.kernel.errors import InvalidId
 
 JOB_RE = re.compile(r"^[0-9a-f]{64}$")
 HEX16_RE = re.compile(r"^[0-9a-f]{16}$")

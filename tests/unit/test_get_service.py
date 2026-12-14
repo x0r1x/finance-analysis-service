@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from finance_analysis.adapters.api.deps import get_service
-from finance_analysis.domain.errors import DependencyUnavailable
+from finance_analysis.domain.kernel import DependencyUnavailable
 
 
 def _request(service: object) -> SimpleNamespace:

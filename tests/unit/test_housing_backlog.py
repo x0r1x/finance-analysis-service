@@ -20,7 +20,7 @@ from finance_analysis.domain.housing_cover import (
 )
 from finance_analysis.domain.housing_dscr import housing_dscr
 from finance_analysis.domain.metrics import quantize_ratio
-from finance_analysis.domain.model_type import applicability
+from finance_analysis.domain.model_types import applicability
 
 
 def _bind(concept: str, row: str, label: str, **extra) -> dict:

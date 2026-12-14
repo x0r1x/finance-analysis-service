@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.glossary import normalize_label
+from finance_analysis.domain.periods.glossary import normalize_label
 
 _EXCLUDED_KINDS = frozenset({"helper", "flag", "index"})
 # Пустая ячейка, «не применимо» и отсутствие статуса — не число ряда.

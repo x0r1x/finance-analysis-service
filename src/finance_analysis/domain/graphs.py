@@ -18,7 +18,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from finance_analysis.domain.binding_resolution import MISSING_NO_PRIMARY, MISSING_STALE
+from finance_analysis.domain.mapping import MISSING_NO_PRIMARY, MISSING_STALE
 from finance_analysis.domain.net_cash_flow import DASH_NOTE, dashed_lines
 
 _SCHEMA_PATH = Path(__file__).resolve().parent / "contracts" / "meta_layer_graphs.json"

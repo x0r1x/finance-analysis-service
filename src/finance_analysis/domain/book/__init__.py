@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
-from finance_analysis.domain.paths import configs_root
+from finance_analysis.domain.kernel import configs_root
 
 FAS_VERSION = "0.23.0"
 FAS_SCHEMA_VERSION = "1.1"

@@ -15,7 +15,7 @@ import pytest
 from finance_analysis.application import keys
 from finance_analysis.application.acceptance import Accepted, Freshness
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.errors import NotFound
+from finance_analysis.domain.kernel import NotFound
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "finance_analysis" / "application"
 _JOB = "ab" * 32

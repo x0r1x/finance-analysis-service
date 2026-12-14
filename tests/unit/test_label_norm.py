@@ -7,13 +7,13 @@ import pytest
 from finance_analysis.application.catalog import load_catalog, load_git_document
 from finance_analysis.application.glossary_store import provenance_of
 from finance_analysis.application.project import derive_rows
-from finance_analysis.domain.glossary import (
+from finance_analysis.domain.mapping import label_id
+from finance_analysis.domain.periods import (
     build_package,
     label_features,
     normalize_label,
     with_profile,
 )
-from finance_analysis.domain.mapping import label_id
 
 _DICTS = {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}}
 

@@ -13,8 +13,8 @@ from typing import Any
 
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.cash_formula import signed_refs
-from finance_analysis.domain.components import scenario_of
-from finance_analysis.domain.glossary import normalize_label
+from finance_analysis.domain.mapping import scenario_of
+from finance_analysis.domain.periods import normalize_label
 
 _Row = dict[str, Any]
 _CLOSING_LABELS = frozenset(map(normalize_label, (

@@ -12,7 +12,7 @@ from finance_analysis.domain.execution_contract import (
     slots_for,
     trace_for,
 )
-from finance_analysis.domain.model_type import Composed, MetricExpression, Side
+from finance_analysis.domain.model_types import Composed, MetricExpression, Side
 from finance_analysis.domain.resolved_plan import (
     AppliedFallback,
     ResolvedInput,

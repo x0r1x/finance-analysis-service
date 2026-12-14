@@ -20,7 +20,7 @@ from finance_analysis.application.operations import (
     read_events,
 )
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import DependencyUnavailable
+from finance_analysis.domain.kernel import DependencyUnavailable
 from tests.conftest import JOB
 from tests.contract.test_decisions_deadline import BOOK, HEADERS, SHORT, http, operation  # noqa: F401
 

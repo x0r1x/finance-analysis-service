@@ -9,19 +9,19 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import (
     aligned_keys,
+    declared_concept,
     unconfirmed_scale,
 )
-from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
-from finance_analysis.domain.fact_reading import payment as _payment
-from finance_analysis.domain.fact_reading import row as _row
-from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
-from finance_analysis.domain.glossary import normalize_label
+from finance_analysis.domain.mapping import flow_basis as _flow_basis
+from finance_analysis.domain.mapping import payment as _payment
+from finance_analysis.domain.mapping import row as _row
+from finance_analysis.domain.mapping import scale_policy as _scale_policy
 from finance_analysis.domain.metric_contract import implements
 from finance_analysis.domain.metrics import MONEY
 from finance_analysis.domain.metrics import sums as _sums
+from finance_analysis.domain.periods import normalize_label
 
 _TOL = Decimal("0.01")
 _BOUND = frozenset({"bound", "bound_with_warning"})

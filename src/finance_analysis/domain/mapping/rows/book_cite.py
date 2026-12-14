@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.glossary import label_surface
+from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
+from finance_analysis.domain.periods import label_surface
 
 # Пустое, ошибочное и отсутствующее значение не являются числом ячейки.
 _NOT_A_NUMBER = frozenset({"empty", "not_applicable", "error", "missing"})

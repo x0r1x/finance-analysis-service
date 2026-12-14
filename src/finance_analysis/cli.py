@@ -111,7 +111,7 @@ async def _calibrator(command: str, version: str | None) -> None:
 
 async def _eval(prune: str | None) -> None:
     from finance_analysis.application.evaluation import quality_of
-    from finance_analysis.domain.glossary_release import package_of
+    from finance_analysis.domain.periods import package_of
 
     async def run(service):
         state = await service.glossary.ensure()
@@ -139,7 +139,7 @@ async def _glossary_bootstrap() -> None:
 
 
 async def _learn(command: str) -> None:
-    from finance_analysis.domain.glossary_release import package_of
+    from finance_analysis.domain.periods import package_of
 
     async def run(service):
         state = await service.glossary.ensure()
@@ -159,15 +159,12 @@ def _check_config() -> None:
         load_coverage_document,
         load_model_types,
     )
+    from finance_analysis.domain.mapping import CatalogIntegrityError, ModelTypeInvalid
     from finance_analysis.domain.metric_contract import (
         ImplementationContractError,
         check_registry,
         load_implementations,
     )
-    from finance_analysis.domain.validation.catalog_integrity import (
-        CatalogIntegrityError,
-    )
-    from finance_analysis.domain.validation.model_types import ModelTypeInvalid
 
     try:
         catalog = load_model_types()
@@ -190,7 +187,7 @@ def _dump_applicability(*, stdout: bool) -> None:
         dump_applicability_matrix,
         write_applicability_matrix,
     )
-    from finance_analysis.domain.validation.model_types import ModelTypeInvalid
+    from finance_analysis.domain.mapping import ModelTypeInvalid
 
     try:
         if stdout:

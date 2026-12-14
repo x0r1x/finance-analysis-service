@@ -5,15 +5,12 @@ from __future__ import annotations
 import pytest
 
 from finance_analysis.domain.audit import AuditInput
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.mapping import ModelTypeInvalid, validate_model_types
+from finance_analysis.domain.model_types import (
     applicability,
     contradicts_signals,
     effective,
     infer,
-)
-from finance_analysis.domain.validation.model_types import (
-    ModelTypeInvalid,
-    validate_model_types,
 )
 from finance_analysis.plugins.rules.coverage import MISSING_TOTAL_ROW
 

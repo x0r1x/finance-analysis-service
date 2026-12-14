@@ -13,9 +13,13 @@ from pathlib import Path
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.sheet_roles import load_sheet_roles
-from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.glossary import LabelHit, label_keys
-from finance_analysis.domain.mapping import SheetRoles, assign_rows
+from finance_analysis.domain.mapping import (
+    Candidate,
+    RowEvidence,
+    SheetRoles,
+    assign_rows,
+)
+from finance_analysis.domain.periods import LabelHit, label_keys
 
 CATALOG_VERSION = "23083259ed2f42cd"
 _CLIENT = ("ашан", "auchan", "предпосылки", "inputs25012017")

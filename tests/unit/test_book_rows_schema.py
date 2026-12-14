@@ -9,8 +9,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from finance_analysis.domain.book_cite import cite_type_book_rows
-from finance_analysis.domain.lbo_cite import cite_lbo_book_rows
+from finance_analysis.domain.mapping import cite_lbo_book_rows, cite_type_book_rows
 
 _SCHEMA_PATH = (
     Path(__file__).resolve().parents[2]
@@ -199,7 +198,7 @@ def test_schema_accepts_plain_decimal_text(validator, ok):
 
 def test_book_rows_schema_is_not_a_parquet_dataset():
     from finance_analysis.adapters.storage.parquet_io import published_schema_documents
-    from finance_analysis.domain.published_parquet import schema_file_names
+    from finance_analysis.domain.catalog import schema_file_names
 
     assert "book_rows" not in schema_file_names(published_schema_documents())
     doc = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))

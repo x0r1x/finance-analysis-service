@@ -11,9 +11,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from finance_analysis.domain.candidates import Candidate
-from finance_analysis.domain.glossary import Concept
-from finance_analysis.domain.mapping import structure_failures
+from finance_analysis.domain.mapping.matching.candidates import Candidate
+from finance_analysis.domain.mapping.matching.mapping import structure_failures
+from finance_analysis.domain.periods import Concept
 
 
 @dataclass(frozen=True, slots=True)

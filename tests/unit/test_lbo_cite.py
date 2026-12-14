@@ -11,10 +11,9 @@ from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION
-from finance_analysis.domain.lbo_cite import cite_lbo_book_rows
+from finance_analysis.domain.mapping import cite_lbo_book_rows, concept_questions
 from finance_analysis.domain.metrics import _primaries
-from finance_analysis.domain.model_type import applicability, open_concepts
-from finance_analysis.domain.questions import concept_questions
+from finance_analysis.domain.model_types import applicability, open_concepts
 
 _BOOK = (
     Path(__file__).resolve().parents[1]

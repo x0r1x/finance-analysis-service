@@ -14,13 +14,11 @@ from pathlib import Path
 import yaml
 
 from finance_analysis.domain.audit import AuditInput
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.cash_flow import COMPANY_IN as _COMPANY_IN
 from finance_analysis.domain.cash_flow import COMPANY_OUT as _COMPANY_OUT
 from finance_analysis.domain.cash_flow import label_key as _label_key
-from finance_analysis.domain.errors import InvalidArgument
-from finance_analysis.domain.ids import concept_id
-from finance_analysis.domain.paths import configs_root
+from finance_analysis.domain.kernel import InvalidArgument, concept_id, configs_root
+from finance_analysis.domain.mapping import declared_concept
 
 _BOUND = frozenset({"bound", "bound_with_warning"})
 _VALUED = frozenset({"cached", "zero_explicit"})

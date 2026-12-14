@@ -10,7 +10,7 @@ from finance_analysis.application.rule_engine import (
     select_rules,
 )
 from finance_analysis.domain.audit import FINDING_KINDS, default_finding_kind
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 
 # Правила фазы 1 по таблице §6.1.
 PHASE1 = {

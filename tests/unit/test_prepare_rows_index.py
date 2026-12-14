@@ -14,7 +14,7 @@ from finance_analysis.application.project import (
     prepare_rows,
 )
 from finance_analysis.application.service import FasService
-from finance_analysis.domain.semantics import empty_series, exclusion, infer_row
+from finance_analysis.domain.periods import empty_series, exclusion, infer_row
 
 CATALOG = load_catalog()
 

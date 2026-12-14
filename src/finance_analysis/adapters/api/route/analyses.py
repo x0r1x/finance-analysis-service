@@ -9,7 +9,7 @@ from finance_analysis.adapters.api.deps import ServiceDep
 from finance_analysis.adapters.queue.names import INTERACTIVE
 from finance_analysis.application.report import REPORT_FORMATS, choose_format
 from finance_analysis.application.trace_tail import LLCR_TRACE_MEDIA, prefer_llcr_trace
-from finance_analysis.domain.ids import job_id as check_job
+from finance_analysis.domain.kernel import job_id as check_job
 
 
 def register(app, settings, *, actor, limited, support, calc, findings_read) -> None:

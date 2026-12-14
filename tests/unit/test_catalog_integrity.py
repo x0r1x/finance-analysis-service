@@ -15,16 +15,16 @@ from finance_analysis.application.model_types import (
     metrics_file,
     model_types_dir,
 )
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.mapping import (
+    CatalogIntegrityError,
+    ModelTypeInvalid,
+    validate_catalog_integrity,
+)
+from finance_analysis.domain.model_types import (
     MetricExpression,
     MetricInputs,
     RowFallback,
 )
-from finance_analysis.domain.validation.catalog_integrity import (
-    CatalogIntegrityError,
-    validate_catalog_integrity,
-)
-from finance_analysis.domain.validation.model_types import ModelTypeInvalid
 
 
 def _repo_payload():

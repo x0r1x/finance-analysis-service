@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from finance_analysis.adapters.api.app import create_app
-from finance_analysis.domain.errors import DependencyUnavailable, NotFound
+from finance_analysis.domain.kernel import DependencyUnavailable, NotFound
 from finance_analysis.settings import Settings
 from tests.conftest import JOB
 from tests.contract.test_decisions_deadline import (

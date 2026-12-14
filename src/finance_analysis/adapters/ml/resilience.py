@@ -10,8 +10,7 @@ from collections import deque
 import httpx
 from prometheus_client import Counter, Gauge, Histogram
 
-from finance_analysis.domain.deadline import Deadline
-from finance_analysis.domain.errors import ModelDegraded
+from finance_analysis.domain.kernel import Deadline, ModelDegraded
 
 MODEL_CALLS = Counter("fas_model_calls_total", "Вызовы серверов моделей", ["server", "outcome"])
 MODEL_SECONDS = Histogram("fas_model_seconds", "Латентность серверов моделей", ["server"])

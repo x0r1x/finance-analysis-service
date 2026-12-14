@@ -11,11 +11,10 @@ from collections import defaultdict
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from itertools import product
 
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.fact_reading import HUMAN_SOURCES
-from finance_analysis.domain.fact_reading import as_decimal as _decimal
-from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
+from finance_analysis.domain.mapping import HUMAN_SOURCES, declared_concept
+from finance_analysis.domain.mapping import as_decimal as _decimal
+from finance_analysis.domain.mapping import figure_taken as _figure_taken
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.metric_contract import (
     ConceptDependency,

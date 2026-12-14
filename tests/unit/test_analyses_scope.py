@@ -7,7 +7,7 @@ import pytest
 from finance_analysis.application.analyses import _in_scope, _scope
 from finance_analysis.application.rule_engine import load_rules, select_rules
 from finance_analysis.domain.audit import AuditInput, promote_needs_findings
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 from tests.unit.rule_inputs import PERIODS, fact, row
 
 

@@ -6,9 +6,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.dimensions import UnitSpec
-from finance_analysis.domain.glossary import normalize_label
+from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
+from finance_analysis.domain.model_types import UnitSpec
+from finance_analysis.domain.periods import normalize_label
 
 # Уровни доверия §5.11.1 [допущение по весам].
 WEIGHTS = {

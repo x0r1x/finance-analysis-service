@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.ids import build_key as check_build
-from finance_analysis.domain.ids import dataset_name
-from finance_analysis.domain.ids import derive_key as check_derive
-from finance_analysis.domain.ids import job_id as check_job
-from finance_analysis.domain.ids import ulid as check_ulid
+from finance_analysis.domain.kernel import build_key as check_build
+from finance_analysis.domain.kernel import dataset_name
+from finance_analysis.domain.kernel import derive_key as check_derive
+from finance_analysis.domain.kernel import job_id as check_job
+from finance_analysis.domain.kernel import ulid as check_ulid
 
 PROJECTION = {"dim_row", "dim_period", "fact_observation", "graph_links"}
 DERIVED = {"row_semantics", "period_semantics", "bindings", "coverage"}
@@ -32,7 +32,7 @@ def build_index_key(job_id: str, build: str) -> str:
 def projection_key(job_id: str, build: str, attempt: str, dataset: str) -> str:
     name = dataset_name(dataset)
     if name not in PROJECTION:
-        from finance_analysis.domain.errors import InvalidId
+        from finance_analysis.domain.kernel import InvalidId
 
         raise InvalidId(f"набор {dataset} не проекция")
     return f"{book(job_id)}/{check_build(build)}/a/{check_ulid(attempt)}/projection/{name}.parquet"
@@ -41,7 +41,7 @@ def projection_key(job_id: str, build: str, attempt: str, dataset: str) -> str:
 def derived_file(job_id: str, build: str, derive: str, attempt: str, dataset: str) -> str:
     name = dataset_name(dataset)
     if name not in DERIVED:
-        from finance_analysis.domain.errors import InvalidId
+        from finance_analysis.domain.kernel import InvalidId
 
         raise InvalidId(f"набор {dataset} не derived")
     return (
@@ -58,7 +58,7 @@ def result_rel(analysis_id: str, name: str) -> str:
     """Путь файла результата относительно папки сборки (так его перечисляет result.json)."""
 
     if name not in RESULT_FILES:
-        from finance_analysis.domain.errors import InvalidId
+        from finance_analysis.domain.kernel import InvalidId
 
         raise InvalidId(f"файл результата {name} вне белого списка")
     return f"results/{check_ulid(analysis_id)}/{name}"
@@ -77,7 +77,7 @@ def report_index_prefix(job_id: str) -> str:
 
 
 def semantic_model_manifest(version: str) -> str:
-    from finance_analysis.domain.ids import derive_key as check_hex16
+    from finance_analysis.domain.kernel import derive_key as check_hex16
 
     return f"semantic_models/{check_hex16(version)}.json"
 
@@ -88,7 +88,7 @@ def semantic_model_head() -> str:
 
 def log_key(job_id: str, seq: int) -> str:
     if seq < 1 or seq > 10**20:
-        from finance_analysis.domain.errors import InvalidId
+        from finance_analysis.domain.kernel import InvalidId
 
         raise InvalidId("номер журнала вне диапазона")
     return f"{book(job_id)}/_state/log/{seq:020d}.json"
@@ -118,7 +118,7 @@ def operation_stage_key(op_id: str, attempt: str, name: str) -> str:
     """Черновик одного прогона. В выдачу книги и в тело операции не входит."""
 
     if not attempt.isalnum() or "/" in name or name in {"", ".", ".."}:
-        from finance_analysis.domain.errors import InvalidId
+        from finance_analysis.domain.kernel import InvalidId
 
         raise InvalidId("черновик операции")
     return f"operations/{check_ulid(op_id)}/stage/{attempt}/{name}"

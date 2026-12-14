@@ -11,7 +11,7 @@ from finance_analysis.domain.metric_contract import (
     composition_concepts,
     load_implementations,
 )
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 
 
 def _noop(**_kwargs: object) -> None:

@@ -14,7 +14,6 @@ from decimal import Decimal, localcontext
 from types import MappingProxyType
 from typing import Any
 
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.calculation_evidence import (
     BasisSide,
     CalculationOutcome,
@@ -25,40 +24,36 @@ from finance_analysis.domain.calculation_evidence import (
     TransformationStep,
     definition_fields,
 )
-from finance_analysis.domain.fact_reading import BOUND as _BOUND
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import BOUND as _BOUND
+from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     absent_concepts,
     aligned_keys,
+    declared_concept,
+    marked_line_code,
     unconfirmed_scale,
 )
-from finance_analysis.domain.fact_reading import as_decimal as _decimal
-from finance_analysis.domain.fact_reading import (
-    assume_sheet_units as _assume_sheet_units,
-)
-from finance_analysis.domain.fact_reading import axes_of as _axes_of
-from finance_analysis.domain.fact_reading import bound_name as _bound_name
-from finance_analysis.domain.fact_reading import close as _close
-from finance_analysis.domain.fact_reading import component_cells as _component_cells
-from finance_analysis.domain.fact_reading import dated_periods as _dated_periods
-from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
-from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
-from finance_analysis.domain.fact_reading import groups as _groups
-from finance_analysis.domain.fact_reading import home_period as _home_period
-from finance_analysis.domain.fact_reading import output_sheet as _output_sheet
-from finance_analysis.domain.fact_reading import payment as _payment
-from finance_analysis.domain.fact_reading import primaries as _primaries
-from finance_analysis.domain.fact_reading import row as _row
-from finance_analysis.domain.fact_reading import scale as _scale
-from finance_analysis.domain.fact_reading import scale_bundle as _scale_bundle
-from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
-from finance_analysis.domain.fact_reading import stored_scale as _stored_scale
-from finance_analysis.domain.mapping import marked_line_code
+from finance_analysis.domain.mapping import as_decimal as _decimal
+from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
+from finance_analysis.domain.mapping import axes_of as _axes_of
+from finance_analysis.domain.mapping import bound_name as _bound_name
+from finance_analysis.domain.mapping import close as _close
+from finance_analysis.domain.mapping import component_cells as _component_cells
+from finance_analysis.domain.mapping import dated_periods as _dated_periods
+from finance_analysis.domain.mapping import figure_taken as _figure_taken
+from finance_analysis.domain.mapping import flow_basis as _flow_basis
+from finance_analysis.domain.mapping import groups as _groups
+from finance_analysis.domain.mapping import home_period as _home_period
+from finance_analysis.domain.mapping import output_sheet as _output_sheet
+from finance_analysis.domain.mapping import payment as _payment
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping import row as _row
+from finance_analysis.domain.mapping import scale as _scale
+from finance_analysis.domain.mapping import scale_bundle as _scale_bundle
+from finance_analysis.domain.mapping import scale_policy as _scale_policy
+from finance_analysis.domain.mapping import stored_scale as _stored_scale
 from finance_analysis.domain.metric_contract import BoundInputs, implements
-from finance_analysis.domain.period_basis import (
-    basis_of,
-    restate_series,
-)
+from finance_analysis.domain.periods import basis_of, restate_series
 
 MONEY = Decimal("0.000001")
 RATIO = Decimal("0.0000000001")

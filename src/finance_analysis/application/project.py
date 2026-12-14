@@ -16,24 +16,22 @@ from finance_analysis.domain.book import (
     cell_id,
     parse_decimal_text,
 )
-from finance_analysis.domain.currency import resolve_currencies
-from finance_analysis.domain.glossary import label_features
+from finance_analysis.domain.kernel import fold, resolve_currencies
 from finance_analysis.domain.mapping import assign_rows, verify_numeric
-from finance_analysis.domain.period_basis import accumulated_quarter_sources
 from finance_analysis.domain.periods import (
-    expand_ref,
-    marker_class,
-    resolve_period_dates,
-    split_period_key,
-)
-from finance_analysis.domain.phases import PHASES, split_phase_target
-from finance_analysis.domain.semantics import (
+    PHASES,
+    accumulated_quarter_sources,
     exclusion,
+    expand_ref,
     facts_by_row,
     infer_row,
+    label_features,
+    marker_class,
+    resolve_period_dates,
     series_is_empty,
+    split_period_key,
+    split_phase_target,
 )
-from finance_analysis.domain.state import fold
 
 
 def _text(value: str | None) -> str | None:

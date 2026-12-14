@@ -14,9 +14,12 @@ from __future__ import annotations
 import json
 import re
 
-from finance_analysis.domain.glossary import label_scan, normalize_label
-from finance_analysis.domain.model_type import sheet_name_key
-from finance_analysis.domain.references import referenced_row, summed_row_refs
+from finance_analysis.domain.mapping.rows.references import (
+    referenced_row,
+    summed_row_refs,
+)
+from finance_analysis.domain.model_types import sheet_name_key
+from finance_analysis.domain.periods import label_scan, normalize_label
 
 # Слово сценария alt сильнее базового заголовка. Основа должна начинать слово.
 _WORD = re.compile(r"[^\W\d_]+")

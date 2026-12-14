@@ -10,9 +10,8 @@ from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.examples import ExampleStore
 from finance_analysis.application.mapping_pipeline import MappingPipeline, expand
 from finance_analysis.application.project import derive_rows, prepare_rows, project
-from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.deadline import Deadline
-from finance_analysis.domain.mapping import assign_rows, decide
+from finance_analysis.domain.kernel import Deadline
+from finance_analysis.domain.mapping import Candidate, RowEvidence, assign_rows, decide
 from finance_analysis.settings import Settings
 from tests.books import BUILDER_ROOT, job_id
 from tests.models import FakeBudget, FakeClm, FakeEmbed, FakeRerank

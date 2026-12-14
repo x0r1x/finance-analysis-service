@@ -19,7 +19,7 @@ from finance_analysis.adapters.queue.tasks import (
 from finance_analysis.adapters.storage.store import open_storage
 from finance_analysis.application.operations import create_op
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import DependencyUnavailable, InvalidArgument
+from finance_analysis.domain.kernel import DependencyUnavailable, InvalidArgument
 from finance_analysis.settings import Settings
 
 from . import fairness

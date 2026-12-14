@@ -11,18 +11,15 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
+    declared_concept,
     unconfirmed_scale,
 )
-from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
-from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
-from finance_analysis.domain.period_basis import as_date as _as_date
-from finance_analysis.domain.period_basis import (
-    basis_of,
-    restate_series,
-)
+from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
+from finance_analysis.domain.mapping import figure_taken as _figure_taken
+from finance_analysis.domain.periods import as_date as _as_date
+from finance_analysis.domain.periods import basis_of, restate_series
 
 NO_COMPARABLE_PAIR = (
     "Нет пары валовой прибыли и выручки, сопоставимой по оси, сценарию, "

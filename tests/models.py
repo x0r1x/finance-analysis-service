@@ -7,7 +7,7 @@ import hashlib
 import math
 import re
 
-from finance_analysis.domain.errors import ModelDegraded
+from finance_analysis.domain.kernel import ModelDegraded
 
 _WORD = re.compile(r"[a-zа-яё0-9]+", re.IGNORECASE)
 DIM = 64

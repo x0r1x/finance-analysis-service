@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.model_type import infer
+from finance_analysis.domain.model_types import infer
 from tests.k3_expect import assert_confident_primary
 
 _STATEMENTS = frozenset({"ОПиУ", "Баланс", "ДДС"})

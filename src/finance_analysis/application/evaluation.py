@@ -12,13 +12,17 @@ from collections import Counter
 from pathlib import Path
 
 from finance_analysis.application.project import attach_graph_links, derive_rows
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.calibration import bootstrap_delta
-from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.errors import NotFound
-from finance_analysis.domain.evaluation import score_book, summarize, targets_met
-from finance_analysis.domain.glossary import with_profile
-from finance_analysis.domain.glossary_release import package_of
+from finance_analysis.domain.kernel import NotFound
+from finance_analysis.domain.mapping import (
+    Candidate,
+    RowEvidence,
+    bootstrap_delta,
+    declared_concept,
+    score_book,
+    summarize,
+    targets_met,
+)
+from finance_analysis.domain.periods import package_of, with_profile
 
 METRIC_CONCEPTS = frozenset({"cfads", "debt_service", "interest", "principal", "ebitda", "ebit", "debt_outstanding", "discount_rate"})
 FOCUS = frozenset({"cfads", "debt_service", "interest"})

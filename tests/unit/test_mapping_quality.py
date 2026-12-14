@@ -100,7 +100,7 @@ async def test_fas_eval_mapping_report_names_ambiguity_share(monkeypatch):
 
     monkeypatch.setattr(cli, "_with_service", fake_with_service)
     monkeypatch.setattr(cli, "_print", lambda _payload: None)
-    monkeypatch.setattr("finance_analysis.domain.glossary_release.package_of", lambda _document: None)
+    monkeypatch.setattr("finance_analysis.domain.periods.glossary_release.package_of", lambda _document: None)
     await cli._eval(None)
     report = captured["report"]
     assert "scores" not in report

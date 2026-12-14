@@ -17,7 +17,7 @@ import redis.asyncio as redis_async
 
 from finance_analysis.application.ports import Fence
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.kernel import (
     DependencyUnavailable,
     IdempotencyReused,
     RateLimited,

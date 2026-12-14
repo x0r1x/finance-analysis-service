@@ -17,8 +17,15 @@ from decimal import Decimal
 from functools import cached_property
 
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.glossary import label_features, label_scan, normalize_label
-from finance_analysis.domain.periods import resolve_period_dates, split_period_key
+from finance_analysis.domain.periods.glossary import (
+    label_features,
+    label_scan,
+    normalize_label,
+)
+from finance_analysis.domain.periods.periods import (
+    resolve_period_dates,
+    split_period_key,
+)
 
 _YTD = ("нарастающим итогом", "накопленным итогом", "с начала года")
 _LTM = ("last 12 months", "за 12 месяцев")

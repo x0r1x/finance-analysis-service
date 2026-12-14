@@ -9,7 +9,7 @@ from finance_analysis.domain.formula_origin import origin_view
 from finance_analysis.domain.free_cash_flow import free_cash_flow
 from finance_analysis.domain.graphs import trace_metric
 from finance_analysis.domain.metrics import coverage_ratio
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.semantic_input import (
     resolve_metric_plan,
     resolve_semantic_inputs,
@@ -185,7 +185,7 @@ def test_trace_and_origin_read_one_plan_and_do_not_select(monkeypatch):
         raise AssertionError("selection repeated")
 
     for module, name in (
-        ("finance_analysis.domain.binding_resolution", "select_primary"),
+        ("finance_analysis.domain.mapping.rows.binding_resolution", "select_primary"),
         ("finance_analysis.domain.metrics", "choose_one_of"),
         ("finance_analysis.domain.metrics", "dscr_denominator_plan"),
         ("finance_analysis.domain.metrics", "interest_choice"),
@@ -246,7 +246,7 @@ def _silence(monkeypatch) -> None:
         raise AssertionError("selection repeated")
 
     for module, name in (
-        ("finance_analysis.domain.binding_resolution", "select_primary"),
+        ("finance_analysis.domain.mapping.rows.binding_resolution", "select_primary"),
         ("finance_analysis.domain.metrics", "choose_one_of"),
         ("finance_analysis.domain.metrics", "dscr_denominator_plan"),
         ("finance_analysis.domain.metrics", "interest_choice"),
@@ -574,7 +574,7 @@ def test_composed_ratio_does_not_enlarge_confirmed_inputs():
     """Формула шире плана не подтягивает лишнее понятие из привязок."""
 
     from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     bindings = [
         _bind("ebitda", 1, row_key="e"),
@@ -935,8 +935,8 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.audit import AuditInput
     from finance_analysis.domain.book import Actor, Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     bindings = [_bind("ebitda", 1), _bind("ebit", 2), _bind("interest", 3)]
     facts = [_fact(row["row_key"], row["effective_concept"]) for row in bindings]
@@ -1034,7 +1034,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
         ("finance_analysis.domain.metrics", "interest_choice"),
         ("finance_analysis.domain.metrics", "confirm_paid_interest"),
         ("finance_analysis.domain.metrics", "_primaries"),
-        ("finance_analysis.domain.binding_resolution", "select_primary"),
+        ("finance_analysis.domain.mapping.rows.binding_resolution", "select_primary"),
         ("finance_analysis.domain.free_cash_flow", "shield_concepts"),
         ("finance_analysis.domain.free_cash_flow", "_basis"),
         ("finance_analysis.domain.formula_origin", "resolve_semantic_inputs"),

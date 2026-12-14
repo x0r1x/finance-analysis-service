@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from finance_analysis.domain.provenance import (
+from finance_analysis.domain.kernel import (
     FinancialFactProvenance,
     ProvenanceIntegrityError,
     ProvenanceJoinError,

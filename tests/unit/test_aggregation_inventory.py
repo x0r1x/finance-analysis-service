@@ -18,8 +18,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finance_analysis.domain.covenant import composed_ratio
-from finance_analysis.domain.dimensions import default_aggregation
-from finance_analysis.domain.model_type import Composed, Side
+from finance_analysis.domain.model_types import Composed, Side, default_aggregation
 
 _ROOT = Path(__file__).resolve().parents[2]
 

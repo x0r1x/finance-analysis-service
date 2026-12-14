@@ -41,7 +41,7 @@ from finance_analysis.application.operations import (
     recover_load_terminal,
 )
 from finance_analysis.application.stage_registry import STAGE_CALLS
-from finance_analysis.domain.errors import FasError
+from finance_analysis.domain.kernel import FasError
 
 LOG = logging.getLogger(__name__)
 
@@ -218,7 +218,7 @@ async def _stage(rt, payload: dict, attempt: int) -> dict:
         # раньше ставила такую задачу снова, и этот возврат записывал
         # незавершённую загрузку как успех.
         from finance_analysis.application.service import _operation_problem
-        from finance_analysis.domain.errors import Interrupted
+        from finance_analysis.domain.kernel import Interrupted
 
         return {"ok": False, "status": "failed", "error": _operation_problem(Interrupted())}
     name = payload["stage"]
@@ -653,7 +653,7 @@ async def reconcile_operations() -> dict:
     """
 
     from finance_analysis.application.service import _operation_problem
-    from finance_analysis.domain.errors import Interrupted
+    from finance_analysis.domain.kernel import Interrupted
 
     rt = _rt()
     closed = 0

@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from finance_analysis.application.catalog import load_catalog
-from finance_analysis.domain.glossary import (
+from finance_analysis.domain.periods import (
     GlossaryInvalid,
     build_package,
     normalize_label,
@@ -299,7 +299,7 @@ def test_null_clears_actuals_end_and_sheet_class_and_omission_keeps_them(tmp_pat
 
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.application.glossary_store import GlossaryStore
-    from finance_analysis.domain.errors import InvalidArgument
+    from finance_analysis.domain.kernel import InvalidArgument
 
     async def run():
         gloss = GlossaryStore(LocalStore(tmp_path))
@@ -354,9 +354,8 @@ def test_two_decision_kinds_stay_and_a_failed_proposal_stays_open(tmp_path):
     from finance_analysis.application.glossary_store import GlossaryStore
     from finance_analysis.application.journal import Journal
     from finance_analysis.domain.book import Actor
-    from finance_analysis.domain.errors import InvalidArgument
+    from finance_analysis.domain.kernel import InvalidArgument, fold
     from finance_analysis.domain.mapping import _decisions
-    from finance_analysis.domain.state import fold
 
     async def run():
         store = LocalStore(tmp_path)
@@ -610,7 +609,7 @@ def test_catch_glossary_remaps_a_newer_version_once():
 def test_ensure_does_not_publish_bootstrap_and_impact_is_501(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.application.glossary_store import GlossaryStore
-    from finance_analysis.domain.errors import NotFound, NotImplementedYet
+    from finance_analysis.domain.kernel import NotFound, NotImplementedYet
 
     async def run():
         gloss = GlossaryStore(LocalStore(tmp_path))
@@ -649,7 +648,7 @@ def test_bootstrap_recovers_orphan_release_and_converges(tmp_path):
     from finance_analysis.adapters.queue.learning_tasks import _active
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.application.glossary_store import HEAD, GlossaryStore
-    from finance_analysis.domain.errors import NotFound
+    from finance_analysis.domain.kernel import NotFound
 
     async def run():
         store = LocalStore(tmp_path / "main")

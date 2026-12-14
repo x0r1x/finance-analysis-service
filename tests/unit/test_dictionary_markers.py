@@ -12,16 +12,18 @@ import yaml
 from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.project import project
-from finance_analysis.domain import periods
 from finance_analysis.domain.book import FAS_PROJECTION_VERSION, _dictionaries_stamp
-from finance_analysis.domain.dictionaries import (
+from finance_analysis.domain.kernel import configs_root
+from finance_analysis.domain.periods import (
+    GlossaryInvalid,
     clear_dictionaries_cache,
     load_dictionaries,
+    marker_class,
     marker_token_sets,
+    parse_dictionary_groups,
+    periods,
+    split_period_key,
 )
-from finance_analysis.domain.glossary import GlossaryInvalid, parse_dictionary_groups
-from finance_analysis.domain.paths import configs_root
-from finance_analysis.domain.periods import marker_class, split_period_key
 from tests.conftest import JOB
 
 
@@ -58,7 +60,7 @@ def test_yaml_only_marker_via_default_path(tmp_path: Path, monkeypatch: pytest.M
         path,
         markers={"actual": ["факт", novel], "plan": ["план"], "estimate": ["e"]},
     )
-    monkeypatch.setattr("finance_analysis.domain.dictionaries.dictionaries_file", lambda: path)
+    monkeypatch.setattr("finance_analysis.domain.periods.dictionaries.dictionaries_file", lambda: path)
     clear_dictionaries_cache()
     assert marker_class(novel) == "actual"
     assert novel.casefold() in periods.MARKER_ACTUAL
@@ -78,7 +80,7 @@ def test_default_marker_class_reads_repo_dictionaries_yaml():
 def test_yaml_change_recognized_after_cache_invalidation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     path = tmp_path / "dictionaries.yaml"
     _write_dicts(path, markers={"actual": ["факт"], "plan": ["план"], "estimate": ["e"]})
-    monkeypatch.setattr("finance_analysis.domain.dictionaries.dictionaries_file", lambda: path)
+    monkeypatch.setattr("finance_analysis.domain.periods.dictionaries.dictionaries_file", lambda: path)
     clear_dictionaries_cache()
     assert marker_class("late_token") == "other"
 

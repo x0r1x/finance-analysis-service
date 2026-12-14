@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION, FAS_VERSION, canonical_json
-from finance_analysis.domain.paths import configs_root
+from finance_analysis.domain.kernel import configs_root
 
 SMV_CONFIG_SOURCES = (
     "configs/concepts",

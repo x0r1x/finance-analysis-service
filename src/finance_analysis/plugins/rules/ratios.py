@@ -16,16 +16,15 @@ from finance_analysis.domain.audit import (
     RuleRunResult,
     project_finance_dscr,
 )
-from finance_analysis.domain.binding_resolution import declared_concept
+from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.measure import (
     dependency_measure,
     metadata_factor,
     stamp_facts,
 )
 from finance_analysis.domain.metrics import calculate_coverage
-from finance_analysis.domain.model_type import sheet_name_key
-from finance_analysis.domain.period_basis import basis_of
-from finance_analysis.domain.periods import marker_class, split_period_key
+from finance_analysis.domain.model_types import sheet_name_key
+from finance_analysis.domain.periods import basis_of, marker_class, split_period_key
 
 _TOLERANCE = Decimal("0.005")
 _BOUND = frozenset({"bound", "bound_with_warning"})

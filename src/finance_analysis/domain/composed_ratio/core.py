@@ -16,19 +16,17 @@ from finance_analysis.domain.cover_metrics import add_months
 from finance_analysis.domain.cover_metrics import missing as _missing
 from finance_analysis.domain.cover_metrics import ordered as _ordered
 from finance_analysis.domain.cover_metrics import ratio as _ratio
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import (
     SCALE_ASSUMED,
     aligned_keys,
     unconfirmed_scale,
 )
-from finance_analysis.domain.fact_reading import (
-    assume_sheet_units as _assume_sheet_units,
-)
-from finance_analysis.domain.fact_reading import axes_of as _axes_of
-from finance_analysis.domain.fact_reading import component_cells as _component_cells
-from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
-from finance_analysis.domain.fact_reading import primaries as _primaries
-from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
+from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
+from finance_analysis.domain.mapping import axes_of as _axes_of
+from finance_analysis.domain.mapping import component_cells as _component_cells
+from finance_analysis.domain.mapping import flow_basis as _flow_basis
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping import scale_policy as _scale_policy
 from finance_analysis.domain.metric_contract import UndeclaredInput
 from finance_analysis.domain.metrics import (
     MIXED_BASIS,
@@ -38,11 +36,8 @@ from finance_analysis.domain.metrics import (
 )
 from finance_analysis.domain.metrics import step as _step
 from finance_analysis.domain.metrics import sums as _sums
-from finance_analysis.domain.model_type import (
-    Composed,
-    Side,
-)
-from finance_analysis.domain.period_basis import basis_of
+from finance_analysis.domain.model_types import Composed, Side
+from finance_analysis.domain.periods import basis_of
 from finance_analysis.domain.semantic_input import AVERAGE_STOCK_METRICS
 
 from .calculation.escrow import escrow_coverage_book as _escrow_coverage_book

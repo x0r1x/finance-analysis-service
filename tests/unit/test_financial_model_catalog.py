@@ -15,7 +15,7 @@ from finance_analysis.application.model_types import (
     load_model_types,
     metrics_file,
 )
-from finance_analysis.domain.financial_catalog import (
+from finance_analysis.domain.catalog import (
     FinancialModelCatalog,
     Indicator,
     IndicatorFormula,
@@ -23,20 +23,18 @@ from finance_analysis.domain.financial_catalog import (
     ModelTypeUse,
     catalog_version_for,
     formula_from_expression,
+    live_components,
     result_unit,
+    semantic_model_version_for,
     validate_catalog_schema,
     validate_financial_catalog_integrity,
     validate_indicator_records,
 )
-from finance_analysis.domain.semantic_model import (
-    live_components,
-    semantic_model_version_for,
-)
-from finance_analysis.domain.validation.catalog_integrity import (
+from finance_analysis.domain.mapping import (
     CatalogIntegrityError,
+    ModelTypeInvalid,
     validate_catalog_integrity,
 )
-from finance_analysis.domain.validation.model_types import ModelTypeInvalid
 
 
 def _write_coverage(tmp_path: Path, body: dict) -> Path:
@@ -360,7 +358,7 @@ def test_integrity_rejects_mismatched_id_and_missing_variant_ref():
 
 
 def test_integrity_rejects_input_concepts_drift():
-    from finance_analysis.domain.financial_catalog import _assert_input_concepts
+    from finance_analysis.domain.catalog import _assert_input_concepts
 
     inputs = IndicatorInputs(all_of=frozenset({"interest"}), one_of=frozenset({"ebitda"}))
     with pytest.raises(ValueError, match="input_concepts"):

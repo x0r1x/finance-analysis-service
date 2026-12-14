@@ -35,12 +35,12 @@ from finance_analysis.adapters.api.route import (
     profiles,
 )
 from finance_analysis.application.service import Accepted
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.kernel import (
     DecisionApplyFailed,
     FasError,
     InvalidArgument,
 )
-from finance_analysis.domain.ids import job_id as check_job
+from finance_analysis.domain.kernel import job_id as check_job
 
 
 def _json_object(raw: bytes) -> dict:

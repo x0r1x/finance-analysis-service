@@ -32,7 +32,7 @@ from finance_analysis.domain.book import (
     Summary,
     WorkbookSnapshot,
 )
-from finance_analysis.domain.errors import NotFound, UnsupportedBuilderShape
+from finance_analysis.domain.kernel import NotFound, UnsupportedBuilderShape
 
 
 class FixtureBuilder:

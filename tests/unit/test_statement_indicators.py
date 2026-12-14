@@ -15,10 +15,9 @@ from finance_analysis.application.project import prepare_rows
 from finance_analysis.application.semantic_guard import SemanticWriteGuard
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.execution_contract import slots_for
-from finance_analysis.domain.mapping import assign_rows
-from finance_analysis.domain.period_basis import classify_period_basis
+from finance_analysis.domain.mapping import assign_rows, check_derived
+from finance_analysis.domain.periods import classify_period_basis
 from finance_analysis.domain.semantic_input import resolve_metric_plan
-from finance_analysis.domain.validation.semantics import check_derived
 
 
 def _row(key: str, label: str, **extra) -> dict:

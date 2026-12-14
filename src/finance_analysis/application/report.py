@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from finance_analysis.domain.errors import NotAcceptable
+from finance_analysis.domain.kernel import NotAcceptable
 
 REPORT_FORMATS = ("json", "md")
 

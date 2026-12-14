@@ -12,7 +12,7 @@ import pytest
 
 from finance_analysis.domain.covenant import composed_ratio
 from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.model_type import Composed, Side
+from finance_analysis.domain.model_types import Composed, Side
 
 STATEMENT = "Фин отчетность РСБУ"
 STATEMENT_AXIS = f"{STATEMENT}!r24"

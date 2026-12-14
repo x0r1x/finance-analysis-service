@@ -16,7 +16,7 @@ import yaml
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.model_type import infer
+from finance_analysis.domain.model_types import infer
 from tests.dev_escrow_expect import assert_variant
 
 _DIR = os.environ.get("FAS_LOCAL_DIR_DEV_ESCROW")

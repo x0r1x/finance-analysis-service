@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 from finance_analysis.domain.book import canonical_json
-from finance_analysis.domain.model_type import MetricInputs
+from finance_analysis.domain.model_types import MetricInputs
 
 _USES = frozenset({"required", "optional", "not_applicable"})
 _KINDS = frozenset({"concepts_bound_all", "concepts_bound_any", "concepts_absent_all", "sheets_any"})

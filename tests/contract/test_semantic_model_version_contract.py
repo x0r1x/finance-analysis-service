@@ -9,7 +9,7 @@ import pytest
 
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.semantic_model import HEAD_KEY, semantic_model_key
+from finance_analysis.domain.catalog import HEAD_KEY, semantic_model_key
 from tests.conftest import JOB
 
 pytestmark = pytest.mark.asyncio

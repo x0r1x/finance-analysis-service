@@ -7,7 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 
-from finance_analysis.domain.dictionaries import marker_token_sets
+from finance_analysis.domain.periods.dictionaries import marker_token_sets
 
 _MARKER_ATTRS = {
     "MARKER_ACTUAL": "actual",

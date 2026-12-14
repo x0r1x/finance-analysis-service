@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel.errors import InvalidArgument
 
 
 @dataclass(frozen=True)

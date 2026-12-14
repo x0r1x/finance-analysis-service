@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.mapping import is_local_binding, many_primaries_ok
+from finance_analysis.domain.mapping.matching.mapping import (
+    is_local_binding,
+    many_primaries_ok,
+)
+from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
 
 EVENT_TYPES = frozenset(
     {

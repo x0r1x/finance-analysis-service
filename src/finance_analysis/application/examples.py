@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 import numpy as np
 from ulid import ULID
 
-from finance_analysis.domain.errors import AlreadyExists, NotFound, PreconditionFailed
+from finance_analysis.domain.kernel import AlreadyExists, NotFound, PreconditionFailed
 
 LIVE_KINDS = frozenset({"confirmed", "set"})
 

@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.model_type import decision_ranking
+from finance_analysis.domain.model_types import decision_ranking
 
 
 def assert_variant(got, spec: dict, *, accept: float) -> None:

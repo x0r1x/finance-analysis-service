@@ -5,15 +5,13 @@ from __future__ import annotations
 from finance_analysis.domain.calculation_evidence import EvidenceBook
 from finance_analysis.domain.cover_metrics import ordered as _ordered
 from finance_analysis.domain.cover_metrics import ratio as _ratio
-from finance_analysis.domain.fact_reading import aligned_keys
-from finance_analysis.domain.fact_reading import (
-    assume_sheet_units as _assume_sheet_units,
-)
 from finance_analysis.domain.gross_margin_pair import select_gross_margin_pairs
+from finance_analysis.domain.mapping import aligned_keys
+from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
 from finance_analysis.domain.metrics import SCALE_UNCONFIRMED
 from finance_analysis.domain.metrics import step as _step
 from finance_analysis.domain.metrics import sums as _sums
-from finance_analysis.domain.period_basis import basis_of
+from finance_analysis.domain.periods import basis_of
 
 from ..fold import STATEMENT_TRACE_METRICS
 from ..fold import assembly_refs as _assembly_refs

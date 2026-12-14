@@ -8,15 +8,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
-from finance_analysis.domain.dimensions import (
+from finance_analysis.domain.kernel import concept_id as check_concept_id
+from finance_analysis.domain.model_types import (
+    RELATION_TYPES,
     coarse_kind,
     coarse_unit,
+    constraint_errors,
     default_aggregation,
+    permits,
     resolve_axes,
     weight_fits,
 )
-from finance_analysis.domain.ids import concept_id as check_concept_id
-from finance_analysis.domain.relations import RELATION_TYPES, constraint_errors, permits
 
 
 class GlossaryInvalid(ValueError):

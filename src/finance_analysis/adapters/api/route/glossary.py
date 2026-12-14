@@ -12,7 +12,7 @@ from finance_analysis.application.glossary_store import (
     check_transition_request,
     state_of,
 )
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 
 
 def agreed_dry_run(query: str | None, body: dict) -> bool:

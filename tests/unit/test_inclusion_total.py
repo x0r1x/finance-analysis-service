@@ -10,8 +10,8 @@ from decimal import Decimal
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.sheet_roles import load_sheet_roles
-from finance_analysis.domain.glossary import build_package
 from finance_analysis.domain.mapping import assign_rows
+from finance_analysis.domain.periods import build_package
 
 _DICTS = {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}}
 

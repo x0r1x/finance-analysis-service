@@ -19,7 +19,7 @@ from finance_analysis.domain.metric_contract import (
     dynamic_names,
     load_implementations,
 )
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.resolved_plan import ResolvedInput, seal
 
 
@@ -514,9 +514,9 @@ async def test_compute_metrics_keeps_the_branch_trace_off_the_public_row(monkeyp
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
     from finance_analysis.domain.calculation_evidence import CalculationOutcome
-    from finance_analysis.domain.errors import NotFound
     from finance_analysis.domain.execution_contract import ExecutionTrace
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     kept = ExecutionTrace("dscr_min", ("cfads", "debt_service"), ("a!c",), ("2025",), (("llcr_basis", "period_end"),))
 

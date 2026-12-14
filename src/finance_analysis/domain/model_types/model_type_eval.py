@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from finance_analysis.domain.model_type import Inference, decision_ranking
+from finance_analysis.domain.model_types.model_type import Inference, decision_ranking
 
 
 @dataclass(frozen=True)

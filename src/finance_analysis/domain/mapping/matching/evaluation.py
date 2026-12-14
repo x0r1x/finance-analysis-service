@@ -10,8 +10,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.calibration import brier, expected_calibration_error
+from finance_analysis.domain.mapping.matching.calibration import (
+    brier,
+    expected_calibration_error,
+)
+from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
 
 NIL = "NIL"
 ACCEPTED = frozenset({"bound", "bound_with_warning"})

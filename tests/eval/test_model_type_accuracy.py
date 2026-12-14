@@ -15,10 +15,10 @@ import yaml
 
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.metrics import _primaries
-from finance_analysis.domain.model_type import infer
-from finance_analysis.domain.model_type_eval import (
+from finance_analysis.domain.model_types import (
     Expectation,
     build_report,
+    infer,
     render_markdown,
 )
 from tests.books import job_id

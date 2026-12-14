@@ -386,7 +386,7 @@ async def test_compare_reads_findings_and_does_not_publish(tmp_path):
 
 async def test_ratios_publishes_the_period_grain_run(tmp_path):
     from finance_analysis.application.model_types import load_model_types
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.model_types import Effective
 
     analyses, _store, pointer = _analyses(tmp_path)
     analyses.host.model_types = load_model_types()
