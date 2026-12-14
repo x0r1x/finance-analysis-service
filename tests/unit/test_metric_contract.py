@@ -249,7 +249,7 @@ _COMPOSED = (
 
 @pytest.mark.parametrize("metric_id", _COMPOSED)
 def test_common_route_is_composed_ratio(metric_id, monkeypatch):
-    from finance_analysis.domain.calculation.coverage.covenant import select as covenant
+    from finance_analysis.domain.calculation.coverage.covenant import select
     from finance_analysis.domain.model_types import Composed, Side
 
     called: list[str] = []
@@ -261,10 +261,10 @@ def test_common_route_is_composed_ratio(metric_id, monkeypatch):
     def coverage(**_kwargs: object) -> dict:
         raise AssertionError("coverage_ratio")
 
-    monkeypatch.setattr(covenant, "composed_ratio", fake)
-    monkeypatch.setattr(covenant, "coverage_ratio", coverage)
+    monkeypatch.setattr(select, "composed_ratio", fake)
+    monkeypatch.setattr(select, "coverage_ratio", coverage)
     formula = Composed(Side(("left",), ()), Side(("right",), ()), "LTM")
-    got = covenant.select_ratio(
+    got = select.select_ratio(
         metric_id,
         None,
         {

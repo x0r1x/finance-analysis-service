@@ -1041,9 +1041,9 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
         host = __import__(module, fromlist=[name])
         monkeypatch.setattr(host, name, guard(getattr(host, name)))
 
-    from finance_analysis.domain.calculation.coverage.covenant import select as covenant
+    from finance_analysis.domain.calculation.coverage.covenant import select
 
-    real_select = covenant.select_ratio
+    real_select = select.select_ratio
 
     def spy_select_ratio(*args, **kwargs):
         held["calc"] = kwargs.get("plan")
@@ -1070,7 +1070,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
         held["trace"] = kwargs.get("plan")
         return real_trace(*args, **kwargs)
 
-    monkeypatch.setattr(covenant, "select_ratio", spy_select_ratio)
+    monkeypatch.setattr(select, "select_ratio", spy_select_ratio)
     monkeypatch.setattr(analyses_mod, "origin_view", spy_origin)
     monkeypatch.setattr(analyses_mod, "execute_rules", spy_rules)
     monkeypatch.setattr(graphs, "trace_metric", spy_trace)
