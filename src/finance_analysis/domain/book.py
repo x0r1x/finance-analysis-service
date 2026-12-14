@@ -7,6 +7,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from pathlib import Path
 
 from finance_analysis.domain.paths import configs_root
 
@@ -15,11 +16,11 @@ FAS_SCHEMA_VERSION = "1.1"
 SEP = "›"
 
 
-def _dictionaries_stamp() -> str:
+def _dictionaries_stamp(path: Path | None = None) -> str:
     """Короткий хеш dictionaries.yaml: правка маркеров меняет build_key после рестарта."""
 
-    path = configs_root() / "configs" / "glossary" / "dictionaries.yaml"
-    body = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    file = configs_root() / "configs" / "glossary" / "dictionaries.yaml" if path is None else path
+    body = file.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     return hashlib.sha256(body).hexdigest()[:12]
 
 

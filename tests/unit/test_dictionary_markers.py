@@ -13,7 +13,7 @@ from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.project import project
 from finance_analysis.domain import periods
-from finance_analysis.domain.book import FAS_PROJECTION_VERSION
+from finance_analysis.domain.book import FAS_PROJECTION_VERSION, _dictionaries_stamp
 from finance_analysis.domain.dictionaries import (
     clear_dictionaries_cache,
     load_dictionaries,
@@ -165,10 +165,16 @@ def test_missing_marker_class_raises():
     assert "actual" in caught.value.labels
 
 
-def test_projection_version_includes_the_dictionary_file():
+def test_projection_version_includes_the_dictionary_file(tmp_path: Path):
     generation, separator, digest = FAS_PROJECTION_VERSION.partition(":")
     assert (generation, separator) == ("8", ":")
-    assert len(digest) == 12 and all(char in "0123456789abcdef" for char in digest)
+    assert digest == _dictionaries_stamp()
+
+    original = tmp_path / "dictionaries.yaml"
+    original.write_bytes(b"markers:\n  actual: [fact]\n")
+    changed = tmp_path / "dictionaries-changed.yaml"
+    changed.write_bytes(b"markers:\n  actual: [fact, extra]\n")
+    assert _dictionaries_stamp(original) != _dictionaries_stamp(changed)
 
 
 def test_period_keys_classify_through_project_path():
