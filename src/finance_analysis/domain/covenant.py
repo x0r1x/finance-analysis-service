@@ -16,7 +16,6 @@ from itertools import pairwise
 from types import MappingProxyType
 from typing import Any
 
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.calculation_evidence import (
     EvidenceBook,
     PeriodResult,
@@ -80,21 +79,20 @@ from finance_analysis.domain.cover_metrics import (
 from finance_analysis.domain.cover_metrics import missing as _missing
 from finance_analysis.domain.cover_metrics import ordered as _ordered
 from finance_analysis.domain.cover_metrics import ratio as _ratio
-from finance_analysis.domain.fact_reading import (
-    aligned_keys,
-    unconfirmed_scale,
-)
-from finance_analysis.domain.fact_reading import (
-    assume_sheet_units as _assume_sheet_units,
-)
-from finance_analysis.domain.fact_reading import axes_of as _axes_of
-from finance_analysis.domain.fact_reading import component_cells as _component_cells
-from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
-from finance_analysis.domain.fact_reading import payment as _payment
-from finance_analysis.domain.fact_reading import primaries as _primaries
 from finance_analysis.domain.free_cash_flow import free_cash_flow
 from finance_analysis.domain.icr_lease import lease_interest_coverage
-from finance_analysis.domain.mapping import marked_line_code
+from finance_analysis.domain.mapping import (
+    aligned_keys,
+    declared_concept,
+    marked_line_code,
+    unconfirmed_scale,
+)
+from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
+from finance_analysis.domain.mapping import axes_of as _axes_of
+from finance_analysis.domain.mapping import component_cells as _component_cells
+from finance_analysis.domain.mapping import flow_basis as _flow_basis
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metric_contract import (
     BoundInputs,
     ConceptDependency,
@@ -116,12 +114,10 @@ from finance_analysis.domain.metrics import (
     remembered,
 )
 from finance_analysis.domain.metrics import sums as _sums
-from finance_analysis.domain.model_type import Composed, MetricExpression, Side
+from finance_analysis.domain.model_types import Composed, MetricExpression, Side
 from finance_analysis.domain.net_cash_flow import net_cash_flow
-from finance_analysis.domain.period_basis import as_date as _as_date
-from finance_analysis.domain.period_basis import (
-    basis_of,
-)
+from finance_analysis.domain.periods import as_date as _as_date
+from finance_analysis.domain.periods import basis_of
 from finance_analysis.domain.returns import fcf_identity, project_return
 
 # Имена, которые calculation_evidence и разбор книг читают из этого модуля.

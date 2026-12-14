@@ -1,7 +1,6 @@
 """Знак, исключение и маркер. Фазу периода эти правила не ставят."""
 
-from finance_analysis.domain.periods import marker_class
-from finance_analysis.domain.semantics import exclusion
+from finance_analysis.domain.periods import exclusion, marker_class
 
 
 def test_check_row_is_excluded_and_plan_marker_is_plan():

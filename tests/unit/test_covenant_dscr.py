@@ -12,7 +12,7 @@ from finance_analysis.domain.covenant import (
     select_ratio,
 )
 from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.model_types import (
     Effective,
     applicability,
     confirmed_variants,
@@ -489,7 +489,7 @@ def test_net_debt_ebitda_uses_the_ending_stock_and_raw_ebitda():
 
 def test_net_debt_with_one_scale_divides_the_sheet_figures():
     from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.fact_reading import SCALE_ASSUMED
+    from finance_analysis.domain.mapping import SCALE_ASSUMED
 
     catalog = _catalog()
     periods = [
@@ -1355,7 +1355,7 @@ def test_ambiguous_other_financial_debt_is_missing_input():
 
 def test_dropped_optional_stays_on_the_metric_trace():
     from finance_analysis.domain.graphs import trace_metric
-    from finance_analysis.domain.model_type import MetricExpression
+    from finance_analysis.domain.model_types import MetricExpression
 
     trace = trace_metric(
         "dscr",
@@ -1422,7 +1422,7 @@ def test_four_quarters_make_one_cash_year_and_three_do_not():
 
 def test_profile_names_cash_covenant_and_leaves_the_type_default():
     from finance_analysis.application.analyses import _dscr_variant
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.model_types import Effective
 
     catalog = _catalog()
     corporate = Effective(("corporate",), "corporate", "confirmed", None, 1, None, 1.0, {}, ())
@@ -1633,7 +1633,7 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
     from pathlib import Path
 
     from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     periods = [
         _quarter(1, date(2024, 1, 1), date(2024, 3, 31)),
@@ -1726,8 +1726,8 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     catalog = load_catalog()
     assert catalog.concepts["installed_capacity"].effective_aggregation == "last"
@@ -1800,7 +1800,7 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
 
 def test_named_average_is_not_last_when_the_row_is_ltm():
     from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     periods = [
         _quarter(1, date(2024, 1, 1), date(2024, 3, 31)),

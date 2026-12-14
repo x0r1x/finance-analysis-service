@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.deadline import (
+from finance_analysis.domain.kernel import (
     Deadline,
     bind_request_deadline,
     reset_request_deadline,

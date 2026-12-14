@@ -16,7 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from finance_analysis.domain.book import FAS_VERSION
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 
 _SCHEMAS = Path(__file__).resolve().parent / "schemas"
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")

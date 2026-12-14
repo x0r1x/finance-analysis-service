@@ -11,7 +11,7 @@ from finance_analysis.domain.execution_contract import (
 )
 from finance_analysis.domain.metric_contract import UndeclaredInput
 from finance_analysis.domain.metrics import calculate_coverage, coverage_from_definition
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.resolved_plan import AppliedFallback, ResolvedInput, seal
 from finance_analysis.domain.semantic_input import resolve_metric_plan
 

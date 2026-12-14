@@ -34,7 +34,7 @@ async def test_read_cash_profile_uses_published_projection_and_returns_exact_cit
         }],
     }
     schema = json.loads(
-        files("finance_analysis.domain.contracts").joinpath("cash_balance_profile.json")
+        files("finance_analysis.domain.catalog.contracts").joinpath("cash_balance_profile.json")
         .read_text(encoding="utf-8")
     )
     Draft202012Validator.check_schema(schema)

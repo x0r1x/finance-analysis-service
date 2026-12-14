@@ -8,7 +8,7 @@ import pytest
 
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import GlossaryRegression
+from finance_analysis.domain.kernel import GlossaryRegression
 from tests.books import job_id
 from tests.conftest import JOB
 

@@ -20,7 +20,7 @@ from finance_analysis.domain.book import (
     Summary,
     WorkbookSnapshot,
 )
-from finance_analysis.domain.deadline import Deadline
+from finance_analysis.domain.kernel import Deadline
 
 
 @dataclass(frozen=True)

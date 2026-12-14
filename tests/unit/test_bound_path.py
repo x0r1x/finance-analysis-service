@@ -15,7 +15,7 @@ from finance_analysis.domain.execution_contract import (
     execute_bound,
 )
 from finance_analysis.domain.metric_dispatch import CalculationRequest, run_calculation
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.resolved_plan import ResolvedInput, seal
 
 _EIGHT = Decimal("8.0000000000")

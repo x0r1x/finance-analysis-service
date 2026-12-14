@@ -8,26 +8,21 @@ from datetime import (
 )
 from decimal import Decimal
 
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.cover_metrics import add_months
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
+    declared_concept,
     unconfirmed_scale,
 )
-from finance_analysis.domain.fact_reading import (
-    assume_sheet_units as _assume_sheet_units,
-)
-from finance_analysis.domain.fact_reading import axes_of as _axes_of
-from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
-from finance_analysis.domain.fact_reading import figure_taken as _figure_taken
-from finance_analysis.domain.fact_reading import payment as _payment
-from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
+from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
+from finance_analysis.domain.mapping import axes_of as _axes_of
+from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
+from finance_analysis.domain.mapping import figure_taken as _figure_taken
+from finance_analysis.domain.mapping import scale_policy as _scale_policy
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metrics import sums as _sums
-from finance_analysis.domain.period_basis import as_date as _as_date
-from finance_analysis.domain.period_basis import (
-    basis_of,
-    restate_series,
-)
+from finance_analysis.domain.periods import as_date as _as_date
+from finance_analysis.domain.periods import basis_of, restate_series
 from finance_analysis.domain.resolved_plan import (
     ResolvedInput,
     recover_row,

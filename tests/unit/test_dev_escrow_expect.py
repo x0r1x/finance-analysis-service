@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.model_type import infer
+from finance_analysis.domain.model_types import infer
 from tests.dev_escrow_expect import assert_variant
 
 _SHEETS = frozenset({"DCF", "VAT estimates", "unit costs", "Land valuation"})

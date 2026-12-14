@@ -9,7 +9,7 @@ from httpx import ASGITransport, AsyncClient
 
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.api.deps import get_service
-from finance_analysis.domain.errors import DependencyUnavailable
+from finance_analysis.domain.kernel import DependencyUnavailable
 from finance_analysis.settings import Settings
 
 # Служебные маршруты без сервиса: живость, метрики процесса и страницы документации.

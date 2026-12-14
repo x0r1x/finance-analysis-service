@@ -13,7 +13,7 @@ from httpx import AsyncClient
 
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import DependencyUnavailable
+from finance_analysis.domain.kernel import DependencyUnavailable
 from tests.conftest import JOB
 
 BOOK = f"/v1/books/{JOB}"

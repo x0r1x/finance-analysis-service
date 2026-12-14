@@ -250,7 +250,7 @@ _COMPOSED = (
 @pytest.mark.parametrize("metric_id", _COMPOSED)
 def test_common_route_is_composed_ratio(metric_id, monkeypatch):
     from finance_analysis.domain import covenant
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     called: list[str] = []
 
@@ -733,7 +733,7 @@ def _read_bank(found: set[str]) -> None:
 
 def _read_corporate(found: set[str]) -> None:
     from finance_analysis.domain.covenant import covenant_dscr
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     covenant_dscr(
         facts=[],

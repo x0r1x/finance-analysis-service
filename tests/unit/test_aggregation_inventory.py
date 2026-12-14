@@ -18,8 +18,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finance_analysis.domain.covenant import composed_ratio
-from finance_analysis.domain.dimensions import default_aggregation
-from finance_analysis.domain.model_type import Composed, Side
+from finance_analysis.domain.model_types import Composed, Side, default_aggregation
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,32 +26,32 @@ _ROOT = Path(__file__).resolve().parents[2]
 AGGREGATION_INVENTORY = (
     (
         "default_table",
-        "src/finance_analysis/domain/dimensions.py",
+        "src/finance_analysis/domain/model_types/dimensions.py",
         '_AGGREGATION = {"flow": "sum", "stock": "last", "rate": "none", "point_in_time": "last"}',
     ),
     (
         "default_aggregation",
-        "src/finance_analysis/domain/dimensions.py",
+        "src/finance_analysis/domain/model_types/dimensions.py",
         "def default_aggregation(temporal: str) -> str:",
     ),
     (
         "effective_aggregation",
-        "src/finance_analysis/domain/glossary.py",
+        "src/finance_analysis/domain/periods/glossary.py",
         "def effective_aggregation(self) -> str:",
     ),
     (
         "explicit_concept_aggregation",
-        "src/finance_analysis/domain/glossary.py",
+        "src/finance_analysis/domain/periods/glossary.py",
         "self.aggregation or",
     ),
     (
         "default_taken_by_effective_aggregation",
-        "src/finance_analysis/domain/glossary.py",
+        "src/finance_analysis/domain/periods/glossary.py",
         "or default_aggregation(self.temporal_nature)",
     ),
     (
         "explicit_concept_field",
-        "src/finance_analysis/domain/dimensions.py",
+        "src/finance_analysis/domain/model_types/dimensions.py",
         'aggregation = body.get("aggregation")',
     ),
     (

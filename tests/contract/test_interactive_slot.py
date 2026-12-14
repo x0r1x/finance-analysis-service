@@ -31,7 +31,7 @@ from finance_analysis.adapters.queue.tasks import reconcile_operations
 from finance_analysis.application import keys
 from finance_analysis.application.operations import create_op, read_op
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import DependencyUnavailable
+from finance_analysis.domain.kernel import DependencyUnavailable
 
 pytestmark = pytest.mark.asyncio
 

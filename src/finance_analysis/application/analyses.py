@@ -38,7 +38,6 @@ from finance_analysis.domain.audit import (
     actuals_end_from_journal,
     promote_needs_findings,
 )
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import (
     FAS_VERSION,
     Actor,
@@ -46,7 +45,6 @@ from finance_analysis.domain.book import (
     ReportNotReady,
     sha256_bytes,
 )
-from finance_analysis.domain.book_cite import cite_type_book_rows
 from finance_analysis.domain.covenant import (
     _AVERAGE_STOCK_METRICS,
     STATEMENT_TRACE_METRICS,
@@ -57,8 +55,9 @@ from finance_analysis.domain.cover_metrics import (
     METRIC_INPUTS,
     ratio_cells,
 )
-from finance_analysis.domain.deadline import effective
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.execution_contract import MetricExecutionContext
+from finance_analysis.domain.formula_origin import origin_view
+from finance_analysis.domain.kernel import (
     AlreadyExists,
     DependencyUnavailable,
     FasError,
@@ -66,21 +65,24 @@ from finance_analysis.domain.errors import (
     NoAudit,
     NotAcceptable,
     NotFound,
+    effective,
 )
-from finance_analysis.domain.execution_contract import MetricExecutionContext
-from finance_analysis.domain.formula_origin import origin_view
-from finance_analysis.domain.ids import build_key as check_build
-from finance_analysis.domain.ids import fingerprint as check_fingerprint
-from finance_analysis.domain.ids import ulid as check_ulid
-from finance_analysis.domain.lbo_cite import cite_lbo_book_rows
-from finance_analysis.domain.mapping import absent_in_journal
+from finance_analysis.domain.kernel import build_key as check_build
+from finance_analysis.domain.kernel import fingerprint as check_fingerprint
+from finance_analysis.domain.kernel import ulid as check_ulid
+from finance_analysis.domain.mapping import (
+    absent_in_journal,
+    cite_lbo_book_rows,
+    cite_type_book_rows,
+    declared_concept,
+)
 from finance_analysis.domain.metric_dispatch import (
     CalculationRequest,
     route_for,
     run_calculation,
 )
 from finance_analysis.domain.metrics import _primaries
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.model_types import (
     applicability,
     applicable_metrics,
     confirmed_variants,

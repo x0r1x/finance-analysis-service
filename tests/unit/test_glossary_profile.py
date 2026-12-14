@@ -13,8 +13,7 @@ from finance_analysis.application.glossary_store import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.ports import Models
 from finance_analysis.domain.book import Head
-from finance_analysis.domain.glossary import with_profile
-from finance_analysis.domain.glossary_release import package_of
+from finance_analysis.domain.periods import package_of, with_profile
 from finance_analysis.settings import Settings
 
 

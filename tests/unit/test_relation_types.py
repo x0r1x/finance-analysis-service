@@ -6,15 +6,15 @@ from types import MappingProxyType
 import pytest
 
 from finance_analysis.application.catalog import load_catalog
-from finance_analysis.domain import relations
-from finance_analysis.domain.glossary import GlossaryInvalid, build_package
-from finance_analysis.domain.relations import (
+from finance_analysis.domain.model_types import (
     ACTIVE_RELATION_TYPES,
     RELATION_TYPES,
     RESERVED_RELATION_TYPES,
     RelationType,
     permits,
+    relations,
 )
+from finance_analysis.domain.periods import GlossaryInvalid, build_package
 
 _DICTS = {
     "flows": {"inflow": ["приток"]},

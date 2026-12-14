@@ -1,7 +1,7 @@
 """Guard отвергает запись и не проводит дубль."""
 
 from finance_analysis.application.semantic_guard import SemanticWriteGuard
-from finance_analysis.domain.validation.semantics import check_derived
+from finance_analysis.domain.mapping import check_derived
 from tests.conftest import JOB
 
 

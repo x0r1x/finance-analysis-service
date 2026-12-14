@@ -8,7 +8,7 @@ import pytest
 from httpx import AsyncClient
 
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import PreconditionFailed
+from finance_analysis.domain.kernel import PreconditionFailed
 from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio

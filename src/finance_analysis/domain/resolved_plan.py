@@ -191,7 +191,7 @@ def bindings_for_plan(
 
     if plan is None:
         return bindings
-    from finance_analysis.domain.binding_resolution import declared_concept
+    from finance_analysis.domain.mapping import declared_concept
 
     controls = tuple(
         item

@@ -6,9 +6,14 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog, load_git_document
 from finance_analysis.application.learning import label_is_known
-from finance_analysis.domain.glossary import GlossaryInvalid, build_package
-from finance_analysis.domain.glossary_release import apply_ops, label_diff, package_of
 from finance_analysis.domain.mapping import assign_rows, label_id
+from finance_analysis.domain.periods import (
+    GlossaryInvalid,
+    apply_ops,
+    build_package,
+    label_diff,
+    package_of,
+)
 
 _DICTS = {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}}
 _FORECAST = (

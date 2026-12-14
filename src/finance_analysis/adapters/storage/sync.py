@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from finance_analysis.domain.errors import AlreadyExists
+from finance_analysis.domain.kernel import AlreadyExists
 
 
 def sync_rank(key: str) -> tuple:

@@ -21,8 +21,8 @@ from finance_analysis.application.rule_engine import (
     select_rules,
 )
 from finance_analysis.domain.audit import axis_ordinals
-from finance_analysis.domain.errors import InvalidArgument
-from finance_analysis.domain.ids import job_id as check_job
+from finance_analysis.domain.kernel import InvalidArgument
+from finance_analysis.domain.kernel import job_id as check_job
 from finance_analysis.domain.metrics import RATIO, _primaries, aligned_keys
 
 _BASE_FIELDS = {"build_key", "scenario"}

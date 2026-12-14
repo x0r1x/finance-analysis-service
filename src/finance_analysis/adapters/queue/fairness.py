@@ -10,7 +10,7 @@ import redis.asyncio as redis_async
 from redis.exceptions import ResponseError
 
 from finance_analysis.adapters.queue.names import CONSUMER_GROUP
-from finance_analysis.domain.errors import DependencyUnavailable, RateLimited
+from finance_analysis.domain.kernel import DependencyUnavailable, RateLimited
 
 
 @cache

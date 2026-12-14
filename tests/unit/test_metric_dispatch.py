@@ -17,7 +17,7 @@ from finance_analysis.domain.execution_contract import (
     MetricExecutionContext,
     compile_definition,
 )
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.resolved_plan import AppliedFallback, ResolvedInput, seal
 from finance_analysis.domain.semantic_input import resolve_metric_plan
 
@@ -594,8 +594,8 @@ async def test_compute_metrics_shows_a_missing_executor(monkeypatch):
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain import metric_dispatch
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     monkeypatch.setitem(metric_dispatch.CALCULATION_EXECUTORS, "select_ratio", None)
 
@@ -1252,7 +1252,7 @@ def test_bound_composed_fallback_uses_the_slot_not_plan_fallbacks():
 
     from finance_analysis.domain.covenant import select_ratio
     from finance_analysis.domain.execution_contract import ResolvedFormulaSlot
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
         Side(("ebitda",), ()),
@@ -1321,7 +1321,7 @@ def test_bound_apply_plan_takes_interest_paid_from_the_slot():
 
     from finance_analysis.domain.covenant import _apply_plan
     from finance_analysis.domain.execution_contract import ResolvedFormulaSlot
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     def blocked(name):
         def read(_self):
@@ -1365,7 +1365,7 @@ def test_confirmed_interest_paid_on_its_own_slot_still_aliases_the_row():
 
     from finance_analysis.domain.covenant import _apply_plan
     from finance_analysis.domain.execution_contract import ResolvedFormulaSlot
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     def blocked(name):
         def read(_self):
@@ -1457,7 +1457,7 @@ def test_paid_slot_keys_follow_the_coverage_contract(terms, rows, reason):
         ExecutionContractError,
         ResolvedFormulaSlot,
     )
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
         Side(("ebitda",), ()),
@@ -1531,7 +1531,7 @@ _BOUND_ROW_CASES = [
 
 
 def _ocf_formula():
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     return Composed(
         Side(("operating_cash_flow", "interest"), ("capex",)),
@@ -1550,7 +1550,7 @@ def test_composed_ratio_bound_slots_follow_the_coverage_contract(terms, rows, re
 
     from finance_analysis.domain.covenant import composed_ratio
     from finance_analysis.domain.execution_contract import ExecutionContractError
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
         Side(("ebitda",), ()),
@@ -1604,7 +1604,7 @@ def test_bound_composed_ratio_reads_the_slot_row_not_the_plan():
     """
 
     from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
         Side(("ebitda",), ()),
@@ -1810,7 +1810,7 @@ def test_composed_ratio_copies_the_slot_warning_into_the_result():
 
     from finance_analysis.domain.covenant import composed_ratio
     from finance_analysis.domain.execution_contract import slots_for
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
     from finance_analysis.domain.resolved_plan import PlanWarning
 
     definition = _coverage_definition(
@@ -1992,7 +1992,7 @@ def test_an_undeclared_composed_concept_still_refuses_before_the_calculator():
     https://www.w3.org/TR/prov-dm/#term-Activity
     """
 
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.model_types import Composed, Side
 
     definition = _definition(
         "net_debt_ebitda",
@@ -2364,8 +2364,8 @@ async def test_compute_metrics_shows_a_plan_integrity_error(monkeypatch, reason)
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
     from finance_analysis.domain.calculation_evidence import CalculationOutcome
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     def refuse(*_args, **_kwargs):
         return CalculationOutcome(

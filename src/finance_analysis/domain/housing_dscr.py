@@ -8,15 +8,16 @@ from __future__ import annotations
 import re
 from decimal import Decimal, localcontext
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.fact_reading import BOUND as _BOUND
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import BOUND as _BOUND
+from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     aligned_keys,
+    debt_seniority,
+    declared_concept,
+    marked_line_code,
 )
-from finance_analysis.domain.fact_reading import binding_evidence as _binding_evidence
-from finance_analysis.domain.fact_reading import payment as _payment
-from finance_analysis.domain.mapping import debt_seniority, marked_line_code
+from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metric_contract import (
     ConceptDependency,
     ConceptGroup,

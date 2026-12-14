@@ -7,7 +7,7 @@ import pytest
 
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.covenant import _reported_book_dscr, select_ratio
-from finance_analysis.domain.model_type import applicability
+from finance_analysis.domain.model_types import applicability
 
 _OFF = (
     "adscr",

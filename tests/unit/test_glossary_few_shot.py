@@ -7,8 +7,8 @@ from finance_analysis.application.mapping_pipeline import (
     few_shot_state,
 )
 from finance_analysis.application.ports import Models
-from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.deadline import Deadline
+from finance_analysis.domain.kernel import Deadline
+from finance_analysis.domain.mapping import Candidate, RowEvidence
 from finance_analysis.settings import Settings
 
 CATALOG = load_catalog()

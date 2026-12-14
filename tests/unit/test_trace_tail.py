@@ -1003,7 +1003,7 @@ async def test_delete_checks_the_parent_analysis(tmp_path):
     from finance_analysis.adapters.api.route import analyses as route
     from finance_analysis.application import keys
     from finance_analysis.application.analyses import Analyses
-    from finance_analysis.domain.errors import NotFound
+    from finance_analysis.domain.kernel import NotFound
 
     job = "ab" * 32
     own = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
@@ -1283,7 +1283,7 @@ def test_fit_object_raises_when_nothing_smaller_fits():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["pending_commit", "pending_retention"])
 async def test_repeat_unfinished_publish_rejects_a_different_body(tmp_path, stage):
-    from finance_analysis.domain.errors import InvalidArgument
+    from finance_analysis.domain.kernel import InvalidArgument
 
     store = LocalStore(tmp_path / "objects")
     pointer = DuckDBTracePointer(tmp_path / "pointers.duckdb")
@@ -1646,7 +1646,7 @@ async def test_committed_trace_does_not_retry_the_companion(tmp_path):
         now=NOW,
     )
     assert again["evidence_status"] == "evidence_not_supported"
-    from finance_analysis.domain.errors import NotFound
+    from finance_analysis.domain.kernel import NotFound
 
     with pytest.raises(NotFound):
         await store.get(book_key)

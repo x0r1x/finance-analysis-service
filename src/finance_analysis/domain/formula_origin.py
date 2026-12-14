@@ -19,7 +19,7 @@ from collections.abc import Mapping
 
 from finance_analysis.domain.audit import AuditInput, Finding, severity_rank
 from finance_analysis.domain.formula_shape import parse_cell
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.resolved_plan import ResolvedMetricPlan
 from finance_analysis.domain.semantic_input import (
     FormulaChain,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi.responses import JSONResponse
 
-from finance_analysis.domain.errors import FasError
+from finance_analysis.domain.kernel import FasError
 
 
 def problem_response(exc: FasError, request_id: str) -> JSONResponse:

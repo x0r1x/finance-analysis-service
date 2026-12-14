@@ -11,7 +11,7 @@ from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.adapters.storage.parquet_io import load_schema
 from finance_analysis.application.project import project
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION, FAS_VERSION
-from finance_analysis.domain.currency import resolve_currencies
+from finance_analysis.domain.kernel import resolve_currencies
 from tests.books import BUILDER_ROOT, job_id
 
 

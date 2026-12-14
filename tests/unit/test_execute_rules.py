@@ -25,7 +25,7 @@ from finance_analysis.domain.actor import classify_actor
 from finance_analysis.domain.audit import AuditInput, Rule, RuleRunResult
 from finance_analysis.domain.book import Actor, Head
 from finance_analysis.domain.calculation_evidence import EvidenceBook
-from finance_analysis.domain.mapping import _HUMAN, _decisions, _one
+from finance_analysis.domain.mapping.matching.mapping import _HUMAN, _decisions, _one
 from finance_analysis.domain.metrics import HUMAN_SOURCES
 from finance_analysis.domain.semantic_input import _visible
 from finance_analysis.plugins.rules.coverage import (
@@ -386,7 +386,7 @@ async def test_compare_reads_findings_and_does_not_publish(tmp_path):
 
 async def test_ratios_publishes_the_period_grain_run(tmp_path):
     from finance_analysis.application.model_types import load_model_types
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.model_types import Effective
 
     analyses, _store, pointer = _analyses(tmp_path)
     analyses.host.model_types = load_model_types()

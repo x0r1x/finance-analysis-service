@@ -107,14 +107,14 @@ REGISTRY: tuple[ResponseRecord, ...] = (
     ResponseRecord(
         name="financialModelCatalog",
         status="documented",
-        schema_path="src/finance_analysis/domain/contracts/financial_model_catalog.json",
+        schema_path="src/finance_analysis/domain/catalog/contracts/financial_model_catalog.json",
         version=_CATALOG_ID,
         routes=("GET /v1/metrics",),
     ),
     ResponseRecord(
         name="cashBalanceProfile",
         status="documented",
-        schema_path="src/finance_analysis/domain/contracts/cash_balance_profile.json",
+        schema_path="src/finance_analysis/domain/catalog/contracts/cash_balance_profile.json",
         version="1.0",
         routes=("GET /v1/books/{job_id}/cash-balance-profile",),
     ),
@@ -327,7 +327,7 @@ def _function_source(path: Path, name: str) -> str:
 _ROUTE_INIT = _API / "route" / "__init__.py"
 _HTTP = _API / "http.py"
 _RUNTIME = _REPO / "src/finance_analysis/adapters/redis/runtime.py"
-_IDS = _REPO / "src/finance_analysis/domain/ids.py"
+_IDS = _REPO / "src/finance_analysis/domain/kernel/ids.py"
 _HELPERS = {
     name: _function_source(_ROUTE_INIT, name)
     for name in ("calc", "write", "read", "book_get", "findings_read", "_json_object")

@@ -15,7 +15,7 @@ from typing import Protocol
 from finance_analysis.domain.calculation_evidence import CalculationOutcome
 from finance_analysis.domain.covenant import resolve_covenant
 from finance_analysis.domain.metric_contract import formula_id_of
-from finance_analysis.domain.model_type import Composed, MetricExpression
+from finance_analysis.domain.model_types import Composed, MetricExpression
 from finance_analysis.domain.resolved_plan import (
     ExecutionConfiguration,
     ResolvedMetricPlan,

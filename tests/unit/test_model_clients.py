@@ -12,8 +12,7 @@ from finance_analysis.adapters.ml.resilience import (
     Endpoint,
     RetryBudget,
 )
-from finance_analysis.domain.deadline import Deadline
-from finance_analysis.domain.errors import ModelDegraded
+from finance_analysis.domain.kernel import Deadline, ModelDegraded
 
 
 class Clock:

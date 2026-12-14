@@ -20,7 +20,7 @@ from finance_analysis.adapters.queue.runtime import WorkerRuntime
 from finance_analysis.adapters.queue.tasks import reconcile_operations
 from finance_analysis.adapters.redis.runtime import version_at_least
 from finance_analysis.application.operations import read_op
-from finance_analysis.domain.errors import RateLimited
+from finance_analysis.domain.kernel import RateLimited
 from tests.chaos.conftest import _port_open
 from tests.chaos.harness import (
     HOLD_WORKER,

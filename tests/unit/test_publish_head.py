@@ -10,7 +10,7 @@ from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.application import keys
 from finance_analysis.application.book_reader import BookReader
 from finance_analysis.application.service import FasService
-from finance_analysis.domain.errors import PreconditionFailed
+from finance_analysis.domain.kernel import PreconditionFailed
 
 
 def _body(state_seq: int, fence: int) -> dict:

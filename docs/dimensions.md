@@ -1,6 +1,6 @@
 # Units and dimensions (public contract)
 
-Каталог: `configs/dimensions.yaml`. Код: `finance_analysis.domain.dimensions`. Версия каталога входит в [`SemanticModelVersion`](semantic-model-version.md) (`dimensions.id` + `dimensions.stamp`). Оси понятия и решение 42 — [design-v0.23.md](design-v0.23.md).
+Каталог: `configs/dimensions.yaml`. Код: `finance_analysis.domain.model_types.dimensions`. Версия каталога входит в [`SemanticModelVersion`](semantic-model-version.md) (`dimensions.id` + `dimensions.stamp`). Оси понятия и решение 42 — [design-v0.23.md](design-v0.23.md).
 
 Это **публичный контракт единиц/размерностей**. Правила аудита `dimension_mismatch` и `pricing_basis_mismatch` уже живут в `plugins/rules/structure.py`; этот документ их не переписывает.
 

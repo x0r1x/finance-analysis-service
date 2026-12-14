@@ -73,7 +73,6 @@ from finance_analysis.application.sheet_roles import (
 from finance_analysis.application.stage_registry import bind_stages
 from finance_analysis.application.tools import build_tools
 from finance_analysis.domain.audit import actuals_end_value_error
-from finance_analysis.domain.binding_evidence import depreciation_evidence_error
 from finance_analysis.domain.book import (
     FAS_PROJECTION_VERSION,
     FAS_SCHEMA_VERSION,
@@ -92,13 +91,20 @@ from finance_analysis.domain.book import (
     sha256_bytes,
     with_links,
 )
-from finance_analysis.domain.calibration import Calibrator
 from finance_analysis.domain.cash_balance_profile import (
     CashProfileQuery,
     cash_balance_profile,
 )
-from finance_analysis.domain.deadline import bind_request_deadline, effective, sync_wait
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.catalog import (
+    dumps_manifest,
+    head_body,
+    live_components,
+    manifest_body,
+    semantic_model_version_for,
+    should_advance_head,
+    validate_manifest,
+)
+from finance_analysis.domain.kernel import (
     AlreadyExists,
     BookBusy,
     BuilderUnstable,
@@ -111,17 +117,24 @@ from finance_analysis.domain.errors import (
     NotFound,
     PreconditionFailed,
     RequestInProgress,
+    bind_request_deadline,
+    effective,
+    fold,
+    sync_wait,
 )
-from finance_analysis.domain.glossary import normalize_label, with_profile
-from finance_analysis.domain.glossary_release import (
-    glossary_for_job,
-    package_of,
-    summarize_stats,
+from finance_analysis.domain.kernel import job_id as check_job
+from finance_analysis.domain.mapping import (
+    Calibrator,
+    absent_in_journal,
+    concept_questions,
+    decide,
+    depreciation_evidence_error,
+    lf_accuracy,
+    question_id_problem,
+    resolve_operational_year,
 )
-from finance_analysis.domain.ids import job_id as check_job
-from finance_analysis.domain.mapping import absent_in_journal, decide
 from finance_analysis.domain.metrics import _primaries
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.model_types import (
     assignment_error,
     confirmed_variants,
     contradicts_signals,
@@ -129,24 +142,18 @@ from finance_analysis.domain.model_type import (
     infer,
     resolve_trace_variant,
 )
-from finance_analysis.domain.model_type import (
-    effective as model_type_effective,
+from finance_analysis.domain.model_types import effective as model_type_effective
+from finance_analysis.domain.periods import (
+    glossary_for_job,
+    marker_class,
+    normalize_label,
+    package_of,
+    phase_target,
+    split_period_key,
+    split_phase_target,
+    summarize_stats,
+    with_profile,
 )
-from finance_analysis.domain.operational_year import resolve_operational_year
-from finance_analysis.domain.periods import marker_class, split_period_key
-from finance_analysis.domain.phases import phase_target, split_phase_target
-from finance_analysis.domain.questions import concept_questions, question_id_problem
-from finance_analysis.domain.semantic_model import (
-    dumps_manifest,
-    head_body,
-    live_components,
-    manifest_body,
-    semantic_model_version_for,
-    should_advance_head,
-    validate_manifest,
-)
-from finance_analysis.domain.signals import lf_accuracy
-from finance_analysis.domain.state import fold
 from finance_analysis.settings import Settings
 
 from .acceptance import Accepted as Accepted  # noqa: PLC0414

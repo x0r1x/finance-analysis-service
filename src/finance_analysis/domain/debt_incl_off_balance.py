@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-from finance_analysis.domain.binding_resolution import declared_concept
+from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.metric_contract import DynamicInputs, implements
 
 _METRIC = "debt_incl_off_balance"

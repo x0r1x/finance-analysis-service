@@ -15,8 +15,7 @@ from functools import cached_property
 
 from finance_analysis.domain.book import SEP
 from finance_analysis.domain.calculation_evidence import CalculationEvidence
-from finance_analysis.domain.glossary import GlossaryPackage
-from finance_analysis.domain.periods import split_period_key
+from finance_analysis.domain.periods import GlossaryPackage, split_period_key
 
 SEVERITIES = ("info", "low", "medium", "high", "critical")
 # Наборы входов правила (`Rule.requires`): планировщик грузит только их.

@@ -11,7 +11,7 @@ import pytest
 from finance_analysis.application.acceptance import Accepted
 from finance_analysis.application.queries import Queries
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "finance_analysis" / "application"
 _JOB = "ab" * 32

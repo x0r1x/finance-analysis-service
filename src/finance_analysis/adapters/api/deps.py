@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from finance_analysis.application.service import FasService
-from finance_analysis.domain.errors import DependencyUnavailable
+from finance_analysis.domain.kernel import DependencyUnavailable
 
 
 async def get_service(request: Request) -> FasService:

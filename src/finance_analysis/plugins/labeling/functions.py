@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.signals import LabelingInput, Vote
+from finance_analysis.domain.mapping import LabelingInput, Vote, declared_concept
 
 HUMAN = frozenset({"confirmed", "profile"})
 AGREE_SHARE = Decimal("0.8")

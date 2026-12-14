@@ -13,15 +13,12 @@ from finance_analysis.domain.calculation_evidence import (
 )
 from finance_analysis.domain.cover_metrics import grain_months
 from finance_analysis.domain.cover_metrics import window as _window
-from finance_analysis.domain.fact_reading import flow_basis as _flow_basis
-from finance_analysis.domain.fact_reading import payment as _payment
+from finance_analysis.domain.mapping import flow_basis as _flow_basis
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metrics import note as _note
 from finance_analysis.domain.metrics import origin_refs as _origin_refs
 from finance_analysis.domain.metrics import restate_step as _restate_step
-from finance_analysis.domain.model_type import (
-    Composed,
-    Side,
-)
+from finance_analysis.domain.model_types import Composed, Side
 
 _KNOWN_FOLDS = frozenset({"sum", "last", "average", "none"})
 

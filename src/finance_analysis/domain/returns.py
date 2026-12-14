@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from decimal import Decimal, localcontext
 
-from finance_analysis.domain.fact_reading import payment as _payment
-from finance_analysis.domain.fact_reading import primaries as _primaries
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metric_contract import (
     ConceptGroup,
     DynamicInputs,

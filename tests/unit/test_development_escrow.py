@@ -8,9 +8,9 @@ from pathlib import Path
 import openpyxl
 
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.book_cite import CITED_BY_TYPE
 from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.model_type import infer
+from finance_analysis.domain.mapping import CITED_BY_TYPE
+from finance_analysis.domain.model_types import infer
 from tests.workbook_labels import resolved_workbook
 
 _BOOK = "escrow/development_escrow_214.recalc_libreoffice.xlsx"

@@ -11,14 +11,14 @@ from finance_analysis.application.analyses import RATIO_METRICS, _attach_book_ro
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION
-from finance_analysis.domain.book_cite import (
+from finance_analysis.domain.mapping import (
     CITED_BY_TYPE,
     PREFERRED_LABEL,
     cite_type_book_rows,
+    concept_questions,
 )
-from finance_analysis.domain.glossary import normalize_label
-from finance_analysis.domain.model_type import applicability, open_concepts
-from finance_analysis.domain.questions import concept_questions
+from finance_analysis.domain.model_types import applicability, open_concepts
+from finance_analysis.domain.periods import normalize_label
 
 _ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "model_books"
 _HELD_OUT = frozenset(

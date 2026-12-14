@@ -6,7 +6,7 @@ import json
 
 from finance_analysis.adapters.queue.names import DLQ
 from finance_analysis.application.operations import append_event, read_op
-from finance_analysis.domain.errors import InvalidId, NotFound
+from finance_analysis.domain.kernel import InvalidId, NotFound
 
 
 def _text(value) -> str:

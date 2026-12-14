@@ -18,9 +18,9 @@ from finance_analysis.application.examples import ExampleStore
 from finance_analysis.application.glossary_store import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.ports import Models
-from finance_analysis.domain.dimensions import UnitSpec
-from finance_analysis.domain.glossary import normalize_label
-from finance_analysis.domain.signals import LabelingInput, lexical_relation, mine
+from finance_analysis.domain.mapping import LabelingInput, lexical_relation, mine
+from finance_analysis.domain.model_types import UnitSpec
+from finance_analysis.domain.periods import normalize_label
 from finance_analysis.plugins.labeling import (
     identity,
     ratio_numerator,
@@ -102,7 +102,7 @@ def test_identity_needs_human_components_and_rollforward():
 def test_identity_follows_composed_of_when_the_identity_file_is_longer():
     from dataclasses import replace
 
-    from finance_analysis.domain.glossary import ConceptRelation
+    from finance_analysis.domain.periods import ConceptRelation
 
     concepts = dict(CATALOG.concepts)
     concepts["debt_service"] = replace(
@@ -251,7 +251,7 @@ def _identity_book(unit_of, *, currency_of=None, units=None, extra_rows=(), scal
 
 
 def test_identity_abstains_when_dimension_differs_at_the_same_currency_and_scale():
-    from finance_analysis.domain.dimensions import UnitSpec
+    from finance_analysis.domain.model_types import UnitSpec
 
     units = _money_units()
     units["RUB/MWh"] = UnitSpec("currency_per_energy", "RUB", 1)
@@ -313,7 +313,7 @@ def test_identity_abstains_when_scales_differ():
 
 
 def test_identity_votes_when_plain_units_share_dimension_and_scale():
-    from finance_analysis.domain.dimensions import UnitSpec
+    from finance_analysis.domain.model_types import UnitSpec
 
     data = _identity_book(
         {"int": "MWh", "prn": "MWh", "total": "MWh"},
@@ -323,7 +323,7 @@ def test_identity_votes_when_plain_units_share_dimension_and_scale():
 
 
 def test_identity_abstains_when_a_plain_unit_names_a_currency():
-    from finance_analysis.domain.dimensions import UnitSpec
+    from finance_analysis.domain.model_types import UnitSpec
 
     data = _identity_book(
         {"int": "MWh", "prn": "MWh", "total": "MWh"},
@@ -411,7 +411,7 @@ def test_identity_votes_when_the_same_unit_has_one_scale():
 
 
 def test_identity_abstains_for_a_price_unit_without_a_rule():
-    from finance_analysis.domain.dimensions import UnitSpec
+    from finance_analysis.domain.model_types import UnitSpec
 
     data = _identity_book(
         {"int": "RUB/MWh", "prn": "RUB/MWh", "total": "RUB/MWh"},

@@ -6,7 +6,7 @@ from typing import Any
 
 from finance_analysis.application import keys
 from finance_analysis.domain.book import sha256_bytes
-from finance_analysis.domain.errors import AlreadyExists
+from finance_analysis.domain.kernel import AlreadyExists
 
 
 class DerivedWrite:

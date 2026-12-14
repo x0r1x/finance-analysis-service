@@ -11,23 +11,23 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, localcontext
 
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.fact_reading import BOUND as _BOUND
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import BOUND as _BOUND
+from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     aligned_keys,
+    declared_concept,
     unconfirmed_scale,
 )
-from finance_analysis.domain.fact_reading import one_scale as _one_scale
-from finance_analysis.domain.fact_reading import primaries as _primaries
-from finance_analysis.domain.fact_reading import scale as _scale
+from finance_analysis.domain.mapping import one_scale as _one_scale
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping.rows.fact_reading import scale as _scale
 from finance_analysis.domain.metric_contract import implements
 from finance_analysis.domain.metrics import MONEY
 from finance_analysis.domain.metrics import figure as _figure
 from finance_analysis.domain.metrics import stated_digits as _stated_digits
 from finance_analysis.domain.metrics import sums as _sums
-from finance_analysis.domain.model_type import sheet_name_key
-from finance_analysis.domain.period_basis import basis_of, keys_for_basis
+from finance_analysis.domain.model_types import sheet_name_key
+from finance_analysis.domain.periods import basis_of, keys_for_basis
 
 DASH_NOTE = "прочерк на цитируемой строке формы"
 _NOT_COMPUTED = "Интервальный NCF не посчитан. Число книги не вход калькулятора."

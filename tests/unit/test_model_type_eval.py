@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.model_type import Inference, Scored
-from finance_analysis.domain.model_type_eval import (
+from finance_analysis.domain.model_types import (
     Expectation,
+    Inference,
+    Scored,
     build_report,
     render_markdown,
 )
@@ -151,7 +152,7 @@ def test_a_below_gap_question_names_a_row_only_when_the_runner_up_also_clears_ac
 def test_stand_down_gap_drops_the_yielded_type():
     """investment уступает corporate и в разрыв top1–top2 не входит."""
 
-    from finance_analysis.domain.model_type import decision_ranking
+    from finance_analysis.domain.model_types import decision_ranking
 
     inference = Inference(
         True,

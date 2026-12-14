@@ -12,7 +12,7 @@ import json
 import logging
 from datetime import UTC, datetime
 
-from finance_analysis.domain.errors import AlreadyExists, InvalidArgument, NotFound
+from finance_analysis.domain.kernel import AlreadyExists, InvalidArgument, NotFound
 from finance_analysis.domain.trace_limit import (
     OBJECT_BYTE_LIMIT,
     TraceLimitError,

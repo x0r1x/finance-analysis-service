@@ -13,7 +13,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from finance_analysis.adapters.storage.parquet_io import load_schema, write_table
-from finance_analysis.domain.published_parquet import (
+from finance_analysis.domain.catalog import (
     PublishedParquetError,
     assert_columns_append_only,
     assert_published_contract,

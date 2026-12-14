@@ -16,8 +16,7 @@ from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.rule_engine import load_rules
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION, Head, derive_key_for
-from finance_analysis.domain.errors import AlreadyExists
-from finance_analysis.domain.semantic_model import (
+from finance_analysis.domain.catalog import (
     HEAD_KEY,
     live_components,
     rules_stamp,
@@ -28,6 +27,7 @@ from finance_analysis.domain.semantic_model import (
     stamp_path,
     validate_manifest,
 )
+from finance_analysis.domain.kernel import AlreadyExists
 from finance_analysis.plugins.rules import RULES
 
 

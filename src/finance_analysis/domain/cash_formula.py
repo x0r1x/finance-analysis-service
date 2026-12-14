@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.references import cell_address as _cell_address
-from finance_analysis.domain.references import column_number as _column_number
+from finance_analysis.domain.mapping import cell_address as _cell_address
+from finance_analysis.domain.mapping import column_number as _column_number
 
 _A1 = r"\$?[A-Za-z]{1,3}\$?[1-9]\d*(?![\w.(])"
 _SHEET = r"(?:'(?:[^']|'')+'|[\w.]+)!"

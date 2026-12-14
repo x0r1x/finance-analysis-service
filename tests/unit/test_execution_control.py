@@ -6,7 +6,7 @@ from decimal import Decimal
 from finance_analysis.domain.cover_metrics import loan_life_ratio
 from finance_analysis.domain.graphs import trace_metric
 from finance_analysis.domain.metrics import quantize_ratio
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 from finance_analysis.domain.semantic_input import resolve_metric_plan
 
 _LOAN = {

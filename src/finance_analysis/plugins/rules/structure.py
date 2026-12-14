@@ -26,9 +26,9 @@ from finance_analysis.domain.audit import (
     group_cells,
     grouped_finding,
 )
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import norm
 from finance_analysis.domain.formulas import analyze
+from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.measure import concrete_unit, dependency_measure
 from finance_analysis.domain.metrics import aligned_keys
 

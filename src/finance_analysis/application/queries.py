@@ -12,8 +12,8 @@ from finance_analysis.application.acceptance import Accepted, _freshness_warning
 from finance_analysis.application.book_reader import BookRead
 from finance_analysis.application.ports import SemanticQueryPort
 from finance_analysis.domain.book import FAS_VERSION, Actor, Head
-from finance_analysis.domain.errors import InvalidArgument
-from finance_analysis.domain.expression import (
+from finance_analysis.domain.kernel import (
+    InvalidArgument,
     evaluate,
     literals_of,
     names_of,

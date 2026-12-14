@@ -8,7 +8,7 @@ from finance_analysis.application.report import (
     render_json,
     render_markdown,
 )
-from finance_analysis.domain.errors import NotAcceptable
+from finance_analysis.domain.kernel import NotAcceptable
 
 
 def test_report_bytes_stay_put():

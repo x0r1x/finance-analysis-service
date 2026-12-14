@@ -16,7 +16,7 @@ LOG = logging.getLogger("fas.glossary")
 
 from finance_analysis.application.catalog import load_git_document
 from finance_analysis.domain.book import canonical_json, sha256_bytes
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.kernel import (
     AlreadyExists,
     GlossaryRegression,
     InvalidArgument,
@@ -27,20 +27,18 @@ from finance_analysis.domain.errors import (
     ProposalDecided,
     StaleParent,
 )
-from finance_analysis.domain.glossary import (
+from finance_analysis.domain.kernel import profile_id as check_profile
+from finance_analysis.domain.mapping import label_id, structure_pass
+from finance_analysis.domain.periods import (
+    apply_ops,
+    label_diff,
     label_phrase,
     label_surface,
     normalize_label,
-    with_profile,
-)
-from finance_analysis.domain.glossary_release import (
-    apply_ops,
-    label_diff,
     package_of,
     version_for,
+    with_profile,
 )
-from finance_analysis.domain.ids import profile_id as check_profile
-from finance_analysis.domain.mapping import label_id, structure_pass
 
 HEAD = "glossary/_head.json"
 PROPOSALS = "glossary/proposals.json"
@@ -414,7 +412,7 @@ class GlossaryStore:
 
     async def content(self, version: str | None, fmt: str) -> tuple[bytes, str]:
         if fmt not in {"json", "yaml"}:
-            from finance_analysis.domain.errors import NotAcceptable
+            from finance_analysis.domain.kernel import NotAcceptable
 
             raise NotAcceptable("формат json или yaml", extra={"formats": ["json", "yaml"]})
         head = await self.ensure()
@@ -543,7 +541,7 @@ class GlossaryStore:
     async def impact(self) -> dict:
         """Устаревший stub. Контракт — `GET …/releases/{version}/impact` (ещё не реализован)."""
 
-        from finance_analysis.domain.errors import NotImplementedYet
+        from finance_analysis.domain.kernel import NotImplementedYet
 
         raise NotImplementedYet(
             "GET /v1/glossary/impact устарел и не реализован; "
@@ -574,7 +572,7 @@ class GlossaryStore:
             )
         if "model_type_default" in body:
             from finance_analysis.application.model_types import load_model_types
-            from finance_analysis.domain.model_type import assignment_error
+            from finance_analysis.domain.model_types import assignment_error
             from finance_analysis.settings import Settings
 
             catalog = load_model_types()

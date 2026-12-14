@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.application.gc import gc_incomplete
-from finance_analysis.domain.ids import job_id as check_job
+from finance_analysis.domain.kernel import job_id as check_job
 from tests.conftest import JOB
 
 

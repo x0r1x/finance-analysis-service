@@ -5,8 +5,8 @@ from __future__ import annotations
 from fastapi import Request
 
 from finance_analysis.adapters.api.deps import ServiceDep
-from finance_analysis.domain.errors import NotFound
-from finance_analysis.domain.ids import profile_id as check_profile
+from finance_analysis.domain.kernel import NotFound
+from finance_analysis.domain.kernel import profile_id as check_profile
 
 
 def register(app, *, write, read) -> None:

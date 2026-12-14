@@ -15,7 +15,6 @@ from decimal import Decimal, localcontext
 from itertools import pairwise
 from typing import Any
 
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.calculation_evidence import (
     EvidenceBook,
     PeriodResult,
@@ -25,18 +24,17 @@ from finance_analysis.domain.calculation_evidence import (
     trace_fields,
 )
 from finance_analysis.domain.coverage import is_coverage_test_period
-from finance_analysis.domain.fact_reading import (
+from finance_analysis.domain.mapping import (
     absent_concepts,
     aligned_keys,
+    declared_concept,
 )
-from finance_analysis.domain.fact_reading import (
-    assume_sheet_units as _assume_sheet_units,
-)
-from finance_analysis.domain.fact_reading import axes_of as _axes_of
-from finance_analysis.domain.fact_reading import groups as _groups
-from finance_analysis.domain.fact_reading import payment as _payment
-from finance_analysis.domain.fact_reading import primaries as _primaries
-from finance_analysis.domain.fact_reading import scale_policy as _scale_policy
+from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
+from finance_analysis.domain.mapping import axes_of as _axes_of
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping import scale_policy as _scale_policy
+from finance_analysis.domain.mapping.rows.fact_reading import groups as _groups
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metric_contract import REGISTRY, BoundInputs, implements
 from finance_analysis.domain.metrics import (
     RATIO,
@@ -46,7 +44,7 @@ from finance_analysis.domain.metrics import (
 )
 from finance_analysis.domain.metrics import adopt as _adopt
 from finance_analysis.domain.metrics import sums as _sums
-from finance_analysis.domain.period_basis import GRAIN_MONTHS, keys_for_basis
+from finance_analysis.domain.periods import GRAIN_MONTHS, keys_for_basis
 
 WINDOW_MONTHS = 12
 DAYS_IN_YEAR = Decimal(365)

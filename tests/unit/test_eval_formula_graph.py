@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.evaluation import Evaluator
 from finance_analysis.application.project import derive_rows
-from finance_analysis.domain.errors import NotFound
+from finance_analysis.domain.kernel import NotFound
 
 _VERSIONS = {
     "glossary": "g-test",

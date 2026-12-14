@@ -12,7 +12,7 @@ from finance_analysis.adapters.storage.store import open_storage
 from finance_analysis.adapters.wren.query import WrenQuery
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import GlossaryRegression
+from finance_analysis.domain.kernel import GlossaryRegression
 from tests.books import BUILDER_ROOT, job_id
 from tests.conftest import JOB
 from tests.contract.test_analyses import _insert_row_on_every_sheet
