@@ -11,7 +11,8 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DOMAIN = _ROOT / "src" / "finance_analysis" / "domain"
-_TYPE_CHECKING_LAYERS = ("kernel", "catalog", "periods", "model_types", "calculation")
+_TYPE_CHECKING_LAYERS = ("kernel", "catalog", "periods", "model_types")
+_STUB_LAYERS = ("mapping", "calculation")
 
 
 def _all_names(path: Path) -> set[str]:
@@ -42,11 +43,12 @@ def _type_checking_aliases(path: Path) -> set[str]:
     return names
 
 
-def test_mapping_pyi_names_match_all() -> None:
-    init = _DOMAIN / "mapping" / "__init__.py"
-    stub = _DOMAIN / "mapping" / "__init__.pyi"
-    imported = _imported_aliases(ast.parse(stub.read_text(encoding="utf-8")).body)
-    assert imported == _all_names(init)
+def test_stub_names_match_all() -> None:
+    for layer in _STUB_LAYERS:
+        init = _DOMAIN / layer / "__init__.py"
+        stub = _DOMAIN / layer / "__init__.pyi"
+        imported = _imported_aliases(ast.parse(stub.read_text(encoding="utf-8")).body)
+        assert imported == _all_names(init), layer
 
 
 def test_type_checking_block_covers_all() -> None:
