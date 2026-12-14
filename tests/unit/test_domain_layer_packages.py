@@ -114,7 +114,7 @@ def test_layer_all_matches_names_imported_from_outside():
         assert set(namespace["__all__"]) == names, layer
 
 
-def _run(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _command(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)
 
 
@@ -123,7 +123,7 @@ def test_wheel_json_is_readable_and_yaml_configs_stay_out(tmp_path: Path):
 
     out = tmp_path / "dist"
     if shutil.which("uv"):
-        built = _run(["uv", "build", "--wheel", "--out-dir", str(out)], cwd=_ROOT)
+        built = _command(["uv", "build", "--wheel", "--out-dir", str(out)], cwd=_ROOT)
         install = [
             "uv",
             "pip",
@@ -134,7 +134,7 @@ def test_wheel_json_is_readable_and_yaml_configs_stay_out(tmp_path: Path):
             "--offline",
         ]
     else:
-        built = _run(
+        built = _command(
             [
                 sys.executable,
                 "-m",
@@ -162,7 +162,7 @@ def test_wheel_json_is_readable_and_yaml_configs_stay_out(tmp_path: Path):
     assert built.returncode == 0, built.stderr
     wheel = next(out.glob("*.whl"))
     target = tmp_path / "prefix"
-    installed = _run([*install, str(wheel)])
+    installed = _command([*install, str(wheel)])
     assert installed.returncode == 0, installed.stderr
     configs = _ROOT / "configs"
     (target / "configs").symlink_to(configs)
