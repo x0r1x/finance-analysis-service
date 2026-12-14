@@ -28,23 +28,21 @@ from finance_analysis.application.trace_tail import (
     reconcile_traces,
     sweep_expired_traces,
 )
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation import (
     BasisSide,
     CalculationEvidence,
     EvidenceBook,
     FactObservation,
     FactUse,
     PeriodResult,
-    TransformationStep,
-)
-from finance_analysis.domain.metrics import _sums
-from finance_analysis.domain.trace_limit import (
     TraceLimitError,
+    TransformationStep,
     guard_traces,
     limit_trace,
     retention_policy,
     view_from_evidence,
 )
+from finance_analysis.domain.calculation.coverage.engine.metrics import _sums
 from finance_analysis.settings import Settings
 from tests.books import BUILDER_ROOT, job_id
 
@@ -1244,7 +1242,7 @@ async def test_byte_limit_keeps_the_analysis(tmp_path, monkeypatch, caplog):
 
 
 def test_fit_object_shrinks_an_empty_observation_list_to_the_limit():
-    from finance_analysis.domain.trace_limit import fit_object
+    from finance_analysis.domain.calculation import fit_object
 
     view = {
         "fact_observations": [],
@@ -1270,7 +1268,7 @@ def test_fit_object_shrinks_an_empty_observation_list_to_the_limit():
 
 
 def test_fit_object_raises_when_nothing_smaller_fits():
-    from finance_analysis.domain.trace_limit import fit_object
+    from finance_analysis.domain.calculation import fit_object
 
     with pytest.raises(TraceLimitError):
         fit_object(

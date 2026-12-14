@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from finance_analysis.domain.trace_limit import TRACE_LIMIT, TraceLimitError
+from finance_analysis.domain.calculation import TRACE_LIMIT, TraceLimitError
 
 _THREAD_LOCKS: dict[str, threading.Lock] = {}
 _THREAD_GUARD = threading.Lock()

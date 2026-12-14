@@ -3,10 +3,12 @@
 from datetime import date
 from decimal import Decimal
 
-from finance_analysis.domain.calculation_evidence import CalculationEvidence
-from finance_analysis.domain.cover_metrics import loan_life_ratio
+from finance_analysis.domain.calculation import (
+    CalculationEvidence,
+    loan_life_ratio,
+    resolve_metric_plan,
+)
 from finance_analysis.domain.model_types import MetricExpression
-from finance_analysis.domain.semantic_input import resolve_metric_plan
 
 _LOAN = {
     "llcr": MetricExpression(
@@ -209,10 +211,10 @@ def _horizon_is_on(trace) -> None:
 
 
 def _execute(common: dict, plan, basis: str = "period_end"):
-    from finance_analysis.domain.execution_contract import MetricExecutionContext
-    from finance_analysis.domain.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         CalculationRequest,
         LoanLifeExecutor,
+        MetricExecutionContext,
     )
 
     request = CalculationRequest(metric="llcr", basis=basis, common=common)

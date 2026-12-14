@@ -5,13 +5,13 @@ from __future__ import annotations
 import pytest
 
 from finance_analysis.application.catalog import load_catalog
+from finance_analysis.domain.calculation.plan.metric_use import metric_use
 from finance_analysis.domain.mapping import (
     Candidate,
     RowEvidence,
     assess,
     assign_rows,
     decide,
-    metric_use,
 )
 
 CATALOG = load_catalog()

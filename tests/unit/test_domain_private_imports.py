@@ -15,47 +15,37 @@ _ROOT = Path(__file__).resolve().parents[2]
 _DOMAIN = _ROOT / "src" / "finance_analysis" / "domain"
 _PREFIX = "finance_analysis.domain"
 
-# Восемь операторов ImportFrom. У coverage один оператор несёт два имени.
+# Шесть операторов ImportFrom. У coverage один оператор несёт два имени.
 _ALLOWED_OUTSIDE = frozenset(
     {
         (
             "src/finance_analysis/application/analyses.py",
-            "finance_analysis.domain.covenant",
-            ("_AVERAGE_STOCK_METRICS",),
-        ),
-        (
-            "src/finance_analysis/application/analyses.py",
-            "finance_analysis.domain.metrics",
+            "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_primaries",),
         ),
         (
-            "src/finance_analysis/application/analyses.py",
-            "finance_analysis.domain.covenant",
-            ("_variant_ids",),
-        ),
-        (
             "src/finance_analysis/application/compare.py",
-            "finance_analysis.domain.metrics",
+            "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_primaries",),
         ),
         (
             "src/finance_analysis/application/runtime_matrix.py",
-            "finance_analysis.domain.execution_contract",
+            "finance_analysis.domain.calculation.plan.execution_contract",
             ("_from_expression",),
         ),
         (
             "src/finance_analysis/application/runtime_matrix.py",
-            "finance_analysis.domain.semantic_input",
+            "finance_analysis.domain.calculation.plan.semantic_input",
             ("_active",),
         ),
         (
             "src/finance_analysis/application/service.py",
-            "finance_analysis.domain.metrics",
+            "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_primaries",),
         ),
         (
             "src/finance_analysis/plugins/rules/coverage.py",
-            "finance_analysis.domain.metrics",
+            "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_groups", "_primaries"),
         ),
     }

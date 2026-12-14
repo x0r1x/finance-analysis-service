@@ -4,13 +4,13 @@ from datetime import date
 from decimal import Decimal
 
 from finance_analysis.application.catalog import load_catalog
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.icr_lease import lease_interest_coverage
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.calculation import (
     MIXED_BASIS,
     PARTIAL_DENOMINATOR,
     coverage_ratio,
+    lease_interest_coverage,
     quantize_ratio,
+    select_ratio,
 )
 from tests.unit.test_cover_metrics import _quarters, _series
 from tests.unit.test_ratio_math import _binding, _fact, _period

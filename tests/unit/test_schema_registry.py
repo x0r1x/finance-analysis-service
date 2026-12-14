@@ -99,7 +99,7 @@ REGISTRY: tuple[ResponseRecord, ...] = (
     ResponseRecord(
         name="metricTrace",
         status="documented",
-        schema_path="src/finance_analysis/domain/contracts/meta_layer_graphs.json",
+        schema_path="src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json",
         version="2.0",
         pointer="#/$defs/metricTrace",
         routes=("GET /v1/books/{job_id}/metrics/{metric_id}/trace",),
@@ -529,7 +529,7 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     assert exception_errors(named) == ()
 
     schema = json.loads(
-        (_REPO / "src/finance_analysis/domain/contracts/meta_layer_graphs.json").read_text(
+        (_REPO / "src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json").read_text(
             encoding="utf-8"
         )
     )

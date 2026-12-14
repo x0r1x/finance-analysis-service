@@ -159,12 +159,12 @@ def _check_config() -> None:
         load_coverage_document,
         load_model_types,
     )
-    from finance_analysis.domain.mapping import CatalogIntegrityError, ModelTypeInvalid
-    from finance_analysis.domain.metric_contract import (
+    from finance_analysis.domain.calculation import (
         ImplementationContractError,
         check_registry,
         load_implementations,
     )
+    from finance_analysis.domain.mapping import CatalogIntegrityError, ModelTypeInvalid
 
     try:
         catalog = load_model_types()

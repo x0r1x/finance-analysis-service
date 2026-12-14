@@ -8,9 +8,8 @@ import pytest
 
 from finance_analysis.application.model_types import load_metric_catalog
 from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.calculation import bindings_for_plan, resolve_metric_plan
 from finance_analysis.domain.model_types import MetricExpression
-from finance_analysis.domain.resolved_plan import bindings_for_plan
-from finance_analysis.domain.semantic_input import resolve_metric_plan
 
 EXPRESSIONS = {
     "icr": MetricExpression(
@@ -190,7 +189,7 @@ def test_icr_reference_follows_the_numerator_the_plan_confirmed(monkeypatch):
 
 
 def test_composed_metric_receives_the_plan(monkeypatch):
-    from finance_analysis.domain.covenant import select_ratio
+    from finance_analysis.domain.calculation import select_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     stale = _bind("net_debt", 1, stale=True, row_key="stale")
@@ -210,7 +209,7 @@ def test_composed_metric_receives_the_plan(monkeypatch):
             "status": "missing_input",
         }
 
-    monkeypatch.setattr("finance_analysis.domain.covenant.composed_ratio", spy)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.selection.composed_ratio", spy)
     select_ratio(
         "net_debt_ebitda",
         None,
@@ -284,9 +283,9 @@ def _resolve(name: str, module: str, imported: dict, functions: dict):
 
 _ENGINE = frozenset(
     {
-        "finance_analysis.domain.semantic_input",
+        "finance_analysis.domain.calculation.plan.semantic_input",
         "finance_analysis.domain.mapping.rows.binding_resolution",
-        "finance_analysis.domain.resolved_plan",
+        "finance_analysis.domain.calculation.plan.resolved_plan",
     }
 )
 
@@ -398,8 +397,9 @@ def _under_missing_plan(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
 def test_passed_plan_reads_lineage_and_diagnostic_stays_narrow():
     """Докстрока и спека не шире типов: у диагноза нет role и source."""
 
-    from finance_analysis.domain import formula_origin, graphs
-    from finance_analysis.domain.resolved_plan import DiagnosticCandidate, LineageRow
+    from finance_analysis.domain.calculation import DiagnosticCandidate, LineageRow
+    from finance_analysis.domain.calculation.cashflow import graphs
+    from finance_analysis.domain.calculation.evidence import formula_origin
 
     assert [item.name for item in fields(DiagnosticCandidate)] == [
         "concept",

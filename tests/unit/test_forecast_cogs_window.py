@@ -12,10 +12,12 @@ import pytest
 from finance_analysis.application.analyses import _composed_definitions
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import composed_ratio
-from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.execution_contract import slots_for
-from finance_analysis.domain.semantic_input import resolve_metric_plan
+from finance_analysis.domain.calculation import (
+    ratio_cells,
+    resolve_metric_plan,
+    slots_for,
+)
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
 BALANCE = "balance"
 CASH = "cash"

@@ -14,9 +14,8 @@ from finance_analysis.application.analyses import Analyses
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.sheet_roles import load_sheet_roles
 from finance_analysis.domain.audit import AuditInput
-from finance_analysis.domain.covenant import select_ratio
+from finance_analysis.domain.calculation import confirm_paid_interest, select_ratio
 from finance_analysis.domain.mapping import assign_rows
-from finance_analysis.domain.metrics import confirm_paid_interest
 from tests.unit.rule_inputs import check, fact, link, row
 
 _MONEY = Decimal("0.000001")

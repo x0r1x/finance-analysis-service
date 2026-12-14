@@ -17,9 +17,8 @@ from finance_analysis.application.rule_engine import (
 )
 from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.book import Head
-from finance_analysis.domain.cash_formula import signed_refs
-from finance_analysis.domain.covenant import composed_ratio
-from finance_analysis.domain.cover_metrics import ratio_cells
+from finance_analysis.domain.calculation import ratio_cells, signed_refs
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 from finance_analysis.domain.model_types import Composed, Effective, Side
 from tests.unit.rule_inputs import fact, link, row
 

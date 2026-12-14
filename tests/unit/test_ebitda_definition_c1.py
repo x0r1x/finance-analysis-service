@@ -10,14 +10,14 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.mapping import SheetRoles, assign_rows
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.calculation import (
     coverage_ratio,
     ebitda_definition,
     ebitda_definition_error,
     methodology_block,
+    select_ratio,
 )
+from finance_analysis.domain.mapping import SheetRoles, assign_rows
 
 _RAS_SKIP = (
     "Коэффициент не посчитан: выбрана EBITDA (РСБУ), а она ещё не собрана. "

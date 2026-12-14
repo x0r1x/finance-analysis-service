@@ -228,7 +228,6 @@ __all__ = (
     "open_concepts",
     "parse_catalog",
     "permits",
-    "relations",
     "render_markdown",
     "resolve_axes",
     "resolve_trace_variant",

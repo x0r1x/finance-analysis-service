@@ -122,7 +122,7 @@
 
 **Не-цели фазы:** замена networkx-эвристик привязки; полный lineage UI; запись третьего графа как копии YAML в Parquet без нужды.
 
-**Поставка:** [meta-layer-graphs.md](meta-layer-graphs.md); схема `domain/contracts/meta_layer_graphs.json`; код `finance_analysis.domain.graphs`; чтение `GET /v1/books/{job_id}/metrics/{metric_id}/trace`.
+**Поставка:** [meta-layer-graphs.md](meta-layer-graphs.md); схема `domain/calculation/cashflow/contracts/meta_layer_graphs.json`; код `finance_analysis.domain.calculation.cashflow.graphs`; чтение `GET /v1/books/{job_id}/metrics/{metric_id}/trace`.
 
 **Критерии приёмки:**
 

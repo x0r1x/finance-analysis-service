@@ -17,7 +17,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from finance_analysis.domain.covenant import composed_ratio
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 from finance_analysis.domain.model_types import Composed, Side, default_aggregation
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -56,17 +56,17 @@ AGGREGATION_INVENTORY = (
     ),
     (
         "explicit_term_fold",
-        "src/finance_analysis/domain/composed_ratio/fold.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
         "fold = aggregations.get(name)",
     ),
     (
         "substitute_absent_map",
-        "src/finance_analysis/domain/composed_ratio/fold.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
         "fold = None if not aggregations else aggregations.get(name)",
     ),
     (
         "substitute_term_fold_absent",
-        "src/finance_analysis/domain/composed_ratio/fold.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
         "if aggregations is None:",
     ),
     (
@@ -78,32 +78,32 @@ AGGREGATION_INVENTORY = (
     # Обычный путь analyses.py берёт effective_aggregation: stock → last оттуда.
     (
         "substitute_ebitda_stock_numerator",
-        "src/finance_analysis/domain/composed_ratio/core.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         'num_default = "last" if aggregations is None and metric in _EBITDA_STOCK else "sum"',
     ),
     (
         "turnover_bounds_last_without_map",
-        "src/finance_analysis/domain/composed_ratio/fold.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
         'fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)',
     ),
     (
         "gross_margin_only_sum_inputs",
-        "src/finance_analysis/domain/composed_ratio/core.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         'all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)',
     ),
     (
         "substitute_denominator_sum",
-        "src/finance_analysis/domain/composed_ratio/core.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         'folds.update({name: _term_fold(name, aggregations, "sum") for name in den_names})',
     ),
     (
         "substitute_denominator_fold",
-        "src/finance_analysis/domain/composed_ratio/core.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         'default="sum"',
     ),
     (
         "substitute_ebitda_stock_metrics",
-        "src/finance_analysis/domain/composed_ratio/core.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         '_EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
     ),
 )

@@ -310,7 +310,7 @@ def test_nested_unknown_keys_are_rejected():
 def test_coverage_tolerance_is_not_a_catalog_key():
     from decimal import Decimal
 
-    from finance_analysis.domain.covenant import _MISMATCH
+    from finance_analysis.domain.calculation.coverage.covenant.reported import _MISMATCH
 
     payload = _repo_payload()
     document = dict(payload["coverage_document"])

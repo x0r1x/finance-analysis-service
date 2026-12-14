@@ -10,9 +10,8 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.domain.covenant import composed_ratio
-from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.metrics import quantize_ratio
+from finance_analysis.domain.calculation import quantize_ratio, ratio_cells
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 from finance_analysis.domain.model_types import Composed, Side
 
 STATEMENT = "Фин отчетность РСБУ"

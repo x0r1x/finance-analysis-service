@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from finance_analysis.application.model_types import load_coverage_document
-from finance_analysis.domain.metric_contract import (
+from finance_analysis.domain.calculation import (
     REGISTRY,
     BoundInputs,
     DuplicateImplementation,
@@ -35,20 +35,20 @@ _ROUTE = {
         "dscr_pf",
         ("cfads", "debt_service", "interest", "interest_paid", "principal"),
     ),
-    ("dscr", "dscr.corporate_covenant"): ("covenant", "covenant_dscr", ()),
+    ("dscr", "dscr.corporate_covenant"): ("reported", "covenant_dscr", ()),
     ("dscr", "dscr.ocf_covenant"): (
-        "covenant",
+        "reported",
         "dscr_ocf_covenant",
         ("operating_cash_flow", "interest", "capex", "principal"),
     ),
     ("dscr", "dscr.housing"): ("housing_dscr", "housing_dscr", ()),
     ("dscr", "dscr.cash_covenant"): (
-        "covenant",
+        "cash",
         "cash_covenant_dscr",
         ("operating_cash_flow", "interest_paid", "capex", "principal", "other_financial_debt_service"),
     ),
     ("icr", "icr"): ("metrics", "coverage_ratio", ("ebitda", "ebit", "interest", "interest_paid")),
-    ("icr", "icr.bank"): ("covenant", "bank_icr", ()),
+    ("icr", "icr.bank"): ("bank", "bank_icr", ()),
     ("icr_ebit", "icr_ebit"): ("metrics", "coverage_ratio", ("ebit", "interest", "interest_paid")),
     ("adscr", "adscr"): ("cover_metrics", "adscr", ("cfads", "debt_service")),
     ("adscr", "adscr.housing"): ("housing_cover", "_adscr", ()),
@@ -203,12 +203,12 @@ def test_same_qualified_name_registers_again():
 def test_reload_of_implementation_module_keeps_the_key():
     import importlib
 
-    from finance_analysis.domain import cash_flow
+    from finance_analysis.domain.calculation.cashflow import cash_flow
 
     load_implementations()
     importlib.reload(cash_flow)
     item = REGISTRY[("ncf_period", "ncf_period")]
-    assert item.function.__module__ == "finance_analysis.domain.cash_flow"
+    assert item.function.__module__ == "finance_analysis.domain.calculation.cashflow.cash_flow"
     assert item.function.__name__ == "net_cash_flow"
     assert item.inputs == ("cash_inflow", "cash_outflow")
 
@@ -249,7 +249,7 @@ _COMPOSED = (
 
 @pytest.mark.parametrize("metric_id", _COMPOSED)
 def test_common_route_is_composed_ratio(metric_id, monkeypatch):
-    from finance_analysis.domain import covenant
+    from finance_analysis.domain.calculation.coverage.covenant import selection
     from finance_analysis.domain.model_types import Composed, Side
 
     called: list[str] = []
@@ -261,10 +261,10 @@ def test_common_route_is_composed_ratio(metric_id, monkeypatch):
     def coverage(**_kwargs: object) -> dict:
         raise AssertionError("coverage_ratio")
 
-    monkeypatch.setattr(covenant, "composed_ratio", fake)
-    monkeypatch.setattr(covenant, "coverage_ratio", coverage)
+    monkeypatch.setattr(selection, "composed_ratio", fake)
+    monkeypatch.setattr(selection, "coverage_ratio", coverage)
     formula = Composed(Side(("left",), ()), Side(("right",), ()), "LTM")
-    got = covenant.select_ratio(
+    got = selection.select_ratio(
         metric_id,
         None,
         {
@@ -299,7 +299,7 @@ def test_common_route_records_a_reason():
 
 
 def test_modes_replace_the_two_exception_lists():
-    import finance_analysis.domain.metric_contract as contract
+    import finance_analysis.domain.calculation.plan.metric_contract as contract
 
     assert not hasattr(contract, "COMMON_ROUTE")
     assert not hasattr(contract, "DYNAMIC_INPUTS")
@@ -571,9 +571,14 @@ class _Asked(dict):
 
 
 def _watch(found: set[str]):
-    from finance_analysis.domain import covenant, cover_metrics, metrics, returns
+    import finance_analysis.domain.calculation.returns as returns  # noqa: PLR0402
+    from finance_analysis.domain.calculation.coverage.covenant import bank, reported
+    from finance_analysis.domain.calculation.coverage.engine import (
+        cover_metrics,
+        metrics,
+    )
 
-    modules = (cover_metrics, covenant, returns)
+    modules = (cover_metrics, bank, reported, returns)
     saved = [module._primaries for module in modules]
 
     def wrapped(bindings, absent=frozenset()):
@@ -606,14 +611,14 @@ def _housing_profile() -> dict:
 
 
 def _read_housing(found: set[str]) -> None:
-    from finance_analysis.domain.housing_dscr import housing_dscr
+    from finance_analysis.domain.calculation import housing_dscr
 
     housing_dscr(facts=[], bindings=[_probe(found)], periods=[_PERIOD], profile=_housing_profile())
 
 
 def _read_family(metric: str):
     def read(found: set[str]) -> None:
-        from finance_analysis.domain.housing_cover import housing_cover
+        from finance_analysis.domain.calculation import housing_cover
 
         housing_cover(
             metric,
@@ -628,8 +633,11 @@ def _read_family(metric: str):
 
 def _read_llcr(variant: str):
     def read(found: set[str]) -> None:
-        import finance_analysis.domain.housing_cover as cover
-        from finance_analysis.domain.housing_cover import _LLCR_FLOWS, housing_cover
+        import finance_analysis.domain.calculation.coverage.engine.housing_cover as cover
+        from finance_analysis.domain.calculation import housing_cover
+        from finance_analysis.domain.calculation.coverage.engine.housing_cover import (
+            _LLCR_FLOWS,
+        )
 
         housing_cover("llcr", facts=[], bindings=[_probe(found)], periods=[_PERIOD], variant=variant)
         ready = {
@@ -653,7 +661,7 @@ def _read_llcr(variant: str):
 
 
 def _read_escrow(found: set[str]) -> None:
-    from finance_analysis.domain.housing_cover import housing_cover
+    from finance_analysis.domain.calculation import housing_cover
 
     housing_cover(
         "escrow_blended_rate",
@@ -665,7 +673,7 @@ def _read_escrow(found: set[str]) -> None:
 
 
 def _read_total_debt(found: set[str]) -> None:
-    from finance_analysis.domain.total_debt import total_debt_result
+    from finance_analysis.domain.calculation import total_debt_result
 
     total_debt_result(facts=[], bindings=[_probe(found)], periods=[_PERIOD])
     total_debt_result(
@@ -683,7 +691,7 @@ def _read_total_debt(found: set[str]) -> None:
 
 
 def _read_off_balance(found: set[str]) -> None:
-    from finance_analysis.domain.debt_incl_off_balance import debt_incl_off_balance
+    from finance_analysis.domain.calculation import debt_incl_off_balance
 
     arguments = REGISTRY[("debt_incl_off_balance", "debt_incl_off_balance")].dynamic_inputs.arguments
     debt_incl_off_balance(
@@ -695,13 +703,13 @@ def _read_off_balance(found: set[str]) -> None:
 
 
 def _read_fcf(found: set[str]) -> None:
-    from finance_analysis.domain.returns import fcf_identity
+    from finance_analysis.domain.calculation import fcf_identity
 
     fcf_identity(None, facts=[], bindings=[_probe(found)], periods=[_PERIOD])
 
 
 def _read_bank(found: set[str]) -> None:
-    from finance_analysis.domain.covenant import bank_icr
+    from finance_analysis.domain.calculation import bank_icr
 
     opened = [
         _probe(found),
@@ -732,7 +740,7 @@ def _read_bank(found: set[str]) -> None:
 
 
 def _read_corporate(found: set[str]) -> None:
-    from finance_analysis.domain.covenant import covenant_dscr
+    from finance_analysis.domain.calculation import covenant_dscr
     from finance_analysis.domain.model_types import Composed, Side
 
     covenant_dscr(
@@ -788,6 +796,11 @@ def test_dynamic_code_reads_only_declared_concepts():
         extra = sorted(found - allowed)
         if extra:
             gaps.append(f"{item.formula_id}: {', '.join(extra)}")
+        # Банковский ICR и корпоративный DSCR обязаны прочитать объявленное имя.
+        if item.formula_id == "icr.bank":
+            assert found, "icr.bank"
+        if item.formula_id == "dscr.corporate_covenant":
+            assert found, "dscr.corporate_covenant"
     assert gaps == []
 
 
@@ -838,7 +851,7 @@ def test_implementation_version_format():
 
 
 def test_coverage_ratio_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.metrics import coverage_ratio
+    from finance_analysis.domain.calculation import coverage_ratio
 
     seen: list[str] = []
     real = BoundInputs.__contains__
@@ -893,7 +906,7 @@ def test_bound_inputs_rejects_an_undeclared_name():
 
 
 def test_dscr_pf_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.metrics import dscr_pf
+    from finance_analysis.domain.calculation import dscr_pf
 
     seen: list[str] = []
     real = BoundInputs.__contains__
@@ -917,7 +930,7 @@ def test_dscr_pf_reads_through_bound_inputs(monkeypatch):
 
 
 def test_icr_lease_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.icr_lease import lease_interest_coverage
+    from finance_analysis.domain.calculation import lease_interest_coverage
 
     seen: list[str] = []
     real = BoundInputs.__contains__
@@ -934,7 +947,7 @@ def test_icr_lease_reads_through_bound_inputs(monkeypatch):
 
 
 def test_loan_life_ratio_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.cover_metrics import loan_life_ratio
+    from finance_analysis.domain.calculation import loan_life_ratio
 
     seen: list[str] = []
     real = BoundInputs.__getitem__
@@ -979,7 +992,7 @@ def _bindings(*names: str) -> list[dict]:
 
 
 def test_adscr_and_dscr_reductions_read_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain import cover_metrics
+    from finance_analysis.domain.calculation.coverage.engine import cover_metrics
 
     seen: list[tuple[str, ...]] = []
     real = BoundInputs.__init__
@@ -1008,7 +1021,7 @@ def test_adscr_and_dscr_reductions_read_through_bound_inputs(monkeypatch):
 
 
 def test_cash_covenant_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.covenant import cash_covenant_dscr
+    from finance_analysis.domain.calculation import cash_covenant_dscr
 
     seen: list[str] = []
     real = BoundInputs.__getitem__
@@ -1170,7 +1183,7 @@ def test_profile_store_does_not_keep_an_unnamed_list():
 
 
 def test_profile_calculation_keeps_the_contract_ratio():
-    from finance_analysis.domain.covenant import covenant_dscr
+    from finance_analysis.domain.calculation import covenant_dscr
     from tests.unit.test_covenant_dscr import (
         _CONCEPTS,
         _MONEY,
@@ -1219,7 +1232,7 @@ def test_check_config_prints_registry_problems(capsys, monkeypatch):
     def fail(_metrics: object) -> None:
         raise ImplementationContractError("probe: нет реализации в реестре")
 
-    monkeypatch.setattr("finance_analysis.domain.metric_contract.check_registry", fail)
+    monkeypatch.setattr("finance_analysis.domain.calculation.plan.metric_contract.check_registry", fail)
     with pytest.raises(SystemExit):
         _check_config()
     assert "probe: нет реализации в реестре" in capsys.readouterr().err

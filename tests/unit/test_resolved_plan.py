@@ -5,15 +5,15 @@ from decimal import Decimal
 import pytest
 
 from finance_analysis.domain.audit import AuditInput
-from finance_analysis.domain.formula_origin import origin_view
-from finance_analysis.domain.free_cash_flow import free_cash_flow
-from finance_analysis.domain.graphs import trace_metric
-from finance_analysis.domain.metrics import coverage_ratio
-from finance_analysis.domain.model_types import MetricExpression
-from finance_analysis.domain.semantic_input import (
+from finance_analysis.domain.calculation import (
+    coverage_ratio,
+    free_cash_flow,
+    origin_view,
     resolve_metric_plan,
     resolve_semantic_inputs,
+    trace_metric,
 )
+from finance_analysis.domain.model_types import MetricExpression
 
 EXPRESSIONS = {
     "dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
@@ -83,7 +83,8 @@ def test_hash_uses_engine_version_semantic_model_version_and_ignores_array_order
 def test_missing_input_source_and_role_change_plan_identity():
     """Строка без row_key живёт только в lineage. Её source и role меняют хеш."""
 
-    from finance_analysis.domain.resolved_plan import LineageRow, NeedsInput, seal
+    from finance_analysis.domain.calculation import LineageRow, NeedsInput
+    from finance_analysis.domain.calculation.plan.resolved_plan import seal
 
     common = {
         "metric_id": "dscr",
@@ -127,7 +128,7 @@ def test_missing_input_source_and_role_change_plan_identity():
 
 
 def test_engine_version_changes_the_digest():
-    from finance_analysis.domain.resolved_plan import content_digest
+    from finance_analysis.domain.calculation import content_digest
 
     body = {"resolution_engine_version": "1", "metric_id": "dscr", "inputs": []}
     assert content_digest(body) != content_digest({**body, "resolution_engine_version": "2"})
@@ -136,7 +137,7 @@ def test_engine_version_changes_the_digest():
 def test_semantic_model_version_is_in_the_hash():
     """Семантическая версия входит в хеш. Исходник модуля разрешения — нет."""
 
-    from finance_analysis.domain.resolved_plan import content_digest, hashed_body
+    from finance_analysis.domain.calculation import content_digest, hashed_body
 
     bindings = [_bind("cfads", 1), _bind("debt_service", 2)]
     left = resolve_metric_plan("dscr", bindings, EXPRESSIONS, semantic_model_version="smv-a")
@@ -186,15 +187,15 @@ def test_trace_and_origin_read_one_plan_and_do_not_select(monkeypatch):
 
     for module, name in (
         ("finance_analysis.domain.mapping.rows.binding_resolution", "select_primary"),
-        ("finance_analysis.domain.metrics", "choose_one_of"),
-        ("finance_analysis.domain.metrics", "dscr_denominator_plan"),
-        ("finance_analysis.domain.metrics", "interest_choice"),
-        ("finance_analysis.domain.metrics", "confirm_paid_interest"),
-        ("finance_analysis.domain.free_cash_flow", "shield_concepts"),
-        ("finance_analysis.domain.free_cash_flow", "_basis"),
-        ("finance_analysis.domain.semantic_input", "resolve_semantic_inputs"),
-        ("finance_analysis.domain.semantic_input", "resolve_metric_plan"),
-        ("finance_analysis.domain.formula_origin", "resolve_semantic_inputs"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "choose_one_of"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "dscr_denominator_plan"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "interest_choice"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "confirm_paid_interest"),
+        ("finance_analysis.domain.calculation.cashflow.free_cash_flow", "shield_concepts"),
+        ("finance_analysis.domain.calculation.cashflow.free_cash_flow", "_basis"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "resolve_semantic_inputs"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "resolve_metric_plan"),
+        ("finance_analysis.domain.calculation.evidence.formula_origin", "resolve_semantic_inputs"),
     ):
         monkeypatch.setattr(f"{module}.{name}", boom)
 
@@ -247,13 +248,13 @@ def _silence(monkeypatch) -> None:
 
     for module, name in (
         ("finance_analysis.domain.mapping.rows.binding_resolution", "select_primary"),
-        ("finance_analysis.domain.metrics", "choose_one_of"),
-        ("finance_analysis.domain.metrics", "dscr_denominator_plan"),
-        ("finance_analysis.domain.metrics", "interest_choice"),
-        ("finance_analysis.domain.metrics", "confirm_paid_interest"),
-        ("finance_analysis.domain.free_cash_flow", "shield_concepts"),
-        ("finance_analysis.domain.free_cash_flow", "_basis"),
-        ("finance_analysis.domain.semantic_input", "resolve_metric_plan"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "choose_one_of"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "dscr_denominator_plan"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "interest_choice"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "confirm_paid_interest"),
+        ("finance_analysis.domain.calculation.cashflow.free_cash_flow", "shield_concepts"),
+        ("finance_analysis.domain.calculation.cashflow.free_cash_flow", "_basis"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "resolve_metric_plan"),
     ):
         monkeypatch.setattr(f"{module}.{name}", boom)
 
@@ -340,7 +341,7 @@ def test_covenant_reads_the_plan_and_ratios_primary_does_not_select(monkeypatch)
         load_metric_catalog,
         load_model_types,
     )
-    from finance_analysis.domain.covenant import covenant_dscr
+    from finance_analysis.domain.calculation import covenant_dscr
     from finance_analysis.plugins.rules.ratios import _primary
 
     catalog = load_model_types()
@@ -388,8 +389,8 @@ def test_covenant_reads_the_plan_and_ratios_primary_does_not_select(monkeypatch)
     def boom(*_args, **_kwargs):
         raise AssertionError("selection repeated")
 
-    monkeypatch.setattr("finance_analysis.domain.covenant.confirm_paid_interest", boom)
-    monkeypatch.setattr("finance_analysis.domain.covenant.interest_choice", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.reported.confirm_paid_interest", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.reported.interest_choice", boom)
     after = covenant_dscr(
         facts=facts,
         bindings=bindings,
@@ -419,7 +420,7 @@ def _corporate():
 
 
 def _covenant(catalog, composed, **extra):
-    from finance_analysis.domain.covenant import covenant_dscr
+    from finance_analysis.domain.calculation import covenant_dscr
 
     body = {
         "facts": extra.pop("facts"),
@@ -469,8 +470,8 @@ def test_ambiguous_covenant_binding_is_not_calculated(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("selection repeated")
 
-    monkeypatch.setattr("finance_analysis.domain.covenant._primaries", boom)
-    monkeypatch.setattr("finance_analysis.domain.cover_metrics._primaries", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.reported._primaries", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.cover_metrics._primaries", boom)
     got = _covenant(catalog, composed, facts=facts, bindings=bindings, plan=plan)
     assert got["status"] == "needs_input"
     assert got["rows"] == []
@@ -523,8 +524,7 @@ def test_missing_plan_blocks_a_profile_formula_that_could_still_be_divided():
 def test_profile_definition_builds_a_plan_from_that_composition():
     """Состав профиля строит план из своих понятий, а не из формулы каталога."""
 
-    from finance_analysis.domain.covenant import profile_dscr_expression
-    from finance_analysis.domain.semantic_input import plans_for
+    from finance_analysis.domain.calculation import plans_for, profile_dscr_expression
 
     catalog, composed, expressions = _corporate()
     profile = {
@@ -573,7 +573,7 @@ def test_profile_definition_builds_a_plan_from_that_composition():
 def test_composed_ratio_does_not_enlarge_confirmed_inputs():
     """Формула шире плана не подтягивает лишнее понятие из привязок."""
 
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     bindings = [
@@ -608,7 +608,7 @@ def test_composed_ratio_does_not_enlarge_confirmed_inputs():
 
 
 def test_one_plan_is_reused_and_trace_keeps_the_full_context(monkeypatch):
-    from finance_analysis.domain.semantic_input import plans_for
+    from finance_analysis.domain.calculation import plans_for
 
     bindings = [_bind("ebitda", 1), _bind("interest", 2)]
     facts = [_fact(row["row_key"], row["effective_concept"]) for row in bindings]
@@ -631,8 +631,8 @@ def test_one_plan_is_reused_and_trace_keeps_the_full_context(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("selection repeated")
 
-    monkeypatch.setattr("finance_analysis.domain.semantic_input.resolve_metric_plan", boom)
-    monkeypatch.setattr("finance_analysis.domain.formula_origin.resolve_semantic_inputs", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.plan.semantic_input.resolve_metric_plan", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.evidence.formula_origin.resolve_semantic_inputs", boom)
     traced = trace_metric(
         "icr",
         inputs=None,
@@ -763,7 +763,7 @@ def test_ambiguous_row_without_binding_key_is_not_calculated():
 def test_plan_uses_row_key_when_binding_key_is_absent():
     """План без binding_key находит строку по row_key и считает её."""
 
-    from finance_analysis.domain.resolved_plan import bound_rows
+    from finance_analysis.domain.calculation import bound_rows
 
     cfads = _bind("cfads", 1, binding_key="", row_key="row-cfads")
     debt = _bind("debt_service", 2, row_key="row-debt")
@@ -798,7 +798,7 @@ def test_plan_uses_row_key_when_binding_key_is_absent():
 def test_missing_confirmed_binding_is_not_replaced_by_the_same_row_key():
     """План подтвердил A/R. Привязки A нет, B с тем же row_key расчёт не берёт."""
 
-    from finance_analysis.domain.resolved_plan import (
+    from finance_analysis.domain.calculation import (
         bindings_for_plan,
         bound_rows,
         recover_row,
@@ -846,14 +846,14 @@ def _rule_counts(monkeypatch) -> dict[str, int]:
         return inner
 
     targets = (
-        ("finance_analysis.domain.semantic_input", "choose_one_of"),
-        ("finance_analysis.domain.semantic_input", "dscr_denominator_plan"),
-        ("finance_analysis.domain.semantic_input", "interest_choice"),
-        ("finance_analysis.domain.semantic_input", "confirm_paid_interest"),
-        ("finance_analysis.domain.semantic_input", "_primaries"),
-        ("finance_analysis.domain.semantic_input", "_basis"),
-        ("finance_analysis.domain.semantic_input", "_select_primary"),
-        ("finance_analysis.domain.free_cash_flow", "shield_concepts"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "choose_one_of"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "dscr_denominator_plan"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "interest_choice"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "confirm_paid_interest"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "_primaries"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "_basis"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "_select_primary"),
+        ("finance_analysis.domain.calculation.cashflow.free_cash_flow", "shield_concepts"),
     )
     for module, name in targets:
         host = __import__(module, fromlist=[name])
@@ -989,10 +989,8 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
     calls: list[tuple[str, ...]] = []
     resolves: list[str] = []
 
-    from finance_analysis.domain.semantic_input import plans_for as real_plans_for
-    from finance_analysis.domain.semantic_input import (
-        resolve_metric_plan as real_resolve,
-    )
+    from finance_analysis.domain.calculation import plans_for as real_plans_for
+    from finance_analysis.domain.calculation import resolve_metric_plan as real_resolve
 
     def spy_plans_for(metrics, *args, **kwargs):
         if phase["freeze"]:
@@ -1009,7 +1007,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
 
     monkeypatch.setattr(analyses_mod, "plans_for", spy_plans_for)
     monkeypatch.setattr(
-        "finance_analysis.domain.semantic_input.resolve_metric_plan", spy_resolve
+        "finance_analysis.domain.calculation.plan.semantic_input.resolve_metric_plan", spy_resolve
     )
 
     def guard(fn):
@@ -1021,31 +1019,31 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
         return inner
 
     guarded = (
-        ("finance_analysis.domain.semantic_input", "choose_one_of"),
-        ("finance_analysis.domain.semantic_input", "dscr_denominator_plan"),
-        ("finance_analysis.domain.semantic_input", "interest_choice"),
-        ("finance_analysis.domain.semantic_input", "confirm_paid_interest"),
-        ("finance_analysis.domain.semantic_input", "_primaries"),
-        ("finance_analysis.domain.semantic_input", "_basis"),
-        ("finance_analysis.domain.semantic_input", "_select_primary"),
-        ("finance_analysis.domain.semantic_input", "resolve_semantic_inputs"),
-        ("finance_analysis.domain.metrics", "choose_one_of"),
-        ("finance_analysis.domain.metrics", "dscr_denominator_plan"),
-        ("finance_analysis.domain.metrics", "interest_choice"),
-        ("finance_analysis.domain.metrics", "confirm_paid_interest"),
-        ("finance_analysis.domain.metrics", "_primaries"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "choose_one_of"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "dscr_denominator_plan"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "interest_choice"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "confirm_paid_interest"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "_primaries"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "_basis"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "_select_primary"),
+        ("finance_analysis.domain.calculation.plan.semantic_input", "resolve_semantic_inputs"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "choose_one_of"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "dscr_denominator_plan"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "interest_choice"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "confirm_paid_interest"),
+        ("finance_analysis.domain.calculation.coverage.engine.metrics", "_primaries"),
         ("finance_analysis.domain.mapping.rows.binding_resolution", "select_primary"),
-        ("finance_analysis.domain.free_cash_flow", "shield_concepts"),
-        ("finance_analysis.domain.free_cash_flow", "_basis"),
-        ("finance_analysis.domain.formula_origin", "resolve_semantic_inputs"),
+        ("finance_analysis.domain.calculation.cashflow.free_cash_flow", "shield_concepts"),
+        ("finance_analysis.domain.calculation.cashflow.free_cash_flow", "_basis"),
+        ("finance_analysis.domain.calculation.evidence.formula_origin", "resolve_semantic_inputs"),
     )
     for module, name in guarded:
         host = __import__(module, fromlist=[name])
         monkeypatch.setattr(host, name, guard(getattr(host, name)))
 
-    from finance_analysis.domain import covenant
+    from finance_analysis.domain.calculation.coverage.covenant import selection
 
-    real_select = covenant.select_ratio
+    real_select = selection.select_ratio
 
     def spy_select_ratio(*args, **kwargs):
         held["calc"] = kwargs.get("plan")
@@ -1064,7 +1062,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
         held["audit"] = (data.plans or {}).get("icr")
         return real_rules(rules, data)
 
-    from finance_analysis.domain import graphs
+    from finance_analysis.domain.calculation.cashflow import graphs
 
     real_trace = graphs.trace_metric
 
@@ -1072,7 +1070,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
         held["trace"] = kwargs.get("plan")
         return real_trace(*args, **kwargs)
 
-    monkeypatch.setattr(covenant, "select_ratio", spy_select_ratio)
+    monkeypatch.setattr(selection, "select_ratio", spy_select_ratio)
     monkeypatch.setattr(analyses_mod, "origin_view", spy_origin)
     monkeypatch.setattr(analyses_mod, "execute_rules", spy_rules)
     monkeypatch.setattr(graphs, "trace_metric", spy_trace)

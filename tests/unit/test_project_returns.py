@@ -6,10 +6,14 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.metrics import coverage_ratio, quantize_ratio
+from finance_analysis.domain.calculation import (
+    coverage_ratio,
+    fcf_identity,
+    project_return,
+    quantize_ratio,
+    select_ratio,
+)
 from finance_analysis.domain.model_types import applicability, infer
-from finance_analysis.domain.returns import fcf_identity, project_return
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "ppp"
 _NPV_TOL = Decimal("0.01")

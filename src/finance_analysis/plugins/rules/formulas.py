@@ -20,8 +20,7 @@ from finance_analysis.domain.audit import (
     group_cells,
     grouped_finding,
 )
-from finance_analysis.domain.formula_shape import row_shapes
-from finance_analysis.domain.formulas import FormulaFacts, analyze
+from finance_analysis.domain.calculation import FormulaFacts, analyze, row_shapes
 
 _VALUED = frozenset({"cached", "zero_explicit"})
 LONG_FORMULA_CHARS = 120

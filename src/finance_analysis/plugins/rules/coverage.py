@@ -20,18 +20,18 @@ from finance_analysis.domain.audit import (
     RuleRunResult,
     project_finance_dscr,
 )
-from finance_analysis.domain.cover_metrics import (
+from finance_analysis.domain.calculation import (
     METRIC_INPUTS,
+    absent_concepts,
     add_months,
+    calculate_coverage,
     grain_months,
 )
-from finance_analysis.domain.mapping import declared_concept
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
     _groups,
     _primaries,
-    absent_concepts,
-    calculate_coverage,
 )
+from finance_analysis.domain.mapping import declared_concept
 
 _BOUND = frozenset({"bound", "bound_with_warning"})
 SCULPT_TOLERANCE = Decimal("0.01")
@@ -94,7 +94,7 @@ def _primary(data: AuditInput, concept: str, metric: str = "dscr") -> dict | Non
         item = next((row for row in plan.inputs if row.concept == concept), None)
         if item is None:
             return None
-        from finance_analysis.domain.resolved_plan import recover_row
+        from finance_analysis.domain.calculation import recover_row
 
         found = recover_row(data.bindings, item)
         return found if isinstance(found, dict) else None

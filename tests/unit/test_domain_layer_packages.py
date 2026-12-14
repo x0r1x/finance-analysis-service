@@ -12,15 +12,7 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SRC = _ROOT / "src"
-_LAYERS = ("kernel", "book", "model_types", "catalog", "periods", "mapping")
-_CYCLE = (
-    "cover_metrics",
-    "execution_branches",
-    "execution_contract",
-    "free_cash_flow",
-    "metrics",
-    "semantic_input",
-)
+_LAYERS = ("kernel", "book", "model_types", "catalog", "periods", "mapping", "calculation")
 
 
 def _module_name(path: Path) -> str:
@@ -55,7 +47,7 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_each_new_module_imports_in_a_fresh_interpreter():
-    modules = _layer_modules() + [f"finance_analysis.domain.{name}" for name in _CYCLE]
+    modules = _layer_modules()
     failed: list[str] = []
     for module in modules:
         result = _run(f"import {module}")
@@ -171,7 +163,7 @@ from pathlib import Path
 import finance_analysis
 from finance_analysis.domain.catalog.financial_catalog import catalog_json_schema
 from finance_analysis.domain.catalog.published_parquet import load_published_contract
-from finance_analysis.domain.graphs import _trace_validator
+from finance_analysis.domain.calculation.cashflow.graphs import _trace_validator
 
 root = Path({str(target)!r})
 assert Path(finance_analysis.__file__).is_relative_to(root)
@@ -201,13 +193,13 @@ json.loads(cash.read_text(encoding="utf-8"))
         assert not any(name.endswith((".yaml", ".yml")) for name in packaged)
         assert "finance_analysis/domain/catalog/contracts/financial_model_catalog.json" in packaged
         assert "finance_analysis/domain/catalog/contracts/published_parquet.json" in packaged
-        assert "finance_analysis/domain/contracts/meta_layer_graphs.json" in packaged
+        assert "finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json" in packaged
     finally:
         _drop_build_junk()
 
 
 def test_barrel_all_names_resolve():
-    layers = ("kernel", "mapping", "periods", "model_types", "catalog")
+    layers = ("kernel", "mapping", "periods", "model_types", "catalog", "calculation")
     code = f"""
 import importlib
 

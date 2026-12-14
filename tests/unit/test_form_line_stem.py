@@ -15,7 +15,7 @@ import pytest
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.sheet_roles import load_sheet_roles
-from finance_analysis.domain.covenant import composed_ratio
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 from finance_analysis.domain.mapping import assign_rows
 from finance_analysis.domain.periods import build_package
 

@@ -59,7 +59,7 @@ finance_analysis = [
   "adapters/queue/lua/*.lua",
   "adapters/redis/lua/*.lua",
   "domain/catalog/contracts/*.json",
-  "domain/contracts/*.json",
+  "domain/calculation/cashflow/contracts/*.json",
 ]
 
 [tool.pytest.ini_options]
@@ -198,12 +198,22 @@ name = "Domain layers"
 type = "layers"
 containers = ["finance_analysis.domain"]
 layers = [
+  "calculation",
   "mapping",
   "catalog | periods",
   "model_types | book",
   "kernel",
 ]
 exhaustive = false
+
+[[tool.importlinter.contracts]]
+name = "Covenant layers"
+type = "layers"
+layers = [
+  "finance_analysis.domain.calculation.coverage.covenant.selection",
+  "finance_analysis.domain.calculation.coverage.covenant.reported | finance_analysis.domain.calculation.coverage.covenant.cash | finance_analysis.domain.calculation.coverage.covenant.bank",
+  "finance_analysis.domain.calculation.coverage.covenant.profile",
+]
 
 [[tool.importlinter.contracts]]
 name = "Mapping layers"

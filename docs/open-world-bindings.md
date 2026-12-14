@@ -17,7 +17,7 @@
 | `not_applicable` | служебная или исключённая строка |
 | `ignored` | человек подтвердил «не понятие» |
 
-`bound` и `bound_with_warning` — единственные статусы, из которых коэффициент берёт основную строку. Остальные четыре — отказ от привязки. В коде это `ACCEPTED` и `ABSTAIN` в `src/finance_analysis/domain/evaluation.py`.
+`bound` и `bound_with_warning` — единственные статусы, из которых коэффициент берёт основную строку. Остальные четыре — отказ от привязки. В коде это `ACCEPTED` и `ABSTAIN` в `src/finance_analysis/domain/mapping/matching/evaluation.py`.
 
 ## Что словарь может и чего не может
 

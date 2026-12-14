@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from finance_analysis.domain.trace_limit import check_retention_name
+from finance_analysis.domain.calculation import check_retention_name
 
 
 class Settings(BaseSettings):

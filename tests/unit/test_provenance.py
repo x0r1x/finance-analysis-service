@@ -9,25 +9,24 @@ https://openlineage.io/docs/spec/facets/run-facets/parent_run/
 from decimal import Decimal
 
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation import (
     BasisSide,
     CalculationEvidence,
+    CatalogMetricRecord,
     EvidenceBook,
     FactObservation,
     FactUse,
-    PeriodResult,
-)
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.cover_metrics import adscr, dscr_reductions
-from finance_analysis.domain.execution_contract import (
-    CatalogMetricRecord,
     MetricExecutionContext,
+    PeriodResult,
+    adscr,
+    calculate_coverage,
     compile_definition,
+    dscr_reductions,
+    resolve_metric_plan,
+    select_ratio,
+    view_from_evidence,
 )
-from finance_analysis.domain.metrics import calculate_coverage
 from finance_analysis.domain.model_types import MetricExpression
-from finance_analysis.domain.semantic_input import resolve_metric_plan
-from finance_analysis.domain.trace_limit import view_from_evidence
 from tests.unit.test_cover_provenance import _common, _quarters
 
 _ROW_FIELDS = (
@@ -112,10 +111,7 @@ def _facts():
 
 
 def _run(definition):
-    from finance_analysis.domain.metric_dispatch import (
-        CalculationRequest,
-        run_calculation,
-    )
+    from finance_analysis.domain.calculation import CalculationRequest, run_calculation
 
     bindings = _bindings()
     plan = _plan(definition, bindings)
@@ -853,9 +849,8 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
     from finance_analysis.application.keys import report_index_key
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.execution_contract import compile_definition
+    from finance_analysis.domain.calculation import REGISTRY, compile_definition
     from finance_analysis.domain.kernel import NotFound
-    from finance_analysis.domain.metric_contract import REGISTRY
     from finance_analysis.domain.model_types import Effective
     from finance_analysis.settings import Settings
     from tests.unit.test_cover_provenance import _common, _quarters
@@ -1125,14 +1120,14 @@ def test_expected_sign_change_moves_the_semantic_version_and_refuses_a_stale_pla
 
     import hashlib
 
-    from finance_analysis.domain.calculation_evidence import CalculationEvidence
-    from finance_analysis.domain.calculation_evidence import seal as seal_evidence
-    from finance_analysis.domain.catalog import semantic_model_version_for
-    from finance_analysis.domain.execution_contract import (
+    from finance_analysis.domain.calculation import (
+        CalculationEvidence,
         ExecutionContractError,
         execute_bound,
     )
-    from finance_analysis.domain.resolved_plan import seal
+    from finance_analysis.domain.calculation import seal as seal_evidence
+    from finance_analysis.domain.calculation.plan.resolved_plan import seal
+    from finance_analysis.domain.catalog import semantic_model_version_for
 
     def stamp(sign: str) -> str:
         body = (

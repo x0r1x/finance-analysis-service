@@ -20,8 +20,12 @@ from decimal import Decimal, localcontext
 
 from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.cash_formula import condition_only_refs, signed_refs
-from finance_analysis.domain.gross_margin_pair import eligible as _eligible
+from finance_analysis.domain.calculation import (
+    condition_only_refs,
+    metadata_factor,
+    signed_refs,
+)
+from finance_analysis.domain.calculation import eligible as _eligible
 from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     debt_instrument,
@@ -29,7 +33,6 @@ from finance_analysis.domain.mapping import (
     scenario_of,
 )
 from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
-from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.periods import (
     label_scan,
     normalize_label,

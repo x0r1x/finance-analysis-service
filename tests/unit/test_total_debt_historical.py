@@ -13,11 +13,14 @@ from finance_analysis.application.analyses import Analyses, Target, _ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import Head
+from finance_analysis.domain.calculation import (
+    ResolvedInput,
+    bindings_for_plan,
+    resolve_metric_plan,
+    total_debt_result,
+)
 from finance_analysis.domain.mapping import assign_rows
 from finance_analysis.domain.model_types import Effective
-from finance_analysis.domain.resolved_plan import ResolvedInput, bindings_for_plan
-from finance_analysis.domain.semantic_input import resolve_metric_plan
-from finance_analysis.domain.total_debt import total_debt_result
 
 END_OLD = "2015-12-31"
 END_NEW = "2016-12-31"
@@ -1526,7 +1529,9 @@ def test_effective_default_of_locally_proved_debt_is_distinct_from_first_source_
     ("different_basis_after_first_edge", False),
 ])
 def test_local_debt_copy_proof_requires_definite_first_identity_mismatch(case, unrelated):
-    from finance_analysis.domain.total_debt import _disclosure_measurements
+    from finance_analysis.domain.calculation.debt.total_debt import (
+        _disclosure_measurements,
+    )
 
     bindings, facts, periods = _disclosure_chain(hops=3)
     alias = bindings[0]

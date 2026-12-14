@@ -1,24 +1,22 @@
 """Контракт исполнения. Калькуляторы его не вызывают."""
 
-from finance_analysis.domain.calculation_evidence import CalculationOutcome
-from finance_analysis.domain.execution_contract import (
+from finance_analysis.domain.calculation import (
+    AppliedFallback,
+    CalculationOutcome,
     CatalogMetricRecord,
     ExecutionBranchDefinition,
     ExecutionContractError,
     ProfileDscrRecord,
+    ResolvedInput,
     compile_definition,
     execute_bound,
     read_input,
+    resolve_metric_plan,
     slots_for,
     trace_for,
 )
+from finance_analysis.domain.calculation.plan.resolved_plan import seal
 from finance_analysis.domain.model_types import Composed, MetricExpression, Side
-from finance_analysis.domain.resolved_plan import (
-    AppliedFallback,
-    ResolvedInput,
-    seal,
-)
-from finance_analysis.domain.semantic_input import resolve_metric_plan
 
 
 def _expr(**kwargs) -> MetricExpression:
