@@ -5,16 +5,16 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.composed_ratio.calculation.escrow import (
+from finance_analysis.domain.calculation.composed_ratio.calculation.escrow import (
     MISMATCH,
     escrow_coverage_book,
 )
-from finance_analysis.domain.composed_ratio.calculation.margin import (
+from finance_analysis.domain.calculation.composed_ratio.calculation.margin import (
     margin_messages,
     period_margin,
     trace_period_margin,
 )
-from finance_analysis.domain.composed_ratio.calculation.windows import (
+from finance_analysis.domain.calculation.composed_ratio.calculation.windows import (
     aligned_period,
     binding_id,
     borrowed_openings,
@@ -39,7 +39,7 @@ from finance_analysis.domain.composed_ratio.calculation.windows import (
     usable_openings,
     ytd_predecessors,
 )
-from finance_analysis.domain.composed_ratio.core import (
+from finance_analysis.domain.calculation.composed_ratio.core import (
     AVERAGE_STOCK_METRICS,
     POSITIVE_DENOMINATOR_METRICS,
     WINDOWS,
@@ -48,7 +48,7 @@ from finance_analysis.domain.composed_ratio.core import (
     definition_formula,
     trace_ready,
 )
-from finance_analysis.domain.composed_ratio.fold import (
+from finance_analysis.domain.calculation.composed_ratio.fold import (
     STATEMENT_TRACE_METRICS,
     all_last,
     chosen_keys,

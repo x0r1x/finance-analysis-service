@@ -27,10 +27,13 @@ from finance_analysis.domain.audit import (
     grouped_finding,
 )
 from finance_analysis.domain.book import norm
-from finance_analysis.domain.formulas import analyze
+from finance_analysis.domain.calculation.coverage.engine.metrics import aligned_keys
+from finance_analysis.domain.calculation.evidence.formulas import analyze
+from finance_analysis.domain.calculation.evidence.measure import (
+    concrete_unit,
+    dependency_measure,
+)
 from finance_analysis.domain.mapping import declared_concept
-from finance_analysis.domain.measure import concrete_unit, dependency_measure
-from finance_analysis.domain.metrics import aligned_keys
 
 _VALUED = frozenset({"cached", "zero_explicit"})
 # Имя листа и смещения R1C1 (`R[-4]`, `C[2]`) — часть ссылки, не операторы.

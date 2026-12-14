@@ -91,6 +91,7 @@ from finance_analysis.domain.book import (
     sha256_bytes,
     with_links,
 )
+from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
 from finance_analysis.domain.cash_balance_profile import (
     CashProfileQuery,
     cash_balance_profile,
@@ -133,7 +134,6 @@ from finance_analysis.domain.mapping import (
     question_id_problem,
     resolve_operational_year,
 )
-from finance_analysis.domain.metrics import _primaries
 from finance_analysis.domain.model_types import (
     assignment_error,
     confirmed_variants,
@@ -3272,7 +3272,7 @@ class FasService:
         отсутствие даёт `graph_available=false` и `physical_lineage_complete=false`.
         """
 
-        from finance_analysis.domain.graphs import (
+        from finance_analysis.domain.calculation.cashflow.graphs import (
             assemble_metric_trace_response,
             check_metric_physical_trace,
         )
@@ -3332,7 +3332,9 @@ class FasService:
         absent = absent_in_journal(
             [event for event in events if int(event["seq"]) <= head.state_seq]
         )
-        from finance_analysis.domain.semantic_input import resolve_metric_plan
+        from finance_analysis.domain.calculation.plan.semantic_input import (
+            resolve_metric_plan,
+        )
 
         plan = resolve_metric_plan(
             metric_id,

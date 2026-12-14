@@ -346,10 +346,12 @@ def test_active_relation_names_fit_the_semantic_edge_id():
     import re
     from pathlib import Path
 
-    from finance_analysis.domain.graphs import semantic_relation_edge_id
+    from finance_analysis.domain.calculation.cashflow.graphs import (
+        semantic_relation_edge_id,
+    )
 
     schema = json.loads(
-        Path("src/finance_analysis/domain/contracts/meta_layer_graphs.json").read_text(encoding="utf-8")
+        Path("src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json").read_text(encoding="utf-8")
     )
     pattern = schema["$defs"]["semRelEdgeId"]["pattern"]
     for name, spec in RELATION_TYPES.items():

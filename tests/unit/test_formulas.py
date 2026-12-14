@@ -93,7 +93,7 @@ def test_two_axes_of_one_row_are_not_a_false_break():
         + link("S!V10", "D10+E10", key, "2025")
         + link("S!W10", "E10+F10", key, "2026@план"),
     )
-    from finance_analysis.domain.formula_shape import row_shapes
+    from finance_analysis.domain.calculation.evidence.formula_shape import row_shapes
 
     shapes = row_shapes(data)
     assert len(shapes) == 2

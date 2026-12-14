@@ -8,7 +8,15 @@ from datetime import (
 )
 from decimal import Decimal
 
-from finance_analysis.domain.cover_metrics import add_months
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import add_months
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.plan.resolved_plan import (
+    ResolvedInput,
+    recover_row,
+)
+from finance_analysis.domain.calculation.plan.semantic_input import (
+    inventory_window_inputs,
+)
 from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     declared_concept,
@@ -20,14 +28,8 @@ from finance_analysis.domain.mapping import binding_evidence as _binding_evidenc
 from finance_analysis.domain.mapping import figure_taken as _figure_taken
 from finance_analysis.domain.mapping import scale_policy as _scale_policy
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
-from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.periods import as_date as _as_date
 from finance_analysis.domain.periods import basis_of, restate_series
-from finance_analysis.domain.resolved_plan import (
-    ResolvedInput,
-    recover_row,
-)
-from finance_analysis.domain.semantic_input import inventory_window_inputs
 
 from ..fold import span as _span
 from ..fold import stock_choice as _stock_choice

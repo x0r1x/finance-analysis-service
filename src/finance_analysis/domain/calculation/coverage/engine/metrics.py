@@ -14,7 +14,7 @@ from decimal import Decimal, localcontext
 from types import MappingProxyType
 from typing import Any
 
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     BasisSide,
     CalculationOutcome,
     EvidenceBook,
@@ -23,6 +23,10 @@ from finance_analysis.domain.calculation_evidence import (
     PeriodResult,
     TransformationStep,
     definition_fields,
+)
+from finance_analysis.domain.calculation.plan.metric_contract import (
+    BoundInputs,
+    implements,
 )
 from finance_analysis.domain.mapping import BOUND as _BOUND
 from finance_analysis.domain.mapping import (
@@ -52,7 +56,6 @@ from finance_analysis.domain.mapping.rows.fact_reading import groups as _groups
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.mapping.rows.fact_reading import row as _row
 from finance_analysis.domain.mapping.rows.fact_reading import scale as _scale
-from finance_analysis.domain.metric_contract import BoundInputs, implements
 from finance_analysis.domain.periods import basis_of, restate_series
 
 MONEY = Decimal("0.000001")
@@ -307,7 +310,7 @@ _COVERAGE_INPUTS = {"dscr": DSCR_INPUTS, "icr": ICR_INPUTS, "icr_ebit": ICR_EBIT
 
 
 def _plan_rows(plan: Any, bindings: list[dict]) -> dict:
-    from finance_analysis.domain.resolved_plan import bound_rows
+    from finance_analysis.domain.calculation.plan.resolved_plan import bound_rows
 
     return bound_rows(plan, bindings)
 
@@ -321,8 +324,10 @@ def _rows_from_slots(slots, bindings) -> dict:
 
     from types import SimpleNamespace
 
-    from finance_analysis.domain.execution_contract import ExecutionContractError
-    from finance_analysis.domain.resolved_plan import recover_row
+    from finance_analysis.domain.calculation.plan.execution_contract import (
+        ExecutionContractError,
+    )
+    from finance_analysis.domain.calculation.plan.resolved_plan import recover_row
 
     found: dict[str, dict] = {}
     keys: dict[str, tuple] = {}
@@ -397,7 +402,7 @@ _TRACE_METRICS = {"dscr", "icr", "icr_ebit"}
 def _registered_version(metric: str, formula: str) -> str:
     """Версия берётся из ``@implements``. Второй карты здесь нет."""
 
-    from finance_analysis.domain.metric_contract import REGISTRY
+    from finance_analysis.domain.calculation.plan.metric_contract import REGISTRY
 
     return REGISTRY[(metric, formula)].implementation_version
 
@@ -663,7 +668,7 @@ def _part_terminal(steps, book, concept, key, aligned, *, before=None, after=Non
 def _bound_rows(primaries, names) -> dict:
     """Строки, которые формула имеет право прочитать. Чужое имя пропускается."""
 
-    from finance_analysis.domain.metric_contract import UndeclaredInput
+    from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
 
     found = {}
     for name in names:
@@ -791,7 +796,7 @@ def coverage_expression_supported(expression) -> bool:
 def _guard_declared(definition, plan, slots) -> None:
     """Подтверждённый вход вне выражения и слотов. Один проход, на предпроверке."""
 
-    from finance_analysis.domain.metric_contract import UndeclaredInput
+    from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
 
     declared = _declared_terms(definition, slots)
     for item in plan.inputs:
@@ -807,11 +812,11 @@ def _roles_from_definition(definition, plan, slots=None):
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.execution_contract import (
+    from finance_analysis.domain.calculation.plan.execution_contract import (
         ExecutionContractError,
         slots_for,
     )
-    from finance_analysis.domain.metric_contract import UndeclaredInput
+    from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
 
     if definition is None:
         return "unsupported_formula"
@@ -977,7 +982,9 @@ def calculate_coverage(
     Переданные слоты — единственный выбор one_of и запаса. Второй раз он не делается.
     """
 
-    from finance_analysis.domain.coverage import is_coverage_test_period
+    from finance_analysis.domain.calculation.coverage.engine.coverage import (
+        is_coverage_test_period,
+    )
 
     book = None
     if evidence:
@@ -1518,7 +1525,10 @@ def _scale_mark(fact: dict, *, sheet: bool, policy: str) -> tuple[Decimal | None
 
 
 def _window_gap(ordered, period) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    from finance_analysis.domain.cover_metrics import WINDOW_MONTHS, add_months
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        WINDOW_MONTHS,
+        add_months,
+    )
 
     end = period.get("period_end")
     if not isinstance(end, date):
@@ -1563,7 +1573,9 @@ def dscr_pf(
     # Слоты уже выбраны. bindings_for_plan снова читал бы план.
     # https://www.w3.org/TR/prov-dm/#term-Plan
     if plan is not None and slots is None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     return calculate_dscr_pf(
@@ -1608,7 +1620,9 @@ def calculate_dscr_pf(
     from dataclasses import replace
 
     if plan is not None and slots is None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     outcome = calculate_coverage(
@@ -1667,8 +1681,12 @@ def _definition_ltm(
     остаются на прежнем проходе по периодам. Фаза и маркер те же, что у частного за период.
     """
 
-    from finance_analysis.domain.cover_metrics import window as _window
-    from finance_analysis.domain.coverage import is_coverage_test_period
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        window as _window,
+    )
+    from finance_analysis.domain.calculation.coverage.engine.coverage import (
+        is_coverage_test_period,
+    )
 
     ordered = _dated_periods([item for item in periods if item.get("axis_id") in home])
     rows = []
@@ -1835,8 +1853,12 @@ def _ltm_numerator(
     чистого долга к EBITDA.
     """
 
-    from finance_analysis.domain.cover_metrics import window as _window
-    from finance_analysis.domain.coverage import is_coverage_test_period
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        window as _window,
+    )
+    from finance_analysis.domain.calculation.coverage.engine.coverage import (
+        is_coverage_test_period,
+    )
 
     aligned = aligned_keys(periods)
     numerator_concept = _bound_name(numerator_binding, numerator_name or ("cfads" if metric == "dscr" else "ebitda"))
@@ -2147,7 +2169,7 @@ def _sums(
     и не выбрасывается: окно само берёт её конец.
     """
 
-    from finance_analysis.domain.execution_branches import note_fact
+    from finance_analysis.domain.calculation.plan.execution_branches import note_fact
 
     totals: dict[tuple, Decimal] = {}
     grouped: dict[tuple, list[dict]] = {}
@@ -2278,7 +2300,9 @@ def _figure(fact: dict, *, sheet: bool = False) -> Decimal | None:
 
     value, _field, _raw = _figure_taken(fact, sheet=sheet)
     if value is not None:
-        from finance_analysis.domain.execution_branches import note_fact
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            note_fact,
+        )
 
         note_fact(fact)
     return value

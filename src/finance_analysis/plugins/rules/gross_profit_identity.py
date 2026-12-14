@@ -12,7 +12,7 @@ from finance_analysis.domain.audit import (
     Rule,
     RuleRunResult,
 )
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     EvidenceBook,
     FactUse,
     PeriodResult,

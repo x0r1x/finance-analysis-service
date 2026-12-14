@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.metrics import _primaries
+from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
 from finance_analysis.domain.model_types import (
     Expectation,
     build_report,

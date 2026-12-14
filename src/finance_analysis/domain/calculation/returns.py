@@ -9,17 +9,17 @@ from __future__ import annotations
 
 from decimal import Decimal, localcontext
 
-from finance_analysis.domain.mapping import primaries as _primaries
-from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
-from finance_analysis.domain.metric_contract import (
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    MONEY,
+    quantize_ratio,
+)
+from finance_analysis.domain.calculation.plan.metric_contract import (
     ConceptGroup,
     DynamicInputs,
     implements,
 )
-from finance_analysis.domain.metrics import (
-    MONEY,
-    quantize_ratio,
-)
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 
 _NPV_TOL = Decimal("0.01")
 _IRR_TOL = Decimal("1e-9")
@@ -39,7 +39,10 @@ def project_return(
     _inside: bool = False,
 ) -> dict:
     if not _inside:
-        from finance_analysis.domain.execution_branches import branch_for, run_branch
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            branch_for,
+            run_branch,
+        )
 
         branch = branch_for(metric)
         if branch is not None:
@@ -60,11 +63,13 @@ def project_return(
                 periods=periods,
             )
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     primaries = _primaries(bindings, absent)
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     claim("project_fcf")
     flow = primaries.get("project_fcf")
@@ -159,7 +164,9 @@ def fcf_identity(
     """Сверка названного варианта с процитированным project_fcf. Ряд NPV не подменяется."""
 
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     metric = "fcf_identity"
@@ -267,7 +274,9 @@ def _at(facts: list[dict], row: str, period: dict) -> Decimal | None:
         number = fact.get("normalized_value")
         if number is None:
             return None
-        from finance_analysis.domain.execution_branches import note_fact
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            note_fact,
+        )
 
         note_fact(fact)
         return Decimal(str(number))

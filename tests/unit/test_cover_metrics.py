@@ -3,13 +3,13 @@
 from datetime import date
 from decimal import Decimal
 
-from finance_analysis.domain.cover_metrics import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     add_months,
     adscr,
     dscr_reductions,
     loan_life_ratio,
 )
-from finance_analysis.domain.metrics import coverage_ratio
+from finance_analysis.domain.calculation.coverage.engine.metrics import coverage_ratio
 
 AXIS = "Debt!r3"
 

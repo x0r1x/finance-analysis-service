@@ -4,13 +4,16 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from finance_analysis.application.analyses import EVIDENCE_AVAILABLE
-from finance_analysis.domain.cover_metrics import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     WINDOW_MONTHS,
     add_months,
     adscr,
     dscr_reductions,
 )
-from finance_analysis.domain.metrics import calculate_coverage, calculate_dscr_pf
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    calculate_coverage,
+    calculate_dscr_pf,
+)
 from tests.unit.test_metric_golden import _bind, _fact, _period
 
 

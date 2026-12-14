@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from finance_analysis.domain.calculation.coverage.engine.metrics import MONEY
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.plan.metric_contract import implements
 from finance_analysis.domain.mapping import (
     aligned_keys,
     declared_concept,
@@ -18,9 +21,6 @@ from finance_analysis.domain.mapping import flow_basis as _flow_basis
 from finance_analysis.domain.mapping import scale_policy as _scale_policy
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.mapping.rows.fact_reading import row as _row
-from finance_analysis.domain.metric_contract import implements
-from finance_analysis.domain.metrics import MONEY
-from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.periods import normalize_label
 
 _TOL = Decimal("0.01")
@@ -64,7 +64,9 @@ def net_cash_flow(
     """ncf_period(t) = |приток| − |отток| на одном периоде. Дыра периода нулём не закрывается."""
 
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     inflow, inflow_error = _side(bindings, "cash_inflow", _COMPANY_IN, _SECTION_IN, absent)

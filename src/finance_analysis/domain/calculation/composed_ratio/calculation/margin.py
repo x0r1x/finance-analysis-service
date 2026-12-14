@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.calculation_evidence import EvidenceBook
-from finance_analysis.domain.cover_metrics import ordered as _ordered
-from finance_analysis.domain.cover_metrics import ratio as _ratio
-from finance_analysis.domain.gross_margin_pair import select_gross_margin_pairs
+from finance_analysis.domain.calculation.composed_ratio.gross_margin_pair import (
+    select_gross_margin_pairs,
+)
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ordered as _ordered,
+)
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ratio as _ratio,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    SCALE_UNCONFIRMED,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import step as _step
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    EvidenceBook,
+)
 from finance_analysis.domain.mapping import aligned_keys
 from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
-from finance_analysis.domain.metrics import SCALE_UNCONFIRMED
-from finance_analysis.domain.metrics import step as _step
-from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.periods import basis_of
 
 from ..fold import STATEMENT_TRACE_METRICS
@@ -48,10 +58,10 @@ def _period_margin(
     metric, numerator_name, facts, bindings, periods, absent, marker_class, slots,
     book, formula, aggregations, sign_convention,
 ):
-    from finance_analysis.domain.execution_branches import note_fact
-    from finance_analysis.domain.metrics import (
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
         warnings_from_slots as _warnings_from_slots,
     )
+    from finance_analysis.domain.calculation.plan.execution_branches import note_fact
 
     inputs = [numerator_name, "revenue"]
     messages = _margin_messages(numerator_name)

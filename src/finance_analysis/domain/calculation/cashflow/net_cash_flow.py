@@ -11,6 +11,15 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, localcontext
 
+from finance_analysis.domain.calculation.coverage.engine.metrics import MONEY
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    figure as _figure,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    stated_digits as _stated_digits,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.plan.metric_contract import implements
 from finance_analysis.domain.mapping import BOUND as _BOUND
 from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
@@ -21,11 +30,6 @@ from finance_analysis.domain.mapping import (
 from finance_analysis.domain.mapping import one_scale as _one_scale
 from finance_analysis.domain.mapping import primaries as _primaries
 from finance_analysis.domain.mapping.rows.fact_reading import scale as _scale
-from finance_analysis.domain.metric_contract import implements
-from finance_analysis.domain.metrics import MONEY
-from finance_analysis.domain.metrics import figure as _figure
-from finance_analysis.domain.metrics import stated_digits as _stated_digits
-from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.model_types import sheet_name_key
 from finance_analysis.domain.periods import basis_of, keys_for_basis
 
@@ -57,7 +61,9 @@ def net_cash_flow(
     plan=None,
 ) -> dict:
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     statement = frozenset(sheet_name_key(name) for name in statement_sheets)
@@ -154,7 +160,9 @@ def dashed_lines(
     """Итоги разделов, у которых на форме есть прочерк. Для следа, не для суммы."""
 
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     statement = frozenset(sheet_name_key(name) for name in statement_sheets)

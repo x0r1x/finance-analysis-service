@@ -6,15 +6,15 @@ import inspect
 from datetime import date, timedelta
 from decimal import Decimal
 
-from finance_analysis.domain.cover_metrics import add_months
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import add_months
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
     _payment,
     coverage_ratio,
     dscr_pf,
     quantize_ratio,
 )
+from finance_analysis.domain.calculation.plan.semantic_input import resolve_metric_plan
 from finance_analysis.domain.model_types import MetricExpression
-from finance_analysis.domain.semantic_input import resolve_metric_plan
 
 AXIS = "Debt!r3"
 EXPRESSIONS = {
@@ -61,7 +61,9 @@ def _fact(row_key: str, period_id: str, normalized: str, **extra) -> dict:
 
 
 def _call(**overrides):
-    from finance_analysis.domain.metrics import calculate_coverage
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        calculate_coverage,
+    )
 
     payload = {
         "metric": "dscr",
@@ -428,8 +430,8 @@ def test_icr_plan_inputs_are_the_facts_and_choice_is_not_repeated(monkeypatch):
     only = resolve_metric_plan("icr", ebit_only, EXPRESSIONS)
     assert plan is not None and plan.status == "resolved"
     assert only is not None and only.status == "resolved"
-    monkeypatch.setattr("finance_analysis.domain.metrics.interest_choice", boom)
-    monkeypatch.setattr("finance_analysis.domain.metrics.choose_one_of", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.interest_choice", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.choose_one_of", boom)
     full = _call(metric="icr", facts=facts_for(both), bindings=both, periods=periods, plan=plan)
     single = _call(metric="icr", facts=facts_for(ebit_only), bindings=ebit_only, periods=periods, plan=only)
     assert {item.concept for item in full.evidence.fact_uses} == {item.concept for item in plan.inputs if item.row_key}
@@ -715,7 +717,9 @@ def test_fact_read_is_not_a_use_until_it_enters_a_period():
 
 
 def test_dscr_pf_outcome_has_its_own_identity():
-    from finance_analysis.domain.metrics import calculate_dscr_pf
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        calculate_dscr_pf,
+    )
 
     periods = [_period("2025", 0)]
     facts = [_fact("c", "2025", "10"), _fact("d", "2025", "-5")]
@@ -740,7 +744,7 @@ def test_dscr_pf_outcome_has_its_own_identity():
 
 
 def test_facade_does_not_build_the_evidence_book(monkeypatch):
-    from finance_analysis.domain import metrics
+    from finance_analysis.domain.calculation.coverage.engine import metrics
 
     def boom(*_args, **_kwargs):
         raise AssertionError("EvidenceBook")
@@ -766,7 +770,7 @@ def test_facade_does_not_build_the_evidence_book(monkeypatch):
 
 
 def test_public_ratio_calculates_once(monkeypatch):
-    from finance_analysis.domain import metrics
+    from finance_analysis.domain.calculation.coverage.engine import metrics
 
     calls = {"n": 0}
     real = metrics._sums
@@ -886,7 +890,9 @@ def test_division_cites_the_terminal_of_each_side():
     assert "cell:CFS!Q2" not in ytd_division.input_refs
     assert "cell:CFS!Q1" in _reachable(second.steps, ytd_division.input_refs)
 
-    from finance_analysis.domain.metrics import calculate_dscr_pf
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        calculate_dscr_pf,
+    )
 
     project = calculate_dscr_pf(
         facts=[
@@ -1043,9 +1049,14 @@ def test_zero_denominator_uses_only_the_denominator():
 
 
 def test_evidence_names_the_registered_implementation():
-    from finance_analysis.domain import metrics
-    from finance_analysis.domain.metric_contract import REGISTRY, load_implementations
-    from finance_analysis.domain.metrics import calculate_dscr_pf
+    from finance_analysis.domain.calculation.coverage.engine import metrics
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        calculate_dscr_pf,
+    )
+    from finance_analysis.domain.calculation.plan.metric_contract import (
+        REGISTRY,
+        load_implementations,
+    )
 
     load_implementations()
     before = tuple(

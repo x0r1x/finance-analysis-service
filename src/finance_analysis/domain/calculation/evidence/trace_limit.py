@@ -8,7 +8,7 @@ from dataclasses import dataclass, fields, is_dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     CalculationEvidence,
     EvidenceBook,
 )

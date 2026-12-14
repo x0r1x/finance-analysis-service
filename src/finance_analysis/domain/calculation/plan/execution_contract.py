@@ -12,18 +12,22 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Protocol
 
-from finance_analysis.domain.calculation_evidence import CalculationOutcome
-from finance_analysis.domain.covenant import resolve_covenant
-from finance_analysis.domain.metric_contract import formula_id_of
-from finance_analysis.domain.model_types import Composed, MetricExpression
-from finance_analysis.domain.resolved_plan import (
+from finance_analysis.domain.calculation.coverage.covenant.bank import resolve_covenant
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    CalculationOutcome,
+)
+from finance_analysis.domain.calculation.plan.metric_contract import formula_id_of
+from finance_analysis.domain.calculation.plan.resolved_plan import (
     ExecutionConfiguration,
     ResolvedMetricPlan,
     content_digest,
 )
-from finance_analysis.domain.semantic_input import active as _active
-from finance_analysis.domain.semantic_input import interest_slot as _interest_slot
-from finance_analysis.domain.semantic_input import with_profile_dscr
+from finance_analysis.domain.calculation.plan.semantic_input import active as _active
+from finance_analysis.domain.calculation.plan.semantic_input import (
+    interest_slot as _interest_slot,
+)
+from finance_analysis.domain.calculation.plan.semantic_input import with_profile_dscr
+from finance_analysis.domain.model_types import Composed, MetricExpression
 
 _WINDOWS = frozenset({"LTM", "period"})
 
@@ -405,8 +409,12 @@ def execute_bound(
     # https://www.w3.org/TR/prov-dm/#term-Plan
     slots = slots_for(definition, plan)
     if definition.executor_key in {"coverage", "composed"}:
-        from finance_analysis.domain.metric_contract import UndeclaredInput
-        from finance_analysis.domain.metrics import guard_declared as _guard_declared
+        from finance_analysis.domain.calculation.coverage.engine.metrics import (
+            guard_declared as _guard_declared,
+        )
+        from finance_analysis.domain.calculation.plan.metric_contract import (
+            UndeclaredInput,
+        )
 
         # UndeclaredInput — это KeyError. Отказ деятельности должен остаться исходом.
         # https://www.w3.org/TR/prov-dm/#term-Activity

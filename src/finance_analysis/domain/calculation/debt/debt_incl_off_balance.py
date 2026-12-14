@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
+from finance_analysis.domain.calculation.plan.metric_contract import (
+    DynamicInputs,
+    implements,
+)
 from finance_analysis.domain.mapping import declared_concept
-from finance_analysis.domain.metric_contract import DynamicInputs, implements
 
 _METRIC = "debt_incl_off_balance"
 _BOUND = frozenset({"bound", "bound_with_warning"})
@@ -50,7 +53,9 @@ def debt_incl_off_balance(
     """
 
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     _ = periods

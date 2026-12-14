@@ -249,18 +249,18 @@ composed("cfo_margin", "cfo_margin", "состав целиком из ката�
 composed("working_capital_turnover", "working_capital_turnover", "состав целиком из каталога")
 
 _IMPLEMENTATION_MODULES = (
-    "finance_analysis.domain.cash_flow",
-    "finance_analysis.domain.cover_metrics",
-    "finance_analysis.domain.covenant",
-    "finance_analysis.domain.debt_incl_off_balance",
-    "finance_analysis.domain.free_cash_flow",
-    "finance_analysis.domain.housing_cover",
-    "finance_analysis.domain.housing_dscr",
-    "finance_analysis.domain.icr_lease",
-    "finance_analysis.domain.metrics",
-    "finance_analysis.domain.net_cash_flow",
-    "finance_analysis.domain.returns",
-    "finance_analysis.domain.total_debt",
+    "finance_analysis.domain.calculation.cashflow.cash_flow",
+    "finance_analysis.domain.calculation.coverage.engine.cover_metrics",
+    "finance_analysis.domain.calculation.coverage.covenant.bank",
+    "finance_analysis.domain.calculation.debt.debt_incl_off_balance",
+    "finance_analysis.domain.calculation.cashflow.free_cash_flow",
+    "finance_analysis.domain.calculation.coverage.engine.housing_cover",
+    "finance_analysis.domain.calculation.coverage.engine.housing_dscr",
+    "finance_analysis.domain.calculation.coverage.engine.icr_lease",
+    "finance_analysis.domain.calculation.coverage.engine.metrics",
+    "finance_analysis.domain.calculation.cashflow.net_cash_flow",
+    "finance_analysis.domain.calculation.returns",
+    "finance_analysis.domain.calculation.debt.total_debt",
 )
 
 

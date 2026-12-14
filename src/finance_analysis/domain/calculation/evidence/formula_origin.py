@@ -18,15 +18,15 @@ from collections import Counter, defaultdict, deque
 from collections.abc import Mapping
 
 from finance_analysis.domain.audit import AuditInput, Finding, severity_rank
-from finance_analysis.domain.formula_shape import parse_cell
-from finance_analysis.domain.model_types import MetricExpression
-from finance_analysis.domain.resolved_plan import ResolvedMetricPlan
-from finance_analysis.domain.semantic_input import (
+from finance_analysis.domain.calculation.evidence.formula_shape import parse_cell
+from finance_analysis.domain.calculation.plan.resolved_plan import ResolvedMetricPlan
+from finance_analysis.domain.calculation.plan.semantic_input import (
     FormulaChain,
     FormulaOrigin,
     lineage_completeness,
     resolve_semantic_inputs,
 )
+from finance_analysis.domain.model_types import MetricExpression
 
 ORIGIN_CODES = frozenset(
     {

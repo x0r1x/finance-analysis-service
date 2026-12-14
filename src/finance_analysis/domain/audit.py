@@ -14,7 +14,9 @@ from datetime import date
 from functools import cached_property
 
 from finance_analysis.domain.book import SEP
-from finance_analysis.domain.calculation_evidence import CalculationEvidence
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    CalculationEvidence,
+)
 from finance_analysis.domain.periods import GlossaryPackage, split_period_key
 
 SEVERITIES = ("info", "low", "medium", "high", "critical")

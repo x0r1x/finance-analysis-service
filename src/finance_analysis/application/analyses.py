@@ -45,18 +45,27 @@ from finance_analysis.domain.book import (
     ReportNotReady,
     sha256_bytes,
 )
-from finance_analysis.domain.covenant import (
+from finance_analysis.domain.calculation.coverage.covenant.bank import (
     _AVERAGE_STOCK_METRICS,
     STATEMENT_TRACE_METRICS,
 )
-from finance_analysis.domain.cover_metrics import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     BASES,
     DIRECTIONS,
     METRIC_INPUTS,
     ratio_cells,
 )
-from finance_analysis.domain.execution_contract import MetricExecutionContext
-from finance_analysis.domain.formula_origin import origin_view
+from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
+from finance_analysis.domain.calculation.evidence.formula_origin import origin_view
+from finance_analysis.domain.calculation.plan.execution_contract import (
+    MetricExecutionContext,
+)
+from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    CalculationRequest,
+    route_for,
+    run_calculation,
+)
+from finance_analysis.domain.calculation.plan.semantic_input import plans_for
 from finance_analysis.domain.kernel import (
     AlreadyExists,
     DependencyUnavailable,
@@ -76,19 +85,12 @@ from finance_analysis.domain.mapping import (
     cite_type_book_rows,
     declared_concept,
 )
-from finance_analysis.domain.metric_dispatch import (
-    CalculationRequest,
-    route_for,
-    run_calculation,
-)
-from finance_analysis.domain.metrics import _primaries
 from finance_analysis.domain.model_types import (
     applicability,
     applicable_metrics,
     confirmed_variants,
     decision_labels,
 )
-from finance_analysis.domain.semantic_input import plans_for
 from finance_analysis.plugins.rules.coverage import (
     MISSING_TOTAL_ROW,
     PERIOD_GRAIN_MISMATCH,
@@ -165,7 +167,9 @@ def _dscr_variant(catalog, verdict, profile: dict | None = None) -> str | None:
 
 
 def _profile_dscr(profile: dict | None):
-    from finance_analysis.domain.covenant import profile_dscr_expression
+    from finance_analysis.domain.calculation.coverage.covenant.bank import (
+        profile_dscr_expression,
+    )
 
     return profile_dscr_expression(profile)
 
@@ -193,13 +197,17 @@ def _coverage_definitions(
     не считает, не становится определением.
     """
 
-    from finance_analysis.domain.covenant import profile_formula
-    from finance_analysis.domain.execution_contract import (
+    from finance_analysis.domain.calculation.coverage.covenant.bank import (
+        profile_formula,
+    )
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        coverage_expression_supported,
+    )
+    from finance_analysis.domain.calculation.plan.execution_contract import (
         CatalogMetricRecord,
         ProfileDscrRecord,
         compile_definition,
     )
-    from finance_analysis.domain.metrics import coverage_expression_supported
 
     found = {}
     profile_for_dscr = None
@@ -271,7 +279,9 @@ def _coverage_catalog(model_types, financial) -> dict:
     """Записи каталога целиком: формула, версия, окно и база. Исполнитель покрытия свой."""
 
     from finance_analysis.application.model_types import load_coverage_document
-    from finance_analysis.domain.execution_contract import CatalogMetricRecord
+    from finance_analysis.domain.calculation.plan.execution_contract import (
+        CatalogMetricRecord,
+    )
 
     document = load_coverage_document().get("metrics") or {}
     indicators = getattr(financial, "indicators", None) or {}
@@ -330,7 +340,7 @@ def _composed_definitions(
     """
 
     from finance_analysis.application.model_types import load_coverage_document
-    from finance_analysis.domain.execution_contract import (
+    from finance_analysis.domain.calculation.plan.execution_contract import (
         CatalogMetricRecord,
         compile_definition,
     )
@@ -1395,7 +1405,9 @@ class Analyses:
         profile_ref = target.head.versions.get("profile")
         variant_of = confirmed_variants(svc.model_types, verdict)
         dscr_variant = _dscr_variant(svc.model_types, verdict, body)
-        from finance_analysis.domain.covenant import _variant_ids
+        from finance_analysis.domain.calculation.coverage.covenant.bank import (
+            _variant_ids,
+        )
 
         coverage_catalog = _coverage_catalog(svc.model_types, getattr(svc, "financial_catalog", None))
         definitions, profile_expression = _coverage_definitions(
@@ -1923,7 +1935,7 @@ class Analyses:
     def _trace_plans(self, data, metrics: list[str]) -> None:
         """След читает тот же объект плана, что расчёт и аудит. metricTrace не публикуется."""
 
-        from finance_analysis.domain.graphs import trace_metric
+        from finance_analysis.domain.calculation.cashflow.graphs import trace_metric
 
         catalog = self.host.model_types
         plans = data.plans or {}
@@ -2546,8 +2558,12 @@ class Analyses:
             publish_trace,
             record_trace_failure,
         )
-        from finance_analysis.domain.actor import trace_actor_fields
-        from finance_analysis.domain.trace_limit import TraceLimitError
+        from finance_analysis.domain.calculation.evidence.actor import (
+            trace_actor_fields,
+        )
+        from finance_analysis.domain.calculation.evidence.trace_limit import (
+            TraceLimitError,
+        )
 
         retention = self.host.settings.fas_trace_retention
         retainer = getattr(self.host, "trace_retainer", None)
@@ -2898,13 +2914,13 @@ class Analyses:
 def evidence_matrix() -> tuple[tuple[str, str, str], ...]:
     """Каждая реализация каталожной метрики: evidence_available или evidence_not_supported."""
 
-    import finance_analysis.domain.covenant
-    import finance_analysis.domain.cover_metrics
-    import finance_analysis.domain.debt_incl_off_balance
-    import finance_analysis.domain.housing_cover
-    import finance_analysis.domain.metrics
-    import finance_analysis.domain.total_debt  # noqa: F401
-    from finance_analysis.domain.metric_contract import REGISTRY
+    import finance_analysis.domain.calculation.coverage.covenant.bank
+    import finance_analysis.domain.calculation.coverage.engine.cover_metrics
+    import finance_analysis.domain.calculation.coverage.engine.housing_cover
+    import finance_analysis.domain.calculation.coverage.engine.metrics
+    import finance_analysis.domain.calculation.debt.debt_incl_off_balance
+    import finance_analysis.domain.calculation.debt.total_debt  # noqa: F401
+    from finance_analysis.domain.calculation.plan.metric_contract import REGISTRY
 
     rows = []
     for (metric, formula), item in sorted(REGISTRY.items()):
@@ -2933,9 +2949,14 @@ def _bind_definition_hash(evidences, start: int, metric: str, catalog, variant, 
 
     from dataclasses import replace
 
-    from finance_analysis.domain.calculation_evidence import seal
-    from finance_analysis.domain.execution_contract import compile_definition
-    from finance_analysis.domain.metric_contract import REGISTRY, formula_id_of
+    from finance_analysis.domain.calculation.evidence.calculation_evidence import seal
+    from finance_analysis.domain.calculation.plan.execution_contract import (
+        compile_definition,
+    )
+    from finance_analysis.domain.calculation.plan.metric_contract import (
+        REGISTRY,
+        formula_id_of,
+    )
 
     if start < 0:
         return
@@ -2998,7 +3019,10 @@ def _apply_trace(evidences: list, trace, start: int, metric: str) -> None:
 
     from dataclasses import replace
 
-    from finance_analysis.domain.calculation_evidence import seal, trace_fields
+    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+        seal,
+        trace_fields,
+    )
 
     fields = trace_fields(trace)
     if not fields or start < 0:
@@ -3032,7 +3056,9 @@ def _llcr_ready(branch_traces) -> object | None:
 
 
 def _unsupported(metric: str, sign_convention: str):
-    from finance_analysis.domain.trace_limit import not_supported_evidence
+    from finance_analysis.domain.calculation.evidence.trace_limit import (
+        not_supported_evidence,
+    )
 
     versions = [version for name, version, status in evidence_matrix() if name == metric and status == "evidence_not_supported"]
     implementation = versions[0] if versions else f"{metric}@1"
@@ -3128,7 +3154,7 @@ def _with_row_scale(facts: list[dict], rows: list[dict]) -> list[dict]:
     """
 
     from finance_analysis.application.catalog import load_dimensions
-    from finance_analysis.domain.measure import stamp_facts
+    from finance_analysis.domain.calculation.evidence.measure import stamp_facts
 
     return stamp_facts(facts, rows, load_dimensions().units)
 

@@ -15,7 +15,18 @@ from decimal import Decimal, localcontext
 from itertools import pairwise
 from typing import Any
 
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation.coverage.engine.coverage import (
+    is_coverage_test_period,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    RATIO,
+    calculate_coverage,
+    coverage_ratio,
+    quantize_ratio,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import adopt as _adopt
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     EvidenceBook,
     PeriodResult,
     TransformationStep,
@@ -23,7 +34,11 @@ from finance_analysis.domain.calculation_evidence import (
     stage_evidence,
     trace_fields,
 )
-from finance_analysis.domain.coverage import is_coverage_test_period
+from finance_analysis.domain.calculation.plan.metric_contract import (
+    REGISTRY,
+    BoundInputs,
+    implements,
+)
 from finance_analysis.domain.mapping import (
     absent_concepts,
     aligned_keys,
@@ -35,15 +50,6 @@ from finance_analysis.domain.mapping import primaries as _primaries
 from finance_analysis.domain.mapping import scale_policy as _scale_policy
 from finance_analysis.domain.mapping.rows.fact_reading import groups as _groups
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
-from finance_analysis.domain.metric_contract import REGISTRY, BoundInputs, implements
-from finance_analysis.domain.metrics import (
-    RATIO,
-    calculate_coverage,
-    coverage_ratio,
-    quantize_ratio,
-)
-from finance_analysis.domain.metrics import adopt as _adopt
-from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.periods import GRAIN_MONTHS, keys_for_basis
 
 WINDOW_MONTHS = 12
@@ -183,13 +189,13 @@ _DSCR_CORE = ("cfads", "debt_service")
 
 
 def _core_rows(bindings: list[dict], absent: frozenset[str], plan: Any | None) -> dict:
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     claim("cfads")
     claim("debt_service")
     if plan is None:
         return BoundInputs(_DSCR_CORE, _primaries(bindings, absent))
-    from finance_analysis.domain.resolved_plan import bound_rows
+    from finance_analysis.domain.calculation.plan.resolved_plan import bound_rows
 
     return BoundInputs(_DSCR_CORE, bound_rows(plan, bindings))
 
@@ -219,7 +225,10 @@ def adscr(
     """
 
     if not _inside:
-        from finance_analysis.domain.execution_branches import ADSCR, run_branch
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            ADSCR,
+            run_branch,
+        )
 
         prior = 0 if collect is None else len(collect)
         result = run_branch(
@@ -384,7 +393,7 @@ def dscr_reductions(
     """
 
     if not _inside:
-        from finance_analysis.domain.execution_branches import (
+        from finance_analysis.domain.calculation.plan.execution_branches import (
             DSCR_AVG,
             DSCR_MIN,
             run_branch,
@@ -536,7 +545,7 @@ def _copy_trace(collect, metric: str, start: int = 0) -> None:
 
     if not collect or start >= len(collect):
         return
-    from finance_analysis.domain.execution_branches import peek_trace
+    from finance_analysis.domain.calculation.plan.execution_branches import peek_trace
 
     fields = trace_fields(peek_trace())
     if not fields:
@@ -720,7 +729,11 @@ def loan_life_ratio(
     """
 
     if not _inside:
-        from finance_analysis.domain.execution_branches import LLCR, PLCR, run_branch
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            LLCR,
+            PLCR,
+            run_branch,
+        )
 
         _llcr_draft.set(None)
         result = run_branch(
@@ -750,13 +763,15 @@ def loan_life_ratio(
     if plan is not None and getattr(plan, "status", "resolved") != "resolved":
         return _unresolved_plan(metric, plan)
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     missing = _missing(metric, bindings, LOAN_LIFE_INPUTS, absent)
     if missing is not None:
         return missing
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     for name in LOAN_LIFE_INPUTS:
         claim(name)
@@ -960,7 +975,7 @@ def _stage_llcr_evidence(result: dict, plan) -> None:
         return
     if not _llcr_audit_ready(book):
         return
-    from finance_analysis.domain.execution_branches import peek_trace
+    from finance_analysis.domain.calculation.plan.execution_branches import peek_trace
 
     fields = trace_fields(peek_trace())
     version = REGISTRY[("llcr", "llcr")].implementation_version

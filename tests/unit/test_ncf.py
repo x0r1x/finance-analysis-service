@@ -8,10 +8,13 @@ from decimal import Decimal
 from finance_analysis.application.analyses import Analyses
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.graphs import trace_metric, validate_metric_trace_document
+from finance_analysis.domain.calculation.cashflow.graphs import (
+    trace_metric,
+    validate_metric_trace_document,
+)
+from finance_analysis.domain.calculation.cashflow.net_cash_flow import net_cash_flow
+from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
-from finance_analysis.domain.net_cash_flow import net_cash_flow
 
 _MONEY = Decimal("0.000001")
 _DASH = "прочерк на цитируемой строке формы"

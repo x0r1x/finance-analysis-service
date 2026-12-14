@@ -16,13 +16,15 @@ from finance_analysis.domain.audit import (
     RuleRunResult,
     project_finance_dscr,
 )
-from finance_analysis.domain.mapping import declared_concept
-from finance_analysis.domain.measure import (
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    calculate_coverage,
+)
+from finance_analysis.domain.calculation.evidence.measure import (
     dependency_measure,
     metadata_factor,
     stamp_facts,
 )
-from finance_analysis.domain.metrics import calculate_coverage
+from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.model_types import sheet_name_key
 from finance_analysis.domain.periods import basis_of, marker_class, split_period_key
 
@@ -81,7 +83,7 @@ def _primary(data: AuditInput, concept: str, metric: str | None = None) -> dict 
     item = next((row for row in plan.inputs if row.concept == concept), None)
     if item is None:
         return None
-    from finance_analysis.domain.resolved_plan import recover_row
+    from finance_analysis.domain.calculation.plan.resolved_plan import recover_row
 
     found = recover_row(data.bindings, item)
     return found if isinstance(found, dict) else None

@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
 
-from finance_analysis.domain.execution_contract import (
+from finance_analysis.domain.calculation.plan.execution_contract import (
     ExecutionBranchDefinition,
     ExecutionContractError,
     ExecutionTrace,
@@ -23,10 +23,10 @@ from finance_analysis.domain.execution_contract import (
     reset_branch,
     trace_for,
 )
-from finance_analysis.domain.execution_contract import (
+from finance_analysis.domain.calculation.plan.execution_contract import (
     from_expression as _from_expression,
 )
-from finance_analysis.domain.metric_contract import UndeclaredInput
+from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
 
 _FLOWS = ("cfo_statement", "cfi_statement", "financing_inflows")
 _SENIOR = ("senior_principal", "senior_interest_paid")
@@ -605,7 +605,7 @@ def _alignment(periods) -> dict[tuple[str, str], tuple]:
 
     if not periods:
         return {}
-    from finance_analysis.domain.metrics import aligned_keys
+    from finance_analysis.domain.calculation.coverage.engine.metrics import aligned_keys
 
     found: dict[tuple[str, str], tuple] = {}
     for (axis, period_id), key in aligned_keys(list(periods)).items():

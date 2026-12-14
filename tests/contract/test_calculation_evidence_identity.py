@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import fields
 from decimal import Decimal
 
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     BasisSide,
     CalculationEvidence,
     FactObservation,

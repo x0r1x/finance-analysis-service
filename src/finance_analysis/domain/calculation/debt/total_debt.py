@@ -12,17 +12,19 @@ from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from itertools import product
 
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.mapping import HUMAN_SOURCES, declared_concept
-from finance_analysis.domain.mapping import as_decimal as _decimal
-from finance_analysis.domain.mapping import figure_taken as _figure_taken
-from finance_analysis.domain.measure import metadata_factor
-from finance_analysis.domain.metric_contract import (
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    figure as _figure,
+)
+from finance_analysis.domain.calculation.evidence.measure import metadata_factor
+from finance_analysis.domain.calculation.plan.metric_contract import (
     ConceptDependency,
     ConceptGroup,
     DynamicInputs,
     implements,
 )
-from finance_analysis.domain.metrics import figure as _figure
+from finance_analysis.domain.mapping import HUMAN_SOURCES, declared_concept
+from finance_analysis.domain.mapping import as_decimal as _decimal
+from finance_analysis.domain.mapping import figure_taken as _figure_taken
 
 _STANDARDS = frozenset({"ras", "ifrs", "gaap"})
 _METHODOLOGY = {
@@ -241,7 +243,9 @@ def total_debt_result(
     selected = bindings
     owned: frozenset[str] = frozenset()
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         # План хранит основные привязки книги. На дату, где у них нет значения,
         # состав добирается из других строк того же понятия.

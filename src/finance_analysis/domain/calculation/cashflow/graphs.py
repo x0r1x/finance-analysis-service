@@ -18,10 +18,13 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from finance_analysis.domain.calculation.cashflow.net_cash_flow import (
+    DASH_NOTE,
+    dashed_lines,
+)
 from finance_analysis.domain.mapping import MISSING_NO_PRIMARY, MISSING_STALE
-from finance_analysis.domain.net_cash_flow import DASH_NOTE, dashed_lines
 
-_SCHEMA_PATH = files("finance_analysis.domain.contracts").joinpath("meta_layer_graphs.json")
+_SCHEMA_PATH = files("finance_analysis.domain.calculation.cashflow.contracts").joinpath("meta_layer_graphs.json")
 
 MISSING_METRIC_UNKNOWN = "metric_unknown"
 MISSING_NO_CELL = "no_cell"
@@ -193,7 +196,7 @@ def trace_metric(
     ``resolve_semantic_inputs``. Полнота цепи — ``lineage_completeness``.
     """
 
-    from finance_analysis.domain.semantic_input import (
+    from finance_analysis.domain.calculation.plan.semantic_input import (
         lineage_completeness,
         resolve_semantic_inputs,
     )

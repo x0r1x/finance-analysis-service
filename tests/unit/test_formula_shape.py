@@ -1,6 +1,10 @@
 """R1C1 одного прохода и отрезки ряда."""
 
-from finance_analysis.domain.formula_shape import _REF, normalize, series_kind
+from finance_analysis.domain.calculation.evidence.formula_shape import (
+    _REF,
+    normalize,
+    series_kind,
+)
 
 
 def test_year_inside_a_name_is_not_a_cell():

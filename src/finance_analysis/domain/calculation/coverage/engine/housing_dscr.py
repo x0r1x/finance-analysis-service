@@ -8,6 +8,16 @@ from __future__ import annotations
 import re
 from decimal import Decimal, localcontext
 
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    figure as _figure,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import quantize_ratio
+from finance_analysis.domain.calculation.plan.metric_contract import (
+    ConceptDependency,
+    ConceptGroup,
+    DynamicInputs,
+    implements,
+)
 from finance_analysis.domain.mapping import BOUND as _BOUND
 from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
@@ -18,14 +28,6 @@ from finance_analysis.domain.mapping import (
 )
 from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
-from finance_analysis.domain.metric_contract import (
-    ConceptDependency,
-    ConceptGroup,
-    DynamicInputs,
-    implements,
-)
-from finance_analysis.domain.metrics import figure as _figure
-from finance_analysis.domain.metrics import quantize_ratio
 
 _NUMERATOR = ("cfo_statement", "cfi_statement", "financing_inflows")
 _DEBT = frozenset({"senior_principal", "senior_interest_paid", "principal", "interest", "debt_service"})
@@ -130,7 +132,9 @@ def housing_dscr(
     elif swaps is None:
         broken = "include_senior_swaps: true или false"
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     if broken:
@@ -149,7 +153,7 @@ def housing_dscr(
             "standard": "ОДДС",
         }
     if not _inside:
-        from finance_analysis.domain.execution_branches import (
+        from finance_analysis.domain.calculation.plan.execution_branches import (
             housing_branch,
             housing_values,
             run_branch,
@@ -219,7 +223,7 @@ def collect_interval(period, facts, bindings, aligned, convention, absent) -> di
     missing: list[str] = []
     cells: list[str] = []
     notes: list[str] = []
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     for concept in _NUMERATOR:
         claim(concept)
@@ -262,7 +266,7 @@ def _period_row(period, facts, bindings, aligned, convention, absent, addback: b
     numerator = sum(collected["flows"].values(), Decimal(0))
     addback_reason = None
     if addback:
-        from finance_analysis.domain.execution_branches import claim
+        from finance_analysis.domain.calculation.plan.execution_branches import claim
 
         claim("interest")
         extra, extra_cells, addback_reason = _cash_interest(bindings, facts, key, aligned, convention, absent)
@@ -281,7 +285,7 @@ def _period_row(period, facts, bindings, aligned, convention, absent, addback: b
         notes.append(addback_reason)
     denominator = collected["denominator"]
     denom_reason = collected["denom_reason"]
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     for concept, enabled in (("senior_fees", fees), ("senior_swaps", swaps)):
         if not enabled:
@@ -363,7 +367,7 @@ def _period_row(period, facts, bindings, aligned, convention, absent, addback: b
 
 
 def _denominator(bindings, facts, key, aligned, convention, absent, split=None):
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     for concept in _DEBT:
         claim(concept)

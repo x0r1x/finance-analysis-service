@@ -7,15 +7,33 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import add_months
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    missing as _missing,
+)
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ordered as _ordered,
+)
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ratio as _ratio,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    MIXED_BASIS,
+    PARTIAL_DENOMINATOR,
+    SCALE_UNCONFIRMED,
+    methodology_block,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import step as _step
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     EvidenceBook,
     PeriodResult,
     definition_fields,
 )
-from finance_analysis.domain.cover_metrics import add_months
-from finance_analysis.domain.cover_metrics import missing as _missing
-from finance_analysis.domain.cover_metrics import ordered as _ordered
-from finance_analysis.domain.cover_metrics import ratio as _ratio
+from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
+from finance_analysis.domain.calculation.plan.semantic_input import (
+    AVERAGE_STOCK_METRICS,
+)
 from finance_analysis.domain.mapping import (
     SCALE_ASSUMED,
     aligned_keys,
@@ -27,18 +45,8 @@ from finance_analysis.domain.mapping import component_cells as _component_cells
 from finance_analysis.domain.mapping import flow_basis as _flow_basis
 from finance_analysis.domain.mapping import primaries as _primaries
 from finance_analysis.domain.mapping import scale_policy as _scale_policy
-from finance_analysis.domain.metric_contract import UndeclaredInput
-from finance_analysis.domain.metrics import (
-    MIXED_BASIS,
-    PARTIAL_DENOMINATOR,
-    SCALE_UNCONFIRMED,
-    methodology_block,
-)
-from finance_analysis.domain.metrics import step as _step
-from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.model_types import Composed, Side
 from finance_analysis.domain.periods import basis_of
-from finance_analysis.domain.semantic_input import AVERAGE_STOCK_METRICS
 
 from .calculation.escrow import escrow_coverage_book as _escrow_coverage_book
 from .calculation.margin import period_margin as _period_margin
@@ -346,7 +354,7 @@ def composed_ratio(
     primaries: dict | None = None
     if plan is not None:
         if slots is not None:
-            from finance_analysis.domain.metrics import (
+            from finance_analysis.domain.calculation.coverage.engine.metrics import (
                 rows_from_slots as _rows_from_slots,
             )
 
@@ -355,7 +363,9 @@ def composed_ratio(
             primaries = _rows_from_slots(slots, bindings)
             confirmed = frozenset(primaries)
         else:
-            from finance_analysis.domain.resolved_plan import bound_rows
+            from finance_analysis.domain.calculation.plan.resolved_plan import (
+                bound_rows,
+            )
 
             primaries = bound_rows(plan, bindings)
             confirmed = frozenset(item.concept for item in plan.inputs)
@@ -429,7 +439,7 @@ def composed_ratio(
         return finish(_refused(metric, periods, "basis_mismatch", MIXED_BASIS, inputs))
     warnings: list[dict] = []
     if slots is not None:
-        from finance_analysis.domain.metrics import (
+        from finance_analysis.domain.calculation.coverage.engine.metrics import (
             warnings_from_slots as _warnings_from_slots,
         )
 

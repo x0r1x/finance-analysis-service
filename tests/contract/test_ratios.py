@@ -9,7 +9,10 @@ import pytest
 
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.metrics import _payment, quantize_ratio
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    _payment,
+    quantize_ratio,
+)
 from tests.books import job_id
 
 pytestmark = pytest.mark.asyncio

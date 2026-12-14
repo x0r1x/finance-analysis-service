@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from finance_analysis.application.keys import PROJECTION
-from finance_analysis.domain.graphs import (
+from finance_analysis.domain.calculation.cashflow.graphs import (
     MISSING_FACT_UNAVAILABLE,
     MISSING_METRIC_UNKNOWN,
     MISSING_NO_CELL,
@@ -375,7 +375,7 @@ def test_trace_contract_2_0_keeps_an_old_body_valid_and_a_closed_1_0_schema_reje
     from jsonschema import Draft202012Validator
 
     schema = json.loads(
-        Path("src/finance_analysis/domain/contracts/meta_layer_graphs.json").read_text(encoding="utf-8")
+        Path("src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json").read_text(encoding="utf-8")
     )
     assert schema["$id"] == "https://fas.local/contracts/meta_layer_graphs@2.0.json"
     trace = schema["$defs"]["metricTrace"]

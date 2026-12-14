@@ -10,27 +10,38 @@ import itertools
 from datetime import timedelta
 from decimal import Decimal, localcontext
 
-from finance_analysis.domain.cover_metrics import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     WINDOW_MONTHS,
     grain_months,
 )
-from finance_analysis.domain.cover_metrics import ordered as _ordered
-from finance_analysis.domain.cover_metrics import window as _window
-from finance_analysis.domain.housing_dscr import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ordered as _ordered,
+)
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    window as _window,
+)
+from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
     COMPOSITION,
     SERVICE_NOTE,
     collect_interval,
     housing_dscr,
 )
-from finance_analysis.domain.housing_dscr import amount as _amount
-from finance_analysis.domain.housing_dscr import bound as _bound
-from finance_analysis.domain.metric_contract import (
+from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
+    amount as _amount,
+)
+from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
+    bound as _bound,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    aligned_keys,
+    quantize_ratio,
+)
+from finance_analysis.domain.calculation.plan.metric_contract import (
     ConceptDependency,
     ConceptGroup,
     DynamicInputs,
     implements,
 )
-from finance_analysis.domain.metrics import aligned_keys, quantize_ratio
 
 _FAMILY = frozenset({"adscr", "dscr_min", "dscr_avg"})
 _NOMINAL = frozenset({"cbr590", "domrf"})
@@ -170,7 +181,9 @@ def housing_cover(
     plan=None,
 ) -> dict:
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     if metric == "escrow_blended_rate":
@@ -218,7 +231,10 @@ def _llcr(facts, bindings, periods, convention, absent, profile, variant, _insid
     if choice not in _NOMINAL:
         return _envelope("llcr", [], "not_computed", message="llcr_definition.variant: cbr590 или domrf")
     if not _inside:
-        from finance_analysis.domain.execution_branches import branch_for, run_branch
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            branch_for,
+            run_branch,
+        )
 
         confirmed = _none_confirmed(profile)
         branch = None if choice == "cbr590" and confirmed is None else branch_for("llcr", variant=choice)
@@ -287,7 +303,7 @@ def _life_row(choice, axis, ordered, facts, bindings, aligned, convention, absen
     if blocked:
         return _life_stop(choice, axis, blocked, missing=sorted(set(missing)))
     if choice == "cbr590":
-        from finance_analysis.domain.execution_branches import claim
+        from finance_analysis.domain.calculation.plan.execution_branches import claim
 
         claim("guaranteed_funds")
         extra, problem = _stock(facts, bindings, ordered, "guaranteed_funds", convention, absent)
@@ -304,7 +320,7 @@ def _life_row(choice, axis, ordered, facts, bindings, aligned, convention, absen
         return _ratio_row(
             "llcr", axis, cash + extra, debt, choice, text, composition, parts, horizon=_horizon(ordered)
         )
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     claim("credit_limit")
     limit, problem = _stock(facts, bindings, ordered, "credit_limit", convention, absent)
@@ -325,7 +341,7 @@ def _life_row(choice, axis, ordered, facts, bindings, aligned, convention, absen
 def _family(metric, facts, bindings, periods, convention, absent, profile, direction, basis, _inside=False):
     kept_basis = basis
     if not _inside:
-        from finance_analysis.domain.execution_branches import (
+        from finance_analysis.domain.calculation.plan.execution_branches import (
             branch_for,
             housing_flags,
             housing_values,
@@ -530,7 +546,10 @@ def _rate(facts, bindings, periods, convention, absent, profile, _inside=False):
     scale = (profile or {}).get("escrow_rate_scale")
     problem = None if scale is None else scale_error(scale)
     if not _inside and scale is not None and not problem:
-        from finance_analysis.domain.execution_branches import ESCROW, run_branch
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            ESCROW,
+            run_branch,
+        )
 
         return run_branch(
             ESCROW,
@@ -557,7 +576,7 @@ _RATE_COMPOSITION = "(covered × special_or_rung + uncovered × base_rate) / deb
 
 
 def _blend(facts, bindings, period, aligned, convention, absent, scale):
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     claim("debt_outstanding")
     claim("escrow_balance")

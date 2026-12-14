@@ -15,22 +15,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from finance_analysis.domain.free_cash_flow import (
+from finance_analysis.domain.calculation.cashflow.free_cash_flow import (
     ambiguous_primary as _ambiguous_primary,
 )
-from finance_analysis.domain.free_cash_flow import basis as _basis
-from finance_analysis.domain.mapping import HUMAN_SOURCES, declared_concept
-from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
-from finance_analysis.domain.mapping import primaries as _primaries
-from finance_analysis.domain.mapping import select_primary as _select_primary
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.calculation.cashflow.free_cash_flow import basis as _basis
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
     choose_one_of,
     confirm_paid_interest,
     dscr_denominator_plan,
     interest_choice,
 )
-from finance_analysis.domain.model_types import MetricExpression, sheet_name_key
-from finance_analysis.domain.resolved_plan import (
+from finance_analysis.domain.calculation.plan.resolved_plan import (
     RESOLUTION_ENGINE_VERSION,
     AppliedFallback,
     DiagnosticCandidate,
@@ -45,6 +40,11 @@ from finance_analysis.domain.resolved_plan import (
     recover_row,
     seal,
 )
+from finance_analysis.domain.mapping import HUMAN_SOURCES, declared_concept
+from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping import select_primary as _select_primary
+from finance_analysis.domain.model_types import MetricExpression, sheet_name_key
 
 
 @dataclass
@@ -538,7 +538,9 @@ def _control_absence(
 
 
 def _discounted_loan_life(expr: MetricExpression) -> bool:
-    from finance_analysis.domain.execution_branches import discounted_loan_life
+    from finance_analysis.domain.calculation.plan.execution_branches import (
+        discounted_loan_life,
+    )
 
     return discounted_loan_life(expr)
 
@@ -830,7 +832,9 @@ def _definition_expressions(
 
     if getattr(definition, "metric_id", None) != metric or getattr(definition, "variant", None) != variant:
         return expressions
-    from finance_analysis.domain.execution_contract import ExecutionContractError
+    from finance_analysis.domain.calculation.plan.execution_contract import (
+        ExecutionContractError,
+    )
 
     normalized = getattr(definition, "normalized_expression", None)
     source = getattr(definition, "variant_source", None)
@@ -894,7 +898,9 @@ def _bound_definition(definition: object | None, metric: str, variant: str | Non
 
     if definition is None:
         return None
-    from finance_analysis.domain.execution_contract import ExecutionContractError
+    from finance_analysis.domain.calculation.plan.execution_contract import (
+        ExecutionContractError,
+    )
 
     if getattr(definition, "metric_id", None) != metric:
         raise ExecutionContractError("metric_mismatch")

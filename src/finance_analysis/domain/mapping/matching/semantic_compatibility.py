@@ -242,12 +242,15 @@ def metric_use(
 
     if not formula_id:
         raise ValueError("formula_id пуст")
-    from finance_analysis.domain.metric_contract import (
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        interest_choice,
+        paid_interest_row,
+    )
+    from finance_analysis.domain.calculation.plan.metric_contract import (
         REGISTRY,
         dynamic_names,
         load_implementations,
     )
-    from finance_analysis.domain.metrics import interest_choice, paid_interest_row
 
     load_implementations()
     item = _implementation(formula_id, REGISTRY)

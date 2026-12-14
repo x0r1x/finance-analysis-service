@@ -8,7 +8,10 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog, load_dimensions
 from finance_analysis.domain.audit import AuditInput
-from finance_analysis.domain.measure import dependency_measure, stamp_facts
+from finance_analysis.domain.calculation.evidence.measure import (
+    dependency_measure,
+    stamp_facts,
+)
 from finance_analysis.domain.model_types import parse_catalog
 from finance_analysis.domain.periods import GlossaryInvalid, build_package
 from tests.unit.rule_inputs import PERIODS, check, fact, link, row

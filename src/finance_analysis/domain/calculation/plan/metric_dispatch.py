@@ -17,14 +17,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from finance_analysis.domain.calculation_evidence import CalculationOutcome
-from finance_analysis.domain.cover_metrics import LOAN_LIFE, REDUCED
-from finance_analysis.domain.execution_contract import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    LOAN_LIFE,
+    REDUCED,
+)
+from finance_analysis.domain.calculation.coverage.engine.housing_cover import (
+    use_housing_cover,
+)
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    CalculationOutcome,
+)
+from finance_analysis.domain.calculation.plan.execution_contract import (
     ExecutionContractError,
     MetricExecutionContext,
     execute_bound,
 )
-from finance_analysis.domain.housing_cover import use_housing_cover
 
 _CONFLICT = object()
 # ADSCR, dscr_min и dscr_avg читают план DSCR. Их определение — своё.
@@ -162,7 +169,9 @@ class LoanLifeExecutor:
         identity = None
         digest = getattr(context.plan, "content_sha256", None)
         if digest and context.configuration is not None:
-            from finance_analysis.domain.resolved_plan import run_identity
+            from finance_analysis.domain.calculation.plan.resolved_plan import (
+                run_identity,
+            )
 
             identity = run_identity(digest, context.configuration)
         return _outcome(result, identity)
@@ -196,7 +205,10 @@ class SelectRatioExecutor:
         self.request = request
 
     def execute(self, context: MetricExecutionContext) -> CalculationOutcome:
-        from finance_analysis.domain.execution_branches import clear_trace, take_trace
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            clear_trace,
+            take_trace,
+        )
 
         clear_trace()
         return CalculationOutcome(_call_select_ratio(self.request, context), None, take_trace())
@@ -292,8 +304,13 @@ def _rejection(executor: Any, definition: Any) -> str | None:
 
 
 def _guarded_call(request: CalculationRequest, context: MetricExecutionContext, call):
-    from finance_analysis.domain.calculation_evidence import stage_evidence
-    from finance_analysis.domain.execution_branches import branch_for, guarded
+    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+        stage_evidence,
+    )
+    from finance_analysis.domain.calculation.plan.execution_branches import (
+        branch_for,
+        guarded,
+    )
 
     stage_evidence(None)
     variant = request.metric_variant or request.variant
@@ -311,8 +328,10 @@ def _guarded_call(request: CalculationRequest, context: MetricExecutionContext, 
 
 
 def _outcome(result, execution_identity: str | None = None) -> CalculationOutcome:
-    from finance_analysis.domain.calculation_evidence import take_staged_evidence
-    from finance_analysis.domain.execution_branches import take_trace
+    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+        take_staged_evidence,
+    )
+    from finance_analysis.domain.calculation.plan.execution_branches import take_trace
 
     return CalculationOutcome(result, take_staged_evidence(), take_trace(), execution_identity)
 
@@ -335,7 +354,9 @@ def _common(request: CalculationRequest) -> dict:
 
 
 def _call_dispatch_cover(request: CalculationRequest, context: MetricExecutionContext):
-    from finance_analysis.domain.housing_cover import dispatch_cover
+    from finance_analysis.domain.calculation.coverage.engine.housing_cover import (
+        dispatch_cover,
+    )
 
     return dispatch_cover(
         request.metric,
@@ -350,7 +371,9 @@ def _call_dispatch_cover(request: CalculationRequest, context: MetricExecutionCo
 
 
 def _call_loan_life(request: CalculationRequest, context: MetricExecutionContext):
-    from finance_analysis.domain.cover_metrics import loan_life_ratio
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        loan_life_ratio,
+    )
 
     configuration = context.configuration or configuration_for(request)
     common = dict(_common(request))
@@ -373,7 +396,9 @@ _PROFILE_READ = {"llcr": ("llcr_definition",)}
 def configuration_for(request: CalculationRequest):
     """Параметры, которые этот вызов передаёт в расчёт. Не соседний черновик."""
 
-    from finance_analysis.domain.resolved_plan import ExecutionConfiguration
+    from finance_analysis.domain.calculation.plan.resolved_plan import (
+        ExecutionConfiguration,
+    )
 
     common = request.common or {}
     profile = request.profile or {}
@@ -395,19 +420,21 @@ def configuration_for(request: CalculationRequest):
 
 
 def _call_reduced(request: CalculationRequest, context: MetricExecutionContext):
-    from finance_analysis.domain.cover_metrics import dscr_reductions
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        dscr_reductions,
+    )
 
     return dscr_reductions(request.metric, plan=context.plan, collect=request.collect, **_common(request))
 
 
 def _call_adscr(request: CalculationRequest, context: MetricExecutionContext):
-    from finance_analysis.domain.cover_metrics import adscr
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import adscr
 
     return adscr(direction=request.direction, plan=context.plan, collect=request.collect, **_common(request))
 
 
 def _call_select_ratio(request: CalculationRequest, context: MetricExecutionContext):
-    from finance_analysis.domain.covenant import select_ratio
+    from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
 
     return select_ratio(
         request.metric,

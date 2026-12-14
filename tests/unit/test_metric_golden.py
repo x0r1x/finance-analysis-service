@@ -9,8 +9,8 @@ from decimal import Decimal
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.cover_metrics import (
+from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     LOAN_LIFE,
     REDUCED,
     add_months,

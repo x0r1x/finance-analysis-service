@@ -16,14 +16,12 @@ from itertools import pairwise
 from types import MappingProxyType
 from typing import Any
 
-from finance_analysis.domain.calculation_evidence import (
-    EvidenceBook,
-    PeriodResult,
-    TransformationStep,
-    seal,
+from finance_analysis.domain.calculation.cashflow.cash_flow import (
+    net_cash_flow as period_net_cash_flow,
 )
-from finance_analysis.domain.cash_flow import net_cash_flow as period_net_cash_flow
-from finance_analysis.domain.composed_ratio import (
+from finance_analysis.domain.calculation.cashflow.free_cash_flow import free_cash_flow
+from finance_analysis.domain.calculation.cashflow.net_cash_flow import net_cash_flow
+from finance_analysis.domain.calculation.composed_ratio import (
     AVERAGE_STOCK_METRICS,
     MISMATCH,
     POSITIVE_DENOMINATOR_METRICS,
@@ -73,34 +71,22 @@ from finance_analysis.domain.composed_ratio import (
     usable_openings,
     ytd_predecessors,
 )
-from finance_analysis.domain.cover_metrics import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     grain_months,
 )
-from finance_analysis.domain.cover_metrics import missing as _missing
-from finance_analysis.domain.cover_metrics import ordered as _ordered
-from finance_analysis.domain.cover_metrics import ratio as _ratio
-from finance_analysis.domain.free_cash_flow import free_cash_flow
-from finance_analysis.domain.icr_lease import lease_interest_coverage
-from finance_analysis.domain.mapping import (
-    aligned_keys,
-    declared_concept,
-    marked_line_code,
-    unconfirmed_scale,
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    missing as _missing,
 )
-from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
-from finance_analysis.domain.mapping import axes_of as _axes_of
-from finance_analysis.domain.mapping import component_cells as _component_cells
-from finance_analysis.domain.mapping import flow_basis as _flow_basis
-from finance_analysis.domain.mapping import primaries as _primaries
-from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
-from finance_analysis.domain.metric_contract import (
-    BoundInputs,
-    ConceptDependency,
-    ConceptGroup,
-    DynamicInputs,
-    implements,
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ordered as _ordered,
 )
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ratio as _ratio,
+)
+from finance_analysis.domain.calculation.coverage.engine.icr_lease import (
+    lease_interest_coverage,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
     MIXED_BASIS,
     SCALE_UNCONFIRMED,
     calculate_coverage,
@@ -113,12 +99,36 @@ from finance_analysis.domain.metrics import (
     methodology_block,
     remembered,
 )
-from finance_analysis.domain.metrics import sums as _sums
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    EvidenceBook,
+    PeriodResult,
+    TransformationStep,
+    seal,
+)
+from finance_analysis.domain.calculation.plan.metric_contract import (
+    BoundInputs,
+    ConceptDependency,
+    ConceptGroup,
+    DynamicInputs,
+    implements,
+)
+from finance_analysis.domain.calculation.returns import fcf_identity, project_return
+from finance_analysis.domain.mapping import (
+    aligned_keys,
+    declared_concept,
+    marked_line_code,
+    unconfirmed_scale,
+)
+from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
+from finance_analysis.domain.mapping import axes_of as _axes_of
+from finance_analysis.domain.mapping import component_cells as _component_cells
+from finance_analysis.domain.mapping import flow_basis as _flow_basis
+from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.model_types import Composed, MetricExpression, Side
-from finance_analysis.domain.net_cash_flow import net_cash_flow
 from finance_analysis.domain.periods import as_date as _as_date
 from finance_analysis.domain.periods import basis_of
-from finance_analysis.domain.returns import fcf_identity, project_return
 
 # Имена, которые calculation_evidence и разбор книг читают из этого модуля.
 __all__ = (
@@ -525,7 +535,9 @@ def dscr_ocf_covenant(
     # Слоты уже выбраны. bindings_for_plan снова читал бы план.
     # https://www.w3.org/TR/prov-dm/#term-Plan
     if plan is not None and slots is None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     return covenant_dscr(
@@ -1212,7 +1224,9 @@ def bank_icr(
     """Внутренний профиль icr.bank. Поле regulatory_6960u всегда ложь."""
 
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     result = _bank_icr(
@@ -1310,7 +1324,7 @@ def _bank_icr(
     ]
 
     def _tail():
-        from finance_analysis.domain.execution_branches import claim
+        from finance_analysis.domain.calculation.plan.execution_branches import claim
 
         for name in dict.fromkeys(names):
             claim(name)
@@ -1328,7 +1342,7 @@ def _bank_icr(
             marker_class,
         )
 
-    from finance_analysis.domain.execution_branches import (
+    from finance_analysis.domain.calculation.plan.execution_branches import (
         bank_values,
         branch_for,
         run_branch,
@@ -1568,11 +1582,16 @@ def cash_covenant_dscr(
     """
 
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     if not _inside:
-        from finance_analysis.domain.execution_branches import CASH, run_branch
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            CASH,
+            run_branch,
+        )
 
         return run_branch(
             CASH,
@@ -1605,7 +1624,7 @@ def cash_covenant_dscr(
         return missing
     primaries = BoundInputs(needed, known)
     inputs = list(needed)
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     for name in inputs:
         claim(name)
@@ -1872,7 +1891,7 @@ def _reported_book_dscr(
         return attempt
     if attempt.get("status") not in {"missing_input", "needs_input"}:
         return attempt
-    from finance_analysis.domain.resolved_plan import bindings_for_plan
+    from finance_analysis.domain.calculation.plan.resolved_plan import bindings_for_plan
 
     book = _primaries(list(bindings_for_plan(bindings, plan)), absent).get("dscr")
     if book is None:
@@ -1933,7 +1952,7 @@ def _refused_covenant(
     уже решил, что вход отсутствует (https://www.w3.org/TR/prov-dm/).
     """
 
-    from finance_analysis.domain.metric_contract import REGISTRY
+    from finance_analysis.domain.calculation.plan.metric_contract import REGISTRY
 
     needs = tuple(getattr(plan, "needs_input", ()) or ())
     subjects = tuple(str(item.subject) for item in needs if getattr(item, "subject", None))
@@ -2004,7 +2023,9 @@ def select_ratio(
         # https://www.w3.org/TR/skos-reference/#concepts
         return _composed_stop(metric, "semantic_mismatch")
     if metric == "total_debt":
-        from finance_analysis.domain.total_debt import total_debt_result
+        from finance_analysis.domain.calculation.debt.total_debt import (
+            total_debt_result,
+        )
 
         return total_debt_result(
             facts=common["facts"],
@@ -2015,7 +2036,9 @@ def select_ratio(
             plan=plan,
         )
     if metric == "debt_incl_off_balance":
-        from finance_analysis.domain.debt_incl_off_balance import debt_incl_off_balance
+        from finance_analysis.domain.calculation.debt.debt_incl_off_balance import (
+            debt_incl_off_balance,
+        )
 
         formula = composed.get(metric)
         plus = formula.numerator.plus if formula is not None else ()
@@ -2093,7 +2116,9 @@ def select_ratio(
         )
     if metric == "icr_lease":
         if definition is not None:
-            from finance_analysis.domain.icr_lease import lease_branch_mode
+            from finance_analysis.domain.calculation.coverage.engine.icr_lease import (
+                lease_branch_mode,
+            )
 
             refused = _refuse_branch(
                 metric,
@@ -2130,7 +2155,9 @@ def select_ratio(
         refused = _refuse_branch(metric, definition, plan, variant="housing", profile=profile)
         if refused is not None:
             return refused
-        from finance_analysis.domain.housing_dscr import housing_dscr
+        from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
+            housing_dscr,
+        )
 
         return housing_dscr(
             facts=common["facts"],
@@ -2318,7 +2345,10 @@ def _refuse_branch(metric, definition, plan, *, variant=None, profile=None, leas
 
     if definition is None:
         return None
-    from finance_analysis.domain.execution_branches import branch_for, refuse_definition
+    from finance_analysis.domain.calculation.plan.execution_branches import (
+        branch_for,
+        refuse_definition,
+    )
 
     return refuse_definition(
         metric,
@@ -2385,7 +2415,9 @@ def _rename(formula: Composed, chosen: str) -> Composed:
 def _paid_from_slot(slots, bindings):
     from types import SimpleNamespace
 
-    from finance_analysis.domain.metrics import rows_from_slots as _rows_from_slots
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        rows_from_slots as _rows_from_slots,
+    )
 
     paid = tuple(
         SimpleNamespace(term_rows=tuple(row for row in slot.term_rows if row[0] == "interest_paid"))
@@ -2399,7 +2431,7 @@ def _paid_from_slot(slots, bindings):
 
 
 def _row_for(bindings: list[dict], item: Any) -> dict | None:
-    from finance_analysis.domain.resolved_plan import recover_row
+    from finance_analysis.domain.calculation.plan.resolved_plan import recover_row
 
     found = recover_row(bindings, item)
     return found if isinstance(found, dict) else None

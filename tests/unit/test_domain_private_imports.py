@@ -20,42 +20,42 @@ _ALLOWED_OUTSIDE = frozenset(
     {
         (
             "src/finance_analysis/application/analyses.py",
-            "finance_analysis.domain.covenant",
+            "finance_analysis.domain.calculation.coverage.covenant.bank",
             ("_AVERAGE_STOCK_METRICS",),
         ),
         (
             "src/finance_analysis/application/analyses.py",
-            "finance_analysis.domain.metrics",
+            "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_primaries",),
         ),
         (
             "src/finance_analysis/application/analyses.py",
-            "finance_analysis.domain.covenant",
+            "finance_analysis.domain.calculation.coverage.covenant.bank",
             ("_variant_ids",),
         ),
         (
             "src/finance_analysis/application/compare.py",
-            "finance_analysis.domain.metrics",
+            "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_primaries",),
         ),
         (
             "src/finance_analysis/application/runtime_matrix.py",
-            "finance_analysis.domain.execution_contract",
+            "finance_analysis.domain.calculation.plan.execution_contract",
             ("_from_expression",),
         ),
         (
             "src/finance_analysis/application/runtime_matrix.py",
-            "finance_analysis.domain.semantic_input",
+            "finance_analysis.domain.calculation.plan.semantic_input",
             ("_active",),
         ),
         (
             "src/finance_analysis/application/service.py",
-            "finance_analysis.domain.metrics",
+            "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_primaries",),
         ),
         (
             "src/finance_analysis/plugins/rules/coverage.py",
-            "finance_analysis.domain.metrics",
+            "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_groups", "_primaries"),
         ),
     }

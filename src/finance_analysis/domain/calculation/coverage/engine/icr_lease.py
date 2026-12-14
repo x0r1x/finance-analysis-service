@@ -5,6 +5,21 @@ from __future__ import annotations
 from decimal import Decimal, localcontext
 from typing import Any
 
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    MIXED_BASIS,
+    PARTIAL_DENOMINATOR,
+    SCALE_UNCONFIRMED,
+    quantize_ratio,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    explained as _explained,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import noted as _noted
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.plan.metric_contract import (
+    BoundInputs,
+    implements,
+)
 from finance_analysis.domain.mapping import (
     absent_concepts,
     aligned_keys,
@@ -22,16 +37,6 @@ from finance_analysis.domain.mapping import scale_bundle as _scale_bundle
 from finance_analysis.domain.mapping.rows.fact_reading import groups as _groups
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.mapping.rows.fact_reading import row as _row
-from finance_analysis.domain.metric_contract import BoundInputs, implements
-from finance_analysis.domain.metrics import (
-    MIXED_BASIS,
-    PARTIAL_DENOMINATOR,
-    SCALE_UNCONFIRMED,
-    quantize_ratio,
-)
-from finance_analysis.domain.metrics import explained as _explained
-from finance_analysis.domain.metrics import noted as _noted
-from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.periods import year_of as _year_of
 
 LEASE_OVERLAP = (
@@ -69,7 +74,9 @@ def lease_interest_coverage(
     """
 
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     metric = "icr_lease"
@@ -104,7 +111,7 @@ def lease_interest_coverage(
 
 
 def _lease_finish(mode, named, facts, bindings, metric, periods, warnings, primaries, sign_convention, marker_class, annual):
-    from finance_analysis.domain.execution_branches import (
+    from finance_analysis.domain.calculation.plan.execution_branches import (
         LEASE_DIRECT,
         LEASE_PAIR,
         claim,
@@ -189,7 +196,9 @@ def lease_branch_mode(bindings: list[dict], absent: frozenset[str], *, plan=None
     """Режим, который выбирает ветвь. Широкий набор входов остаётся у самого расчёта."""
 
     if plan is not None:
-        from finance_analysis.domain.resolved_plan import bindings_for_plan
+        from finance_analysis.domain.calculation.plan.resolved_plan import (
+            bindings_for_plan,
+        )
 
         bindings = list(bindings_for_plan(bindings, plan))
     primaries = BoundInputs(ICR_LEASE_INPUTS, _primaries(bindings, absent))
@@ -285,7 +294,9 @@ def _lease_in_opex(named: dict) -> bool:
 
 
 def _grain_conflict(facts: list[dict], named: dict, periods: list[dict]) -> bool:
-    from finance_analysis.domain.cover_metrics import GRAIN_MONTHS
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        GRAIN_MONTHS,
+    )
 
     lengths = []
     for binding in named.values():
@@ -396,7 +407,9 @@ def _lease_annual_rows(
 ) -> list[dict]:
     """Сумма потоков за год. Год из одного годового зерна не складывается второй раз."""
 
-    from finance_analysis.domain.cover_metrics import GRAIN_MONTHS
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        GRAIN_MONTHS,
+    )
 
     grouped: dict = {}
     for period, key, addend in points:
@@ -448,7 +461,9 @@ def _lease_ltm_rows(
 ) -> tuple[list[dict], bool]:
     """Числитель `ltm` делится на сумму знаменателя за двенадцать месяцев, как у ICR."""
 
-    from finance_analysis.domain.cover_metrics import window as _window
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        window as _window,
+    )
 
     ordered = _dated_periods([period for period in periods if period.get("axis_id") in home])
     numerator_axes = _axes_of(facts, primaries["ebitda"])

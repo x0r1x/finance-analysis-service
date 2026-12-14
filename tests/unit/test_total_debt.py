@@ -10,9 +10,13 @@ from finance_analysis.application.analyses import _ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.report import render_markdown
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.debt_incl_off_balance import debt_incl_off_balance
+from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ratio_cells,
+)
+from finance_analysis.domain.calculation.debt.debt_incl_off_balance import (
+    debt_incl_off_balance,
+)
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
 
 _FORBIDDEN = "Обязательства по финансовой аренде"

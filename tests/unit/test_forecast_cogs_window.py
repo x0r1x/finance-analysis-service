@@ -12,10 +12,12 @@ import pytest
 from finance_analysis.application.analyses import _composed_definitions
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import composed_ratio
-from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.execution_contract import slots_for
-from finance_analysis.domain.semantic_input import resolve_metric_plan
+from finance_analysis.domain.calculation.coverage.covenant.bank import composed_ratio
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    ratio_cells,
+)
+from finance_analysis.domain.calculation.plan.execution_contract import slots_for
+from finance_analysis.domain.calculation.plan.semantic_input import resolve_metric_plan
 
 BALANCE = "balance"
 CASH = "cash"

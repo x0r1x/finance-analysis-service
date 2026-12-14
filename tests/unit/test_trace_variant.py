@@ -8,7 +8,7 @@ from finance_analysis.application.financial_catalog import load_financial_catalo
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.graphs import (
+from finance_analysis.domain.calculation.cashflow.graphs import (
     MISSING_NO_PRIMARY,
     check_metric_physical_trace,
 )

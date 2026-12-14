@@ -13,6 +13,18 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any
 
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    MONEY,
+    confirm_paid_interest,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    figure as _figure,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    stated_digits as _stated_digits,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.plan.metric_contract import implements
 from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     aligned_keys,
@@ -22,14 +34,6 @@ from finance_analysis.domain.mapping import (
 from finance_analysis.domain.mapping import output_sheet as _output_sheet
 from finance_analysis.domain.mapping import primaries as _primaries
 from finance_analysis.domain.mapping.rows.fact_reading import close as _close
-from finance_analysis.domain.metric_contract import implements
-from finance_analysis.domain.metrics import (
-    MONEY,
-    confirm_paid_interest,
-)
-from finance_analysis.domain.metrics import figure as _figure
-from finance_analysis.domain.metrics import stated_digits as _stated_digits
-from finance_analysis.domain.metrics import sums as _sums
 from finance_analysis.domain.model_types import sheet_name_key
 from finance_analysis.domain.periods import basis_of, keys_for_basis
 
@@ -71,7 +75,10 @@ def free_cash_flow(
     _inside: bool = False,
 ) -> dict:
     if not _inside:
-        from finance_analysis.domain.execution_branches import FCFF, run_branch
+        from finance_analysis.domain.calculation.plan.execution_branches import (
+            FCFF,
+            run_branch,
+        )
 
         return run_branch(
             FCFF,
@@ -99,10 +106,10 @@ def free_cash_flow(
         if plan.status != "resolved":
             subject = plan.needs_input[0].subject if plan.needs_input else "operating_cash_flow"
             return _finish(_missing(subject), [], periods, book)
-        from finance_analysis.domain.resolved_plan import bound_rows
+        from finance_analysis.domain.calculation.plan.resolved_plan import bound_rows
 
         primaries = bound_rows(plan, bindings)
-        from finance_analysis.domain.execution_branches import claim
+        from finance_analysis.domain.calculation.plan.execution_branches import claim
 
         claim("operating_cash_flow")
         claim("capex")
@@ -118,7 +125,7 @@ def free_cash_flow(
         clash = _ambiguous_primary(bindings, absent)
         if clash:
             return _finish(_ambiguous(clash), [], periods, book)
-        from finance_analysis.domain.execution_branches import claim
+        from finance_analysis.domain.calculation.plan.execution_branches import claim
 
         claim("operating_cash_flow")
         claim("capex")
@@ -131,7 +138,7 @@ def free_cash_flow(
         confirm_paid_interest(primaries, bindings, absent)
         statement = frozenset(sheet_name_key(name) for name in statement_sheets)
         basis = _basis(ocf, bindings, absent, facts, links or [], statement)
-    from finance_analysis.domain.execution_branches import claim
+    from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     claim("interest_paid")
     claim("interest")

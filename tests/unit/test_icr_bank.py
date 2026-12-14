@@ -10,9 +10,9 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import select_ratio
+from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
+from finance_analysis.domain.calculation.coverage.engine.metrics import quantize_ratio
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
-from finance_analysis.domain.metrics import quantize_ratio
 
 
 def _bind(concept: str, row: str | None = None, **extra) -> dict:
@@ -571,7 +571,9 @@ def test_lease_split_needs_one_scope_on_both_rows():
 
 
 def test_gaap_is_not_the_ifrs_methodology():
-    from finance_analysis.domain.metrics import _methodology_message
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        _methodology_message,
+    )
 
     got = _select(
         "icr",

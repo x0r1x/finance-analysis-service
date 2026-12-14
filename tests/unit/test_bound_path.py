@@ -6,17 +6,22 @@
 
 from decimal import Decimal
 
-from finance_analysis.domain.calculation_evidence import CalculationOutcome
-from finance_analysis.domain.execution_contract import (
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    CalculationOutcome,
+)
+from finance_analysis.domain.calculation.plan.execution_contract import (
     CatalogMetricRecord,
     ExecutionContractError,
     MetricExecutionContext,
     compile_definition,
     execute_bound,
 )
-from finance_analysis.domain.metric_dispatch import CalculationRequest, run_calculation
+from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    CalculationRequest,
+    run_calculation,
+)
+from finance_analysis.domain.calculation.plan.resolved_plan import ResolvedInput, seal
 from finance_analysis.domain.model_types import MetricExpression
-from finance_analysis.domain.resolved_plan import ResolvedInput, seal
 
 _EIGHT = Decimal("8.0000000000")
 _TWO = Decimal("2.0000000000")
@@ -116,7 +121,9 @@ def _context(definition=None, plan=None) -> MetricExecutionContext:
 
 
 def _plan(definition, concepts: tuple[str, ...], **kwargs):
-    from finance_analysis.domain.semantic_input import resolve_metric_plan
+    from finance_analysis.domain.calculation.plan.semantic_input import (
+        resolve_metric_plan,
+    )
 
     if kwargs.get("inputs") is None and kwargs.get("status", "resolved") == "resolved" and not kwargs.get("manual"):
         bindings = [_bind(name, name) for name in concepts]
@@ -157,12 +164,14 @@ def test_bound_dscr_uses_plan_slots(monkeypatch):
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.semantic_input import resolve_metric_plan
+    from finance_analysis.domain.calculation.plan.semantic_input import (
+        resolve_metric_plan,
+    )
 
     def boom(*_args, **_kwargs):
         raise AssertionError("_plan_rows")
 
-    monkeypatch.setattr("finance_analysis.domain.metrics._plan_rows", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics._plan_rows", boom)
     definition = _coverage("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
     confirmed = _bind("cfads", "z-confirmed")
     decoy = _bind("cfads", "a-decoy")
@@ -188,7 +197,7 @@ def test_bound_icr_keeps_selected_one_of(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("choose_one_of")
 
-    monkeypatch.setattr("finance_analysis.domain.metrics.choose_one_of", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.choose_one_of", boom)
     definition = _coverage(
         "icr",
         _expr(
@@ -220,7 +229,9 @@ def test_bound_icr_keeps_selected_one_of(monkeypatch):
 def test_bound_calculation_does_not_promote_missing_to_zero():
     """Период без числителя пропускается. Пропуск не становится нулём и не даёт частное 0."""
 
-    from finance_analysis.domain.semantic_input import resolve_metric_plan
+    from finance_analysis.domain.calculation.plan.semantic_input import (
+        resolve_metric_plan,
+    )
 
     definition = _coverage("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
     bindings = [_bind("cfads", "cfads"), _bind("debt_service", "debt")]
@@ -302,9 +313,14 @@ def test_unbound_legacy_path_is_explicit(monkeypatch):
     https://www.w3.org/TR/prov-dm/#term-Usage
     """
 
-    from finance_analysis.domain import metric_dispatch
-    from finance_analysis.domain.cover_metrics import adscr, dscr_reductions
-    from finance_analysis.domain.semantic_input import resolve_metric_plan
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        adscr,
+        dscr_reductions,
+    )
+    from finance_analysis.domain.calculation.plan import metric_dispatch
+    from finance_analysis.domain.calculation.plan.semantic_input import (
+        resolve_metric_plan,
+    )
 
     seen: list[str] = []
     real_bound = metric_dispatch.execute_bound

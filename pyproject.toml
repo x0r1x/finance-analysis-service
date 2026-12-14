@@ -59,7 +59,7 @@ finance_analysis = [
   "adapters/queue/lua/*.lua",
   "adapters/redis/lua/*.lua",
   "domain/catalog/contracts/*.json",
-  "domain/contracts/*.json",
+  "domain/calculation/cashflow/contracts/*.json",
 ]
 
 [tool.pytest.ini_options]
