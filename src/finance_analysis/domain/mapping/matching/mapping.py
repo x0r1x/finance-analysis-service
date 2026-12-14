@@ -624,10 +624,6 @@ def assign_rows(
     return assigned
 
 
-
-
-
-
 def _detail_under_inclusion_total(row: dict, glossary: GlossaryPackage, concept: str) -> bool:
     """Расшифровка под итогом «…, в т.ч.» не получает понятие этого итога.
 
@@ -646,8 +642,6 @@ def _detail_under_inclusion_total(row: dict, glossary: GlossaryPackage, concept:
         if found is not None and found.concept == concept:
             return True
     return False
-
-
 
 
 def _stamp_compatibility(
@@ -1883,8 +1877,6 @@ def _is_parent(row: dict, rows: list[dict]) -> bool:
         if any(sheet_name_key(part) == label for part in label_path(other)):
             return True
     return False
-
-
 
 
 def _indent(row: dict) -> int:

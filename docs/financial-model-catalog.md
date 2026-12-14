@@ -4,7 +4,7 @@
 
 Каталог делает **показатель** (indicator / metric) явной сущностью: не только YAML для кода расчёта, а запись с идентификатором, определением, структурой формулы, входами-понятиями, единицами, окном, вариантами по `model_types` и статусом.
 
-Код: `finance_analysis.domain.financial_catalog`, загрузка `finance_analysis.application.financial_catalog`. Схема: `src/finance_analysis/domain/contracts/financial_model_catalog.json`. Чтение API: `GET /v1/metrics`, `GET /v1/metrics/{id}`.
+Код: `finance_analysis.domain.catalog.financial_catalog`, загрузка `finance_analysis.application.financial_catalog`. Схема: `src/finance_analysis/domain/catalog/contracts/financial_model_catalog.json`. Чтение API: `GET /v1/metrics`, `GET /v1/metrics/{id}`.
 
 ## 1. Модель показателя
 

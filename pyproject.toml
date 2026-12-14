@@ -37,7 +37,7 @@ dev = [
   "import-linter>=2.1",
   "ruff==0.17.6",
   "openpyxl>=3.1",
-  "setuptools>=68",
+  "setuptools>=70.1",
 ]
 
 [project.scripts]
@@ -47,7 +47,7 @@ fas-worker = "finance_analysis.adapters.queue.worker:main"
 fas-scheduler = "finance_analysis.adapters.queue.scheduler:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=70.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

@@ -19,7 +19,8 @@ from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-_CONTRACT_PATH = files("finance_analysis.domain.catalog.contracts").joinpath("published_parquet.json")
+_CONTRACT_ROOT = files("finance_analysis.domain.catalog.contracts")
+_CONTRACT_PATH = _CONTRACT_ROOT.joinpath("published_parquet.json")
 _VERSION = re.compile(r"^(\d+)\.(\d+)$")
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _ALLOWED_TYPES = frozenset(

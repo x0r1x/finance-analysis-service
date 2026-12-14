@@ -42,7 +42,7 @@
 
 `GET /v1/books/{job_id}/cash-balance-profile` возвращает минимальный опубликованный остаток,
 глубину кассового провала и цитаты ячеек. Схема ответа `200`:
-[`cash_balance_profile@1.0`](../../src/finance_analysis/domain/contracts/cash_balance_profile.json).
+[`cash_balance_profile@1.0`](../../src/finance_analysis/domain/catalog/contracts/cash_balance_profile.json).
 `partial` означает, что есть пропуски в окне; `insufficient_data` означает отсутствие
 подтверждённого расчёта; `selection_required` возвращает ряды, из которых нужно выбрать.
 Денежные значения передаются десятичными строками в масштабе книги.

@@ -37,21 +37,21 @@ from finance_analysis.domain.mapping import as_decimal as _decimal
 from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
 from finance_analysis.domain.mapping import axes_of as _axes_of
 from finance_analysis.domain.mapping import bound_name as _bound_name
-from finance_analysis.domain.mapping import close as _close
 from finance_analysis.domain.mapping import component_cells as _component_cells
 from finance_analysis.domain.mapping import dated_periods as _dated_periods
 from finance_analysis.domain.mapping import figure_taken as _figure_taken
 from finance_analysis.domain.mapping import flow_basis as _flow_basis
-from finance_analysis.domain.mapping import groups as _groups
 from finance_analysis.domain.mapping import home_period as _home_period
 from finance_analysis.domain.mapping import output_sheet as _output_sheet
-from finance_analysis.domain.mapping import payment as _payment
 from finance_analysis.domain.mapping import primaries as _primaries
-from finance_analysis.domain.mapping import row as _row
-from finance_analysis.domain.mapping import scale as _scale
 from finance_analysis.domain.mapping import scale_bundle as _scale_bundle
 from finance_analysis.domain.mapping import scale_policy as _scale_policy
 from finance_analysis.domain.mapping import stored_scale as _stored_scale
+from finance_analysis.domain.mapping.rows.fact_reading import close as _close
+from finance_analysis.domain.mapping.rows.fact_reading import groups as _groups
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
+from finance_analysis.domain.mapping.rows.fact_reading import row as _row
+from finance_analysis.domain.mapping.rows.fact_reading import scale as _scale
 from finance_analysis.domain.metric_contract import BoundInputs, implements
 from finance_analysis.domain.periods import basis_of, restate_series
 

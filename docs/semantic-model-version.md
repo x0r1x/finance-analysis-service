@@ -4,7 +4,7 @@
 
 Публичный агрегат **`SemanticModelVersion`** (SMV) — один id согласованного набора семантических определений. Он стоит **рядом** с `derive_key`, не заменяет его и не входит в формулу `derive_key`.
 
-Код: `finance_analysis.domain.semantic_model`. Манифест в object store: `semantic_models/{version}.json`, указатель `semantic_models/_head.json`.
+Код: `finance_analysis.domain.catalog.semantic_model`. Манифест в object store: `semantic_models/{version}.json`, указатель `semantic_models/_head.json`.
 
 ## 1. Состав агрегата
 

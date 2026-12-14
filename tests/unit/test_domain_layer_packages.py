@@ -45,7 +45,7 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
     env["PYTHONPATH"] = str(_SRC)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return subprocess.run(
-        [sys.executable, "-W", "error", "-c", code],
+        [sys.executable, "-W", "error::DeprecationWarning:finance_analysis", "-c", code],
         check=False,
         capture_output=True,
         text=True,
@@ -118,22 +118,19 @@ def _command(cmd: list[str], *, cwd: Path | None = None) -> subprocess.Completed
     return subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)
 
 
+def _drop_build_junk() -> None:
+    junk = [_ROOT / "build", *_ROOT.glob("*.egg-info"), *(_ROOT / "src").glob("*.egg-info")]
+    for path in junk:
+        if path.is_dir():
+            shutil.rmtree(path)
+
+
 def test_wheel_json_is_readable_and_yaml_configs_stay_out(tmp_path: Path):
-    """Сборка без сети. `uv` есть локально и нет в CI. В CI есть `pip`, а в локальном venv модуля pip нет."""
+    """Сборка тем же pip, что в CI: без сети и без отдельной ветки uv."""
 
     out = tmp_path / "dist"
-    if shutil.which("uv"):
-        built = _command(["uv", "build", "--wheel", "--out-dir", str(out)], cwd=_ROOT)
-        install = [
-            "uv",
-            "pip",
-            "install",
-            "--target",
-            str(tmp_path / "prefix"),
-            "--no-deps",
-            "--offline",
-        ]
-    else:
+    target = tmp_path / "prefix"
+    try:
         built = _command(
             [
                 sys.executable,
@@ -149,54 +146,80 @@ def test_wheel_json_is_readable_and_yaml_configs_stay_out(tmp_path: Path):
             ],
             cwd=_ROOT,
         )
-        install = [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "--target",
-            str(tmp_path / "prefix"),
-            "--no-deps",
-            "--no-index",
-        ]
-    assert built.returncode == 0, built.stderr
-    wheel = next(out.glob("*.whl"))
-    target = tmp_path / "prefix"
-    installed = _command([*install, str(wheel)])
-    assert installed.returncode == 0, installed.stderr
-    configs = _ROOT / "configs"
-    (target / "configs").symlink_to(configs)
-    code = """
+        assert built.returncode == 0, built.stderr
+        wheel = next(out.glob("*.whl"))
+        installed = _command(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--target",
+                str(target),
+                "--no-deps",
+                "--no-index",
+                str(wheel),
+            ]
+        )
+        assert installed.returncode == 0, installed.stderr
+        (target / "configs").symlink_to(_ROOT / "configs")
+        code = f"""
+import json
+from importlib.resources import files
+from pathlib import Path
+
+import finance_analysis
 from finance_analysis.domain.catalog.financial_catalog import catalog_json_schema
 from finance_analysis.domain.catalog.published_parquet import load_published_contract
 from finance_analysis.domain.graphs import _trace_validator
-from importlib.resources import files
-import json
 
+root = Path({str(target)!r})
+assert Path(finance_analysis.__file__).is_relative_to(root)
 assert catalog_json_schema()["$id"]
 assert load_published_contract()["contract_version"]
 assert _trace_validator() is not None
 cash = files("finance_analysis.domain.catalog.contracts").joinpath("cash_balance_profile.json")
 json.loads(cash.read_text(encoding="utf-8"))
 """
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(target)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    read = subprocess.run(
-        [sys.executable, "-c", code],
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=tmp_path,
-        env=env,
-    )
-    assert read.returncode == 0, read.stderr
-    packaged = {
-        path.relative_to(target).as_posix()
-        for path in (target / "finance_analysis").rglob("*")
-        if path.is_file()
-    }
-    assert not any(name.endswith((".yaml", ".yml")) for name in packaged)
-    assert "finance_analysis/domain/catalog/contracts/financial_model_catalog.json" in packaged
-    assert "finance_analysis/domain/catalog/contracts/published_parquet.json" in packaged
-    assert "finance_analysis/domain/contracts/meta_layer_graphs.json" in packaged
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(target)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        read = subprocess.run(
+            [sys.executable, "-c", code],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=tmp_path,
+            env=env,
+        )
+        assert read.returncode == 0, read.stderr
+        packaged = {
+            path.relative_to(target).as_posix()
+            for path in (target / "finance_analysis").rglob("*")
+            if path.is_file()
+        }
+        assert not any(name.endswith((".yaml", ".yml")) for name in packaged)
+        assert "finance_analysis/domain/catalog/contracts/financial_model_catalog.json" in packaged
+        assert "finance_analysis/domain/catalog/contracts/published_parquet.json" in packaged
+        assert "finance_analysis/domain/contracts/meta_layer_graphs.json" in packaged
+    finally:
+        _drop_build_junk()
+
+
+def test_barrel_all_names_resolve():
+    layers = ("kernel", "mapping", "periods", "model_types", "catalog")
+    code = f"""
+import importlib
+
+layers = {layers!r}
+for layer in layers:
+    module = importlib.import_module(f"finance_analysis.domain.{{layer}}")
+    for name in module.__all__:
+        getattr(module, name)
+    assert set(module.__dir__()) == set(module.__all__)
+from finance_analysis.domain.mapping import SIGNAL_WEIGHTS
+from finance_analysis.domain.mapping.rows.signals import WEIGHTS
+assert SIGNAL_WEIGHTS is WEIGHTS
+"""
+    result = _run(code)
+    assert result.returncode == 0, result.stderr

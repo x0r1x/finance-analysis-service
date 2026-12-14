@@ -355,7 +355,7 @@ def test_two_decision_kinds_stay_and_a_failed_proposal_stays_open(tmp_path):
     from finance_analysis.application.journal import Journal
     from finance_analysis.domain.book import Actor
     from finance_analysis.domain.kernel import InvalidArgument, fold
-    from finance_analysis.domain.mapping import _decisions
+    from finance_analysis.domain.mapping.matching.mapping import _decisions
 
     async def run():
         store = LocalStore(tmp_path)

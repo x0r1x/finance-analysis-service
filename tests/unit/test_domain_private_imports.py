@@ -254,7 +254,7 @@ _KNOWN = {"metrics", "mapping", "validation", "validation.catalog"}
         ("from finance_analysis.domain.metrics import _sums\n", "finance_analysis.domain", True),
         (
             "from .. import metrics\nx = metrics._x\n",
-            "finance_analysis.domain.validation",
+            "finance_analysis.domain.mapping",
             True,
         ),
         (

@@ -8,7 +8,7 @@
 
 `SemanticModelVersion` в выборе не участвует и эту редакцию не меняет. Раскладка `build_key` / `derive_key` / `SemanticModelVersion` / `analysis_id` — в [semantic-model-version.md](semantic-model-version.md).
 
-Код: `finance_analysis.domain.provenance.assemble_financial_fact_provenance`.
+Код: `finance_analysis.domain.kernel.provenance.assemble_financial_fact_provenance`.
 
 `evidence_id` улики расчёта больше не включает `calculation_stamp`. Смена кода расчёта при тех же входах улики `evidence_id` не меняет.
 

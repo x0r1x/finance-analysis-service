@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 from finance_analysis.application.catalog import load_catalog, load_dimensions
@@ -391,17 +392,22 @@ def test_coverage_formulas_compile_with_named_gaps():
 
 
 def test_compiler_mention_is_only_in_dimensions_until_wiring_pr_deletes_this():
-    """Временно. PR, который встроит компилятор в загрузку каталога, удаляет этот тест."""
+    """Временно. PR, который встроит компилятор в загрузку каталога, удаляет этот тест.
 
-    found = [
-        path.relative_to(_SRC).as_posix()
-        for path in sorted(_SRC.rglob("*.py"))
-        if "compile_dimension" in path.read_text(encoding="utf-8")
-    ]
-    assert found == [
-        "domain/model_types/__init__.py",
-        "domain/model_types/dimensions.py",
-    ]
+    Строка в бочке не считается: ищется имя в AST, не подстрока файла.
+    """
+
+    found = []
+    for path in sorted(_SRC.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            defined = isinstance(node, ast.FunctionDef) and node.name == "compile_dimension"
+            referenced = isinstance(node, ast.Name) and node.id == "compile_dimension"
+            called = isinstance(node, ast.Attribute) and node.attr == "compile_dimension"
+            if defined or referenced or called:
+                found.append(path.relative_to(_SRC).as_posix())
+                break
+    assert found == ["domain/model_types/dimensions.py"]
 
 
 def _money() -> DimensionCatalog:

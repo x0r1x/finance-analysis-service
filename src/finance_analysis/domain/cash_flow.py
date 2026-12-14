@@ -15,9 +15,9 @@ from finance_analysis.domain.mapping import (
     unconfirmed_scale,
 )
 from finance_analysis.domain.mapping import flow_basis as _flow_basis
-from finance_analysis.domain.mapping import payment as _payment
-from finance_analysis.domain.mapping import row as _row
 from finance_analysis.domain.mapping import scale_policy as _scale_policy
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
+from finance_analysis.domain.mapping.rows.fact_reading import row as _row
 from finance_analysis.domain.metric_contract import implements
 from finance_analysis.domain.metrics import MONEY
 from finance_analysis.domain.metrics import sums as _sums

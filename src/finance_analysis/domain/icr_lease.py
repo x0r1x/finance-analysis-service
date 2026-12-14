@@ -16,12 +16,12 @@ from finance_analysis.domain.mapping import binding_evidence as _binding_evidenc
 from finance_analysis.domain.mapping import component_cells as _component_cells
 from finance_analysis.domain.mapping import dated_periods as _dated_periods
 from finance_analysis.domain.mapping import flow_basis as _flow_basis
-from finance_analysis.domain.mapping import groups as _groups
 from finance_analysis.domain.mapping import home_period as _home_period
-from finance_analysis.domain.mapping import payment as _payment
 from finance_analysis.domain.mapping import primaries as _primaries
-from finance_analysis.domain.mapping import row as _row
 from finance_analysis.domain.mapping import scale_bundle as _scale_bundle
+from finance_analysis.domain.mapping.rows.fact_reading import groups as _groups
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
+from finance_analysis.domain.mapping.rows.fact_reading import row as _row
 from finance_analysis.domain.metric_contract import BoundInputs, implements
 from finance_analysis.domain.metrics import (
     MIXED_BASIS,

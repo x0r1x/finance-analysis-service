@@ -17,7 +17,7 @@ from finance_analysis.domain.mapping import (
     marked_line_code,
 )
 from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
-from finance_analysis.domain.mapping import payment as _payment
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metric_contract import (
     ConceptDependency,
     ConceptGroup,

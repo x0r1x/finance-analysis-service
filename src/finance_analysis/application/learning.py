@@ -34,8 +34,8 @@ from finance_analysis.domain.kernel import (
     StaleParent,
 )
 from finance_analysis.domain.mapping import (
+    SIGNAL_WEIGHTS,
     STRONG_AGAINST,
-    WEIGHTS,
     LabelingInput,
     MineThresholds,
     declared_concept,
@@ -72,7 +72,7 @@ def _signal(job_id: str, profile: str | None, key: str | None, label: str, conce
         "concept": concept,
         "polarity": polarity,
         "kind": kind,
-        "weight": WEIGHTS[kind],
+        "weight": SIGNAL_WEIGHTS[kind],
         "at_utc": datetime.now(UTC),
         **extra,
     }

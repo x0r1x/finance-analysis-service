@@ -19,9 +19,9 @@ from finance_analysis.domain.mapping import (
     declared_concept,
     unconfirmed_scale,
 )
-from finance_analysis.domain.mapping import close as _close
 from finance_analysis.domain.mapping import output_sheet as _output_sheet
 from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping.rows.fact_reading import close as _close
 from finance_analysis.domain.metric_contract import implements
 from finance_analysis.domain.metrics import (
     MONEY,

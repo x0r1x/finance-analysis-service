@@ -20,7 +20,7 @@ from finance_analysis.domain.mapping import (
 )
 from finance_analysis.domain.mapping import one_scale as _one_scale
 from finance_analysis.domain.mapping import primaries as _primaries
-from finance_analysis.domain.mapping import scale as _scale
+from finance_analysis.domain.mapping.rows.fact_reading import scale as _scale
 from finance_analysis.domain.metric_contract import implements
 from finance_analysis.domain.metrics import MONEY
 from finance_analysis.domain.metrics import figure as _figure

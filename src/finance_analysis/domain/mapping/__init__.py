@@ -15,9 +15,8 @@ __all__ = (
     "NIL",
     "PREFERRED_LABEL",
     "SCALE_ASSUMED",
+    "SIGNAL_WEIGHTS",
     "STRONG_AGAINST",
-    "WEIGHTS",
-    "_HUMAN",
     "Assignment",
     "Calibrator",
     "Candidate",
@@ -29,11 +28,6 @@ __all__ = (
     "SheetRoles",
     "TrainingPair",
     "Vote",
-    "_by_basis",
-    "_decisions",
-    "_mark_basis",
-    "_one",
-    "_one_primary",
     "absent_concepts",
     "absent_in_journal",
     "aligned_keys",
@@ -52,7 +46,6 @@ __all__ = (
     "check_event",
     "cite_lbo_book_rows",
     "cite_type_book_rows",
-    "close",
     "column_number",
     "component_cells",
     "concept_questions",
@@ -70,7 +63,6 @@ __all__ = (
     "flow_basis",
     "formula_reference",
     "group_folds",
-    "groups",
     "heuristic_probability",
     "home_period",
     "label_id",
@@ -85,15 +77,11 @@ __all__ = (
     "operating_profit_stamp",
     "output_sheet",
     "pair_status",
-    "path",
-    "payment",
     "primaries",
     "question_id_problem",
     "referenced_row",
     "resolve_operational_year",
     "risk_coverage_threshold",
-    "row",
-    "scale",
     "scale_bundle",
     "scale_policy",
     "scenario_of",
@@ -134,17 +122,12 @@ _EXPORTS = {
     "SCALE_ASSUMED": "rows.fact_reading",
     "STRONG_AGAINST": "rows.signals",
     "SheetRoles": "matching.mapping",
+    # Две таблицы WEIGHTS. Снаружи learning читает веса сигналов.
+    # Веса rematch остаются в matching/rematch.py.
+    # Публичное имя бочки — SIGNAL_WEIGHTS, пока таблицы не переименуют.
+    "SIGNAL_WEIGHTS": "rows.signals",
     "TrainingPair": "matching.calibration",
     "Vote": "rows.signals",
-    # Две таблицы WEIGHTS. Снаружи имя читает learning и ждёт веса сигналов.
-    # Веса rematch остаются в matching/rematch.py.
-    "WEIGHTS": "rows.signals",
-    "_HUMAN": "matching.mapping",
-    "_by_basis": "matching.mapping",
-    "_decisions": "matching.mapping",
-    "_mark_basis": "matching.mapping",
-    "_one": "matching.mapping",
-    "_one_primary": "matching.mapping",
     "absent_concepts": "rows.fact_reading",
     "absent_in_journal": "matching.mapping",
     "aligned_keys": "rows.fact_reading",
@@ -163,7 +146,6 @@ _EXPORTS = {
     "check_event": "validation.semantics",
     "cite_lbo_book_rows": "rows.lbo_cite",
     "cite_type_book_rows": "rows.book_cite",
-    "close": "rows.fact_reading",
     "column_number": "rows.references",
     "component_cells": "rows.fact_reading",
     "concept_questions": "matching.questions",
@@ -181,7 +163,6 @@ _EXPORTS = {
     "flow_basis": "rows.fact_reading",
     "formula_reference": "rows.references",
     "group_folds": "matching.calibration",
-    "groups": "rows.fact_reading",
     "heuristic_probability": "matching.calibration",
     "home_period": "rows.fact_reading",
     "label_id": "matching.mapping",
@@ -196,15 +177,11 @@ _EXPORTS = {
     "operating_profit_stamp": "matching.mapping",
     "output_sheet": "rows.fact_reading",
     "pair_status": "matching.rematch",
-    "path": "rows.components",
-    "payment": "rows.fact_reading",
     "primaries": "rows.fact_reading",
     "question_id_problem": "matching.questions",
     "referenced_row": "rows.references",
     "resolve_operational_year": "rows.operational_year",
     "risk_coverage_threshold": "matching.calibration",
-    "row": "rows.fact_reading",
-    "scale": "rows.fact_reading",
     "scale_bundle": "rows.fact_reading",
     "scale_policy": "rows.fact_reading",
     "scenario_of": "rows.components",
@@ -225,9 +202,16 @@ _EXPORTS = {
 }
 
 
+_ALIASES: dict[str, str] = {"SIGNAL_WEIGHTS": "WEIGHTS"}
+
+
 def __getattr__(name: str):
     module_name = _EXPORTS.get(name)
     if module_name is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     module = importlib.import_module(f"{__name__}.{module_name}")
-    return getattr(module, name)
+    return getattr(module, _ALIASES.get(name, name))
+
+
+def __dir__() -> list[str]:
+    return sorted(__all__)

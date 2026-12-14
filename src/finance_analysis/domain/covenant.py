@@ -91,8 +91,8 @@ from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_
 from finance_analysis.domain.mapping import axes_of as _axes_of
 from finance_analysis.domain.mapping import component_cells as _component_cells
 from finance_analysis.domain.mapping import flow_basis as _flow_basis
-from finance_analysis.domain.mapping import payment as _payment
 from finance_analysis.domain.mapping import primaries as _primaries
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metric_contract import (
     BoundInputs,
     ConceptDependency,

@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from finance_analysis.domain.kernel import configs_root
@@ -363,7 +363,7 @@ def parse_decimal_text(raw: str | None):
 
 
 def utc_now() -> datetime:
-    return datetime.now(tz=datetime.timezone.utc)
+    return datetime.now(tz=UTC)
 
 
 __all__ = (
@@ -386,7 +386,6 @@ __all__ = (
     "Summary",
     "Versions",
     "WorkbookSnapshot",
-    "_dictionaries_stamp",
     "binding_key",
     "build_key_for",
     "canonical_json",
@@ -397,5 +396,6 @@ __all__ = (
     "publication_aligned",
     "question_digest",
     "sha256_bytes",
+    "utc_now",
     "with_links",
 )

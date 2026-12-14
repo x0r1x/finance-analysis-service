@@ -9,10 +9,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+import finance_analysis.domain.periods.periods as periods  # noqa: PLR0402
 from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.project import project
-from finance_analysis.domain.book import FAS_PROJECTION_VERSION, _dictionaries_stamp
+from finance_analysis.domain import book
+from finance_analysis.domain.book import FAS_PROJECTION_VERSION
 from finance_analysis.domain.kernel import configs_root
 from finance_analysis.domain.periods import (
     GlossaryInvalid,
@@ -21,7 +23,6 @@ from finance_analysis.domain.periods import (
     marker_class,
     marker_token_sets,
     parse_dictionary_groups,
-    periods,
     split_period_key,
 )
 from tests.conftest import JOB
@@ -190,13 +191,13 @@ def test_missing_marker_class_raises():
 def test_projection_version_includes_the_dictionary_file(tmp_path: Path):
     generation, separator, digest = FAS_PROJECTION_VERSION.partition(":")
     assert (generation, separator) == ("8", ":")
-    assert digest == _dictionaries_stamp()
+    assert digest == book._dictionaries_stamp()
 
     original = tmp_path / "dictionaries.yaml"
     original.write_bytes(b"markers:\n  actual: [fact]\n")
     changed = tmp_path / "dictionaries-changed.yaml"
     changed.write_bytes(b"markers:\n  actual: [fact, extra]\n")
-    assert _dictionaries_stamp(original) != _dictionaries_stamp(changed)
+    assert book._dictionaries_stamp(original) != book._dictionaries_stamp(changed)
 
 
 def test_period_keys_classify_through_project_path():

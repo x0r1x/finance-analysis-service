@@ -31,10 +31,10 @@ from finance_analysis.domain.mapping import (
 )
 from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
 from finance_analysis.domain.mapping import axes_of as _axes_of
-from finance_analysis.domain.mapping import groups as _groups
-from finance_analysis.domain.mapping import payment as _payment
 from finance_analysis.domain.mapping import primaries as _primaries
 from finance_analysis.domain.mapping import scale_policy as _scale_policy
+from finance_analysis.domain.mapping.rows.fact_reading import groups as _groups
+from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.metric_contract import REGISTRY, BoundInputs, implements
 from finance_analysis.domain.metrics import (
     RATIO,

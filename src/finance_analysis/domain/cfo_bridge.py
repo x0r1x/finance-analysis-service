@@ -11,7 +11,7 @@ from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.cash_formula import signed_refs
 from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
 from finance_analysis.domain.mapping import declared_concept, scenario_of
-from finance_analysis.domain.mapping import path as _path
+from finance_analysis.domain.mapping.rows.components import path as _path
 from finance_analysis.domain.measure import metadata_factor
 from finance_analysis.domain.periods import basis_of, normalize_label
 

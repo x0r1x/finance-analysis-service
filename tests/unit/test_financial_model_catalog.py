@@ -358,7 +358,7 @@ def test_integrity_rejects_mismatched_id_and_missing_variant_ref():
 
 
 def test_integrity_rejects_input_concepts_drift():
-    from finance_analysis.domain.catalog import _assert_input_concepts
+    from finance_analysis.domain.catalog.financial_catalog import _assert_input_concepts
 
     inputs = IndicatorInputs(all_of=frozenset({"interest"}), one_of=frozenset({"ebitda"}))
     with pytest.raises(ValueError, match="input_concepts"):
