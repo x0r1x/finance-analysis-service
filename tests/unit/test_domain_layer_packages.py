@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import os
+import shutil
 import subprocess
 import sys
 import warnings
@@ -113,33 +114,55 @@ def test_layer_all_matches_names_imported_from_outside():
         assert set(namespace["__all__"]) == names, layer
 
 
+def _run(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)
+
+
 def test_wheel_json_is_readable_and_yaml_configs_stay_out(tmp_path: Path):
+    """Сборка без сети. `uv` есть локально и нет в CI. В CI есть `pip`, а в локальном venv модуля pip нет."""
+
     out = tmp_path / "dist"
-    built = subprocess.run(
-        ["uv", "build", "--wheel", "--out-dir", str(out)],
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=_ROOT,
-    )
-    assert built.returncode == 0, built.stderr
-    wheel = next(out.glob("*.whl"))
-    target = tmp_path / "prefix"
-    installed = subprocess.run(
-        [
+    if shutil.which("uv"):
+        built = _run(["uv", "build", "--wheel", "--out-dir", str(out)], cwd=_ROOT)
+        install = [
             "uv",
             "pip",
             "install",
             "--target",
-            str(target),
+            str(tmp_path / "prefix"),
             "--no-deps",
             "--offline",
-            str(wheel),
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+        ]
+    else:
+        built = _run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "wheel",
+                "--no-build-isolation",
+                "--no-deps",
+                "--no-index",
+                "-w",
+                str(out),
+                str(_ROOT),
+            ],
+            cwd=_ROOT,
+        )
+        install = [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--target",
+            str(tmp_path / "prefix"),
+            "--no-deps",
+            "--no-index",
+        ]
+    assert built.returncode == 0, built.stderr
+    wheel = next(out.glob("*.whl"))
+    target = tmp_path / "prefix"
+    installed = _run([*install, str(wheel)])
     assert installed.returncode == 0, installed.stderr
     configs = _ROOT / "configs"
     (target / "configs").symlink_to(configs)

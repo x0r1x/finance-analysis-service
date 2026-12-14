@@ -37,6 +37,7 @@ dev = [
   "import-linter>=2.1",
   "ruff==0.17.6",
   "openpyxl>=3.1",
+  "setuptools>=68",
 ]
 
 [project.scripts]
