@@ -41,8 +41,10 @@ from .matching.mapping import verify_numeric as verify_numeric
 from .matching.questions import concept_questions as concept_questions
 from .matching.questions import question_id_problem as question_id_problem
 from .matching.rematch import pair_status as pair_status
+from .matching.semantic_compatibility import Compatibility as Compatibility
+from .matching.semantic_compatibility import MetricUse as MetricUse
 from .matching.semantic_compatibility import assess as assess
-from .matching.semantic_compatibility import metric_use as metric_use
+from .matching.semantic_compatibility import blocked as blocked
 from .rows.binding_evidence import (
     depreciation_evidence_error as depreciation_evidence_error,
 )
@@ -126,7 +128,9 @@ __all__ = (
     "Calibrator",
     "Candidate",
     "CatalogIntegrityError",
+    "Compatibility",
     "LabelingInput",
+    "MetricUse",
     "MineThresholds",
     "ModelTypeInvalid",
     "RowEvidence",
@@ -143,6 +147,7 @@ __all__ = (
     "assume_sheet_units",
     "axes_of",
     "binding_evidence",
+    "blocked",
     "bootstrap_delta",
     "bound_name",
     "build_applicability_matrix",
@@ -175,7 +180,6 @@ __all__ = (
     "lexical_relation",
     "lf_accuracy",
     "marked_line_code",
-    "metric_use",
     "mine",
     "nil_features",
     "one_scale",

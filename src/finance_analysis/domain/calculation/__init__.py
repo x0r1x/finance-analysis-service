@@ -123,9 +123,7 @@ if TYPE_CHECKING:
     from .coverage.engine.metrics import (
         ebitda_definition_error as ebitda_definition_error,
     )
-    from .coverage.engine.metrics import interest_choice as interest_choice
     from .coverage.engine.metrics import methodology_block as methodology_block
-    from .coverage.engine.metrics import paid_interest_row as paid_interest_row
     from .coverage.engine.metrics import quantize_ratio as quantize_ratio
     from .debt.debt_incl_off_balance import (
         debt_incl_off_balance as debt_incl_off_balance,
@@ -367,7 +365,6 @@ __all__ = (
     "icr_definition_error",
     "implements",
     "interest_addback_error",
-    "interest_choice",
     "is_coverage_test_period",
     "label_key",
     "lease_interest_coverage",
@@ -385,7 +382,6 @@ __all__ = (
     "note_fact",
     "operating_lease_flag_error",
     "origin_view",
-    "paid_interest_row",
     "perimeter",
     "period_key",
     "physical_edge_id",
@@ -554,7 +550,6 @@ _EXPORTS = {
     "icr_definition_error": "coverage.covenant.bank",
     "implements": "plan.metric_contract",
     "interest_addback_error": "coverage.engine.housing_dscr",
-    "interest_choice": "coverage.engine.metrics",
     "is_coverage_test_period": "coverage.engine.coverage",
     "label_key": "cashflow.cash_flow",
     "lease_interest_coverage": "coverage.engine.icr_lease",
@@ -572,7 +567,6 @@ _EXPORTS = {
     "note_fact": "plan.execution_branches",
     "operating_lease_flag_error": "debt.total_debt",
     "origin_view": "evidence.formula_origin",
-    "paid_interest_row": "coverage.engine.metrics",
     "perimeter": "composed_ratio.gross_margin_pair",
     "period_key": "composed_ratio.gross_margin_pair",
     "physical_edge_id": "cashflow.graphs",
