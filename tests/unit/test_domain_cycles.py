@@ -144,6 +144,40 @@ def test_metrics_cycle_is_the_six() -> None:
     assert _component(graph, module) == _SIX
 
 
+def _package(path: Path) -> str:
+    return ".".join(path.relative_to(_SRC).parent.parts)
+
+
+def _import_base(package: str, node: ast.ImportFrom) -> str:
+    if node.level == 0:
+        return node.module or ""
+    parts = package.split(".")
+    if node.level > 1:
+        parts = parts[: -(node.level - 1)]
+    relative = node.module.split(".") if node.module else []
+    return ".".join([*parts, *relative])
+
+
+def test_calculation_modules_do_not_import_their_barrel() -> None:
+    """Свой модуль не импортирует бочку: ребро снова стало бы невидимым для grimp."""
+
+    offenders: list[str] = []
+    for path in sorted((_DOMAIN / "calculation").rglob("*.py")):
+        package = _package(path)
+        hits: list[str] = []
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                hits.extend(
+                    f"import {alias.name}" for alias in node.names if alias.name == _BARREL
+                )
+            elif isinstance(node, ast.ImportFrom) and _import_base(package, node) == _BARREL:
+                names = ", ".join(alias.name for alias in node.names)
+                hits.append(f"from {_BARREL} import {names}")
+        if hits:
+            offenders.append(f"{_module_name(path)}: {'; '.join(hits)}")
+    assert offenders == []
+
+
 def test_larger_components_are_the_six_or_the_audit_cycle() -> None:
     graph = _domain_graph()
     seen: set[frozenset[str]] = set()
