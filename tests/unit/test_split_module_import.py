@@ -21,6 +21,7 @@ _MODULES = frozenset(
         "finance_analysis.domain.calculation.composed_ratio.calculation.margin",
         "finance_analysis.domain.calculation.composed_ratio.calculation.escrow",
         "finance_analysis.domain.calculation.composed_ratio.gross_margin_pair",
+        "finance_analysis.domain.calculation.composed_ratio.window_names",
     }
 )
 
@@ -62,6 +63,10 @@ _ALLOWED = frozenset(
         (
             "finance_analysis.domain.calculation.composed_ratio.core",
             "finance_analysis.domain.calculation.composed_ratio.fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.core",
+            "finance_analysis.domain.calculation.composed_ratio.window_names",
         ),
         (
             "finance_analysis.domain.calculation.composed_ratio.calculation.windows",

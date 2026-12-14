@@ -209,7 +209,7 @@ def test_composed_metric_receives_the_plan(monkeypatch):
             "status": "missing_input",
         }
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.bank.composed_ratio", spy)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.select.composed_ratio", spy)
     select_ratio(
         "net_debt_ebitda",
         None,

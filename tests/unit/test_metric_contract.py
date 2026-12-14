@@ -35,15 +35,15 @@ _ROUTE = {
         "dscr_pf",
         ("cfads", "debt_service", "interest", "interest_paid", "principal"),
     ),
-    ("dscr", "dscr.corporate_covenant"): ("bank", "covenant_dscr", ()),
+    ("dscr", "dscr.corporate_covenant"): ("reported", "covenant_dscr", ()),
     ("dscr", "dscr.ocf_covenant"): (
-        "bank",
+        "reported",
         "dscr_ocf_covenant",
         ("operating_cash_flow", "interest", "capex", "principal"),
     ),
     ("dscr", "dscr.housing"): ("housing_dscr", "housing_dscr", ()),
     ("dscr", "dscr.cash_covenant"): (
-        "bank",
+        "cash",
         "cash_covenant_dscr",
         ("operating_cash_flow", "interest_paid", "capex", "principal", "other_financial_debt_service"),
     ),
@@ -249,7 +249,7 @@ _COMPOSED = (
 
 @pytest.mark.parametrize("metric_id", _COMPOSED)
 def test_common_route_is_composed_ratio(metric_id, monkeypatch):
-    from finance_analysis.domain.calculation.coverage.covenant import bank as covenant
+    from finance_analysis.domain.calculation.coverage.covenant import select as covenant
     from finance_analysis.domain.model_types import Composed, Side
 
     called: list[str] = []
@@ -572,13 +572,13 @@ class _Asked(dict):
 
 def _watch(found: set[str]):
     import finance_analysis.domain.calculation.returns as returns  # noqa: PLR0402
-    from finance_analysis.domain.calculation.coverage.covenant import bank as covenant
+    from finance_analysis.domain.calculation.coverage.covenant import bank, reported
     from finance_analysis.domain.calculation.coverage.engine import (
         cover_metrics,
         metrics,
     )
 
-    modules = (cover_metrics, covenant, returns)
+    modules = (cover_metrics, bank, reported, returns)
     saved = [module._primaries for module in modules]
 
     def wrapped(bindings, absent=frozenset()):

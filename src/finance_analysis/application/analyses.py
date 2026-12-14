@@ -46,6 +46,7 @@ from finance_analysis.domain.book import (
     sha256_bytes,
 )
 from finance_analysis.domain.calculation import (
+    AVERAGE_STOCK_METRICS,
     BASES,
     DIRECTIONS,
     METRIC_INPUTS,
@@ -57,9 +58,7 @@ from finance_analysis.domain.calculation import (
     ratio_cells,
     route_for,
     run_calculation,
-)
-from finance_analysis.domain.calculation.coverage.covenant.bank import (
-    _AVERAGE_STOCK_METRICS,
+    variant_ids,
 )
 from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
 from finance_analysis.domain.kernel import (
@@ -312,7 +311,7 @@ _COMPOSED_METRICS = frozenset(
         "total_debt_ebitda",
         "debt_off_balance_ebitda",
     }
-) | _AVERAGE_STOCK_METRICS | STATEMENT_TRACE_METRICS
+) | AVERAGE_STOCK_METRICS | STATEMENT_TRACE_METRICS
 
 
 def _composed_definitions(
@@ -1393,10 +1392,6 @@ class Analyses:
         profile_ref = target.head.versions.get("profile")
         variant_of = confirmed_variants(svc.model_types, verdict)
         dscr_variant = _dscr_variant(svc.model_types, verdict, body)
-        from finance_analysis.domain.calculation.coverage.covenant.bank import (
-            _variant_ids,
-        )
-
         coverage_catalog = _coverage_catalog(svc.model_types, getattr(svc, "financial_catalog", None))
         definitions, profile_expression = _coverage_definitions(
             metrics,
@@ -1409,7 +1404,7 @@ class Analyses:
             money=money,
             warnings=warnings,
             catalog=coverage_catalog,
-            variants=_variant_ids(svc.model_types.composed),
+            variants=variant_ids(svc.model_types.composed),
             semantic_model_version=target.semantic_model,
         )
         definitions.update(
@@ -1480,7 +1475,7 @@ class Analyses:
                         for row in bindings
                     ],
                 }
-            if metric in _AVERAGE_STOCK_METRICS:
+            if metric in AVERAGE_STOCK_METRICS:
                 currencies = {
                     row["row_key"]: row["currency"] for row in dim_rows
                     if row.get("row_key") and row.get("currency")
@@ -2901,6 +2896,8 @@ def evidence_matrix() -> tuple[tuple[str, str, str], ...]:
     """Каждая реализация каталожной метрики: evidence_available или evidence_not_supported."""
 
     import finance_analysis.domain.calculation.coverage.covenant.bank
+    import finance_analysis.domain.calculation.coverage.covenant.cash
+    import finance_analysis.domain.calculation.coverage.covenant.reported
     import finance_analysis.domain.calculation.coverage.engine.cover_metrics
     import finance_analysis.domain.calculation.coverage.engine.housing_cover
     import finance_analysis.domain.calculation.coverage.engine.metrics

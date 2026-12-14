@@ -76,10 +76,9 @@ from .fold import series_present as _series_present
 from .fold import span as _span
 from .fold import stock_choice as _stock_choice
 from .fold import term_fold as _term_fold
+from .window_names import WINDOWS
 
-_WINDOWS = frozenset({"LTM", "period"})
-
-WINDOWS = _WINDOWS
+_WINDOWS = WINDOWS
 
 def _unplanned(metric: str, names: list[str]) -> dict:
     """Понятие формулы нет среди подтверждённых входов плана. Привязки не сканируются."""

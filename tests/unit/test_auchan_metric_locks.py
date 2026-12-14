@@ -7,8 +7,8 @@ import pytest
 
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.calculation import select_ratio
-from finance_analysis.domain.calculation.coverage.covenant.bank import (
-    _reported_book_dscr,
+from finance_analysis.domain.calculation.coverage.covenant.reported import (
+    reported_book_dscr,
 )
 from finance_analysis.domain.model_types import applicability
 
@@ -307,7 +307,7 @@ def _book_attempt(status: str, *, value: str | None) -> dict:
 
 
 def _book_call(attempt: dict) -> dict:
-    return _reported_book_dscr(
+    return reported_book_dscr(
         attempt,
         variant="catalog",
         facts=[

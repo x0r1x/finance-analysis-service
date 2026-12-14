@@ -822,7 +822,7 @@ def test_a_computed_period_without_its_own_facts_is_not_evidence():
     """Пустые ссылки шага и один чужой FactUse не делают след готовым."""
 
     from finance_analysis.domain.calculation import EvidenceBook
-    from finance_analysis.domain.calculation.coverage.covenant.bank import _trace_ready
+    from finance_analysis.domain.calculation.composed_ratio import trace_ready
 
     book = EvidenceBook(metric="net_debt_ebitda", sign_convention="outflow_negative", marker_class="actual", explicit_phases=False, plan_content_sha256=None)
     book.fact_uses = [_fact_use("numerator", "left", "Y1", "Debt!L")]
@@ -830,14 +830,14 @@ def test_a_computed_period_without_its_own_facts_is_not_evidence():
         _computed_period("left", "Y1", (("cell:Debt!L",), ("cell:PL!L",))),
         _computed_period("right", "Y1", ((), ())),
     ]
-    assert _trace_ready(book) is False
+    assert trace_ready(book) is False
     ready = EvidenceBook(metric="net_debt_ebitda", sign_convention="outflow_negative", marker_class="actual", explicit_phases=False, plan_content_sha256=None)
     ready.fact_uses = [
         _fact_use("numerator", "left", "Y1", "Debt!L"),
         _fact_use("denominator", "left", "Y1", "PL!L"),
     ]
     ready.periods = [_computed_period("left", "Y1", (("cell:Debt!L",), ("cell:PL!L",)))]
-    assert _trace_ready(ready) is True
+    assert trace_ready(ready) is True
 
 
 def test_the_chosen_marker_class_is_stored_on_the_evidence():

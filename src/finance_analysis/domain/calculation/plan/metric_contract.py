@@ -252,6 +252,8 @@ _IMPLEMENTATION_MODULES = (
     "finance_analysis.domain.calculation.cashflow.cash_flow",
     "finance_analysis.domain.calculation.coverage.engine.cover_metrics",
     "finance_analysis.domain.calculation.coverage.covenant.bank",
+    "finance_analysis.domain.calculation.coverage.covenant.cash",
+    "finance_analysis.domain.calculation.coverage.covenant.reported",
     "finance_analysis.domain.calculation.debt.debt_incl_off_balance",
     "finance_analysis.domain.calculation.cashflow.free_cash_flow",
     "finance_analysis.domain.calculation.coverage.engine.housing_cover",

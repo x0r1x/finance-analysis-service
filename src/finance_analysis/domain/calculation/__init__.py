@@ -45,27 +45,30 @@ if TYPE_CHECKING:
     )
     from .cashflow.graphs import validate_metric_traces as validate_metric_traces
     from .cashflow.net_cash_flow import net_cash_flow as net_cash_flow
+    from .composed_ratio.fold import (
+        STATEMENT_TRACE_METRICS as STATEMENT_TRACE_METRICS,
+    )
     from .composed_ratio.gross_margin_pair import eligible as eligible
     from .composed_ratio.gross_margin_pair import perimeter as perimeter
     from .composed_ratio.gross_margin_pair import period_key as period_key
     from .composed_ratio.gross_margin_pair import scenario as scenario
-    from .coverage.covenant.bank import (
+    from .coverage.covenant.bank import bank_icr as bank_icr
+    from .coverage.covenant.cash import cash_covenant_dscr as cash_covenant_dscr
+    from .coverage.covenant.profile import (
         DEFAULT_DEFINITION_TEXT as DEFAULT_DEFINITION_TEXT,
     )
-    from .coverage.covenant.bank import (
-        STATEMENT_TRACE_METRICS as STATEMENT_TRACE_METRICS,
+    from .coverage.covenant.profile import (
+        dscr_definition_error as dscr_definition_error,
     )
-    from .coverage.covenant.bank import bank_icr as bank_icr
-    from .coverage.covenant.bank import cash_covenant_dscr as cash_covenant_dscr
-    from .coverage.covenant.bank import covenant_dscr as covenant_dscr
-    from .coverage.covenant.bank import dscr_definition_error as dscr_definition_error
-    from .coverage.covenant.bank import dscr_ocf_covenant as dscr_ocf_covenant
-    from .coverage.covenant.bank import icr_definition_error as icr_definition_error
-    from .coverage.covenant.bank import (
+    from .coverage.covenant.profile import icr_definition_error as icr_definition_error
+    from .coverage.covenant.profile import (
         profile_dscr_expression as profile_dscr_expression,
     )
-    from .coverage.covenant.bank import profile_formula as profile_formula
-    from .coverage.covenant.bank import select_ratio as select_ratio
+    from .coverage.covenant.profile import profile_formula as profile_formula
+    from .coverage.covenant.profile import variant_ids as variant_ids
+    from .coverage.covenant.reported import covenant_dscr as covenant_dscr
+    from .coverage.covenant.reported import dscr_ocf_covenant as dscr_ocf_covenant
+    from .coverage.covenant.select import select_ratio as select_ratio
     from .coverage.engine.cover_metrics import BASES as BASES
     from .coverage.engine.cover_metrics import DIRECTIONS as DIRECTIONS
     from .coverage.engine.cover_metrics import LOAN_LIFE as LOAN_LIFE
@@ -236,6 +239,7 @@ if TYPE_CHECKING:
     from .plan.resolved_plan import content_digest as content_digest
     from .plan.resolved_plan import hashed_body as hashed_body
     from .plan.resolved_plan import recover_row as recover_row
+    from .plan.semantic_input import AVERAGE_STOCK_METRICS as AVERAGE_STOCK_METRICS
     from .plan.semantic_input import plans_for as plans_for
     from .plan.semantic_input import resolve_metric_plan as resolve_metric_plan
     from .plan.semantic_input import resolve_semantic_inputs as resolve_semantic_inputs
@@ -243,6 +247,7 @@ if TYPE_CHECKING:
     from .returns import project_return as project_return
 
 __all__ = (
+    "AVERAGE_STOCK_METRICS",
     "BASES",
     "CALCULATION_EXECUTORS",
     "COMPANY_IN",
@@ -424,6 +429,7 @@ __all__ = (
     "use_housing_cover",
     "validate_metric_trace_document",
     "validate_metric_traces",
+    "variant_ids",
     "view_from_evidence",
 )
 
@@ -441,7 +447,8 @@ _EXPORTS = {
     "CalculationOutcome": "evidence.calculation_evidence",
     "CalculationRequest": "plan.metric_dispatch",
     "CatalogMetricRecord": "plan.execution_contract",
-    "DEFAULT_DEFINITION_TEXT": "coverage.covenant.bank",
+    "AVERAGE_STOCK_METRICS": "plan.semantic_input",
+    "DEFAULT_DEFINITION_TEXT": "coverage.covenant.profile",
     "DIRECTIONS": "coverage.engine.cover_metrics",
     "DSCR_MIN": "plan.execution_branches",
     "DiagnosticCandidate": "plan.resolved_plan",
@@ -485,7 +492,7 @@ _EXPORTS = {
     "ResolvedFormulaSlot": "plan.execution_contract",
     "ResolvedInput": "plan.resolved_plan",
     "SCALE_UNCONFIRMED": "coverage.engine.metrics",
-    "STATEMENT_TRACE_METRICS": "coverage.covenant.bank",
+    "STATEMENT_TRACE_METRICS": "composed_ratio.fold",
     "SelectRatioExecutor": "plan.metric_dispatch",
     "TEST_PERIODS": "coverage.engine.coverage",
     "TRACE_LIMIT": "evidence.trace_limit",
@@ -507,7 +514,7 @@ _EXPORTS = {
     "branch_for": "plan.execution_branches",
     "calculate_coverage": "coverage.engine.metrics",
     "calculate_dscr_pf": "coverage.engine.metrics",
-    "cash_covenant_dscr": "coverage.covenant.bank",
+    "cash_covenant_dscr": "coverage.covenant.cash",
     "check_metric_physical_trace": "cashflow.graphs",
     "check_registry": "plan.metric_contract",
     "check_retention_name": "evidence.trace_limit",
@@ -520,7 +527,7 @@ _EXPORTS = {
     "confirm_paid_interest": "coverage.engine.metrics",
     "confirmation_of": "evidence.actor",
     "content_digest": "plan.resolved_plan",
-    "covenant_dscr": "coverage.covenant.bank",
+    "covenant_dscr": "coverage.covenant.reported",
     "coverage_expression_supported": "coverage.engine.metrics",
     "coverage_from_definition": "coverage.engine.metrics",
     "coverage_ratio": "coverage.engine.metrics",
@@ -528,8 +535,8 @@ _EXPORTS = {
     "debt_standard_error": "debt.total_debt",
     "dependency_measure": "evidence.measure",
     "dispatch_cover": "coverage.engine.housing_cover",
-    "dscr_definition_error": "coverage.covenant.bank",
-    "dscr_ocf_covenant": "coverage.covenant.bank",
+    "dscr_definition_error": "coverage.covenant.profile",
+    "dscr_ocf_covenant": "coverage.covenant.reported",
     "dscr_pf": "coverage.engine.metrics",
     "dscr_reductions": "coverage.engine.cover_metrics",
     "dynamic_names": "plan.metric_contract",
@@ -547,7 +554,7 @@ _EXPORTS = {
     "housing_branch": "plan.execution_branches",
     "housing_cover": "coverage.engine.housing_cover",
     "housing_dscr": "coverage.engine.housing_dscr",
-    "icr_definition_error": "coverage.covenant.bank",
+    "icr_definition_error": "coverage.covenant.profile",
     "implements": "plan.metric_contract",
     "interest_addback_error": "coverage.engine.housing_dscr",
     "is_coverage_test_period": "coverage.engine.coverage",
@@ -572,9 +579,9 @@ _EXPORTS = {
     "physical_edge_id": "cashflow.graphs",
     "plans_for": "plan.semantic_input",
     "profile_definition_problems": "plan.metric_contract",
-    "profile_dscr_expression": "coverage.covenant.bank",
+    "profile_dscr_expression": "coverage.covenant.profile",
     "profile_flag_error": "coverage.engine.housing_dscr",
-    "profile_formula": "coverage.covenant.bank",
+    "profile_formula": "coverage.covenant.profile",
     "profile_formula_definitions": "plan.metric_contract",
     "project_return": "returns",
     "quantize_ratio": "coverage.engine.metrics",
@@ -592,7 +599,8 @@ _EXPORTS = {
     "scale_error": "coverage.engine.housing_cover",
     "scenario": "composed_ratio.gross_margin_pair",
     "seal": "evidence.calculation_evidence",
-    "select_ratio": "coverage.covenant.bank",
+    "select_ratio": "coverage.covenant.select",
+    "variant_ids": "coverage.covenant.profile",
     "semantic_binding_edge_id": "cashflow.graphs",
     "semantic_relation_edge_id": "cashflow.graphs",
     "series_kind": "evidence.formula_shape",

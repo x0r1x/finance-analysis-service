@@ -434,7 +434,9 @@ def _call_adscr(request: CalculationRequest, context: MetricExecutionContext):
 
 
 def _call_select_ratio(request: CalculationRequest, context: MetricExecutionContext):
-    from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
+    from finance_analysis.domain.calculation.coverage.covenant.select import (
+        select_ratio,
+    )
 
     return select_ratio(
         request.metric,

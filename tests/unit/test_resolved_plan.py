@@ -389,8 +389,8 @@ def test_covenant_reads_the_plan_and_ratios_primary_does_not_select(monkeypatch)
     def boom(*_args, **_kwargs):
         raise AssertionError("selection repeated")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.bank.confirm_paid_interest", boom)
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.bank.interest_choice", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.reported.confirm_paid_interest", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.reported.interest_choice", boom)
     after = covenant_dscr(
         facts=facts,
         bindings=bindings,
@@ -470,7 +470,7 @@ def test_ambiguous_covenant_binding_is_not_calculated(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("selection repeated")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.bank._primaries", boom)
+    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.covenant.reported._primaries", boom)
     monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.cover_metrics._primaries", boom)
     got = _covenant(catalog, composed, facts=facts, bindings=bindings, plan=plan)
     assert got["status"] == "needs_input"
@@ -1041,7 +1041,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
         host = __import__(module, fromlist=[name])
         monkeypatch.setattr(host, name, guard(getattr(host, name)))
 
-    from finance_analysis.domain.calculation.coverage.covenant import bank as covenant
+    from finance_analysis.domain.calculation.coverage.covenant import select as covenant
 
     real_select = covenant.select_ratio
 

@@ -812,9 +812,7 @@ def test_blank_escrow_coverage_matches_zero_denominator_and_is_not_zero():
 
 
 def test_blank_coverage_does_not_warn_again_when_zero_denominator_already_warned():
-    from finance_analysis.domain.calculation.coverage.covenant.bank import (
-        _escrow_coverage_book,
-    )
+    from finance_analysis.domain.calculation.composed_ratio import escrow_coverage_book
 
     row = {
         "axis_id": "a",
@@ -829,7 +827,7 @@ def test_blank_coverage_does_not_warn_again_when_zero_denominator_already_warned
             "params": {"period_id": "Y1", "reason": "zero_denominator"},
         }
     ]
-    extra = _escrow_coverage_book(
+    extra = escrow_coverage_book(
         [row],
         [_coverage_fact(None, status="empty", normalized="0")],
         [_bind("escrow_coverage", "m")],
@@ -1484,7 +1482,7 @@ def test_ocf_covenant_uses_the_catalog_formula_without_a_profile(monkeypatch):
     """OCF не равен CFADS: без профиля считается состав каталога, не coverage_ratio."""
 
     from finance_analysis.domain.calculation import coverage_ratio, quantize_ratio
-    from finance_analysis.domain.calculation.coverage.covenant import bank as covenant
+    from finance_analysis.domain.calculation.coverage.covenant import select as covenant
 
     called: list[str] = []
 

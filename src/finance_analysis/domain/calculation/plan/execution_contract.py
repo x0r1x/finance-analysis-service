@@ -12,7 +12,9 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Protocol
 
-from finance_analysis.domain.calculation.coverage.covenant.bank import resolve_covenant
+from finance_analysis.domain.calculation.coverage.covenant.profile import (
+    resolve_covenant,
+)
 from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     CalculationOutcome,
 )
