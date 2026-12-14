@@ -14,12 +14,12 @@ from finance_analysis.application.model_types import (
 )
 from finance_analysis.application.report import render_markdown
 from finance_analysis.domain.audit import AuditInput, Finding, Location
-from finance_analysis.domain.calculation.cashflow.free_cash_flow import free_cash_flow
-from finance_analysis.domain.calculation.cashflow.graphs import trace_metric
-from finance_analysis.domain.calculation.coverage.engine.metrics import coverage_ratio
-from finance_analysis.domain.calculation.evidence.formula_origin import origin_view
-from finance_analysis.domain.calculation.plan.semantic_input import (
+from finance_analysis.domain.calculation import (
+    coverage_ratio,
+    free_cash_flow,
+    origin_view,
     resolve_semantic_inputs,
+    trace_metric,
 )
 from finance_analysis.domain.model_types import MetricExpression
 

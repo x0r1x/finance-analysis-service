@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from finance_analysis.application.keys import log_key
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.calculation.evidence.actor import classify_actor
+from finance_analysis.domain.calculation import classify_actor
 from finance_analysis.domain.kernel import (
     AlreadyExists,
     BindingConflict,

@@ -8,10 +8,10 @@ from decimal import Decimal
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.report import render_markdown
-from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
-from finance_analysis.domain.calculation.coverage.engine.cover_metrics import adscr
-from finance_analysis.domain.calculation.coverage.engine.metrics import (
+from finance_analysis.domain.calculation import (
+    adscr,
     confirm_paid_interest,
+    select_ratio,
 )
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
 from finance_analysis.domain.model_types import (

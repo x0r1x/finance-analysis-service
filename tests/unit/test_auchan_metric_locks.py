@@ -6,9 +6,9 @@
 import pytest
 
 from finance_analysis.application.model_types import load_model_types
+from finance_analysis.domain.calculation import select_ratio
 from finance_analysis.domain.calculation.coverage.covenant.bank import (
     _reported_book_dscr,
-    select_ratio,
 )
 from finance_analysis.domain.model_types import applicability
 
@@ -385,9 +385,7 @@ def test_reported_fallback_keeps_the_attempt_trace():
     """
     from decimal import Decimal
 
-    from finance_analysis.domain.calculation.evidence.trace_limit import (
-        view_from_evidence,
-    )
+    from finance_analysis.domain.calculation import view_from_evidence
 
     types = load_model_types()
     collect: list = []

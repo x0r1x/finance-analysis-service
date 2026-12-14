@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from finance_analysis.domain.calculation.evidence.formulas import analyze
+from finance_analysis.domain.calculation import analyze
 
 
 def test_formula_facts():

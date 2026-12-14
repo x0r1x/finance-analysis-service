@@ -9,9 +9,7 @@ import pytest
 from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor, question_digest
-from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-    METRIC_INPUTS,
-)
+from finance_analysis.domain.calculation import METRIC_INPUTS
 from finance_analysis.domain.model_types import asks_for, decision_labels
 from tests.books import job_id
 from tests.contract.conftest import _client

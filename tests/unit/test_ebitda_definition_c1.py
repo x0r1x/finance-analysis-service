@@ -10,12 +10,12 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
-from finance_analysis.domain.calculation.coverage.engine.metrics import (
+from finance_analysis.domain.calculation import (
     coverage_ratio,
     ebitda_definition,
     ebitda_definition_error,
     methodology_block,
+    select_ratio,
 )
 from finance_analysis.domain.mapping import SheetRoles, assign_rows
 

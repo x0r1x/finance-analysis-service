@@ -6,14 +6,14 @@ import inspect
 from datetime import date, timedelta
 from decimal import Decimal
 
-from finance_analysis.domain.calculation.coverage.engine.cover_metrics import add_months
-from finance_analysis.domain.calculation.coverage.engine.metrics import (
-    _payment,
+from finance_analysis.domain.calculation import (
+    add_months,
     coverage_ratio,
     dscr_pf,
     quantize_ratio,
+    resolve_metric_plan,
 )
-from finance_analysis.domain.calculation.plan.semantic_input import resolve_metric_plan
+from finance_analysis.domain.calculation.coverage.engine.metrics import _payment
 from finance_analysis.domain.model_types import MetricExpression
 
 AXIS = "Debt!r3"
@@ -61,9 +61,7 @@ def _fact(row_key: str, period_id: str, normalized: str, **extra) -> dict:
 
 
 def _call(**overrides):
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        calculate_coverage,
-    )
+    from finance_analysis.domain.calculation import calculate_coverage
 
     payload = {
         "metric": "dscr",
@@ -717,9 +715,7 @@ def test_fact_read_is_not_a_use_until_it_enters_a_period():
 
 
 def test_dscr_pf_outcome_has_its_own_identity():
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        calculate_dscr_pf,
-    )
+    from finance_analysis.domain.calculation import calculate_dscr_pf
 
     periods = [_period("2025", 0)]
     facts = [_fact("c", "2025", "10"), _fact("d", "2025", "-5")]
@@ -890,9 +886,7 @@ def test_division_cites_the_terminal_of_each_side():
     assert "cell:CFS!Q2" not in ytd_division.input_refs
     assert "cell:CFS!Q1" in _reachable(second.steps, ytd_division.input_refs)
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        calculate_dscr_pf,
-    )
+    from finance_analysis.domain.calculation import calculate_dscr_pf
 
     project = calculate_dscr_pf(
         facts=[
@@ -1049,14 +1043,12 @@ def test_zero_denominator_uses_only_the_denominator():
 
 
 def test_evidence_names_the_registered_implementation():
-    from finance_analysis.domain.calculation.coverage.engine import metrics
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        calculate_dscr_pf,
-    )
-    from finance_analysis.domain.calculation.plan.metric_contract import (
+    from finance_analysis.domain.calculation import (
         REGISTRY,
+        calculate_dscr_pf,
         load_implementations,
     )
+    from finance_analysis.domain.calculation.coverage.engine import metrics
 
     load_implementations()
     before = tuple(

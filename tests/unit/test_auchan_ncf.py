@@ -13,7 +13,7 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.sheet_roles import load_sheet_roles
-from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
+from finance_analysis.domain.calculation import select_ratio
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
 
 _BOOK = Path(

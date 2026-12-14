@@ -12,17 +12,15 @@ from decimal import Decimal
 import pytest
 
 from finance_analysis.application.analyses import Analyses
-from finance_analysis.domain.calculation.plan.execution_contract import (
+from finance_analysis.domain.calculation import (
+    AppliedFallback,
     CatalogMetricRecord,
     MetricExecutionContext,
-    compile_definition,
-)
-from finance_analysis.domain.calculation.plan.resolved_plan import (
-    AppliedFallback,
     ResolvedInput,
-    seal,
+    compile_definition,
+    resolve_metric_plan,
 )
-from finance_analysis.domain.calculation.plan.semantic_input import resolve_metric_plan
+from finance_analysis.domain.calculation.plan.resolved_plan import seal
 from finance_analysis.domain.model_types import MetricExpression
 
 _OLD_CALLS = frozenset(
@@ -53,7 +51,7 @@ def test_compute_metrics_does_not_call_the_old_routes():
 
 
 def _dispatch():
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         CALCULATION_EXECUTORS,
         CalculationRequest,
         route_for,
@@ -341,9 +339,7 @@ def test_the_executor_receives_the_definition_that_was_checked():
                 None,
             )
 
-    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
-        CalculationOutcome,
-    )
+    from finance_analysis.domain.calculation import CalculationOutcome
 
     _, _, _, run_calculation = _dispatch()
     run_calculation(
@@ -778,7 +774,7 @@ def test_a_resolved_plan_without_a_definition_keeps_todays_ratio():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
+    from finance_analysis.domain.calculation import select_ratio
 
     definition = _coverage_definition(
         "dscr",
@@ -817,9 +813,7 @@ def test_a_diagnostic_read_stays_out_of_the_inputs():
     https://www.w3.org/TR/prov-dm/#term-Usage
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        calculate_coverage,
-    )
+    from finance_analysis.domain.calculation import calculate_coverage
 
     outcome = calculate_coverage(
         metric="dscr",
@@ -864,11 +858,9 @@ def test_a_resolved_matching_plan_runs_the_bound_path_and_keeps_the_ratio(monkey
     Подстановок нет. Слоты несут ключ подтверждённой строки и не вызывают slots_for снова.
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        coverage_from_definition,
-    )
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         SelectRatioExecutor,
+        coverage_from_definition,
     )
 
     seen = _watch_bound(monkeypatch)
@@ -913,12 +905,10 @@ def test_a_resolved_matching_plan_runs_the_bound_path_and_keeps_the_ratio(monkey
 def test_a_matched_fallback_slot_is_passed_to_the_calculator(monkeypatch):
     """Запасной путь виден на контексте и уходит в вызов калькулятора."""
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        coverage_from_definition,
-    )
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         SelectRatioExecutor,
+        coverage_from_definition,
+        select_ratio,
     )
 
     seen = _watch_bound(monkeypatch)
@@ -985,12 +975,10 @@ def test_a_matched_fallback_slot_is_passed_to_the_calculator(monkeypatch):
 def test_a_matched_one_of_slot_is_passed_to_the_calculator(monkeypatch):
     """one_of виден на контексте и уходит в вызов калькулятора. Числитель из слота."""
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        coverage_from_definition,
-    )
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         SelectRatioExecutor,
+        coverage_from_definition,
+        select_ratio,
     )
 
     seen = _watch_bound(monkeypatch)
@@ -1046,11 +1034,9 @@ def test_a_matched_one_of_slot_is_passed_to_the_calculator(monkeypatch):
 def _count_second_choice(monkeypatch):
     """Второй slots_for отказывается. Повторный выбор one_of и запаса тоже считается."""
 
+    from finance_analysis.domain.calculation import ExecutionContractError
     from finance_analysis.domain.calculation.coverage.engine import metrics
     from finance_analysis.domain.calculation.plan import execution_contract
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ExecutionContractError,
-    )
 
     state = {"slots": 0, "one_of": 0, "fallback": 0, "interest": 0}
     real_slots = execution_contract.slots_for
@@ -1084,7 +1070,7 @@ def _count_second_choice(monkeypatch):
 
 
 def _spy_select(monkeypatch):
-    from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
+    from finance_analysis.domain.calculation import select_ratio
 
     passed = {}
 
@@ -1194,9 +1180,7 @@ def test_bound_path_uses_the_slot_row_and_does_not_reread_the_plan(monkeypatch):
     Решённый план не перерешивается: https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
-        SelectRatioExecutor,
-    )
+    from finance_analysis.domain.calculation import SelectRatioExecutor
 
     def boom(*_args, **_kwargs):
         raise AssertionError("_plan_rows")
@@ -1275,10 +1259,7 @@ def test_bound_composed_fallback_uses_the_slot_not_plan_fallbacks():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ResolvedFormulaSlot,
-    )
+    from finance_analysis.domain.calculation import ResolvedFormulaSlot, select_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
@@ -1346,10 +1327,8 @@ def test_bound_apply_plan_takes_interest_paid_from_the_slot():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
+    from finance_analysis.domain.calculation import ResolvedFormulaSlot
     from finance_analysis.domain.calculation.coverage.covenant.bank import _apply_plan
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ResolvedFormulaSlot,
-    )
     from finance_analysis.domain.model_types import Composed, Side
 
     def blocked(name):
@@ -1392,10 +1371,8 @@ def test_confirmed_interest_paid_on_its_own_slot_still_aliases_the_row():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
+    from finance_analysis.domain.calculation import ResolvedFormulaSlot
     from finance_analysis.domain.calculation.coverage.covenant.bank import _apply_plan
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ResolvedFormulaSlot,
-    )
     from finance_analysis.domain.model_types import Composed, Side
 
     def blocked(name):
@@ -1483,11 +1460,11 @@ def test_paid_slot_keys_follow_the_coverage_contract(terms, rows, reason):
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import _apply_plan
-    from finance_analysis.domain.calculation.plan.execution_contract import (
+    from finance_analysis.domain.calculation import (
         ExecutionContractError,
         ResolvedFormulaSlot,
     )
+    from finance_analysis.domain.calculation.coverage.covenant.bank import _apply_plan
     from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
@@ -1526,9 +1503,7 @@ def _closed_plan():
 
 
 def _confirmed_slot(concept, rows, code=None, params=None):
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ResolvedFormulaSlot,
-    )
+    from finance_analysis.domain.calculation import ResolvedFormulaSlot
 
     return ResolvedFormulaSlot(
         f"input:{concept}",
@@ -1581,11 +1556,9 @@ def test_composed_ratio_bound_slots_follow_the_coverage_contract(terms, rows, re
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import (
-        composed_ratio,
-    )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
+    from finance_analysis.domain.calculation import (
         ExecutionContractError,
+        composed_ratio,
     )
     from finance_analysis.domain.model_types import Composed, Side
 
@@ -1616,11 +1589,9 @@ def test_dscr_ocf_bound_slots_follow_the_coverage_contract(terms, rows, reason):
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import (
-        dscr_ocf_covenant,
-    )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
+    from finance_analysis.domain.calculation import (
         ExecutionContractError,
+        dscr_ocf_covenant,
     )
 
     slots = tuple(_confirmed_slot("ebitda", term_rows) for term_rows in terms)
@@ -1644,9 +1615,7 @@ def test_bound_composed_ratio_reads_the_slot_row_not_the_plan():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import (
-        composed_ratio,
-    )
+    from finance_analysis.domain.calculation import composed_ratio
     from finance_analysis.domain.model_types import Composed, Side
 
     formula = Composed(
@@ -1687,11 +1656,9 @@ def test_bound_dscr_ocf_uses_slots_and_does_not_reread_the_plan(monkeypatch):
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import (
-        dscr_ocf_covenant,
-    )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
+    from finance_analysis.domain.calculation import (
         ResolvedFormulaSlot,
+        dscr_ocf_covenant,
     )
 
     def boom(*_args, **_kwargs):
@@ -1750,9 +1717,7 @@ def test_bound_coverage_takes_the_warning_from_the_slot():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        calculate_coverage,
-    )
+    from finance_analysis.domain.calculation import calculate_coverage
 
     definition = _coverage_definition(
         "dscr",
@@ -1793,11 +1758,11 @@ def test_slots_for_copies_the_ready_warning_onto_the_numerator_slot():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    from finance_analysis.domain.calculation import (
+        PlanWarning,
         calculate_coverage,
+        slots_for,
     )
-    from finance_analysis.domain.calculation.plan.execution_contract import slots_for
-    from finance_analysis.domain.calculation.plan.resolved_plan import PlanWarning
 
     definition = _coverage_definition(
         "icr",
@@ -1859,11 +1824,11 @@ def test_composed_ratio_copies_the_slot_warning_into_the_result():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import (
+    from finance_analysis.domain.calculation import (
+        PlanWarning,
         composed_ratio,
+        slots_for,
     )
-    from finance_analysis.domain.calculation.plan.execution_contract import slots_for
-    from finance_analysis.domain.calculation.plan.resolved_plan import PlanWarning
     from finance_analysis.domain.model_types import Composed, Side
 
     definition = _coverage_definition(
@@ -1927,11 +1892,9 @@ def test_covenant_does_not_repeat_a_warning_the_slot_already_gave_apply_plan():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.covenant.bank import (
-        dscr_ocf_covenant,
-    )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
+    from finance_analysis.domain.calculation import (
         ResolvedFormulaSlot,
+        dscr_ocf_covenant,
     )
 
     slots = (
@@ -1991,8 +1954,7 @@ def test_two_independent_warnings_keep_their_own_slots():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.plan.execution_contract import slots_for
-    from finance_analysis.domain.calculation.plan.resolved_plan import PlanWarning
+    from finance_analysis.domain.calculation import PlanWarning, slots_for
 
     definition = _coverage_definition(
         "icr",
@@ -2092,12 +2054,12 @@ def test_a_bound_slot_without_a_row_is_a_contract_error():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        _rows_from_slots,
-    )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
+    from finance_analysis.domain.calculation import (
         ExecutionContractError,
         ResolvedFormulaSlot,
+    )
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        _rows_from_slots,
     )
 
     slot = ResolvedFormulaSlot(
@@ -2118,12 +2080,12 @@ def test_a_bound_slot_without_keys_is_a_contract_error():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        _rows_from_slots,
-    )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
+    from finance_analysis.domain.calculation import (
         ExecutionContractError,
         ResolvedFormulaSlot,
+    )
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        _rows_from_slots,
     )
 
     slot = ResolvedFormulaSlot("input:cfads", ("cfads",), ("cfads",), "confirmed", ())
@@ -2148,12 +2110,12 @@ def test_duplicate_bound_concepts_with_different_keys_are_a_contract_error():
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        _rows_from_slots,
-    )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
+    from finance_analysis.domain.calculation import (
         ExecutionContractError,
         ResolvedFormulaSlot,
+    )
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        _rows_from_slots,
     )
 
     def slot(key):
@@ -2277,13 +2239,11 @@ def test_a_derived_metric_keeps_todays_calculator_on_the_dscr_plan(monkeypatch, 
     Определение не подменяется определением DSCR. Калькулятор остаётся сегодняшним.
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-        adscr,
-        dscr_reductions,
-    )
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         AdscrExecutor,
         ReducedExecutor,
+        adscr,
+        dscr_reductions,
     )
 
     seen = _watch_bound(monkeypatch)
@@ -2355,9 +2315,7 @@ def test_a_derived_metric_with_a_foreign_plan_is_an_integrity_error(monkeypatch)
 def test_two_one_of_on_a_matched_plan_keeps_the_calculator_reason():
     """Два one_of отвергаются до калькулятора. Причина та же, что у прямого прохода."""
 
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        coverage_from_definition,
-    )
+    from finance_analysis.domain.calculation import coverage_from_definition
 
     definition = _coverage_definition(
         "icr",
@@ -2434,9 +2392,7 @@ async def test_compute_metrics_shows_a_plan_integrity_error(monkeypatch, reason)
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
-        CalculationOutcome,
-    )
+    from finance_analysis.domain.calculation import CalculationOutcome
     from finance_analysis.domain.kernel import NotFound
     from finance_analysis.domain.model_types import Effective
 

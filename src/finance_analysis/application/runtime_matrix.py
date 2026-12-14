@@ -33,10 +33,7 @@ def runtime_matrix() -> tuple[RuntimeRow, ...]:
         load_coverage_document,
         load_metric_catalog,
     )
-    from finance_analysis.domain.calculation.plan.metric_contract import (
-        REGISTRY,
-        load_implementations,
-    )
+    from finance_analysis.domain.calculation import REGISTRY, load_implementations
 
     load_implementations()
     raw = load_coverage_document()
@@ -116,10 +113,7 @@ def _plan(metric, formula_id, expression, implementation, expressions, windows):
     from dataclasses import replace
     from types import SimpleNamespace
 
-    from finance_analysis.domain.calculation.plan.execution_branches import (
-        branch_for,
-        refuse_definition,
-    )
+    from finance_analysis.domain.calculation import branch_for, refuse_definition
     from finance_analysis.domain.calculation.plan.execution_contract import (
         _from_expression,
     )
@@ -199,7 +193,7 @@ def _windows(metrics: dict) -> dict[str, str | None]:
 
 
 def _catalog_formulas(metrics: dict) -> dict[tuple[str, str], dict]:
-    from finance_analysis.domain.calculation.plan.metric_contract import formula_id_of
+    from finance_analysis.domain.calculation import formula_id_of
 
     found: dict[tuple[str, str], dict] = {}
     for metric, body in metrics.items():

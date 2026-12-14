@@ -23,10 +23,10 @@ from finance_analysis.application.journal import Journal
 from finance_analysis.application.rule_engine import execute_rules
 from finance_analysis.domain.audit import AuditInput, Rule, RuleRunResult
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.calculation.coverage.engine.metrics import HUMAN_SOURCES
-from finance_analysis.domain.calculation.evidence.actor import classify_actor
-from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+from finance_analysis.domain.calculation import (
+    HUMAN_SOURCES,
     EvidenceBook,
+    classify_actor,
 )
 from finance_analysis.domain.calculation.plan.semantic_input import _visible
 from finance_analysis.domain.mapping.matching.mapping import _HUMAN, _decisions, _one
@@ -567,9 +567,7 @@ async def test_journal_records_actor_type_and_does_not_let_the_body_promote(tmp_
 def _use(concept: str, binding_key: str | None, cell_id: str) -> object:
     from decimal import Decimal
 
-    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
-        FactUse,
-    )
+    from finance_analysis.domain.calculation import FactUse
 
     return FactUse(
         concept=concept,
@@ -594,9 +592,7 @@ def _use(concept: str, binding_key: str | None, cell_id: str) -> object:
 
 
 def _evidence_of(*uses) -> object:
-    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
-        CalculationEvidence,
-    )
+    from finance_analysis.domain.calculation import CalculationEvidence
 
     return CalculationEvidence(
         metric="dscr",
@@ -617,7 +613,7 @@ def _evidence_of(*uses) -> object:
 def test_confirmation_uses_the_inputs_of_this_calculation():
     """Чужая человеческая строка не становится происхождением DSCR."""
 
-    from finance_analysis.domain.calculation.evidence.actor import trace_actor_fields
+    from finance_analysis.domain.calculation import trace_actor_fields
 
     evidence = _evidence_of(_use("cfads", "row_2", "CFS!N"), _use("debt_service", "row_3", "Debt!A"))
     bindings = [
@@ -645,7 +641,7 @@ def test_confirmation_uses_the_inputs_of_this_calculation():
 def test_a_fact_without_a_key_is_recovered_when_the_binding_is_unique():
     """Ключ одного факта не прячет второй, если его привязка одна."""
 
-    from finance_analysis.domain.calculation.evidence.actor import confirmation_of
+    from finance_analysis.domain.calculation import confirmation_of
 
     evidence = _evidence_of(_use("cfads", "row_2", "CFS!N"), _use("debt_service", None, "Debt!A"))
     bindings = [
@@ -662,7 +658,7 @@ def test_a_fact_without_a_key_is_recovered_when_the_binding_is_unique():
 def test_a_fact_without_a_unique_binding_stays_unresolved():
     """Неоднозначная или отсутствующая привязка остаётся в следе как неразрешённый вход."""
 
-    from finance_analysis.domain.calculation.evidence.actor import confirmation_of
+    from finance_analysis.domain.calculation import confirmation_of
 
     evidence = _evidence_of(
         _use("ebitda", "row_e", "PL!E"),
@@ -688,7 +684,7 @@ def test_a_fact_without_a_unique_binding_stays_unresolved():
 def test_an_unlisted_service_user_is_classified_as_human():
     """Служебная учётка вне FAS_SERVICE_SUBJECTS остаётся человеком. Список должен её назвать."""
 
-    from finance_analysis.domain.calculation.evidence.actor import classify_actor
+    from finance_analysis.domain.calculation import classify_actor
 
     batch = classify_actor(Actor(user_id="batch-bot", client_id="fas"))
     assert batch.actor_type == "human"
@@ -796,7 +792,7 @@ async def test_rule_evidence_publish_error_is_not_a_confirmed_finding(tmp_path, 
 
 
 async def test_rule_evidence_limit_error_is_incomplete(tmp_path, monkeypatch):
-    from finance_analysis.domain.calculation.evidence.trace_limit import TraceLimitError
+    from finance_analysis.domain.calculation import TraceLimitError
 
     envelope = await _audit_when_publish_fails(tmp_path, monkeypatch, TraceLimitError())
     finding = envelope["result_data"]["findings"][0]
@@ -818,7 +814,7 @@ def test_packt_and_rvi_quantitative_inputs_match_the_bindings_used():
     from finance_analysis.application.project import derive_rows, project
     from finance_analysis.application.rule_engine import load_rules, select_rules
     from finance_analysis.domain.book import with_links
-    from finance_analysis.domain.calculation.evidence.actor import confirmation_of
+    from finance_analysis.domain.calculation import confirmation_of
     from tests.books import BUILDER_ROOT, job_id
     from tests.unit.rule_inputs import golden_count
 

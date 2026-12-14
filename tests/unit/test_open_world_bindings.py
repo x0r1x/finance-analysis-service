@@ -1,7 +1,7 @@
 """Каталог ограничивает смысл и не назначает понятие каждой строке."""
 
 from finance_analysis.application.catalog import load_catalog
-from finance_analysis.domain.calculation.coverage.engine.metrics import coverage_ratio
+from finance_analysis.domain.calculation import coverage_ratio
 from finance_analysis.domain.mapping import (
     ABSTAIN,
     ACCEPTED,

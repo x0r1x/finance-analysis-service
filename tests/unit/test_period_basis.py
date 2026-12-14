@@ -12,17 +12,15 @@ from openpyxl import Workbook
 
 from finance_analysis.application.project import attach_graph_links
 from finance_analysis.application.service import FasService
-from finance_analysis.domain.calculation.coverage.covenant.bank import composed_ratio
-from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-    adscr,
-    dscr_reductions,
-    ratio_cells,
-)
-from finance_analysis.domain.calculation.coverage.engine.metrics import (
+from finance_analysis.domain.calculation import (
     MIXED_BASIS,
     PARTIAL_DENOMINATOR,
     SCALE_UNCONFIRMED,
+    adscr,
+    composed_ratio,
     coverage_ratio,
+    dscr_reductions,
+    ratio_cells,
 )
 from finance_analysis.domain.mapping import SCALE_ASSUMED
 from finance_analysis.domain.mapping.matching.mapping import _by_basis

@@ -159,7 +159,7 @@ def _check_config() -> None:
         load_coverage_document,
         load_model_types,
     )
-    from finance_analysis.domain.calculation.plan.metric_contract import (
+    from finance_analysis.domain.calculation import (
         ImplementationContractError,
         check_registry,
         load_implementations,

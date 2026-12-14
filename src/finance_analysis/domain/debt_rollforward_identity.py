@@ -20,14 +20,12 @@ from decimal import Decimal, localcontext
 
 from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.calculation.cashflow.cash_formula import (
+from finance_analysis.domain.calculation import (
     condition_only_refs,
+    metadata_factor,
     signed_refs,
 )
-from finance_analysis.domain.calculation.composed_ratio.gross_margin_pair import (
-    eligible as _eligible,
-)
-from finance_analysis.domain.calculation.evidence.measure import metadata_factor
+from finance_analysis.domain.calculation import eligible as _eligible
 from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     debt_instrument,

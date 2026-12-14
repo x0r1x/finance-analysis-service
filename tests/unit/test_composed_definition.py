@@ -5,24 +5,19 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.domain.calculation.coverage.covenant.bank import (
-    composed_ratio,
-    select_ratio,
-)
-from finance_analysis.domain.calculation.plan.execution_contract import (
+from finance_analysis.domain.calculation import (
+    REGISTRY,
+    CalculationRequest,
     CatalogMetricRecord,
     MetricExecutionContext,
-    compile_definition,
-)
-from finance_analysis.domain.calculation.plan.metric_contract import (
-    REGISTRY,
+    ResolvedInput,
     UndeclaredInput,
-)
-from finance_analysis.domain.calculation.plan.metric_dispatch import (
-    CalculationRequest,
+    compile_definition,
+    composed_ratio,
     run_calculation,
+    select_ratio,
 )
-from finance_analysis.domain.calculation.plan.resolved_plan import ResolvedInput, seal
+from finance_analysis.domain.calculation.plan.resolved_plan import seal
 from finance_analysis.domain.model_types import Composed, MetricExpression, Side
 
 _EXECUTOR_ID = "composed_ratio"
@@ -187,9 +182,7 @@ def _axis_year(axis: str) -> dict:
 
 
 def _fact_use(operand: str, axis: str, period: str, cell: str):
-    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
-        FactUse,
-    )
+    from finance_analysis.domain.calculation import FactUse
 
     return FactUse(
         concept="net_debt" if operand == "numerator" else "ebitda",
@@ -213,10 +206,7 @@ def _fact_use(operand: str, axis: str, period: str, cell: str):
 
 
 def _computed_period(axis: str, period: str, refs: tuple[tuple[str, ...], tuple[str, ...]]):
-    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
-        PeriodResult,
-        TransformationStep,
-    )
+    from finance_analysis.domain.calculation import PeriodResult, TransformationStep
 
     numerator_refs, denominator_refs = refs
     steps = (
@@ -831,10 +821,8 @@ def test_operand_refs_stay_on_the_axis_that_shares_the_period_id():
 def test_a_computed_period_without_its_own_facts_is_not_evidence():
     """Пустые ссылки шага и один чужой FactUse не делают след готовым."""
 
+    from finance_analysis.domain.calculation import EvidenceBook
     from finance_analysis.domain.calculation.coverage.covenant.bank import _trace_ready
-    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
-        EvidenceBook,
-    )
 
     book = EvidenceBook(metric="net_debt_ebitda", sign_convention="outflow_negative", marker_class="actual", explicit_phases=False, plan_content_sha256=None)
     book.fact_uses = [_fact_use("numerator", "left", "Y1", "Debt!L")]

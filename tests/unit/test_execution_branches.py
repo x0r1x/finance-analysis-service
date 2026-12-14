@@ -8,18 +8,17 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.domain.calculation.plan.execution_contract import (
+from finance_analysis.domain.calculation import (
     CatalogMetricRecord,
     ExecutionContractError,
-    compile_definition,
-    trace_for,
-)
-from finance_analysis.domain.calculation.plan.metric_contract import (
+    ResolvedInput,
     UndeclaredInput,
+    compile_definition,
     dynamic_names,
     load_implementations,
+    trace_for,
 )
-from finance_analysis.domain.calculation.plan.resolved_plan import ResolvedInput, seal
+from finance_analysis.domain.calculation.plan.resolved_plan import seal
 from finance_analysis.domain.model_types import MetricExpression
 
 
@@ -72,7 +71,7 @@ def _plan(metric: str, concepts: tuple[str, ...], definition_hash: str, *, varia
 
 
 def test_each_specialized_branch_has_its_own_definition():
-    from finance_analysis.domain.calculation.plan.execution_branches import branch_for
+    from finance_analysis.domain.calculation import branch_for
 
     found = [
         branch_for("adscr"),
@@ -123,12 +122,12 @@ def test_each_specialized_branch_has_its_own_definition():
 
 
 def test_dynamic_names_is_not_the_branch_check():
-    from finance_analysis.domain.calculation.plan.execution_branches import (
+    from finance_analysis.domain.calculation import (
+        REGISTRY,
         claim,
         housing_branch,
         use_branch,
     )
-    from finance_analysis.domain.calculation.plan.metric_contract import REGISTRY
 
     load_implementations()
     names, _missing = dynamic_names(REGISTRY[("dscr", "dscr.housing")], REGISTRY, set())
@@ -143,9 +142,7 @@ def test_dynamic_names_is_not_the_branch_check():
 
 
 def test_profile_values_are_stored_and_a_missing_one_refuses():
-    from finance_analysis.domain.calculation.plan.execution_branches import (
-        housing_branch,
-    )
+    from finance_analysis.domain.calculation import housing_branch
 
     branch = housing_branch(False, False)
     trace = trace_for(branch, _flags(fees=False, swaps=False, addback=True))
@@ -161,11 +158,11 @@ def test_profile_values_are_stored_and_a_missing_one_refuses():
 
 
 def test_a_read_is_checked_against_the_active_branch():
-    from finance_analysis.domain.calculation.plan.execution_branches import (
+    from finance_analysis.domain.calculation import (
         housing_branch,
+        read_input,
         use_branch,
     )
-    from finance_analysis.domain.calculation.plan.execution_contract import read_input
 
     bare = housing_branch(False, False)
     fees = housing_branch(True, False)
@@ -176,11 +173,7 @@ def test_a_read_is_checked_against_the_active_branch():
 
 
 def test_irr_refuses_the_discount_rate_npv_reads():
-    from finance_analysis.domain.calculation.plan.execution_branches import (
-        branch_for,
-        claim,
-        use_branch,
-    )
+    from finance_analysis.domain.calculation import branch_for, claim, use_branch
 
     irr = branch_for("irr")
     npv = branch_for("npv")
@@ -204,11 +197,9 @@ def test_an_undeclared_plan_concept_refuses_before_the_calculator(monkeypatch):
         executor_key="adscr",
     )
     plan = _plan("adscr", ("cfads", "debt_service", "ebitda"), definition.definition_hash)
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        MetricExecutionContext,
-    )
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         CalculationRequest,
+        MetricExecutionContext,
         run_calculation,
     )
 
@@ -234,11 +225,9 @@ def test_an_unexecutable_housing_formula_is_not_computed(monkeypatch):
         executor_version="calculate_coverage@1",
         variant="housing",
     )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        MetricExecutionContext,
-    )
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         CalculationRequest,
+        MetricExecutionContext,
         run_calculation,
     )
 
@@ -266,10 +255,7 @@ def test_an_unexecutable_housing_formula_is_not_computed(monkeypatch):
 
 
 def test_a_reduction_run_records_inputs_periods_and_facts():
-    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-        dscr_reductions,
-    )
-    from finance_analysis.domain.calculation.plan.execution_branches import take_trace
+    from finance_analysis.domain.calculation import dscr_reductions, take_trace
 
     periods = [
         {
@@ -334,10 +320,7 @@ def test_a_reduction_run_records_inputs_periods_and_facts():
 
 
 def test_the_trace_keeps_only_the_binding_row_the_calculator_read():
-    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-        dscr_reductions,
-    )
-    from finance_analysis.domain.calculation.plan.execution_branches import take_trace
+    from finance_analysis.domain.calculation import dscr_reductions, take_trace
 
     periods = [
         {
@@ -423,13 +406,11 @@ def test_the_trace_keeps_only_the_binding_row_the_calculator_read():
 
 
 def test_effective_rate_is_read_only_on_the_escrow_branch():
-    from finance_analysis.domain.calculation.coverage.engine.housing_cover import (
-        housing_cover,
-    )
-    from finance_analysis.domain.calculation.plan.execution_branches import (
+    from finance_analysis.domain.calculation import (
         DSCR_MIN,
         ESCROW,
         claim,
+        housing_cover,
         take_trace,
         use_branch,
     )
@@ -475,7 +456,7 @@ def test_effective_rate_is_read_only_on_the_escrow_branch():
 
 
 def test_a_shared_period_id_does_not_pull_the_other_axis():
-    from finance_analysis.domain.calculation.plan.execution_branches import (
+    from finance_analysis.domain.calculation import (
         DSCR_MIN,
         claim,
         note_fact,
@@ -505,7 +486,7 @@ def test_a_shared_period_id_does_not_pull_the_other_axis():
 
 
 def test_no_result_rows_do_not_mark_every_fact_used():
-    from finance_analysis.domain.calculation.plan.execution_branches import (
+    from finance_analysis.domain.calculation import (
         DSCR_MIN,
         claim,
         note_fact,
@@ -532,12 +513,7 @@ async def test_compute_metrics_keeps_the_branch_trace_off_the_public_row(monkeyp
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.calculation.evidence.calculation_evidence import (
-        CalculationOutcome,
-    )
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ExecutionTrace,
-    )
+    from finance_analysis.domain.calculation import CalculationOutcome, ExecutionTrace
     from finance_analysis.domain.kernel import NotFound
     from finance_analysis.domain.model_types import Effective
 
@@ -600,7 +576,7 @@ async def test_compute_metrics_keeps_the_branch_trace_off_the_public_row(monkeyp
 
 
 def test_an_aligned_axis_keeps_the_fact_the_result_used():
-    from finance_analysis.domain.calculation.plan.execution_branches import (
+    from finance_analysis.domain.calculation import (
         DSCR_MIN,
         claim,
         note_fact,
@@ -635,7 +611,7 @@ def test_an_aligned_axis_keeps_the_fact_the_result_used():
 
 
 def test_period_slots_keep_the_axis_when_period_ids_match():
-    from finance_analysis.domain.calculation.plan.execution_branches import (
+    from finance_analysis.domain.calculation import (
         DSCR_MIN,
         claim,
         run_branch,
@@ -659,9 +635,7 @@ def test_period_slots_keep_the_axis_when_period_ids_match():
 
 
 def _llcr_book(limit: str | None):
-    from finance_analysis.domain.calculation.coverage.engine.housing_cover import (
-        housing_cover,
-    )
+    from finance_analysis.domain.calculation import housing_cover
 
     periods = [
         {"axis_id": "a", "period_id": "Q1", "period_index": 1, "timeline_id": "t", "grain": "quarter"},
@@ -753,10 +727,7 @@ def _llcr_book(limit: str | None):
 
 
 def test_nominal_llcr_trace_covers_the_horizon_without_a_public_over():
-    from finance_analysis.domain.calculation.coverage.engine.metrics import (
-        quantize_ratio,
-    )
-    from finance_analysis.domain.calculation.plan.execution_branches import take_trace
+    from finance_analysis.domain.calculation import quantize_ratio, take_trace
 
     cbr = _llcr_book(None)
     cbr_trace = take_trace()

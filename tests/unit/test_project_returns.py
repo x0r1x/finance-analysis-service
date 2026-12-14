@@ -6,12 +6,13 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
-from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
-from finance_analysis.domain.calculation.coverage.engine.metrics import (
+from finance_analysis.domain.calculation import (
     coverage_ratio,
+    fcf_identity,
+    project_return,
     quantize_ratio,
+    select_ratio,
 )
-from finance_analysis.domain.calculation.returns import fcf_identity, project_return
 from finance_analysis.domain.model_types import applicability, infer
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "ppp"

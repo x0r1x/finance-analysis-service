@@ -3,23 +3,19 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from finance_analysis.domain.calculation.coverage.engine.cover_metrics import add_months
-from finance_analysis.domain.calculation.coverage.engine.metrics import (
-    calculate_coverage,
-    coverage_from_definition,
-)
-from finance_analysis.domain.calculation.plan.execution_contract import (
+from finance_analysis.domain.calculation import (
+    AppliedFallback,
     CatalogMetricRecord,
     ProfileDscrRecord,
-    compile_definition,
-)
-from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
-from finance_analysis.domain.calculation.plan.resolved_plan import (
-    AppliedFallback,
     ResolvedInput,
-    seal,
+    UndeclaredInput,
+    add_months,
+    calculate_coverage,
+    compile_definition,
+    coverage_from_definition,
+    resolve_metric_plan,
 )
-from finance_analysis.domain.calculation.plan.semantic_input import resolve_metric_plan
+from finance_analysis.domain.calculation.plan.resolved_plan import seal
 from finance_analysis.domain.model_types import MetricExpression
 
 
@@ -344,7 +340,7 @@ def test_missing_and_ambiguous_inputs_keep_their_status():
 
 
 def test_select_ratio_reads_the_four_definitions():
-    from finance_analysis.domain.calculation.coverage.covenant.bank import select_ratio
+    from finance_analysis.domain.calculation import select_ratio
 
     facts = [_fact("c", "80"), _fact("e", "40"), _fact("b", "20"), _fact("d", "-10"), _fact("i", "-5")]
     bindings = [

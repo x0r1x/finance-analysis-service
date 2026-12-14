@@ -12,10 +12,7 @@ from decimal import Decimal
 from openpyxl import Workbook
 from openpyxl.styles import Font
 
-from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-    ratio_cells,
-)
-from finance_analysis.domain.calculation.coverage.engine.metrics import coverage_ratio
+from finance_analysis.domain.calculation import coverage_ratio, ratio_cells
 from finance_analysis.domain.mapping import SCALE_ASSUMED
 from finance_analysis.domain.periods import classify_period_basis
 from tests.unit.test_row_selection import _assigned, _row

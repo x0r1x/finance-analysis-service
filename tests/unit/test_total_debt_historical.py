@@ -13,12 +13,12 @@ from finance_analysis.application.analyses import Analyses, Target, _ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import Head
-from finance_analysis.domain.calculation.debt.total_debt import total_debt_result
-from finance_analysis.domain.calculation.plan.resolved_plan import (
+from finance_analysis.domain.calculation import (
     ResolvedInput,
     bindings_for_plan,
+    resolve_metric_plan,
+    total_debt_result,
 )
-from finance_analysis.domain.calculation.plan.semantic_input import resolve_metric_plan
 from finance_analysis.domain.mapping import assign_rows
 from finance_analysis.domain.model_types import Effective
 

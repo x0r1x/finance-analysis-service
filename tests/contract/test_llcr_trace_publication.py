@@ -26,9 +26,9 @@ from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.keys import report_index_key
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import Head
-from finance_analysis.domain.calculation.evidence.actor import trace_actor_fields
-from finance_analysis.domain.calculation.evidence.trace_limit import (
+from finance_analysis.domain.calculation import (
     fit_object,
+    trace_actor_fields,
     view_from_evidence,
 )
 from finance_analysis.domain.kernel import NotFound
@@ -229,7 +229,7 @@ async def test_oversize_llcr_book_is_a_companion_failure(tmp_path, monkeypatch):
     from prometheus_client import REGISTRY
 
     from finance_analysis.application import trace_tail
-    from finance_analysis.domain.calculation.evidence.trace_limit import TraceLimitError
+    from finance_analysis.domain.calculation import TraceLimitError
 
     real = trace_tail.fit_object
 

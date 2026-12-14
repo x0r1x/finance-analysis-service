@@ -12,7 +12,7 @@ from itertools import pairwise
 from typing import Any
 
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.calculation.cashflow.cash_formula import signed_refs
+from finance_analysis.domain.calculation import signed_refs
 from finance_analysis.domain.mapping import scenario_of
 from finance_analysis.domain.periods import normalize_label
 

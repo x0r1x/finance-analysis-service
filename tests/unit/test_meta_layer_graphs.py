@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from finance_analysis.application.keys import PROJECTION
-from finance_analysis.domain.calculation.cashflow.graphs import (
+from finance_analysis.domain.calculation import (
     MISSING_FACT_UNAVAILABLE,
     MISSING_METRIC_UNKNOWN,
     MISSING_NO_CELL,

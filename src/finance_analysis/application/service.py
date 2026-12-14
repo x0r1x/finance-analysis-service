@@ -3272,7 +3272,7 @@ class FasService:
         отсутствие даёт `graph_available=false` и `physical_lineage_complete=false`.
         """
 
-        from finance_analysis.domain.calculation.cashflow.graphs import (
+        from finance_analysis.domain.calculation import (
             assemble_metric_trace_response,
             check_metric_physical_trace,
         )
@@ -3332,9 +3332,7 @@ class FasService:
         absent = absent_in_journal(
             [event for event in events if int(event["seq"]) <= head.state_seq]
         )
-        from finance_analysis.domain.calculation.plan.semantic_input import (
-            resolve_metric_plan,
-        )
+        from finance_analysis.domain.calculation import resolve_metric_plan
 
         plan = resolve_metric_plan(
             metric_id,

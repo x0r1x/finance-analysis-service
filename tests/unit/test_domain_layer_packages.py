@@ -12,15 +12,7 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SRC = _ROOT / "src"
-_LAYERS = ("kernel", "book", "model_types", "catalog", "periods", "mapping")
-_CYCLE = (
-    "calculation.coverage.engine.cover_metrics",
-    "calculation.plan.execution_branches",
-    "calculation.plan.execution_contract",
-    "calculation.cashflow.free_cash_flow",
-    "calculation.coverage.engine.metrics",
-    "calculation.plan.semantic_input",
-)
+_LAYERS = ("kernel", "book", "model_types", "catalog", "periods", "mapping", "calculation")
 
 
 def _module_name(path: Path) -> str:
@@ -55,7 +47,7 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_each_new_module_imports_in_a_fresh_interpreter():
-    modules = _layer_modules() + [f"finance_analysis.domain.{name}" for name in _CYCLE]
+    modules = _layer_modules()
     failed: list[str] = []
     for module in modules:
         result = _run(f"import {module}")
@@ -207,7 +199,7 @@ json.loads(cash.read_text(encoding="utf-8"))
 
 
 def test_barrel_all_names_resolve():
-    layers = ("kernel", "mapping", "periods", "model_types", "catalog")
+    layers = ("kernel", "mapping", "periods", "model_types", "catalog", "calculation")
     code = f"""
 import importlib
 

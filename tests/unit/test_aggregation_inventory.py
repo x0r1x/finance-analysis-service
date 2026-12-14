@@ -17,7 +17,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from finance_analysis.domain.calculation.coverage.covenant.bank import composed_ratio
+from finance_analysis.domain.calculation import composed_ratio
 from finance_analysis.domain.model_types import Composed, Side, default_aggregation
 
 _ROOT = Path(__file__).resolve().parents[2]

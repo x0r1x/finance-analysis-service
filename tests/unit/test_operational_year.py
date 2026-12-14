@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from finance_analysis.domain.calculation.coverage.engine.coverage import (
+from finance_analysis.domain.calculation import (
     COVERAGE_TEST_PERIODS,
     TEST_PERIODS,
     is_coverage_test_period,

@@ -12,7 +12,7 @@ import json
 import logging
 from datetime import UTC, datetime
 
-from finance_analysis.domain.calculation.evidence.trace_limit import (
+from finance_analysis.domain.calculation import (
     OBJECT_BYTE_LIMIT,
     TraceLimitError,
     fit_object,

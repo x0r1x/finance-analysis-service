@@ -3,12 +3,12 @@
 from datetime import date
 from decimal import Decimal
 
-from finance_analysis.domain.calculation.cashflow.graphs import trace_metric
-from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+from finance_analysis.domain.calculation import (
     loan_life_ratio,
+    quantize_ratio,
+    resolve_metric_plan,
+    trace_metric,
 )
-from finance_analysis.domain.calculation.coverage.engine.metrics import quantize_ratio
-from finance_analysis.domain.calculation.plan.semantic_input import resolve_metric_plan
 from finance_analysis.domain.model_types import MetricExpression
 
 _LOAN = {
@@ -212,7 +212,7 @@ def test_ambiguous_control_wins_over_a_missing_formula_input():
 def test_explicit_variant_leaves_llcr_definition_unread():
     """Явный variant читается раньше профиля, поэтому llcr_definition идентичность не меняет."""
 
-    from finance_analysis.domain.calculation.plan.execution_branches import branch_for
+    from finance_analysis.domain.calculation import branch_for
 
     periods, facts, bindings = _horizon_book()
     plan = resolve_metric_plan("llcr", bindings, _LOAN)
@@ -295,12 +295,10 @@ def _execute(
     profile: dict | None = None,
     variant: str | None = None,
 ):
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        MetricExecutionContext,
-    )
-    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         CalculationRequest,
         LoanLifeExecutor,
+        MetricExecutionContext,
     )
 
     request = CalculationRequest(
