@@ -92,6 +92,8 @@ class Settings(BaseSettings):
     rerank_dialect: str = Field(default="cohere", pattern="^(cohere|tei)$", alias="RERANK_DIALECT")
     clm_base_url: str | None = Field(default=None, alias="CLM_BASE_URL")
     clm_api_key: str | None = Field(default=None, alias="CLM_API_KEY")
+    embed_api_key: str | None = Field(default=None, alias="EMBED_API_KEY")
+    rerank_api_key: str | None = Field(default=None, alias="RERANK_API_KEY")
     llm_base_url: str | None = Field(default=None, alias="LLM_BASE_URL")
     llm_api_key: str | None = Field(default=None, alias="LLM_API_KEY")
     embed_timeout_sec: float = Field(default=2, alias="EMBED_TIMEOUT_SEC")

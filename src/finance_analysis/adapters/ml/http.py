@@ -137,13 +137,15 @@ def build_models(settings: Settings) -> Models:
 
     models = Models()
     if settings.embed_base_url and settings.embed_model:
+        embed_headers = ({"X-API-Key": settings.embed_api_key} if settings.embed_api_key else None)
         models.embed = HttpEmbed(
-            endpoint("embed", settings.embed_base_url, settings.embed_max_concurrency, settings.embed_timeout_sec, settings.retry_max),
+            endpoint("embed", settings.embed_base_url, settings.embed_max_concurrency, settings.embed_timeout_sec, settings.retry_max, embed_headers),
             settings.embed_model,
         )
     if settings.rerank_base_url and settings.rerank_model:
+        rerank_headers = ({"X-API-Key": settings.rerank_api_key} if settings.rerank_api_key else None)
         models.rerank = HttpRerank(
-            endpoint("rerank", settings.rerank_base_url, settings.rerank_max_concurrency, settings.rerank_timeout_sec, settings.retry_max),
+            endpoint("rerank", settings.rerank_base_url, settings.rerank_max_concurrency, settings.rerank_timeout_sec, settings.retry_max, rerank_headers),
             settings.rerank_model,
             settings.rerank_dialect,
         )

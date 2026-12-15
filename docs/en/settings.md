@@ -44,16 +44,18 @@ S3 is on only when `FAS_S3_BUCKET`, `FAS_S3_ACCESS_KEY`, and `FAS_S3_SECRET_KEY`
 
 ## Models
 
-A stage is off until both its URL and its model name are set. An API key, when set, is sent as `Authorization: Bearer`. Embed and rerank retry `RETRY_MAX` times. CLM and LLM do not.
+A stage is off until both its URL and its model name are set. Embed and rerank send their optional keys as `X-API-Key`; CLM and LLM use `Authorization: Bearer`. Embed and rerank retry `RETRY_MAX` times. CLM and LLM do not.
 
 | Name | Default | What the process does |
 | --- | --- | --- |
 | `EMBED_BASE_URL` | empty | Embed server. The stage stays off while this or `EMBED_MODEL` is empty. Glossary lookup by label still works. |
 | `EMBED_MODEL` | empty | Model name sent to the embed server. Also the model recorded on the example index when embed is on. |
+| `EMBED_API_KEY` | empty | Key for the embed server. The `X-API-Key` header is omitted when empty. |
 | `EMBED_TIMEOUT_SEC` | `2` | Timeout of one embed call. |
 | `EMBED_MAX_CONCURRENCY` | `16` | How many embed calls run at once. |
 | `RERANK_BASE_URL` | empty | Rerank server. The stage stays off while this or `RERANK_MODEL` is empty. |
 | `RERANK_MODEL` | empty | Model name sent to the rerank server. |
+| `RERANK_API_KEY` | empty | Key for the rerank server. The `X-API-Key` header is omitted when empty. |
 | `RERANK_DIALECT` | `cohere` | Request shape. `cohere` or `tei`. |
 | `RERANK_TIMEOUT_SEC` | `3` | Timeout of one rerank call. |
 | `RERANK_MAX_CONCURRENCY` | `8` | How many rerank calls run at once. |
