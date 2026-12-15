@@ -147,7 +147,7 @@ async def test_running_status_is_not_a_cached_etag(settings, redis_runtime):
     service = FasService(settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime)
     actor = Actor()
     head = await service.perform_load(JOB, actor=actor, fence=1)
-    etag = (await service._manifest(JOB, head.build_key))["builder_ref"]["summary_etag"]
+    etag = (await service.books.manifest(JOB, head.build_key))["builder_ref"]["summary_etag"]
     builder.calls.clear()
     builder.status_override[JOB] = "running"
     view = await service.book_view(JOB, actor, wait_sec=30)
@@ -155,7 +155,7 @@ async def test_running_status_is_not_a_cached_etag(settings, redis_runtime):
     assert view.body["is_latest"] is None
     assert {"code": "freshness_unknown", "params": {}} in view.body["warnings"]
     assert view.body["build_key"] == head.build_key
-    assert (await service._manifest(JOB, head.build_key))["builder_ref"]["summary_etag"] == etag
+    assert (await service.books.manifest(JOB, head.build_key))["builder_ref"]["summary_etag"] == etag
     assert builder.calls == [("GET", "/summary")]
     fresh = FixtureBuilder(BUILDER_ROOT)
     fresh.rebuilding.add(job_id("rvi"))

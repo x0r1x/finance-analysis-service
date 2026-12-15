@@ -8,19 +8,26 @@ from __future__ import annotations
 
 import copy
 import json
+from collections import Counter
 from pathlib import Path
 
 from finance_analysis.application.project import attach_graph_links, derive_rows
-from finance_analysis.domain.binding_resolution import declared_concept
-from finance_analysis.domain.calibration import bootstrap_delta
-from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.errors import NotFound
-from finance_analysis.domain.evaluation import score_book, summarize, targets_met
-from finance_analysis.domain.glossary import with_profile
-from finance_analysis.domain.glossary_release import package_of
+from finance_analysis.domain.kernel import NotFound
+from finance_analysis.domain.mapping import (
+    Candidate,
+    RowEvidence,
+    bootstrap_delta,
+    declared_concept,
+    score_book,
+    summarize,
+    targets_met,
+)
+from finance_analysis.domain.periods import package_of, with_profile
 
 METRIC_CONCEPTS = frozenset({"cfads", "debt_service", "interest", "principal", "ebitda", "ebit", "debt_outstanding", "discount_rate"})
 FOCUS = frozenset({"cfads", "debt_service", "interest"})
+FALSE_BINDING_MAX = 0.02
+AMBIGUITY_SHARE_MAX = 0.05
 
 
 def _profile_of(head) -> str | None:
@@ -78,24 +85,24 @@ class Evaluator:
 
     async def book(self, job_id: str, package, *, calibrator=None, use_models: bool = True, document=None) -> tuple[list[dict], list[dict]]:
         svc = self.service
-        head, _token = await svc._read_head(job_id)
+        head, _token = await svc.books.read_head(job_id)
         if head is None:
             raise NotFound(f"книга {job_id} не загружена")
         if document is not None:
             package = with_profile(package, document, _profile_of(head))
         projected = {
-            "dim_row": await svc._dataset_rows(job_id, head, "dim_row"),
-            "dim_period": await svc._dataset_rows(job_id, head, "dim_period"),
+            "dim_row": await svc.books.dataset_rows(job_id, head, "dim_row"),
+            "dim_period": await svc.books.dataset_rows(job_id, head, "dim_period"),
         }
         try:
-            links = await svc._dataset_rows(job_id, head, "graph_links")
+            links = await svc.books.dataset_rows(job_id, head, "graph_links")
         except (NotFound, StopIteration):
             links = []
         projected = attach_graph_links(projected, links)
-        facts = await svc._dataset_rows(job_id, head, "fact_observation")
+        facts = await svc.books.dataset_rows(job_id, head, "fact_observation")
         events = await svc.guard.read_all(job_id)
         try:
-            current = await svc._dataset_rows(job_id, head, "bindings")
+            current = await svc.books.dataset_rows(job_id, head, "bindings")
         except (NotFound, StopIteration):
             current = []
         derived = derive_rows(
@@ -174,6 +181,7 @@ class Evaluator:
     async def run(self, package, *, calibrator=None, items: list[dict] | None = None, document=None) -> dict:
         scores = []
         missing = []
+        book_counts = []
         for item in items if items is not None else self.eval_set():
             try:
                 bindings, rows = await self.book(item["job_id"], package, calibrator=calibrator, document=document)
@@ -181,6 +189,9 @@ class Evaluator:
                 missing.append(item["job_id"])
                 continue
             labels, critical = self.labels_of(item, rows)
+            book_id = str(item.get("id") or item["job_id"])
+            counts = Counter((row.get("status") or "unknown") for row in bindings)
+            book_counts.append({"id": book_id, "counts": dict(sorted(counts.items()))})
             scores.append(
                 score_book(
                     item["job_id"],
@@ -188,11 +199,17 @@ class Evaluator:
                     labels,
                     metric_concepts=METRIC_CONCEPTS,
                     critical=critical,
-                    book_id=str(item.get("id") or item["job_id"]),
+                    book_id=book_id,
                 )
             )
         summary = summarize(scores, focus=FOCUS)
-        return {"summary": summary, "targets": targets_met(summary, focus=FOCUS), "missing_books": missing, "scores": scores}
+        return {
+            "summary": summary,
+            "targets": targets_met(summary, focus=FOCUS),
+            "missing_books": missing,
+            "scores": scores,
+            "book_counts": book_counts,
+        }
 
     async def pruned(self, document: dict, concepts: list[str], *, calibrator=None) -> dict:
         """Строки удалённого понятия должны стать unknown/ambiguous, а не уйти в соседнее понятие."""
@@ -308,3 +325,61 @@ class Evaluator:
         }
         await svc.store.put(report["path"], json.dumps(report, ensure_ascii=False, sort_keys=True, default=str).encode())
         return report
+
+
+def quality_of(report: dict, books: list[dict]) -> dict:
+    """Какие пороги не пройдены. targets_passed false не называется ростом качества."""
+
+    summary = report.get("summary") or {}
+    targets = report.get("targets") or {}
+    checks = targets.get("checks") or {}
+    failed: list[dict] = []
+    if checks.get("top1_ge_0_9") is False:
+        weak = []
+        for book, concepts in (summary.get("top1_by_book") or {}).items():
+            for concept, item in concepts.items():
+                if item.get("total") and (item.get("rate") or 0) < 0.9:
+                    weak.append(f"{book} {concept} {item.get('correct')}/{item.get('total')}")
+        failed.append({"check": "top1_ge_0_9", "reason": "; ".join(weak) or "top-1 ниже 0.9"})
+    if checks.get("ece_lt_0_05") is False:
+        ece = summary.get("ece")
+        failed.append({"check": "ece_lt_0_05", "reason": "ece не измерен" if ece is None else f"ece {ece}"})
+    if checks.get("false_le_0_02") is False:
+        failed.append(
+            {
+                "check": "false_le_0_02",
+                "reason": f"false_binding_rate_metric {summary.get('false_binding_rate_metric')}",
+            }
+        )
+    if checks.get("nil_recall_critical_ge_0_9") is False:
+        failed.append(
+            {
+                "check": "nil_recall_critical_ge_0_9",
+                "reason": f"nil_recall_critical {summary.get('nil_recall_critical')}",
+            }
+        )
+    ambiguity = []
+    for book in books:
+        counts = book.get("counts") or {}
+        total = sum(counts.values())
+        share = None if not total else counts.get("ambiguous", 0) / total
+        within = share is not None and share <= AMBIGUITY_SHARE_MAX
+        ambiguity.append({"id": book.get("id"), "ambiguous_share": share, "within_threshold": within})
+        if share is not None and not within:
+            failed.append({"check": "ambiguity_share", "reason": f"{book.get('id')} {share}"})
+    passed = bool(targets.get("passed"))
+    return {
+        "accepted": summary.get("accepted"),
+        "ambiguity": ambiguity,
+        "ci_is_not_quality": not passed,
+        "failed": failed,
+        "false_binding_rate": summary.get("false_binding_rate"),
+        "nil_precision": summary.get("nil_precision"),
+        "nil_recall": summary.get("nil_recall"),
+        "quality_improved": False if not passed else None,
+        "targets_passed": passed,
+        "thresholds": {
+            "ambiguity_share_max": AMBIGUITY_SHARE_MAX,
+            "false_binding_rate_metric_max": FALSE_BINDING_MAX,
+        },
+    }

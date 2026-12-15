@@ -1,6 +1,7 @@
 """Чтение книги: голова, манифест, маркер _done и строки наборов.
 
 Семантические наборы и coverage читаются только из _done, даже если манифест сборки называет тот же файл.
+Нет coverage.parquet в маркере — ключа coverage в paths нет, путь из манифеста сборки не подставляется.
 """
 
 from __future__ import annotations
@@ -9,11 +10,11 @@ import json
 from typing import Protocol
 
 from finance_analysis.application import keys
-from finance_analysis.application.acceptance import Accepted, Freshness
+from finance_analysis.application.acceptance import Accepted, Freshness, _serve
 from finance_analysis.application.ports import ParquetPort
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.errors import NotFound
-from finance_analysis.domain.glossary_release import package_of
+from finance_analysis.domain.kernel import NotFound
+from finance_analysis.domain.periods import package_of
 from finance_analysis.settings import Settings
 
 PINNED_DATASETS = frozenset({"bindings", "period_semantics", "row_semantics"})
@@ -48,6 +49,10 @@ class BookRead(Protocol):
     async def package_for(self, version: str): ...
 
     async def head_ready(self, job_id: str, actor: Actor, wait_sec: float) -> Head | Accepted: ...
+
+    async def served(
+        self, job_id: str, actor: Actor, wait_sec: float
+    ) -> Accepted | tuple[Head | None, bool]: ...
 
 
 class BookReader:
@@ -101,8 +106,10 @@ class BookReader:
             "bindings": _rel(files_done, "bindings.parquet"),
             "row_semantics": _rel(files_done, "row_semantics.parquet"),
             "period_semantics": _rel(files_done, "period_semantics.parquet"),
-            "coverage": _rel(files_done, "coverage.parquet"),
         }
+        coverage = next((rel for rel in files_done if rel.endswith("coverage.parquet")), None)
+        if coverage is not None:
+            wanted["coverage"] = coverage
         return {name: self._store.physical(f"books/{job_id}/{build}/{rel}") for name, rel in wanted.items()}
 
     async def pin(self, job_id: str, head: Head) -> dict:
@@ -142,6 +149,12 @@ class BookReader:
         if head is None:
             raise NotFound("книга не загружена")
         return head
+
+    async def served(self, job_id: str, actor: Actor, wait_sec: float) -> Accepted | tuple[Head | None, bool]:
+        ensured = await self._ensure(job_id, actor, wait_sec=min(wait_sec, self._settings.load_sync_sec))
+        if isinstance(ensured, Accepted):
+            return ensured
+        return _serve(ensured)
 
 
 def _rel(files: dict, suffix: str) -> str:

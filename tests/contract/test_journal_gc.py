@@ -14,8 +14,7 @@ from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.application.keys import head_key
 from finance_analysis.application.semantic_guard import SemanticWriteGuard
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import BindingConflict
-from finance_analysis.domain.state import fold
+from finance_analysis.domain.kernel import BindingConflict, fold
 from tests.conftest import JOB
 
 pytestmark = pytest.mark.asyncio
@@ -114,7 +113,7 @@ async def test_attempts_and_gc(local_service):
         service.perform_load(JOB, actor=actor, fence=2),
     )
     assert first.build_key == second.build_key
-    manifest = await service._manifest(JOB, first.build_key)
+    manifest = await service.books.manifest(JOB, first.build_key)
     referenced = []
     for rel, meta in manifest["files"].items():
         key = f"books/{JOB}/{first.build_key}/{rel}"
@@ -164,7 +163,7 @@ async def test_builder_flip_then_stable_and_unstable(settings, redis_runtime):
     from finance_analysis.adapters.wren.query import WrenQuery
     from finance_analysis.application.metrics import BUILDER_INCONSISTENT
     from finance_analysis.application.service import FasService
-    from finance_analysis.domain.errors import BuilderUnstable
+    from finance_analysis.domain.kernel import BuilderUnstable
     from tests.books import BUILDER_ROOT, job_id
 
     store = await open_storage(settings)

@@ -7,7 +7,7 @@ import json
 import pytest
 
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.glossary_release import package_of
+from finance_analysis.domain.periods import package_of
 from tests.books import job_id
 
 pytestmark = pytest.mark.asyncio

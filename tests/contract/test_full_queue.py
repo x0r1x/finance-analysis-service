@@ -23,7 +23,7 @@ HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 
 async def test_full_submits_to_interactive_queue(app, local_service, task_workers):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
-    head, _token = await local_service._read_head(RVI)
+    head, _token = await local_service.books.read_head(RVI)
     assert head is not None
     async with _client(app, timeout=120) as client:
         posted = await client.post(
@@ -47,7 +47,7 @@ async def test_full_submits_to_interactive_queue(app, local_service, task_worker
     assert args["analysis_semantic_model"]
     assert posted.headers["operation-location"] == f"/v1/operations/{operation['id']}"
 
-    done = await local_service.wait_op(operation["id"], 120_000)
+    done = await local_service.ops.wait_op(operation["id"], 120_000)
     assert done["status"] == "succeeded", done
     assert done["result"]["analysis_id"] == operation["payload"]["analysis_id"]
     assert done["result"]["resource"].endswith(done["result"]["analysis_id"])
@@ -62,7 +62,7 @@ async def test_full_worker_uses_enqueue_snapshot_not_live_head(app, local_servic
     worker = None
     try:
         await local_service.perform_load(RVI, actor=Actor(), fence=1)
-        head, token = await local_service._read_head(RVI)
+        head, token = await local_service.books.read_head(RVI)
         assert head is not None and token
         async with _client(app, timeout=120) as client:
             posted = await client.post(
@@ -84,7 +84,7 @@ async def test_full_worker_uses_enqueue_snapshot_not_live_head(app, local_servic
             "derive_key": "advanced-derive-not-used-by-full",
         }
         await local_service.store.put_if_match(keys.head_key(RVI), json.dumps(advanced).encode(), token)
-        live, _ = await local_service._read_head(RVI)
+        live, _ = await local_service.books.read_head(RVI)
         assert live is not None
         assert live.state_seq == head.state_seq + 999
         assert live.derive_key == "advanced-derive-not-used-by-full"
@@ -98,7 +98,7 @@ async def test_full_worker_uses_enqueue_snapshot_not_live_head(app, local_servic
         )
         worker.wait_ready(40)
 
-        done = await local_service.wait_op(operation["id"], 120_000)
+        done = await local_service.ops.wait_op(operation["id"], 120_000)
         assert done["status"] == "succeeded", done
         stored = await local_service.analyses.result(RVI, args["analysis_id"])
         assert stored["build_key"] == head.build_key

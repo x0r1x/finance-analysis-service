@@ -12,7 +12,7 @@ from finance_analysis.domain.audit import (
     Rule,
     RuleRunResult,
 )
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation import (
     EvidenceBook,
     FactUse,
     PeriodResult,
@@ -116,7 +116,7 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[ProfitCheck]):
         book.periods.append(PeriodResult(
             item.axis_id, item.period_id, "computed", None, item.delta, item.expected, item.published, (step,),
         ))
-    return book.freeze("executed", rule.code, stamp=f"{rule.code}@{rule.version}")
+    return book.freeze("executed", rule.code)
 
 
 GROSS_PROFIT_IDENTITY_BREAK = GrossProfitIdentity(

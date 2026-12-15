@@ -65,8 +65,8 @@ async def test_debt_rollforward_identity_runs_through_the_audit_api(debt_book, a
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
         loaded = await client.post(f"/v1/books/{debt_book}:load", headers=HEADERS)
         assert loaded.status_code == 200, loaded.text
-        head = (await local_service._read_head(debt_book))[0]
-        rows = await local_service._dataset_rows(debt_book, head, "dim_row")
+        head = (await local_service.books.read_head(debt_book))[0]
+        rows = await local_service.books.dataset_rows(debt_book, head, "dim_row")
         by_label = {row["label"]: row for row in rows}
         concepts = {
             "Начало транша": "opening_balance",

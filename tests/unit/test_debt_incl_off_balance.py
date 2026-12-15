@@ -8,9 +8,8 @@ from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.debt_incl_off_balance import debt_incl_off_balance
-from finance_analysis.domain.model_type import applicability
+from finance_analysis.domain.calculation import debt_incl_off_balance, select_ratio
+from finance_analysis.domain.model_types import applicability
 
 
 def test_component_labels_resolve_and_old_debt_labels_stay():

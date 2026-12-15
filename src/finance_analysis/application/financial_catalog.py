@@ -9,16 +9,16 @@ from finance_analysis.application.model_types import (
     load_coverage_document,
     load_model_types,
 )
-from finance_analysis.domain.derive_fingerprint import configs_root
-from finance_analysis.domain.financial_catalog import (
+from finance_analysis.domain.catalog import (
     INDICATOR_STATUSES,
     WINDOWS,
     FinancialModelCatalog,
     build_financial_catalog,
+    stamp_path,
 )
-from finance_analysis.domain.model_type import ModelTypeCatalog
-from finance_analysis.domain.semantic_model import stamp_path
-from finance_analysis.domain.validation.model_types import ModelTypeInvalid
+from finance_analysis.domain.kernel import configs_root
+from finance_analysis.domain.mapping import ModelTypeInvalid
+from finance_analysis.domain.model_types import ModelTypeCatalog
 
 
 def load_financial_catalog(

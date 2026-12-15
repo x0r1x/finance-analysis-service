@@ -7,7 +7,7 @@ from opendal.exceptions import ConditionNotMatch, Unexpected
 from opendal.exceptions import NotFound as OdalNotFound
 
 from finance_analysis.adapters.storage.store import S3Store
-from finance_analysis.domain.errors import AlreadyExists, DependencyUnavailable
+from finance_analysis.domain.kernel import AlreadyExists, DependencyUnavailable
 
 
 def _store(op) -> S3Store:

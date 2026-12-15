@@ -11,13 +11,13 @@ from finance_analysis.application.financial_catalog import load_financial_catalo
 from finance_analysis.application.rule_engine import load_rules, select_rules
 from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.cash_rollforward import check_cash
-from finance_analysis.domain.derive_fingerprint import configs_root
-from finance_analysis.domain.semantic_model import (
+from finance_analysis.domain.catalog import (
     live_components,
     semantic_model_version_for,
     stamp_path,
     validate_manifest,
 )
+from finance_analysis.domain.kernel import configs_root
 from tests.unit.rule_inputs import check, fact, link, row
 
 _ROWS = {

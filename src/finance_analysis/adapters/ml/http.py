@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import ssl
 
 from finance_analysis.adapters.ml.resilience import (
     CircuitBreaker,
@@ -10,8 +11,7 @@ from finance_analysis.adapters.ml.resilience import (
     RetryBudget,
 )
 from finance_analysis.application.ports import Models
-from finance_analysis.domain.deadline import Deadline
-from finance_analysis.domain.errors import ModelDegraded
+from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.settings import Settings
 
 
@@ -131,20 +131,31 @@ def build_models(settings: Settings) -> Models:
     """Повторы — только embed и rerank (идемпотентны); LLM и CLM внутри запроса не повторяются."""
 
     budget = RetryBudget(settings.retry_budget_per_min)
+    tls_context = None
+    if settings.tls_cert_path:
+        try:
+            tls_context = ssl.create_default_context(cafile=settings.tls_cert_path)
+        except (OSError, ValueError) as exc:
+            raise ValueError("TLS_CERT_PATH: не удалось загрузить PEM-файл доверенных CA для моделей") from exc
 
     def endpoint(stage: str, url: str, concurrency: int, timeout: float, retries: int, headers=None) -> Endpoint:
         breaker = CircuitBreaker(stage, failures=settings.cb_failures, window_sec=settings.cb_window_sec, open_sec=settings.cb_open_sec)
-        return Endpoint(stage, url, concurrency=concurrency, timeout=timeout, breaker=breaker, retries=retries, budget=budget, headers=headers)
+        return Endpoint(
+            stage, url, concurrency=concurrency, timeout=timeout, breaker=breaker,
+            retries=retries, budget=budget, headers=headers, tls_context=tls_context,
+        )
 
     models = Models()
     if settings.embed_base_url and settings.embed_model:
+        embed_headers = ({"X-API-Key": settings.embed_api_key} if settings.embed_api_key else None)
         models.embed = HttpEmbed(
-            endpoint("embed", settings.embed_base_url, settings.embed_max_concurrency, settings.embed_timeout_sec, settings.retry_max),
+            endpoint("embed", settings.embed_base_url, settings.embed_max_concurrency, settings.embed_timeout_sec, settings.retry_max, embed_headers),
             settings.embed_model,
         )
     if settings.rerank_base_url and settings.rerank_model:
+        rerank_headers = ({"X-API-Key": settings.rerank_api_key} if settings.rerank_api_key else None)
         models.rerank = HttpRerank(
-            endpoint("rerank", settings.rerank_base_url, settings.rerank_max_concurrency, settings.rerank_timeout_sec, settings.retry_max),
+            endpoint("rerank", settings.rerank_base_url, settings.rerank_max_concurrency, settings.rerank_timeout_sec, settings.retry_max, rerank_headers),
             settings.rerank_model,
             settings.rerank_dialect,
         )

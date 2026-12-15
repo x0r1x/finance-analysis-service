@@ -10,9 +10,8 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import select_ratio
+from finance_analysis.domain.calculation import quantize_ratio, select_ratio
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
-from finance_analysis.domain.metrics import quantize_ratio
 
 
 def _bind(concept: str, row: str | None = None, **extra) -> dict:
@@ -571,7 +570,9 @@ def test_lease_split_needs_one_scope_on_both_rows():
 
 
 def test_gaap_is_not_the_ifrs_methodology():
-    from finance_analysis.domain.metrics import _methodology_message
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        _methodology_message,
+    )
 
     got = _select(
         "icr",
@@ -712,7 +713,7 @@ def test_a_quarter_off_the_fiscal_grid_is_a_mismatch():
 def test_profile_stores_icr_definition_and_rejects_a_number(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.application.glossary_store import GlossaryStore
-    from finance_analysis.domain.errors import InvalidArgument
+    from finance_analysis.domain.kernel import InvalidArgument
 
     async def run():
         gloss = GlossaryStore(LocalStore(tmp_path))
@@ -1204,9 +1205,9 @@ def test_unknown_lease_standard_is_not_allowed():
 def test_includes_rou_is_a_confirmed_mark_on_depreciation_notes_only(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.application.journal import Journal
-    from finance_analysis.domain.binding_evidence import depreciation_evidence_error
     from finance_analysis.domain.book import Actor
-    from finance_analysis.domain.errors import InvalidArgument
+    from finance_analysis.domain.kernel import InvalidArgument
+    from finance_analysis.domain.mapping import depreciation_evidence_error
 
     assert depreciation_evidence_error("interest", {"includes_rou": True, "includes_rou_source": "пояснения"})
     assert depreciation_evidence_error("depreciation_notes", {"includes_rou": "yes"})

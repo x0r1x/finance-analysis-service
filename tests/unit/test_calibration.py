@@ -3,8 +3,9 @@
 import numpy as np
 import pytest
 
-from finance_analysis.domain.calibration import (
+from finance_analysis.domain.mapping import (
     Calibrator,
+    Candidate,
     TrainingPair,
     apply_temperature,
     bootstrap_delta,
@@ -17,7 +18,6 @@ from finance_analysis.domain.calibration import (
     risk_coverage_threshold,
     train,
 )
-from finance_analysis.domain.candidates import Candidate
 
 
 def _pairs(n_books: int = 6, per_book: int = 40, seed: int = 3) -> list[TrainingPair]:

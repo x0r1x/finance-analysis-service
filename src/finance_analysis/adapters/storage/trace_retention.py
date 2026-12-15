@@ -6,7 +6,7 @@ from datetime import datetime
 
 import anyio
 
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 
 
 def put_object_governance(client, *, bucket: str, key: str, until: datetime) -> None:

@@ -10,14 +10,14 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.mapping import SheetRoles, assign_rows
-from finance_analysis.domain.metrics import (
+from finance_analysis.domain.calculation import (
     coverage_ratio,
     ebitda_definition,
     ebitda_definition_error,
     methodology_block,
+    select_ratio,
 )
+from finance_analysis.domain.mapping import SheetRoles, assign_rows
 
 _RAS_SKIP = (
     "Коэффициент не посчитан: выбрана EBITDA (РСБУ), а она ещё не собрана. "
@@ -592,7 +592,7 @@ def test_stored_profile_reads_a_non_string_ebitda_definition_as_invalid(tmp_path
 
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.application.glossary_store import GlossaryStore
-    from finance_analysis.domain.errors import InvalidArgument
+    from finance_analysis.domain.kernel import InvalidArgument
 
     async def run():
         store = LocalStore(tmp_path)
@@ -625,7 +625,7 @@ def test_stored_profile_reads_a_non_string_ebitda_definition_as_invalid(tmp_path
 def test_profile_stores_only_book_ras_or_ifrs(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.application.glossary_store import GlossaryStore
-    from finance_analysis.domain.errors import InvalidArgument
+    from finance_analysis.domain.kernel import InvalidArgument
 
     async def run():
         gloss = GlossaryStore(LocalStore(tmp_path))

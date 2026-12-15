@@ -7,17 +7,19 @@ import json
 from datetime import UTC, datetime
 
 from finance_analysis.application.keys import log_key
-from finance_analysis.domain.actor import classify_actor
-from finance_analysis.domain.binding_evidence import depreciation_evidence_error
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.calculation import classify_actor
+from finance_analysis.domain.kernel import (
     AlreadyExists,
     BindingConflict,
     InvalidArgument,
     NotFound,
+    fold,
 )
-from finance_analysis.domain.mapping import operating_profit_stamp
-from finance_analysis.domain.state import fold
+from finance_analysis.domain.mapping import (
+    depreciation_evidence_error,
+    operating_profit_stamp,
+)
 
 
 def _slot(event_type: str, target: str) -> str:

@@ -10,12 +10,14 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from functools import cache
+from importlib.resources import files
 
 import redis.asyncio as redis_async
 
 from finance_analysis.application.ports import Fence
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.kernel import (
     DependencyUnavailable,
     IdempotencyReused,
     RateLimited,
@@ -77,26 +79,13 @@ redis.call('EXPIRE', KEYS[1], math.ceil(tonumber(ARGV[2]) * 1.5))
 return 1
 """
 
-_GCRA = """
-local now = tonumber(ARGV[1])
-local interval = tonumber(ARGV[2])
-local burst = tonumber(ARGV[3])
-local cost = tonumber(ARGV[4])
-local tat = redis.call('GET', KEYS[1])
-if not tat then
-  tat = now
-else
-  tat = tonumber(tat)
-end
-local new_tat = math.max(now, tat) + (interval * cost)
-local allow_at = new_tat - (burst * interval)
-if allow_at > now then
-  return {0, math.ceil((allow_at - now) / 1000)}
-end
-local ttl = math.ceil(burst * interval + interval)
-redis.call('SET', KEYS[1], tostring(new_tat), 'PX', ttl)
-return {1, 0}
-"""
+@cache
+def _lua(name: str) -> str:
+    script = files("finance_analysis.adapters.redis").joinpath("lua", f"{name}.lua")
+    return script.read_text(encoding="utf-8")
+
+
+_GCRA = _lua("gcra")
 
 
 def version_at_least(version: str | None, minimum: tuple[int, int, int] = (8, 6, 5)) -> bool:

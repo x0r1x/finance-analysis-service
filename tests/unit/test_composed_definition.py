@@ -5,16 +5,20 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.domain.covenant import composed_ratio, select_ratio
-from finance_analysis.domain.execution_contract import (
+from finance_analysis.domain.calculation import (
+    REGISTRY,
+    CalculationRequest,
     CatalogMetricRecord,
     MetricExecutionContext,
+    ResolvedInput,
+    UndeclaredInput,
     compile_definition,
+    run_calculation,
+    select_ratio,
 )
-from finance_analysis.domain.metric_contract import REGISTRY, UndeclaredInput
-from finance_analysis.domain.metric_dispatch import CalculationRequest, run_calculation
-from finance_analysis.domain.model_type import Composed, MetricExpression, Side
-from finance_analysis.domain.resolved_plan import ResolvedInput, seal
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
+from finance_analysis.domain.calculation.plan.resolved_plan import seal
+from finance_analysis.domain.model_types import Composed, MetricExpression, Side
 
 _EXECUTOR_ID = "composed_ratio"
 _EXECUTOR_VERSION = "composed_ratio@1"
@@ -178,7 +182,7 @@ def _axis_year(axis: str) -> dict:
 
 
 def _fact_use(operand: str, axis: str, period: str, cell: str):
-    from finance_analysis.domain.calculation_evidence import FactUse
+    from finance_analysis.domain.calculation import FactUse
 
     return FactUse(
         concept="net_debt" if operand == "numerator" else "ebitda",
@@ -202,10 +206,7 @@ def _fact_use(operand: str, axis: str, period: str, cell: str):
 
 
 def _computed_period(axis: str, period: str, refs: tuple[tuple[str, ...], tuple[str, ...]]):
-    from finance_analysis.domain.calculation_evidence import (
-        PeriodResult,
-        TransformationStep,
-    )
+    from finance_analysis.domain.calculation import PeriodResult, TransformationStep
 
     numerator_refs, denominator_refs = refs
     steps = (
@@ -820,8 +821,8 @@ def test_operand_refs_stay_on_the_axis_that_shares_the_period_id():
 def test_a_computed_period_without_its_own_facts_is_not_evidence():
     """Пустые ссылки шага и один чужой FactUse не делают след готовым."""
 
-    from finance_analysis.domain.calculation_evidence import EvidenceBook
-    from finance_analysis.domain.covenant import _trace_ready
+    from finance_analysis.domain.calculation import EvidenceBook
+    from finance_analysis.domain.calculation.composed_ratio import trace_ready
 
     book = EvidenceBook(metric="net_debt_ebitda", sign_convention="outflow_negative", marker_class="actual", explicit_phases=False, plan_content_sha256=None)
     book.fact_uses = [_fact_use("numerator", "left", "Y1", "Debt!L")]
@@ -829,14 +830,14 @@ def test_a_computed_period_without_its_own_facts_is_not_evidence():
         _computed_period("left", "Y1", (("cell:Debt!L",), ("cell:PL!L",))),
         _computed_period("right", "Y1", ((), ())),
     ]
-    assert _trace_ready(book) is False
+    assert trace_ready(book) is False
     ready = EvidenceBook(metric="net_debt_ebitda", sign_convention="outflow_negative", marker_class="actual", explicit_phases=False, plan_content_sha256=None)
     ready.fact_uses = [
         _fact_use("numerator", "left", "Y1", "Debt!L"),
         _fact_use("denominator", "left", "Y1", "PL!L"),
     ]
     ready.periods = [_computed_period("left", "Y1", (("cell:Debt!L",), ("cell:PL!L",)))]
-    assert _trace_ready(ready) is True
+    assert trace_ready(ready) is True
 
 
 def test_the_chosen_marker_class_is_stored_on_the_evidence():
@@ -927,34 +928,6 @@ def test_every_exit_publishes_the_definition_and_the_execution_status():
     assert evidence.evidence_status != "evidence_available"
 
 
-def test_composed_stamp_changes_when_a_declared_dependency_changes():
-    import hashlib
-    import inspect
-
-    from finance_analysis.domain.calculation_evidence import (
-        composed_calculation_sources,
-        composed_calculation_stamp,
-        declared_calculation_dependencies,
-        declared_composed_dependencies,
-    )
-    from tests.unit.test_calculation_outcome import EXCLUDED, _project_calls
-
-    declared = {name for name, _obj in declared_composed_dependencies()}
-    for required in ("composed_ratio", "_fold_side", "_term_fold", "_stock_choice", "_span", "_part"):
-        assert required in declared
-    base = composed_calculation_stamp()
-    changed = [
-        (name, source + "\n" if name == "_fold_side" else source)
-        for name, source in composed_calculation_sources()
-    ]
-    text = "\n".join(f"{name}\n{source}" for name, source in changed)
-    assert hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] != base
-    covered = declared | {name for name, _obj in declared_calculation_dependencies()}
-    calls = set()
-    for name, obj in declared_composed_dependencies():
-        if inspect.isfunction(obj):
-            calls |= _project_calls(obj)
-    assert calls - covered - EXCLUDED - _COMPOSED_STAMP_EXCLUDED == set()
 
 
 async def test_compute_metrics_does_not_treat_an_incomplete_trace_as_support():
@@ -1239,8 +1212,8 @@ async def _metrics(metrics, *, facts, bindings, periods, profile=None):
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     types = load_model_types()
     original = analyses_mod.applicability
@@ -1303,34 +1276,6 @@ async def _metrics(metrics, *, facts, bindings, periods, profile=None):
         analyses_mod.applicability = original
 
 
-_COMPOSED_STAMP_EXCLUDED = frozenset(
-    {
-        "Composed",
-        "Side",
-        "UndeclaredInput",
-        "_cite",
-        "_cite_used",
-        "_assembly_refs",
-        "_composed_stop",
-        "_escrow_coverage_book",
-        "_line",
-        "_mark_profile",
-        "_missing",
-        "_missing_ytd_steps",
-        "_open_trace",
-        "_operand_refs",
-        "_publish_composed",
-        "_record_period",
-        "_refused",
-        "_remember_composed",
-        "_same_end",
-        "_stock_message",
-        "_trace_ready",
-        "_unplanned",
-        "bound_rows",
-        "composed_calculation_stamp",
-    }
-)
 
 
 def _quarters() -> list[dict]:

@@ -6,14 +6,20 @@ import json
 import httpx
 import pytest
 
-from finance_analysis.adapters.ml.http import HttpClm, HttpEmbed, HttpRerank
+from finance_analysis.adapters.ml.http import (
+    HttpClm,
+    HttpEmbed,
+    HttpRerank,
+    build_models,
+    close_models,
+)
 from finance_analysis.adapters.ml.resilience import (
     CircuitBreaker,
     Endpoint,
     RetryBudget,
 )
-from finance_analysis.domain.deadline import Deadline
-from finance_analysis.domain.errors import ModelDegraded
+from finance_analysis.domain.kernel import Deadline, ModelDegraded
+from finance_analysis.settings import Settings
 
 
 class Clock:
@@ -43,6 +49,68 @@ async def test_rerank_dialects_normalize_to_index_score():
     deadline = Deadline.after_ms(1000)
     assert await HttpRerank(_endpoint(cohere), "r", "cohere").rerank("q", ["a", "b"], deadline=deadline, top_n=5) == [(1, 0.9), (0, 0.2)]
     assert await HttpRerank(_endpoint(tei), "r", "tei").rerank("q", ["a", "b"], deadline=deadline, top_n=1) == [(1, 0.7)]
+
+
+@pytest.mark.parametrize("dialect", ["cohere", "tei"])
+@pytest.mark.parametrize(
+    ("embed_key", "rerank_key"),
+    [
+        (None, None),
+        ("embed-test", None),
+        (None, "rerank-test"),
+        ("embed-test", "rerank-test"),
+        ("", ""),
+    ],
+    ids=["unset", "embed-only", "rerank-only", "both", "empty"],
+)
+async def test_build_models_sends_only_its_own_key(monkeypatch, dialect, embed_key, rerank_key):
+    for stage in ("embed", "rerank", "clm", "llm"):
+        monkeypatch.setenv(f"{stage.upper()}_BASE_URL", f"https://{stage}.invalid")
+        monkeypatch.setenv(f"{stage.upper()}_MODEL", stage)
+    monkeypatch.setenv("RERANK_DIALECT", dialect)
+    for name, value in {
+        "EMBED_API_KEY": embed_key,
+        "RERANK_API_KEY": rerank_key,
+        "CLM_API_KEY": "clm-test",
+        "LLM_API_KEY": "llm-test",
+    }.items():
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    rerank_response = {"results": [{"index": 0, "relevance_score": 0.9}]} if dialect == "cohere" else [{"index": 0, "score": 0.9}]
+    responses = {
+        ("embed.invalid", "/v1/embeddings"): {"data": [{"index": 0, "embedding": [0.5]}]},
+        ("rerank.invalid", "/v1/rerank" if dialect == "cohere" else "/rerank"): rerank_response,
+        ("clm.invalid", "/"): {"answers": {"concept": {"choice": "cfads"}}},
+        ("llm.invalid", "/v1/chat/completions"): {"choices": [{"message": {"content": "ok"}}]},
+    }
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json=responses[request.url.host, request.url.path])
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: async_client(transport=httpx.MockTransport(handler), **kwargs))
+
+    models = build_models(Settings(_env_file=None))
+    try:
+        deadline = Deadline.after_ms(5000)
+        await models.embed.embed(["a"], deadline=deadline)
+        await models.rerank.rerank("q", ["a"], deadline=deadline, top_n=1)
+        await models.clm.choose("s", {"concept": {"criteria": {"cfads": "", "none": ""}}}, deadline=deadline)
+        await models.llm.complete([{"role": "user", "content": "test"}], deadline=deadline)
+    finally:
+        await close_models(models)
+
+    assert [(r.url.host, r.headers.get("X-API-Key"), r.headers.get("Authorization")) for r in requests] == [
+        ("embed.invalid", embed_key or None, None),
+        ("rerank.invalid", rerank_key or None, None),
+        ("clm.invalid", None, "Bearer clm-test"),
+        ("llm.invalid", None, "Bearer llm-test"),
+    ]
 
 
 async def test_embed_and_clm_reject_off_schema_answers():

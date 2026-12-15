@@ -16,12 +16,12 @@ from finance_analysis.application.model_types import (
     matrix_file,
     model_types_dir,
 )
-from finance_analysis.domain.model_type import applicability
-from finance_analysis.domain.validation.model_types import (
+from finance_analysis.domain.mapping import (
     ModelTypeInvalid,
     build_applicability_matrix,
     validate_model_types,
 )
+from finance_analysis.domain.model_types import applicability
 
 # Типы без показателей покрытия: cover/NPV неприменимы.
 # ncf и ncf_period необязательны на каждом типе. fcf_identity необязателен на dcf и RE.

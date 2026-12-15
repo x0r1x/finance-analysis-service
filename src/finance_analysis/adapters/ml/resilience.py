@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import random
+import ssl
 import time
 from collections import deque
 
 import httpx
 from prometheus_client import Counter, Gauge, Histogram
 
-from finance_analysis.domain.deadline import Deadline
-from finance_analysis.domain.errors import ModelDegraded
+from finance_analysis.domain.kernel import Deadline, ModelDegraded
 
 MODEL_CALLS = Counter("fas_model_calls_total", "Вызовы серверов моделей", ["server", "outcome"])
 MODEL_SECONDS = Histogram("fas_model_seconds", "Латентность серверов моделей", ["server"])
@@ -112,6 +112,7 @@ class Endpoint:
         budget: RetryBudget | None,
         headers: dict | None = None,
         client: httpx.AsyncClient | None = None,
+        tls_context: ssl.SSLContext | None = None,
     ) -> None:
         self.stage = stage
         self.base_url = base_url.rstrip("/")
@@ -122,6 +123,7 @@ class Endpoint:
         self._headers = headers or {}
         self._semaphore = asyncio.Semaphore(concurrency)
         self._client = client or httpx.AsyncClient(
+            verify=tls_context if tls_context is not None else True,
             limits=httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency),
             timeout=httpx.Timeout(timeout, connect=min(timeout, 2.0)),
         )

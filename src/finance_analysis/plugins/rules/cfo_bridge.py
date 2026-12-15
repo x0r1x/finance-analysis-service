@@ -12,7 +12,7 @@ from finance_analysis.domain.audit import (
     Rule,
     RuleRunResult,
 )
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation import (
     CalculationEvidence,
     EvidenceBook,
     FactUse,
@@ -85,7 +85,7 @@ def _evidence(rule: Rule, data: AuditInput, bridges: list[Bridge]) -> Calculatio
             bridge.axis_id, bridge.period_id, "computed", None, bridge.residual, bridge.expected, published.raw,
             (explain, compare),
         ))
-    return book.freeze("executed", rule.code, stamp=f"{rule.code}@{rule.version}")
+    return book.freeze("executed", rule.code)
 
 
 CFO_BRIDGE_BREAK = CfoBridgeRule(

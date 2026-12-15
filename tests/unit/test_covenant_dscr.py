@@ -5,14 +5,14 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from finance_analysis.domain.covenant import (
+from finance_analysis.domain.calculation import (
     DEFAULT_DEFINITION_TEXT,
     covenant_dscr,
     dscr_definition_error,
+    ratio_cells,
     select_ratio,
 )
-from finance_analysis.domain.cover_metrics import ratio_cells
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.model_types import (
     Effective,
     applicability,
     confirmed_variants,
@@ -417,7 +417,7 @@ def test_hybrid_of_escrow_and_project_finance_keeps_both_labels():
 def test_ltm_ebitda_is_one_cell_and_cites_the_net_debt_cell():
     import json
 
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = [
@@ -454,7 +454,7 @@ def test_ltm_ebitda_is_one_cell_and_cites_the_net_debt_cell():
 
 
 def test_net_debt_ebitda_uses_the_ending_stock_and_raw_ebitda():
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     formula = catalog.composed["net_debt_ebitda"]
@@ -488,8 +488,8 @@ def test_net_debt_ebitda_uses_the_ending_stock_and_raw_ebitda():
 
 
 def test_net_debt_with_one_scale_divides_the_sheet_figures():
-    from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.metrics import SCALE_ASSUMED
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
+    from finance_analysis.domain.mapping import SCALE_ASSUMED
 
     catalog = _catalog()
     periods = [
@@ -520,7 +520,7 @@ def test_net_debt_with_one_scale_divides_the_sheet_figures():
 
 
 def test_net_debt_ebitda_reports_when_net_debt_is_off_the_ratio_axis():
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = [
@@ -552,7 +552,7 @@ def test_net_debt_ebitda_reports_when_net_debt_is_off_the_ratio_axis():
 
 
 def test_net_debt_on_another_axis_is_read_at_the_same_period_end():
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = [
@@ -582,7 +582,7 @@ def test_net_debt_on_another_axis_is_read_at_the_same_period_end():
 
 
 def test_two_stocks_with_one_period_end_follow_grain_not_list_order():
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     quarters = [
@@ -641,7 +641,7 @@ def test_two_stocks_with_one_period_end_follow_grain_not_list_order():
 
 
 def test_net_debt_off_the_ratio_axis_is_reported_before_the_window_is_full():
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = [
@@ -667,7 +667,7 @@ def test_net_debt_off_the_ratio_axis_is_reported_before_the_window_is_full():
 
 
 def test_escrow_coverage_is_balance_over_outstanding():
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     got = composed_ratio(
@@ -683,7 +683,7 @@ def test_escrow_coverage_is_balance_over_outstanding():
 
 
 def _coverage(facts, bindings=None):
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     return composed_ratio(
@@ -731,7 +731,7 @@ def test_escrow_coverage_warns_when_the_book_row_is_outside_tolerance():
 def test_coverage_on_the_other_axis_of_the_same_period_warns():
     """Остаток на Model и долг на Debt — один период шкалы. Покрытие 9 лежит на Model."""
 
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     common = {
@@ -812,7 +812,7 @@ def test_blank_escrow_coverage_matches_zero_denominator_and_is_not_zero():
 
 
 def test_blank_coverage_does_not_warn_again_when_zero_denominator_already_warned():
-    from finance_analysis.domain.covenant import _escrow_coverage_book
+    from finance_analysis.domain.calculation.composed_ratio import escrow_coverage_book
 
     row = {
         "axis_id": "a",
@@ -827,7 +827,7 @@ def test_blank_coverage_does_not_warn_again_when_zero_denominator_already_warned
             "params": {"period_id": "Y1", "reason": "zero_denominator"},
         }
     ]
-    extra = _escrow_coverage_book(
+    extra = escrow_coverage_book(
         [row],
         [_coverage_fact(None, status="empty", normalized="0")],
         [_bind("escrow_coverage", "m")],
@@ -850,7 +850,10 @@ def test_interest_order_is_read_from_coverage_config():
 
 
 def test_icr_uses_accrued_interest_before_paid_interest():
-    from finance_analysis.domain.metrics import INTEREST_BASIS_FALLBACK, coverage_ratio
+    from finance_analysis.domain.calculation import (
+        INTEREST_BASIS_FALLBACK,
+        coverage_ratio,
+    )
 
     catalog = _catalog()
     order = catalog.interest_order
@@ -885,7 +888,7 @@ def test_icr_uses_accrued_interest_before_paid_interest():
 
 def test_corporate_dscr_names_each_missing_input():
     from finance_analysis.application.analyses import _absent_params
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     got = composed_ratio(
@@ -903,7 +906,7 @@ def test_corporate_dscr_names_each_missing_input():
 
 
 def test_pf_dscr_without_debt_service_names_the_missing_input():
-    from finance_analysis.domain.metrics import coverage_ratio
+    from finance_analysis.domain.calculation import coverage_ratio
 
     catalog = _catalog()
     common = {
@@ -942,7 +945,7 @@ def test_pf_dscr_without_debt_service_names_the_missing_input():
 
 
 def test_interest_and_principal_of_opposite_signs_are_paid_apart():
-    from finance_analysis.domain.metrics import coverage_ratio
+    from finance_analysis.domain.calculation import coverage_ratio
 
     catalog = _catalog()
     got = coverage_ratio(
@@ -960,7 +963,7 @@ def test_interest_and_principal_of_opposite_signs_are_paid_apart():
 
 
 def test_debt_service_still_beats_the_interest_fallback():
-    from finance_analysis.domain.metrics import coverage_ratio
+    from finance_analysis.domain.calculation import coverage_ratio
 
     catalog = _catalog()
     got = coverage_ratio(
@@ -983,7 +986,7 @@ def test_debt_service_still_beats_the_interest_fallback():
 
 
 def test_corporate_dscr_falls_back_to_paid_interest():
-    from finance_analysis.domain.metrics import INTEREST_BASIS_FALLBACK
+    from finance_analysis.domain.calculation import INTEREST_BASIS_FALLBACK
 
     catalog = _catalog()
     got = covenant_dscr(
@@ -1103,8 +1106,8 @@ def test_ocf_label_does_not_bind_a_tax_row():
 
 def test_total_debt_ebitda_uses_the_ending_stock_not_the_sum_of_quarters():
     from finance_analysis.application.model_types import load_metric_inputs
-    from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.graphs import metric_formula_edges
+    from finance_analysis.domain.calculation import metric_formula_edges
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = _four_quarters()
@@ -1141,7 +1144,7 @@ def test_total_debt_ebitda_uses_the_ending_stock_not_the_sum_of_quarters():
 
 
 def test_off_balance_debt_is_one_stock_and_absent_without_its_row():
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = _four_quarters()
@@ -1186,7 +1189,7 @@ def test_off_balance_debt_is_one_stock_and_absent_without_its_row():
 def test_ytd_ebitda_is_restated_before_the_four_quarter_sum():
     import json
 
-    from finance_analysis.domain.covenant import composed_ratio
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
     periods = _four_quarters()
@@ -1275,7 +1278,7 @@ def _cash_facts(
 
 
 def _cash_ratio(facts, bindings, periods, *, absent=frozenset(), profile=None):
-    from finance_analysis.domain.metrics import quantize_ratio
+    from finance_analysis.domain.calculation import quantize_ratio
 
     catalog = _catalog()
     got = select_ratio(
@@ -1354,8 +1357,8 @@ def test_ambiguous_other_financial_debt_is_missing_input():
 
 
 def test_dropped_optional_stays_on_the_metric_trace():
-    from finance_analysis.domain.graphs import trace_metric
-    from finance_analysis.domain.model_type import MetricExpression
+    from finance_analysis.domain.calculation import trace_metric
+    from finance_analysis.domain.model_types import MetricExpression
 
     trace = trace_metric(
         "dscr",
@@ -1422,7 +1425,7 @@ def test_four_quarters_make_one_cash_year_and_three_do_not():
 
 def test_profile_names_cash_covenant_and_leaves_the_type_default():
     from finance_analysis.application.analyses import _dscr_variant
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.model_types import Effective
 
     catalog = _catalog()
     corporate = Effective(("corporate",), "corporate", "confirmed", None, 1, None, 1.0, {}, ())
@@ -1478,8 +1481,8 @@ def test_select_ratio_uses_named_profile_variant_for_any_book():
 def test_ocf_covenant_uses_the_catalog_formula_without_a_profile(monkeypatch):
     """OCF не равен CFADS: без профиля считается состав каталога, не coverage_ratio."""
 
-    from finance_analysis.domain import covenant
-    from finance_analysis.domain.metrics import coverage_ratio, quantize_ratio
+    from finance_analysis.domain.calculation import coverage_ratio, quantize_ratio
+    from finance_analysis.domain.calculation.coverage.covenant import selection
 
     called: list[str] = []
 
@@ -1490,11 +1493,11 @@ def test_ocf_covenant_uses_the_catalog_formula_without_a_profile(monkeypatch):
 
         return wrapped
 
-    monkeypatch.setattr(covenant, "cash_covenant_dscr", watch("cash_covenant_dscr", covenant.cash_covenant_dscr))
-    monkeypatch.setattr(covenant, "covenant_dscr", watch("covenant_dscr", covenant.covenant_dscr))
-    monkeypatch.setattr(covenant, "dscr_ocf_covenant", watch("dscr_ocf_covenant", covenant.dscr_ocf_covenant))
-    monkeypatch.setattr(covenant, "coverage_ratio", watch("coverage_ratio", coverage_ratio))
-    monkeypatch.setattr(covenant, "dscr_pf", watch("dscr_pf", covenant.dscr_pf))
+    monkeypatch.setattr(selection, "cash_covenant_dscr", watch("cash_covenant_dscr", selection.cash_covenant_dscr))
+    monkeypatch.setattr(selection, "covenant_dscr", watch("covenant_dscr", selection.covenant_dscr))
+    monkeypatch.setattr(selection, "dscr_ocf_covenant", watch("dscr_ocf_covenant", selection.dscr_ocf_covenant))
+    monkeypatch.setattr(selection, "coverage_ratio", watch("coverage_ratio", coverage_ratio))
+    monkeypatch.setattr(selection, "dscr_pf", watch("dscr_pf", selection.dscr_pf))
 
     catalog = _catalog()
     route = {
@@ -1632,8 +1635,8 @@ def test_ocf_covenant_falls_back_to_interest_paid():
 async def test_window_fold_follows_concept_aggregation(monkeypatch):
     from pathlib import Path
 
-    from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
+    from finance_analysis.domain.model_types import Composed, Side
 
     periods = [
         _quarter(1, date(2024, 1, 1), date(2024, 3, 31)),
@@ -1726,8 +1729,8 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     catalog = load_catalog()
     assert catalog.concepts["installed_capacity"].effective_aggregation == "last"
@@ -1799,8 +1802,8 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
 
 
 def test_named_average_is_not_last_when_the_row_is_ltm():
-    from finance_analysis.domain.covenant import composed_ratio
-    from finance_analysis.domain.model_type import Composed, Side
+    from finance_analysis.domain.calculation.composed_ratio import composed_ratio
+    from finance_analysis.domain.model_types import Composed, Side
 
     periods = [
         _quarter(1, date(2024, 1, 1), date(2024, 3, 31)),

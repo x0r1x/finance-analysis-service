@@ -11,7 +11,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_startup_sweep_fails_orphans_and_keeps_worker_ops(local_service, redis_runtime):
-    mine = await local_service.create_op("mapping.infer", "packt", Actor(user_id="alex"), {})
+    mine = await local_service.ops.create_op("mapping.infer", "packt", Actor(user_id="alex"), {})
     gone = await create_op(
         local_service.store,
         "glossary.validate",
@@ -49,11 +49,11 @@ async def test_startup_sweep_fails_orphans_and_keeps_worker_ops(local_service, r
 
     assert await local_service.sweep_orphans() == 1
 
-    assert (await local_service.get_op(mine["id"]))["status"] == "running"
-    assert (await local_service.get_op(queued["id"]))["status"] == "running"
-    assert (await local_service.get_op(beating["id"]))["status"] == "running"
-    assert (await local_service.get_op(leased["id"]))["status"] == "running"
-    failed = await local_service.get_op(gone["id"])
+    assert (await local_service.ops.get_op(mine["id"]))["status"] == "running"
+    assert (await local_service.ops.get_op(queued["id"]))["status"] == "running"
+    assert (await local_service.ops.get_op(beating["id"]))["status"] == "running"
+    assert (await local_service.ops.get_op(leased["id"]))["status"] == "running"
+    failed = await local_service.ops.get_op(gone["id"])
     assert failed["status"] == "failed"
     assert failed["error"]["type"] == "urn:fas:problem:interrupted"
     assert failed["error"]["detail"] == "операция прервана перезапуском"

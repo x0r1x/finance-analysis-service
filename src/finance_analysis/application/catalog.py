@@ -7,14 +7,15 @@ from pathlib import Path
 
 import yaml
 
-from finance_analysis.domain.dictionaries import load_dictionaries, plain_dictionaries
-from finance_analysis.domain.dimensions import DimensionCatalog, parse_catalog
-from finance_analysis.domain.glossary import (
+from finance_analysis.domain.kernel import concept_id as check_concept_id
+from finance_analysis.domain.model_types import DimensionCatalog, parse_catalog
+from finance_analysis.domain.periods import (
     GlossaryInvalid,
     GlossaryPackage,
     build_package,
+    load_dictionaries,
+    plain_dictionaries,
 )
-from finance_analysis.domain.ids import concept_id as check_concept_id
 
 
 def catalog_file() -> Path:

@@ -11,8 +11,8 @@ from finance_analysis.adapters.builder.fixture import FixtureBuilder
 from finance_analysis.application import service as service_module
 from finance_analysis.application.project import derive_rows, project
 from finance_analysis.domain.book import FAS_PROJECTION_VERSION, Actor
-from finance_analysis.domain.errors import UnsupportedBuilderShape
-from finance_analysis.domain.operational_year import resolve_operational_year
+from finance_analysis.domain.kernel import UnsupportedBuilderShape
+from finance_analysis.domain.mapping import resolve_operational_year
 from tests.conftest import JOB
 
 
@@ -334,7 +334,7 @@ async def test_projection_refresh_preserves_bindings_and_resolves_only_calendar_
         legacy.setattr(builder, "context", legacy_context)
         legacy.setattr(service_module, "FAS_PROJECTION_VERSION", "3:previous")
         old = await local_service.perform_load(JOB, actor=Actor(), fence=1)
-    legacy_periods = await local_service._dataset_rows(JOB, old, "dim_period")
+    legacy_periods = await local_service.books.dataset_rows(JOB, old, "dim_period")
     assert any(
         row["axis_id"] == "Sources & Uses!c3" and row["axis_kind"] == "time"
         for row in legacy_periods
@@ -346,14 +346,14 @@ async def test_projection_refresh_preserves_bindings_and_resolves_only_calendar_
     assert [(row["axis_id"], row["period_id"]) for row in resolved["periods"]] == [
         ("Cash Flow!r1", "2024")
     ]
-    new, _ = await local_service._read_head(JOB)
+    new, _ = await local_service.books.read_head(JOB)
     assert resolved["build_key"] == new.build_key != old.build_key
-    old_manifest = await local_service._manifest(JOB, old.build_key)
-    new_manifest = await local_service._manifest(JOB, new.build_key)
+    old_manifest = await local_service.books.manifest(JOB, old.build_key)
+    new_manifest = await local_service.books.manifest(JOB, new.build_key)
     assert new_manifest["builder_ref"] == old_manifest["builder_ref"]
     assert new_manifest["fas_projection_version"] == FAS_PROJECTION_VERSION
-    left = await local_service._dataset_rows(JOB, old, "dim_row")
-    right = await local_service._dataset_rows(JOB, new, "dim_row")
+    left = await local_service.books.dataset_rows(JOB, old, "dim_row")
+    right = await local_service.books.dataset_rows(JOB, new, "dim_row")
     assert {row["row_key"]: row["binding_key"] for row in left} == {
         row["row_key"]: row["binding_key"] for row in right
     }
@@ -390,8 +390,8 @@ async def test_outline_hidden_fact_stays_in_analysis_after_storage(local_service
     local_service.builder = FixtureBuilder(tmp_path)
 
     head = await local_service.perform_load(JOB, actor=Actor(), fence=1)
-    stored = {row["row_key"]: row for row in await local_service._dataset_rows(JOB, head, "dim_row")}
-    semantics = {row["row_key"]: row for row in await local_service._dataset_rows(JOB, head, "row_semantics")}
+    stored = {row["row_key"]: row for row in await local_service.books.dataset_rows(JOB, head, "dim_row")}
+    semantics = {row["row_key"]: row for row in await local_service.books.dataset_rows(JOB, head, "row_semantics")}
     for source, marker in ((folded, True), (manual, False), (legacy, None)):
         key = source["row_key"]
         assert stored[key]["hidden"] is True

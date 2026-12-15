@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from finance_analysis.domain.coverage import (
+from finance_analysis.domain.calculation import (
     COVERAGE_TEST_PERIODS,
     TEST_PERIODS,
     is_coverage_test_period,
 )
-from finance_analysis.domain.operational_year import resolve_operational_year
-from finance_analysis.domain.phases import check_phase_order, check_phase_value
+from finance_analysis.domain.mapping import resolve_operational_year
+from finance_analysis.domain.periods import check_phase_order, check_phase_value
 
 
 def _period(axis: str, period_id: str, index: int, *, timeline: str | None = None, kind: str = "time") -> dict:

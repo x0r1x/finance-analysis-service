@@ -6,8 +6,8 @@ import json
 from datetime import UTC, datetime
 
 from finance_analysis.application.builds import index_document
-from finance_analysis.domain.errors import AlreadyExists, InvalidId
-from finance_analysis.domain.ids import job_id as check_job
+from finance_analysis.domain.kernel import AlreadyExists, InvalidId
+from finance_analysis.domain.kernel import job_id as check_job
 
 
 def _age_ok(mtime: datetime | None, *, now: datetime, max_age_s: int) -> bool:

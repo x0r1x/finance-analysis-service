@@ -18,6 +18,7 @@ from prometheus_client import (
     generate_latest,
 )
 
+from finance_analysis.adapters.api.deps import ServiceDep
 from finance_analysis.adapters.api.http import (
     accept_ok,
     actor,
@@ -28,17 +29,15 @@ from finance_analysis.adapters.api.problems import problem_response
 from finance_analysis.adapters.api.route import register as register_routes
 from finance_analysis.adapters.queue.embedded import embedded_workers_ready
 from finance_analysis.domain.book import FAS_VERSION, Actor
-from finance_analysis.domain.deadline import (
+from finance_analysis.domain.kernel import (
     Deadline,
-    bind_request_deadline,
-    reset_request_deadline,
-)
-from finance_analysis.domain.errors import (
     DeadlineExceeded,
     DependencyUnavailable,
     FasError,
     InternalError,
     NotAcceptable,
+    bind_request_deadline,
+    reset_request_deadline,
 )
 from finance_analysis.settings import Settings
 
@@ -172,12 +171,6 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         request.scope["fas.fallback_error"] = exc
         return response
 
-    def _svc():
-        current = app.state.service
-        if current is None:
-            raise DependencyUnavailable("сервис не собран")
-        return current
-
     def _support():
         current = app.state.support
         if current is None:
@@ -190,7 +183,7 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         app.state.inflight += 1
         if app.state.inflight > settings.api_max_inflight:
             app.state.inflight -= 1
-            from finance_analysis.domain.errors import Overloaded
+            from finance_analysis.domain.kernel import Overloaded
 
             raise Overloaded("реплика перегружена", extra={"retry_after": 1})
         return runtime
@@ -200,8 +193,8 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         return {"status": "live"}
 
     @app.get("/health/ready")
-    async def ready():
-        body = await _svc().ready()
+    async def ready(service: ServiceDep):
+        body = await service.ready()
         workers = embedded_workers_ready()
         if workers is not None and any(state != "up" for state in workers.values()):
             body["status"] = "degraded"
@@ -214,15 +207,15 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/v1/capabilities")
-    async def capabilities(request: Request):
+    async def capabilities(request: Request, service: ServiceDep):
         who = actor(request)
         await _limited(request, who)
         try:
-            return _svc().capabilities()
+            return service.capabilities()
         finally:
             app.state.inflight -= 1
 
-    register_routes(app, settings, actor=actor, limited=_limited, svc=_svc, support=_support)
+    register_routes(app, settings, actor=actor, limited=_limited, support=_support)
 
     wrapped = CancelOnDisconnect(app)
     wrapped.fastapi = app

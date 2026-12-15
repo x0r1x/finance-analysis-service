@@ -1,11 +1,16 @@
 """Каталог ограничивает смысл и не назначает понятие каждой строке."""
 
 from finance_analysis.application.catalog import load_catalog
-from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.evaluation import ABSTAIN, ACCEPTED
-from finance_analysis.domain.mapping import assign_rows, decide
-from finance_analysis.domain.metrics import coverage_ratio
-from finance_analysis.domain.validation.semantics import check_derived
+from finance_analysis.domain.calculation import coverage_ratio
+from finance_analysis.domain.mapping import (
+    ABSTAIN,
+    ACCEPTED,
+    Candidate,
+    RowEvidence,
+    assign_rows,
+    check_derived,
+    decide,
+)
 
 _STATUSES = frozenset(
     {

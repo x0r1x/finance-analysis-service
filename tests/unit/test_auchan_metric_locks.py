@@ -6,8 +6,11 @@
 import pytest
 
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import _reported_book_dscr, select_ratio
-from finance_analysis.domain.model_type import applicability
+from finance_analysis.domain.calculation import select_ratio
+from finance_analysis.domain.calculation.coverage.covenant.reported import (
+    reported_book_dscr,
+)
+from finance_analysis.domain.model_types import applicability
 
 _OFF = (
     "adscr",
@@ -304,7 +307,7 @@ def _book_attempt(status: str, *, value: str | None) -> dict:
 
 
 def _book_call(attempt: dict) -> dict:
-    return _reported_book_dscr(
+    return reported_book_dscr(
         attempt,
         variant="catalog",
         facts=[
@@ -382,7 +385,7 @@ def test_reported_fallback_keeps_the_attempt_trace():
     """
     from decimal import Decimal
 
-    from finance_analysis.domain.trace_limit import view_from_evidence
+    from finance_analysis.domain.calculation import view_from_evidence
 
     types = load_model_types()
     collect: list = []

@@ -5,26 +5,27 @@ from __future__ import annotations
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from finance_analysis.adapters.api.deps import ServiceDep
 from finance_analysis.adapters.queue.names import INTERACTIVE
 from finance_analysis.domain.cash_balance_profile import CashProfileQuery
-from finance_analysis.domain.ids import job_id as check_job
+from finance_analysis.domain.kernel import job_id as check_job
 
 
-def register(app, settings, *, svc, book_get, read, op_headers) -> None:
+def register(app, settings, *, book_get, read, op_headers) -> None:
     @app.get("/v1/books/{job_id}/semantics")
-    async def book_semantics(job_id: str, request: Request):
+    async def book_semantics(job_id: str, request: Request, service: ServiceDep):
         return await book_get(
             job_id,
             request,
-            lambda checked, who: svc().semantics_view(checked, who, wait_sec=settings.load_sync_sec),
+            lambda checked, who: service.semantics_view(checked, who, wait_sec=settings.load_sync_sec),
         )
 
     @app.get("/v1/books/{job_id}/mapping")
-    async def book_mapping(job_id: str, request: Request):
+    async def book_mapping(job_id: str, request: Request, service: ServiceDep):
         return await book_get(
             job_id,
             request,
-            lambda checked, who: svc().mapping_view(
+            lambda checked, who: service.mapping_view(
                 checked, who, wait_sec=settings.load_sync_sec, query=dict(request.query_params),
             ),
         )
@@ -33,6 +34,7 @@ def register(app, settings, *, svc, book_get, read, op_headers) -> None:
     async def book_cash_balance_profile(
         job_id: str,
         request: Request,
+        service: ServiceDep,
         row_key: str | None = None,
         before_row_key: str | None = None,
         after_row_key: str | None = None,
@@ -47,33 +49,39 @@ def register(app, settings, *, svc, book_get, read, op_headers) -> None:
         return await book_get(
             job_id,
             request,
-            lambda checked, who: svc().cash_balance_profile_view(
+            lambda checked, who: service.cash_balance_profile_view(
                 checked, who, wait_sec=settings.load_sync_sec, query=query,
             ),
         )
 
     @app.get("/v1/books/{job_id}/questions")
-    async def book_questions(job_id: str, request: Request):
+    async def book_questions(job_id: str, request: Request, service: ServiceDep):
         return await book_get(
             job_id,
             request,
-            lambda checked, who: svc().questions_view(checked, who, wait_sec=settings.load_sync_sec),
+            lambda checked, who: service.questions_view(checked, who, wait_sec=settings.load_sync_sec),
         )
 
     @app.get("/v1/books/{job_id}/coverage")
-    async def book_coverage(job_id: str, request: Request):
+    async def book_coverage(job_id: str, request: Request, service: ServiceDep):
         return await book_get(
             job_id,
             request,
-            lambda checked, who: svc().coverage_view(checked, who, wait_sec=settings.load_sync_sec),
+            lambda checked, who: service.coverage_view(checked, who, wait_sec=settings.load_sync_sec),
         )
 
     @app.get("/v1/books/{job_id}/metrics/{metric_id}/trace")
-    async def book_metric_trace(job_id: str, metric_id: str, request: Request, variant: str | None = None):
+    async def book_metric_trace(
+        job_id: str,
+        metric_id: str,
+        request: Request,
+        service: ServiceDep,
+        variant: str | None = None,
+    ):
         return await book_get(
             job_id,
             request,
-            lambda checked, who: svc().metric_trace_view(
+            lambda checked, who: service.metric_trace_view(
                 checked,
                 metric_id,
                 who,
@@ -86,17 +94,18 @@ def register(app, settings, *, svc, book_get, read, op_headers) -> None:
     async def book_decisions(
         job_id: str,
         request: Request,
+        service: ServiceDep,
         page_size: int = 50,
         page_token: str | None = None,
     ):
         checked = check_job(job_id)
         return await read(
             request,
-            lambda _who: svc().list_decisions(checked, page_size=page_size, page_token=page_token),
+            lambda _who: service.list_decisions(checked, page_size=page_size, page_token=page_token),
         )
 
     @app.post("/v1/books/{job_id}/mapping:infer")
-    async def mapping_infer(job_id: str, request: Request):
+    async def mapping_infer(job_id: str, request: Request, service: ServiceDep):
         checked = check_job(job_id)
-        result = await read(request, lambda who: svc().infer_mapping(checked, who, queue=INTERACTIVE))
+        result = await read(request, lambda who: service.infer_mapping(checked, who, queue=INTERACTIVE))
         return JSONResponse(result.operation, status_code=202, headers=op_headers(result))

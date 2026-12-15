@@ -17,7 +17,7 @@
 | `not_applicable` | служебная или исключённая строка |
 | `ignored` | человек подтвердил «не понятие» |
 
-`bound` и `bound_with_warning` — единственные статусы, из которых коэффициент берёт основную строку. Остальные четыре — отказ от привязки. В коде это `ACCEPTED` и `ABSTAIN` в `src/finance_analysis/domain/evaluation.py`.
+`bound` и `bound_with_warning` — единственные статусы, из которых коэффициент берёт основную строку. Остальные четыре — отказ от привязки. В коде это `ACCEPTED` и `ABSTAIN` в `src/finance_analysis/domain/mapping/matching/evaluation.py`.
 
 ## Что словарь может и чего не может
 
@@ -28,7 +28,7 @@
 - У `ambiguous` имя верхнего кандидата может лежать в `concept`. `is_primary` при этом ложь, и DSCR по этой строке не считается.
 - У `unknown` после порога NIL `concept is None`.
 
-Сборка — `decide` и `assign_rows` в `src/finance_analysis/domain/mapping.py`. Расчёт не подставляет молчаливый ноль вместо отсутствующего понятия: `coverage_ratio` отдаёт `needs_input`.
+Сборка — `decide` и `assign_rows` в `src/finance_analysis/domain/mapping/matching/mapping.py`. Расчёт не подставляет молчаливый ноль вместо отсутствующего понятия: `coverage_ratio` отдаёт `needs_input`.
 
 ## Чего этот инвариант не делает
 

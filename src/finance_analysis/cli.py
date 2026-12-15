@@ -109,49 +109,25 @@ async def _calibrator(command: str, version: str | None) -> None:
     _print(await _with_service(run))
 
 
-async def _eval(prune: str | None, write_baseline: bool = False, baseline_parent: str | None = None) -> None:
-    from finance_analysis.application.mapping_baseline import (
-        BaselineWriteError,
-        finish_mapping_eval,
-    )
-    from finance_analysis.domain.glossary_release import package_of
+async def _eval(prune: str | None) -> None:
+    from finance_analysis.application.evaluation import quality_of
+    from finance_analysis.domain.periods import package_of
 
     async def run(service):
         state = await service.glossary.ensure()
         document = await service.glossary.document(state["active"])
         calibrator = await service.calibrators.active()
         report = await service.evaluator.run(package_of(document), calibrator=calibrator)
+        books = report.pop("book_counts", [])
         report.pop("scores", None)
         if prune:
             report["pruned"] = await service.evaluator.pruned(document, [item for item in prune.split(",") if item], calibrator=calibrator)
         report["glossary"] = state["active"]
         report["calibrator"] = service.calibrators.version
-        if write_baseline and prune is None:
-            if report["missing_books"]:
-                report["baseline_error"] = "книги не загружены"
-            else:
-                try:
-                    await finish_mapping_eval(
-                        service, report, calibrator, write_baseline=True, parent=baseline_parent
-                    )
-                except BaselineWriteError as exc:
-                    report["baseline_error"] = str(exc)
-        elif not write_baseline:
-            report["quality"] = (await _quality_only(report))
+        report["quality"] = quality_of(report, books)
         return report
 
-    payload = await _with_service(run)
-    _print(payload)
-    error = payload.get("baseline_error") if isinstance(payload, dict) else None
-    if error:
-        print(f"baseline не записан: {error}", file=sys.stderr)
-        raise SystemExit(3 if error != "книги не загружены" else 1)
-
-
-async def _quality_only(report: dict) -> dict:
-    from finance_analysis.application.mapping_baseline import quality_of
-
-    return quality_of(report, [])
+    _print(await _with_service(run))
 
 
 async def _shadow(version: str) -> None:
@@ -163,7 +139,7 @@ async def _glossary_bootstrap() -> None:
 
 
 async def _learn(command: str) -> None:
-    from finance_analysis.domain.glossary_release import package_of
+    from finance_analysis.domain.periods import package_of
 
     async def run(service):
         state = await service.glossary.ensure()
@@ -183,15 +159,12 @@ def _check_config() -> None:
         load_coverage_document,
         load_model_types,
     )
-    from finance_analysis.domain.metric_contract import (
+    from finance_analysis.domain.calculation import (
         ImplementationContractError,
         check_registry,
         load_implementations,
     )
-    from finance_analysis.domain.validation.catalog_integrity import (
-        CatalogIntegrityError,
-    )
-    from finance_analysis.domain.validation.model_types import ModelTypeInvalid
+    from finance_analysis.domain.mapping import CatalogIntegrityError, ModelTypeInvalid
 
     try:
         catalog = load_model_types()
@@ -214,7 +187,7 @@ def _dump_applicability(*, stdout: bool) -> None:
         dump_applicability_matrix,
         write_applicability_matrix,
     )
-    from finance_analysis.domain.validation.model_types import ModelTypeInvalid
+    from finance_analysis.domain.mapping import ModelTypeInvalid
 
     try:
         if stdout:
@@ -251,8 +224,6 @@ def main(argv: list[str] | None = None) -> None:
     evaluate = sub.add_parser("eval")
     evaluate.add_argument("eval_command", choices=["mapping"])
     evaluate.add_argument("--prune", help="понятия через запятую для eval с удалённым понятием")
-    evaluate.add_argument("--write-baseline", action="store_true", help="записать eval/mapping/baseline.json")
-    evaluate.add_argument("--baseline-parent", default=None, help="коммит родителя базы; иначе merge-base с origin/main")
     learn = sub.add_parser("learn")
     learn.add_argument("learn_command", choices=["cluster", "mine", "compact"])
     sub.add_parser("check-config")
@@ -293,7 +264,7 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(_calibrator(args.calibrator_command, args.version))
         return
     if args.command == "eval":
-        asyncio.run(_eval(args.prune, args.write_baseline, args.baseline_parent))
+        asyncio.run(_eval(args.prune))
         return
     if args.command == "learn":
         asyncio.run(_learn(args.learn_command))

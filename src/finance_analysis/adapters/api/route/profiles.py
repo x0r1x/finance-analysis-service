@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from fastapi import Request
 
-from finance_analysis.domain.errors import NotFound
-from finance_analysis.domain.ids import profile_id as check_profile
+from finance_analysis.adapters.api.deps import ServiceDep
+from finance_analysis.domain.kernel import NotFound
+from finance_analysis.domain.kernel import profile_id as check_profile
 
 
-def register(app, *, svc, write, read) -> None:
+def register(app, *, write, read) -> None:
     @app.get("/v1/profiles")
-    async def list_profiles(request: Request):
-        return await read(request, lambda _who: svc().glossary.list_profiles())
+    async def list_profiles(request: Request, service: ServiceDep):
+        return await read(request, lambda _who: service.glossary.list_profiles())
 
     @app.put("/v1/profiles/{profile}")
-    async def put_profile(profile: str, request: Request):
+    async def put_profile(profile: str, request: Request, service: ServiceDep):
         check_profile(profile)
         return await write(
             request,
@@ -25,17 +26,18 @@ def register(app, *, svc, write, read) -> None:
                 if_none_match=request.headers.get("if-none-match"),
             ),
             admin=True,
+            service=service,
         )
 
     @app.get("/v1/profiles/{profile}")
-    async def get_profile(profile: str, request: Request):
+    async def get_profile(profile: str, request: Request, service: ServiceDep):
         check_profile(profile)
 
         async def load(_who):
-            body = await svc().glossary.profile_body(profile)
+            body = await service.glossary.profile_body(profile)
             if body is None:
                 raise NotFound("профиль не найден")
-            ref = await svc().glossary.profile_ref(profile)
+            ref = await service.glossary.profile_ref(profile)
             return {"id": profile, "version": ref, "body": body}
 
         return await read(request, load)

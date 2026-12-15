@@ -14,12 +14,14 @@ from finance_analysis.application.model_types import (
 )
 from finance_analysis.application.report import render_markdown
 from finance_analysis.domain.audit import AuditInput, Finding, Location
-from finance_analysis.domain.formula_origin import origin_view
-from finance_analysis.domain.free_cash_flow import free_cash_flow
-from finance_analysis.domain.graphs import trace_metric
-from finance_analysis.domain.metrics import coverage_ratio
-from finance_analysis.domain.model_type import MetricExpression
-from finance_analysis.domain.semantic_input import resolve_semantic_inputs
+from finance_analysis.domain.calculation import (
+    coverage_ratio,
+    free_cash_flow,
+    origin_view,
+    resolve_semantic_inputs,
+    trace_metric,
+)
+from finance_analysis.domain.model_types import MetricExpression
 
 
 def _catalog():

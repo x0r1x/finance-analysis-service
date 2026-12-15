@@ -9,7 +9,7 @@ import pytest
 
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.semantic_model import HEAD_KEY, semantic_model_key
+from finance_analysis.domain.catalog import HEAD_KEY, semantic_model_key
 from tests.conftest import JOB
 
 pytestmark = pytest.mark.asyncio
@@ -37,7 +37,7 @@ async def test_book_and_run_expose_smv_beside_derive_key(local_service, task_wor
         JOB, {"type": "ratios", "metrics": ["dscr"]}, actor, wait_sec=120
     )
     if isinstance(result, Accepted):
-        operation = await local_service.wait_op(result.operation["id"], 120_000)
+        operation = await local_service.ops.wait_op(result.operation["id"], 120_000)
         assert operation["status"] == "succeeded", operation
         analysis_id = operation["result"]["analysis_id"]
         marker = json.loads(

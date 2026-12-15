@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import re
 import tomllib
@@ -11,8 +12,8 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
-from finance_analysis.adapters.storage.parquet_io import write_table
-from finance_analysis.domain.published_parquet import (
+from finance_analysis.adapters.storage.parquet_io import load_schema, write_table
+from finance_analysis.domain.catalog import (
     PublishedParquetError,
     assert_columns_append_only,
     assert_published_contract,
@@ -23,10 +24,10 @@ from finance_analysis.domain.published_parquet import (
     contract_label,
     contract_version,
     is_committed_readable,
-    load_dataset_schema,
     load_published_contract,
     parse_marker_files,
     refuse_list_before_marker,
+    schema_file_names,
     verify_committed_files,
 )
 
@@ -140,66 +141,118 @@ def _run_row() -> dict:
     }
 
 
-def test_verify_committed_files_checks_digest_and_footer():
-    payload, rows = write_table("run", [_run_row()], build_key=_BUILD)
-    rel = "results/01ARZ3NDEKTSV4RRFFQ69G5FAV/run.parquet"
-    marker = {
+def _parquet_marker(rel: str, payload: bytes, *, rows: int, schema: str) -> dict:
+    return {
         "files": {
             rel: {
                 "sha256": hashlib.sha256(payload).hexdigest(),
                 "rows": rows,
-                "schema": "run@1.1",
+                "schema": schema,
             }
         }
     }
-    assert verify_committed_files(marker, {rel: payload}, allowed_prefixes=("results/",)) == []
-    bad = verify_committed_files(marker, {rel: b"not-parquet"}, allowed_prefixes=("results/",))
+
+
+def test_verify_committed_files_compares_footer_without_reading_parquet():
+    rel = "results/run.parquet"
+    payload = b"payload-bytes"
+    marker = _parquet_marker(rel, payload, rows=4, schema="run@1.1")
+
+    def footer_of(_payload: bytes) -> tuple[int, str]:
+        return 0, "run@0.0"
+
+    errors = verify_committed_files(
+        marker,
+        {rel: payload},
+        allowed_prefixes=("results/",),
+        footer_of=footer_of,
+    )
+    assert any(item.startswith(f"{rel}: rows ") for item in errors)
+    assert any("fas.schema" in item for item in errors)
+
+
+def test_verify_committed_files_requires_footer_reader_for_parquet():
+    rel = "results/run.parquet"
+    payload = b"payload-bytes"
+    marker = _parquet_marker(rel, payload, rows=1, schema="run@1.1")
+    errors = verify_committed_files(marker, {rel: payload}, allowed_prefixes=("results/",))
+    assert any("нет читателя footer" in item for item in errors)
+
+
+def test_verify_committed_files_checks_digest_and_footer():
+    from finance_analysis.adapters.storage.parquet_io import read_parquet_footer
+
+    payload, rows = write_table("run", [_run_row()], build_key=_BUILD)
+    rel = "results/01ARZ3NDEKTSV4RRFFQ69G5FAV/run.parquet"
+    marker = _parquet_marker(rel, payload, rows=rows, schema="run@1.1")
+    assert (
+        verify_committed_files(
+            marker,
+            {rel: payload},
+            allowed_prefixes=("results/",),
+            footer_of=read_parquet_footer,
+        )
+        == []
+    )
+    bad = verify_committed_files(
+        marker,
+        {rel: b"not-parquet"},
+        allowed_prefixes=("results/",),
+        footer_of=read_parquet_footer,
+    )
     assert any("sha256" in item or "parquet" in item for item in bad)
-    outside = verify_committed_files(marker, {rel: payload}, allowed_prefixes=("projection/",))
+    outside = verify_committed_files(
+        marker,
+        {rel: payload},
+        allowed_prefixes=("projection/",),
+        footer_of=read_parquet_footer,
+    )
     assert any("allowed_prefixes" in item for item in outside)
 
 
+def test_read_parquet_footer_returns_rows_and_schema_tag():
+    from finance_analysis.adapters.storage.parquet_io import read_parquet_footer
+
+    payload, count = write_table("run", [_run_row()], build_key=_BUILD)
+    rows, tag = read_parquet_footer(payload)
+    assert rows == count
+    assert tag == f"run@{load_schema('run')['version']}"
+
+
 def test_index_matches_schemas_p5_and_append_only():
-    assert check_p5_required_keys() == []
-    errors = check_index_matches_schemas()
+    from finance_analysis.adapters.storage.parquet_io import published_schema_documents
+
+    docs = published_schema_documents()
+    assert check_p5_required_keys(docs) == []
+    errors = check_index_matches_schemas(docs)
     assert errors == [], errors
-    assert_published_contract()
+    assert_published_contract(docs)
 
 
-def test_schema_file_names_fails_on_non_object_json(tmp_path, monkeypatch):
+def test_schema_file_names_fails_on_non_object_json():
     """Битый корень схемы (не object) — fail-closed, не silent skip."""
 
-    from finance_analysis.domain import published_parquet as mod
-
-    schemas = tmp_path / "schemas"
-    schemas.mkdir()
-    (schemas / "broken.json").write_text("[1, 2]", encoding="utf-8")
-    monkeypatch.setattr(mod, "_SCHEMAS_DIR", schemas)
     with pytest.raises(PublishedParquetError, match="broken.json"):
-        mod.schema_file_names()
+        schema_file_names([("broken.json", [1, 2])])
 
 
-def test_schema_file_names_skips_api_json_schema(tmp_path, monkeypatch):
-    from finance_analysis.domain import published_parquet as mod
-
-    schemas = tmp_path / "schemas"
-    schemas.mkdir()
-    (schemas / "book_rows.json").write_text(
-        '{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "array"}',
-        encoding="utf-8",
+def test_schema_file_names_skips_api_json_schema():
+    names = schema_file_names(
+        [
+            (
+                "book_rows.json",
+                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "array"},
+            ),
+            ("dim_row.json", {"dataset": "dim_row", "version": "1.0", "columns": []}),
+        ]
     )
-    (schemas / "dim_row.json").write_text(
-        '{"dataset": "dim_row", "version": "1.0", "columns": []}',
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(mod, "_SCHEMAS_DIR", schemas)
-    assert mod.schema_file_names() == frozenset({"dim_row"})
+    assert names == frozenset({"dim_row"})
 
 
 def test_bindings_index_requires_glossary_version():
     bindings = next(item for item in load_published_contract()["datasets"] if item["name"] == "bindings")
     assert "glossary_version" in bindings["required_keys"]
-    doc = load_dataset_schema("bindings")
+    doc = load_schema("bindings")
     assert any(col["name"] == "glossary_version" for col in doc["columns"])
 
 
@@ -250,7 +303,7 @@ def test_additive_evolution_requires_nullable_and_append_only():
 
 
 def test_run_schema_smv_is_append_only_at_end():
-    doc = load_dataset_schema("run")
+    doc = load_schema("run")
     names = [column["name"] for column in doc["columns"]]
     assert names[-1] == "semantic_model_version"
     smv = next(col for col in doc["columns"] if col["name"] == "semantic_model_version")
@@ -263,7 +316,7 @@ def test_run_schema_smv_is_append_only_at_end():
 def test_written_run_parquet_matches_schema_and_footer():
     payload, count = write_table("run", [_run_row()], build_key=_BUILD)
     assert count == 1
-    doc = load_dataset_schema("run")
+    doc = load_schema("run")
     pf = pq.ParquetFile(__import__("io").BytesIO(payload))
     assert [field.name for field in pf.schema_arrow] == [c["name"] for c in doc["columns"]]
     assert pf.schema_arrow.names[-1] == "semantic_model_version"
@@ -298,3 +351,44 @@ def test_no_iceberg_hive_writer_dependencies():
         if pattern.search(text):
             hits.append(str(path.relative_to(_ROOT)))
     assert hits == [], hits
+
+
+_FORBIDDEN_IMPORTS = (
+    "pyarrow",
+    "finance_analysis.settings",
+    "finance_analysis.main",
+    "finance_analysis.cli",
+    "finance_analysis.adapters",
+    "finance_analysis.application",
+)
+
+
+def _forbidden_import(name: str) -> bool:
+    return any(name == root or name.startswith(f"{root}.") for root in _FORBIDDEN_IMPORTS)
+
+
+def test_domain_py_does_not_touch_pyarrow_or_adapters():
+    hits: list[str] = []
+    for path in sorted((_SRC / "domain").rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        rel = path.relative_to(_ROOT).as_posix()
+        if "pyarrow" in text or '"adapters"' in text:
+            hits.append(rel)
+        tree = ast.parse(text, filename=rel)
+        for node in ast.walk(tree):
+            modules: list[str] = []
+            if isinstance(node, ast.Import):
+                modules.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                modules.append(node.module)
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "__import__"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                modules.append(node.args[0].value)
+            hits.extend(f"{rel}:{node.lineno} {name}" for name in modules if _forbidden_import(name))
+    assert hits == []

@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from finance_analysis.domain.trace_limit import check_retention_name
+from finance_analysis.domain.calculation import check_retention_name
 
 
 class Settings(BaseSettings):
@@ -83,6 +83,7 @@ class Settings(BaseSettings):
         default=1.0, gt=0, alias="FAS_EMBEDDED_RESTART_BACKOFF_SEC"
     )
 
+    tls_cert_path: str | None = Field(default=None, alias="TLS_CERT_PATH")
     embed_model: str = Field(default="", alias="EMBED_MODEL")
     rerank_model: str = Field(default="", alias="RERANK_MODEL")
     clm_model: str = Field(default="", alias="CLM_MODEL")
@@ -92,6 +93,8 @@ class Settings(BaseSettings):
     rerank_dialect: str = Field(default="cohere", pattern="^(cohere|tei)$", alias="RERANK_DIALECT")
     clm_base_url: str | None = Field(default=None, alias="CLM_BASE_URL")
     clm_api_key: str | None = Field(default=None, alias="CLM_API_KEY")
+    embed_api_key: str | None = Field(default=None, alias="EMBED_API_KEY")
+    rerank_api_key: str | None = Field(default=None, alias="RERANK_API_KEY")
     llm_base_url: str | None = Field(default=None, alias="LLM_BASE_URL")
     llm_api_key: str | None = Field(default=None, alias="LLM_API_KEY")
     embed_timeout_sec: float = Field(default=2, alias="EMBED_TIMEOUT_SEC")

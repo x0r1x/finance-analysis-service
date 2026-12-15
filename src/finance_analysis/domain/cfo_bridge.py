@@ -7,14 +7,12 @@ from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 
 from finance_analysis.domain.audit import AuditInput, Location
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import parse_decimal_text
-from finance_analysis.domain.cash_formula import signed_refs
-from finance_analysis.domain.components import _path, scenario_of
-from finance_analysis.domain.glossary import normalize_label
-from finance_analysis.domain.measure import metadata_factor
-from finance_analysis.domain.metrics import _binding_evidence
-from finance_analysis.domain.period_basis import basis_of
+from finance_analysis.domain.calculation import metadata_factor, signed_refs
+from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
+from finance_analysis.domain.mapping import declared_concept, scenario_of
+from finance_analysis.domain.mapping.rows.components import path as _path
+from finance_analysis.domain.periods import basis_of, normalize_label
 
 TOLERANCE = Decimal("0.005")
 _CFO = "operating_cash_flow"

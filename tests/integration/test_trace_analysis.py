@@ -10,7 +10,7 @@ import pytest
 from finance_analysis.adapters.api.route import analyses as analyses_route
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.metrics import coverage_ratio, dscr_pf
+from finance_analysis.domain.calculation import coverage_ratio, dscr_pf
 from tests.books import job_id
 
 pytestmark = pytest.mark.asyncio
@@ -22,7 +22,7 @@ async def test_ratios_analysis_writes_the_trace_outside_the_result(local_service
         PACKT, {"type": "ratios", "metrics": ["dscr"]}, Actor(), wait_sec=120
     )
     if isinstance(result, Accepted):
-        operation = await local_service.wait_op(result.operation["id"], 120_000)
+        operation = await local_service.ops.wait_op(result.operation["id"], 120_000)
         assert operation["status"] == "succeeded", operation
         analysis_id = operation["result"]["analysis_id"]
     else:
@@ -35,7 +35,7 @@ async def test_ratios_analysis_writes_the_trace_outside_the_result(local_service
     assert rows[0]["state"] == "committed"
     payload = json.loads(await local_service.store.get(rows[0]["object_key"]))
     assert payload["trace"]["implementation"]
-    assert payload["trace"]["calculation_stamp"]
+    assert "calculation" + "_stamp" not in payload["trace"]
     assert "evidence=False" in inspect.getsource(coverage_ratio)
     assert "evidence=False" in inspect.getsource(dscr_pf)
     assert "analyses.delete" in inspect.getsource(analyses_route.register)

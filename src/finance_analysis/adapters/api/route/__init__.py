@@ -35,12 +35,12 @@ from finance_analysis.adapters.api.route import (
     profiles,
 )
 from finance_analysis.application.service import Accepted
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.kernel import (
     DecisionApplyFailed,
     FasError,
     InvalidArgument,
 )
-from finance_analysis.domain.ids import job_id as check_job
+from finance_analysis.domain.kernel import job_id as check_job
 
 
 def _json_object(raw: bytes) -> dict:
@@ -55,8 +55,8 @@ def _json_object(raw: bytes) -> dict:
     return body
 
 
-def register(app, settings, *, actor, limited, svc, support) -> None:
-    async def write(request: Request, run, *, fingerprint=None, admin: bool = False):
+def register(app, settings, *, actor, limited, support) -> None:
+    async def write(request: Request, run, *, service, fingerprint=None, admin: bool = False):
         # fingerprint(raw, body) добавляет к телу то, что меняет смысл запроса.
         # Без него ключ идемпотентности по-прежнему считается только по байтам тела.
         # admin=True: require_admin before idem_begin so replays without token stay 403.
@@ -78,7 +78,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                 return idem_response(cached)
             pending = bool(request.headers.get("idempotency-key"))
             body = parsed if parsed is not None else _json_object(raw)
-            result = await run(svc().glossary, body, request.headers.get("if-match"))
+            result = await run(service.glossary, body, request.headers.get("if-match"))
             if isinstance(result, Accepted):
                 await idem_finish(runtime, who, method, route, request, hashed, result.operation, 202)
                 pending = False
@@ -120,7 +120,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
 
     async def calc(
         job_id: str, request: Request, method, *,
-        prefer_async: bool = False, mutating: bool = False, coalesce: bool = True,
+        service, prefer_async: bool = False, mutating: bool = False, coalesce: bool = True,
     ):
         checked = check_job(job_id)
         who = actor(request)
@@ -149,7 +149,7 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                     await lease.enter_async_context(runtime.user_inflight(who))
                     result = await method(checked, body, who, wait_sec=settings.sync_deadline_ms / 1000)
                     if isinstance(result, Accepted) and result.completion is not None:
-                        svc().spawn(release_after(result.completion, lease.pop_all()))
+                        service.spawn(release_after(result.completion, lease.pop_all()))
                     return result
 
             async def respond():
@@ -191,7 +191,6 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
                 return await respond()
             # Решение может записаться после обрыва HTTP. Резервом ключа владеет
             # задача, которая сохраняет результат, даже если клиент уже отключился.
-            service = svc()
             task = service.spawn(protected_response(), inherit_deadline=True, log_failure=False)
             pending = False
             try:
@@ -224,19 +223,18 @@ def register(app, settings, *, actor, limited, svc, support) -> None:
             return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
         return result
 
-    books.register(app, settings, actor=actor, limited=limited, svc=svc, support=support, calc=calc)
+    books.register(app, settings, actor=actor, limited=limited, support=support, calc=calc)
     analyses.register(
         app,
         settings,
         actor=actor,
         limited=limited,
-        svc=svc,
         support=support,
         calc=calc,
         findings_read=findings_read,
     )
-    operations.register(app, settings, actor=actor, limited=limited, svc=svc, support=support)
-    glossary.register(app, settings, svc=svc, write=write, read=read)
-    profiles.register(app, svc=svc, write=write, read=read)
-    metrics_catalog.register(app, svc=svc, read=read)
-    book_views.register(app, settings, svc=svc, book_get=book_get, read=read, op_headers=op_headers)
+    operations.register(app, settings, actor=actor, limited=limited, support=support)
+    glossary.register(app, settings, write=write, read=read)
+    profiles.register(app, write=write, read=read)
+    metrics_catalog.register(app, read=read)
+    book_views.register(app, settings, book_get=book_get, read=read, op_headers=op_headers)

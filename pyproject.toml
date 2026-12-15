@@ -37,6 +37,7 @@ dev = [
   "import-linter>=2.1",
   "ruff==0.17.6",
   "openpyxl>=3.1",
+  "setuptools>=70.1",
 ]
 
 [project.scripts]
@@ -46,7 +47,7 @@ fas-worker = "finance_analysis.adapters.queue.worker:main"
 fas-scheduler = "finance_analysis.adapters.queue.scheduler:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=70.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -56,7 +57,9 @@ where = ["src"]
 finance_analysis = [
   "adapters/storage/schemas/*.json",
   "adapters/queue/lua/*.lua",
-  "domain/contracts/*.json",
+  "adapters/redis/lua/*.lua",
+  "domain/catalog/contracts/*.json",
+  "domain/calculation/cashflow/contracts/*.json",
 ]
 
 [tool.pytest.ini_options]
@@ -90,7 +93,7 @@ forbidden_modules = [
   "finance_analysis.adapters",
   "finance_analysis.application",
 ]
-allow_indirect_imports = true
+allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
 name = "No synchronous HTTP library in the service"
@@ -106,6 +109,33 @@ source_modules = [
   "finance_analysis.application.service",
   "finance_analysis.application.project",
   "finance_analysis.application.gc",
+  "finance_analysis.application.acceptance",
+  "finance_analysis.application.analyses",
+  "finance_analysis.application.book_reader",
+  "finance_analysis.application.builds",
+  "finance_analysis.application.calibrators",
+  "finance_analysis.application.catalog",
+  "finance_analysis.application.compare",
+  "finance_analysis.application.evaluation",
+  "finance_analysis.application.examples",
+  "finance_analysis.application.explain",
+  "finance_analysis.application.financial_catalog",
+  "finance_analysis.application.glossary_store",
+  "finance_analysis.application.impact",
+  "finance_analysis.application.keys",
+  "finance_analysis.application.learning",
+  "finance_analysis.application.mapping_pipeline",
+  "finance_analysis.application.metrics",
+  "finance_analysis.application.model_types",
+  "finance_analysis.application.operations",
+  "finance_analysis.application.ports",
+  "finance_analysis.application.queries",
+  "finance_analysis.application.report",
+  "finance_analysis.application.rule_engine",
+  "finance_analysis.application.runtime_matrix",
+  "finance_analysis.application.sheet_roles",
+  "finance_analysis.application.tools",
+  "finance_analysis.application.trace_tail",
   "finance_analysis.adapters",
   "finance_analysis.domain",
   "finance_analysis.main",
@@ -128,3 +158,68 @@ forbidden_modules = [
   "finance_analysis.application.service",
 ]
 allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Operations do not import the facade"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.application.operations",
+]
+forbidden_modules = [
+  "finance_analysis.application.service",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Queries do not import the facade"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.application.queries",
+]
+forbidden_modules = [
+  "finance_analysis.application.service",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Domain does not import pyarrow or the process entrypoints"
+type = "forbidden"
+source_modules = ["finance_analysis.domain"]
+forbidden_modules = [
+  "pyarrow",
+  "finance_analysis.settings",
+  "finance_analysis.main",
+  "finance_analysis.cli",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Domain layers"
+type = "layers"
+containers = ["finance_analysis.domain"]
+layers = [
+  "calculation",
+  "mapping",
+  "catalog | periods",
+  "model_types | book",
+  "kernel",
+]
+exhaustive = false
+
+[[tool.importlinter.contracts]]
+name = "Covenant layers"
+type = "layers"
+layers = [
+  "finance_analysis.domain.calculation.coverage.covenant.selection",
+  "finance_analysis.domain.calculation.coverage.covenant.reported | finance_analysis.domain.calculation.coverage.covenant.cash | finance_analysis.domain.calculation.coverage.covenant.bank",
+  "finance_analysis.domain.calculation.coverage.covenant.profile",
+]
+
+[[tool.importlinter.contracts]]
+name = "Mapping layers"
+type = "layers"
+layers = [
+  "finance_analysis.domain.mapping.validation",
+  "finance_analysis.domain.mapping.matching",
+  "finance_analysis.domain.mapping.rows",
+]

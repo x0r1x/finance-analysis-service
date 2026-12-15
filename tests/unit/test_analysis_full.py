@@ -10,7 +10,7 @@ from finance_analysis.application.analyses import (
 )
 from finance_analysis.application.compare import Comparisons
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 
 
 def test_full_rejects_an_empty_metrics_list():

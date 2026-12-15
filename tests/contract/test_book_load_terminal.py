@@ -10,6 +10,7 @@ import json
 import pytest
 
 from finance_analysis.application import keys
+from finance_analysis.application import operations as operations_module
 from finance_analysis.application import service as service_module
 from finance_analysis.application.operations import (
     claim_outcome,
@@ -19,7 +20,7 @@ from finance_analysis.application.operations import (
     read_events,
 )
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import DependencyUnavailable
+from finance_analysis.domain.kernel import DependencyUnavailable
 from tests.conftest import JOB
 from tests.contract.test_decisions_deadline import BOOK, HEADERS, SHORT, http, operation  # noqa: F401
 
@@ -68,7 +69,7 @@ async def test_published_load_retries_the_same_terminal_result(
     loads = 0
     attempts = []
     pinned = {}
-    original_append = service_module.append_event
+    original_append = operations_module.append_event
     original_load = local_service.perform_load
 
     async def counted_load(*args, **kwargs):
@@ -84,7 +85,7 @@ async def test_published_load_retries_the_same_terminal_result(
         if len(attempts) == 1:
             assert status == "succeeded"
             if fault == "newer-head":
-                head, token = await local_service._read_head(JOB)
+                head, token = await local_service.books.read_head(JOB)
                 pinned["build_key"] = head.build_key
                 pinned["derive_key"] = head.derive_key
                 pinned["state_seq"] = head.state_seq
@@ -99,13 +100,13 @@ async def test_published_load_retries_the_same_terminal_result(
         return await original_append(store, op_id, event, **kwargs)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
-    monkeypatch.setattr(service_module, "append_event", flaky_append)
+    monkeypatch.setattr(operations_module, "append_event", flaky_append)
     accepted = await post_load(
         http, entry="respond-async", started=asyncio.Event(), release=asyncio.Event(), key=fault,
     )
     status = await operation(http, accepted, wait_ms=10000)
     again = await http.get(f"/v1/operations/{status['id']}", headers=HEADERS)
-    published, _token = await local_service._read_head(JOB)
+    published, _token = await local_service.books.read_head(JOB)
     book = await http.get(BOOK, headers=HEADERS)
     streamed = await stream_events(http, status["id"])
     stored = await terminal_statuses(local_service, status["id"])
@@ -162,7 +163,7 @@ async def test_load_failure_before_publish_stays_failed(http, local_service, mon
     accepted = await post_load(http, entry=entry, started=started, release=release, key=f"fail-{entry}")
     status = await operation(http, accepted, wait_ms=10000)
     stored = await terminal_statuses(local_service, status["id"])
-    head, _token = await local_service._read_head(JOB)
+    head, _token = await local_service.books.read_head(JOB)
     assert loads == 1
     assert head is None
     assert status["kind"] == "book.load"
@@ -272,7 +273,7 @@ async def test_live_foreign_owner_keeps_the_open_load(http, local_service, redis
 
 async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
     loads = 0
-    original_append = service_module.append_event
+    original_append = operations_module.append_event
     original_load = local_service.perform_load
 
     async def counted_load(*args, **kwargs):
@@ -288,7 +289,7 @@ async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
         return await original_append(store, op_id, event, **kwargs)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
-    monkeypatch.setattr(service_module, "append_event", raced_append)
+    monkeypatch.setattr(operations_module, "append_event", raced_append)
     accepted = await http.post(
         f"{BOOK}:load",
         headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "watcher"},
@@ -363,7 +364,7 @@ async def test_reconcile_published_load_after_failures(
             if (failure == "event" and is_event) or (failure == "seal" and is_seal):
                 attempts += 1
                 if attempts == 1:
-                    head, token = await local_service._read_head(JOB)
+                    head, token = await local_service.books.read_head(JOB)
                     expected.update(build_key=head.build_key, derive_key=head.derive_key, state_seq=head.state_seq)
                     changed = {**head.as_dict(), "derive_key": other_derive(head.derive_key), "fence": head.fence + 1}
                     await local_service._publish_head(JOB, changed, token, changed["fence"])
@@ -416,7 +417,7 @@ async def test_reconcile_published_load_after_failures(
         assert expected
         # GET book can refresh its derive key; verify our update did not restore
         # the old head before deliberately performing that independent API read.
-        head, _ = await local_service._read_head(JOB)
+        head, _ = await local_service.books.read_head(JOB)
         assert head.derive_key == other_derive(expected["derive_key"])
         if failure == "event":
             refused = await http.post(f"/v1/operations/{op_id}:cancel", headers=HEADERS)
@@ -454,7 +455,7 @@ async def test_reconcile_published_load_after_failures(
                 await asyncio.gather(stream, return_exceptions=True)
         assert await terminal_statuses(local_service, op_id) == ["succeeded"]
         assert calls == 1
-        head, _ = await local_service._read_head(JOB)
+        head, _ = await local_service.books.read_head(JOB)
         assert head.derive_key == other_derive(expected["derive_key"])
         if watch == "restart":
             assert terminal_attempts == (4 if failure == "event" else 2)
@@ -560,7 +561,7 @@ async def test_seal_can_finish_load_when_staging_ack_fails(http, local_service, 
     )
     assert accepted.status_code == 202
     outcome = await operation(http, accepted, wait_ms=10000)
-    head, _ = await local_service._read_head(JOB)
+    head, _ = await local_service.books.read_head(JOB)
     assert observed == 1 and outcome["status"] == "succeeded"
     assert outcome["result"] == {"build_key": head.build_key, "derive_key": head.derive_key, "state_seq": head.state_seq}
     assert await terminal_statuses(local_service, outcome["id"]) == ["succeeded"]
@@ -628,7 +629,7 @@ async def test_incomplete_load_record_is_not_terminal_evidence(
     assert await local_service.store.get(key) == raw
     assert (await http.get(f"/v1/operations/{control}", headers=HEADERS)).json()["status"] == "cancelled"
     assert await terminal_statuses(local_service, control) == ["cancelled"]
-    assert (await local_service._read_head(JOB))[0] is None
+    assert (await local_service.books.read_head(JOB))[0] is None
 
 
 @pytest.mark.parametrize("entry", ["respond-async", "analyses"])
@@ -662,7 +663,7 @@ async def test_recovers_when_first_two_passes_save_no_load_evidence(
                     op_prefix = key.rsplit("/", 1)[0]
                     assert await local_service.store.stat(f"{op_prefix}/load-terminal.json") is None
                     assert await local_service.store.stat(f"{op_prefix}/seal.json") is None
-                    head, token = await local_service._read_head(JOB)
+                    head, token = await local_service.books.read_head(JOB)
                     changed = {
                         **head.as_dict(), "derive_key": other_derive(head.derive_key),
                         "state_seq": head.state_seq + 1, "fence": head.fence + 1,
@@ -692,8 +693,8 @@ async def test_recovers_when_first_two_passes_save_no_load_evidence(
     # Settle the known operation's background completion, not queue/sweep work.
     await asyncio.wait_for(local_service.settle(), 10)
     current = await operation(http, accepted)
-    head, _ = await local_service._read_head(JOB)
-    assert await redis_runtime.cache_get(f"fas:api:{local_service.instance_id}")
+    head, _ = await local_service.books.read_head(JOB)
+    assert await redis_runtime.cache_get(f"fas:api:{local_service.ops.instance_id}")
     assert head.derive_key != published["derive_key"]
     assert head.state_seq != published["state_seq"]
     assert loads == [1]
@@ -762,7 +763,7 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
     await asyncio.wait_for(local_service.settle(), 5)
     current = await operation(http, accepted)
     assert loads == [1]
-    assert (await local_service._read_head(JOB))[0] is not None
+    assert (await local_service.books.read_head(JOB))[0] is not None
     if mode == "cancel":
         assert current["status"] == "cancelled" and current["result"] == {"actor": "alex"}
         assert await terminal_statuses(local_service, op_id) == ["cancelled"]
@@ -823,7 +824,7 @@ async def test_slow_initial_stage_keeps_native_storage_budget(
 
     await asyncio.wait_for(local_service.settle(), 10)
     current = await operation(http, accepted)
-    assert await redis_runtime.cache_get(f"fas:api:{local_service.instance_id}")
+    assert await redis_runtime.cache_get(f"fas:api:{local_service.ops.instance_id}")
     assert (await http.get(BOOK, headers=HEADERS)).status_code == 200
     assert loads == [1]
     assert stages == [keys.operation_load_terminal_key(current["id"])]
@@ -866,7 +867,7 @@ async def test_cold_analysis_shares_load_but_applies_its_own_floor(
         *same, floor_0, floor_1 = await asyncio.gather(*requests)
         assert all(r.status_code == 202 and r.json()["kind"] == "book.load" for r in same)
         assert len({r.headers["operation-location"] for r in same}) == count == 1
-        assert len(await local_service.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
+        assert len(await local_service.ops.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
         for floor, response in enumerate((floor_0, floor_1)):
             assert response.status_code == 409 and response.json()["code"] == "request_in_progress"
             assert response.json()["min_state_seq"] == floor
@@ -904,7 +905,7 @@ async def test_cold_analysis_shares_load_but_applies_its_own_floor(
         assert shared.headers["operation-location"] == pinned.headers["operation-location"]
         assert pinned.status_code == 202 and pinned.json()["kind"] == "analysis"
         stage = pinned.json()["payload"]["stage_args"]
-        head, _ = await local_service._read_head(JOB)
+        head, _ = await local_service.books.read_head(JOB)
         assert (stage["build_key"], stage["state_seq"], stage["derive_key"]) == (
             head.build_key, head.state_seq, head.derive_key,
         )
@@ -1022,7 +1023,7 @@ async def test_cold_preparation_survives_timeout_during_id_registration(
         release_registration.set()
         posted = await submit("after-registration-timeout")
         assert posted.status_code == 202 and calls == 1
-        assert len(await local_service.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
+        assert len(await local_service.ops.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
         release_load.set()
         assert (await operation(http, posted, wait_ms=10000))["status"] == "succeeded"
     finally:

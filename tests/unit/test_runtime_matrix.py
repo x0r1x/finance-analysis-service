@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import finance_analysis.application.runtime_matrix as runtime
 from finance_analysis.application.model_types import load_coverage_document
-from finance_analysis.domain.metric_contract import (
+from finance_analysis.domain.calculation import (
     REGISTRY,
     Implementation,
     Mode,
     composition_concepts,
     load_implementations,
 )
-from finance_analysis.domain.model_type import MetricExpression
+from finance_analysis.domain.model_types import MetricExpression
 
 
 def _noop(**_kwargs: object) -> None:

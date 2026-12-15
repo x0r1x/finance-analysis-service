@@ -5,8 +5,8 @@ import json
 from finance_analysis.adapters.builder.acl import parse_context, parse_graph
 from finance_analysis.application.catalog import load_catalog, load_git_document
 from finance_analysis.application.project import derive_rows, project
-from finance_analysis.domain.glossary_release import apply_ops, package_of
 from finance_analysis.domain.mapping import assign_rows
+from finance_analysis.domain.periods import apply_ops, package_of
 from tests.books import BUILDER_ROOT, job_id
 
 _STATUSES = {"bound", "bound_with_warning", "ambiguous", "unknown", "not_applicable", "ignored"}

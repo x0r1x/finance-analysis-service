@@ -9,9 +9,12 @@ from pathlib import Path
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.sheet_roles import load_sheet_roles
-from finance_analysis.domain.candidates import Candidate, RowEvidence
-from finance_analysis.domain.mapping import assign_rows
-from finance_analysis.domain.questions import concept_questions
+from finance_analysis.domain.mapping import (
+    Candidate,
+    RowEvidence,
+    assign_rows,
+    concept_questions,
+)
 
 _ROLES = load_sheet_roles()
 

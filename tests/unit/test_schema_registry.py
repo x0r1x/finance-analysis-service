@@ -99,7 +99,7 @@ REGISTRY: tuple[ResponseRecord, ...] = (
     ResponseRecord(
         name="metricTrace",
         status="documented",
-        schema_path="src/finance_analysis/domain/contracts/meta_layer_graphs.json",
+        schema_path="src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json",
         version="2.0",
         pointer="#/$defs/metricTrace",
         routes=("GET /v1/books/{job_id}/metrics/{metric_id}/trace",),
@@ -107,14 +107,14 @@ REGISTRY: tuple[ResponseRecord, ...] = (
     ResponseRecord(
         name="financialModelCatalog",
         status="documented",
-        schema_path="src/finance_analysis/domain/contracts/financial_model_catalog.json",
+        schema_path="src/finance_analysis/domain/catalog/contracts/financial_model_catalog.json",
         version=_CATALOG_ID,
         routes=("GET /v1/metrics",),
     ),
     ResponseRecord(
         name="cashBalanceProfile",
         status="documented",
-        schema_path="src/finance_analysis/domain/contracts/cash_balance_profile.json",
+        schema_path="src/finance_analysis/domain/catalog/contracts/cash_balance_profile.json",
         version="1.0",
         routes=("GET /v1/books/{job_id}/cash-balance-profile",),
     ),
@@ -327,7 +327,7 @@ def _function_source(path: Path, name: str) -> str:
 _ROUTE_INIT = _API / "route" / "__init__.py"
 _HTTP = _API / "http.py"
 _RUNTIME = _REPO / "src/finance_analysis/adapters/redis/runtime.py"
-_IDS = _REPO / "src/finance_analysis/domain/ids.py"
+_IDS = _REPO / "src/finance_analysis/domain/kernel/ids.py"
 _HELPERS = {
     name: _function_source(_ROUTE_INIT, name)
     for name in ("calc", "write", "read", "book_get", "findings_read", "_json_object")
@@ -373,7 +373,7 @@ def problem_bindings(sources: dict[str, str]) -> tuple[ProblemBinding, ...]:
         endpoint = sources[key]
         blob = _evidence(endpoint)
         statuses = {500}
-        if "limited(request" in blob or "svc()" in blob or "503" in endpoint:
+        if "limited(request" in blob or "503" in endpoint:
             statuses.add(503)
         if not any(path.startswith(prefix) for prefix in _SYNC_SKIP) and ":load" not in path:
             statuses.add(504)
@@ -529,7 +529,7 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     assert exception_errors(named) == ()
 
     schema = json.loads(
-        (_REPO / "src/finance_analysis/domain/contracts/meta_layer_graphs.json").read_text(
+        (_REPO / "src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json").read_text(
             encoding="utf-8"
         )
     )
@@ -687,7 +687,7 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     assert "metric_trace_view" in handlers[metric_trace.routes[0]]
     catalog = by_name["financialModelCatalog"]
     assert catalog.routes == ("GET /v1/metrics",)
-    assert "financial_model_catalog" in handlers[catalog.routes[0]]
+    assert "financial_catalog.as_dict" in handlers[catalog.routes[0]]
     assert "GET /v1/metrics/{metric_id}" not in catalog.routes
 
     assert by_name["book_rows"].role == "component"

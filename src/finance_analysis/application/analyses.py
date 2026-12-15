@@ -21,6 +21,8 @@ from finance_analysis.application.acceptance import Accepted, Freshness
 from finance_analysis.application.book_reader import BookRead
 from finance_analysis.application.explain import narrate, template_text
 from finance_analysis.application.impact import impact_view
+from finance_analysis.application.operations import is_terminal
+from finance_analysis.application.ports import OperationPort
 from finance_analysis.application.report import render_json, render_markdown
 from finance_analysis.application.rule_engine import (
     execute_rules,
@@ -36,7 +38,6 @@ from finance_analysis.domain.audit import (
     actuals_end_from_journal,
     promote_needs_findings,
 )
-from finance_analysis.domain.binding_resolution import declared_concept
 from finance_analysis.domain.book import (
     FAS_VERSION,
     Actor,
@@ -44,19 +45,23 @@ from finance_analysis.domain.book import (
     ReportNotReady,
     sha256_bytes,
 )
-from finance_analysis.domain.book_cite import cite_type_book_rows
-from finance_analysis.domain.covenant import (
-    _AVERAGE_STOCK_METRICS,
-    STATEMENT_TRACE_METRICS,
-)
-from finance_analysis.domain.cover_metrics import (
+from finance_analysis.domain.calculation import (
+    AVERAGE_STOCK_METRICS,
     BASES,
     DIRECTIONS,
     METRIC_INPUTS,
+    STATEMENT_TRACE_METRICS,
+    CalculationRequest,
+    MetricExecutionContext,
+    origin_view,
+    plans_for,
     ratio_cells,
+    route_for,
+    run_calculation,
+    variant_ids,
 )
-from finance_analysis.domain.deadline import effective
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
+from finance_analysis.domain.kernel import (
     AlreadyExists,
     DependencyUnavailable,
     FasError,
@@ -64,27 +69,23 @@ from finance_analysis.domain.errors import (
     NoAudit,
     NotAcceptable,
     NotFound,
+    effective,
 )
-from finance_analysis.domain.execution_contract import MetricExecutionContext
-from finance_analysis.domain.formula_origin import origin_view
-from finance_analysis.domain.ids import build_key as check_build
-from finance_analysis.domain.ids import fingerprint as check_fingerprint
-from finance_analysis.domain.ids import ulid as check_ulid
-from finance_analysis.domain.lbo_cite import cite_lbo_book_rows
-from finance_analysis.domain.mapping import absent_in_journal
-from finance_analysis.domain.metric_dispatch import (
-    CalculationRequest,
-    route_for,
-    run_calculation,
+from finance_analysis.domain.kernel import build_key as check_build
+from finance_analysis.domain.kernel import fingerprint as check_fingerprint
+from finance_analysis.domain.kernel import ulid as check_ulid
+from finance_analysis.domain.mapping import (
+    absent_in_journal,
+    cite_lbo_book_rows,
+    cite_type_book_rows,
+    declared_concept,
 )
-from finance_analysis.domain.metrics import _primaries
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.model_types import (
     applicability,
     applicable_metrics,
     confirmed_variants,
     decision_labels,
 )
-from finance_analysis.domain.semantic_input import plans_for
 from finance_analysis.plugins.rules.coverage import (
     MISSING_TOTAL_ROW,
     PERIOD_GRAIN_MISMATCH,
@@ -161,7 +162,7 @@ def _dscr_variant(catalog, verdict, profile: dict | None = None) -> str | None:
 
 
 def _profile_dscr(profile: dict | None):
-    from finance_analysis.domain.covenant import profile_dscr_expression
+    from finance_analysis.domain.calculation import profile_dscr_expression
 
     return profile_dscr_expression(profile)
 
@@ -189,13 +190,13 @@ def _coverage_definitions(
     не считает, не становится определением.
     """
 
-    from finance_analysis.domain.covenant import profile_formula
-    from finance_analysis.domain.execution_contract import (
+    from finance_analysis.domain.calculation import (
         CatalogMetricRecord,
         ProfileDscrRecord,
         compile_definition,
+        coverage_expression_supported,
+        profile_formula,
     )
-    from finance_analysis.domain.metrics import coverage_expression_supported
 
     found = {}
     profile_for_dscr = None
@@ -267,7 +268,7 @@ def _coverage_catalog(model_types, financial) -> dict:
     """Записи каталога целиком: формула, версия, окно и база. Исполнитель покрытия свой."""
 
     from finance_analysis.application.model_types import load_coverage_document
-    from finance_analysis.domain.execution_contract import CatalogMetricRecord
+    from finance_analysis.domain.calculation import CatalogMetricRecord
 
     document = load_coverage_document().get("metrics") or {}
     indicators = getattr(financial, "indicators", None) or {}
@@ -310,7 +311,7 @@ _COMPOSED_METRICS = frozenset(
         "total_debt_ebitda",
         "debt_off_balance_ebitda",
     }
-) | _AVERAGE_STOCK_METRICS | STATEMENT_TRACE_METRICS
+) | AVERAGE_STOCK_METRICS | STATEMENT_TRACE_METRICS
 
 
 def _composed_definitions(
@@ -326,7 +327,7 @@ def _composed_definitions(
     """
 
     from finance_analysis.application.model_types import load_coverage_document
-    from finance_analysis.domain.execution_contract import (
+    from finance_analysis.domain.calculation import (
         CatalogMetricRecord,
         compile_definition,
     )
@@ -995,9 +996,10 @@ def _error_from_operation(error: dict) -> FasError:
 class Analyses:
     """Сценарии `…/analyses` и `…/findings`. Чтение книги — через `BookReader`."""
 
-    def __init__(self, books: BookRead, host) -> None:
+    def __init__(self, books: BookRead, host, ops: OperationPort | None = None) -> None:
         self.books = books
         self.host = host
+        self.ops = host if ops is None else ops
         self.rules = load_rules()
 
     @property
@@ -1326,7 +1328,7 @@ class Analyses:
         if body.get("async") is True or wide:
             return accepted
         budget = max(0.1, min(wait_sec, self.host.settings.sync_deadline_ms / 1000) * 0.8)
-        done = await self.host.wait_op(accepted.operation["id"], int(budget * 1000))
+        done = await self.ops.wait_op(accepted.operation["id"], int(budget * 1000))
         if done["status"] == "succeeded":
             return await self.result(job_id, analysis_id)
         if done["status"] == "failed":
@@ -1390,8 +1392,6 @@ class Analyses:
         profile_ref = target.head.versions.get("profile")
         variant_of = confirmed_variants(svc.model_types, verdict)
         dscr_variant = _dscr_variant(svc.model_types, verdict, body)
-        from finance_analysis.domain.covenant import _variant_ids
-
         coverage_catalog = _coverage_catalog(svc.model_types, getattr(svc, "financial_catalog", None))
         definitions, profile_expression = _coverage_definitions(
             metrics,
@@ -1404,7 +1404,7 @@ class Analyses:
             money=money,
             warnings=warnings,
             catalog=coverage_catalog,
-            variants=_variant_ids(svc.model_types.composed),
+            variants=variant_ids(svc.model_types.composed),
             semantic_model_version=target.semantic_model,
         )
         definitions.update(
@@ -1475,7 +1475,7 @@ class Analyses:
                         for row in bindings
                     ],
                 }
-            if metric in _AVERAGE_STOCK_METRICS:
+            if metric in AVERAGE_STOCK_METRICS:
                 currencies = {
                     row["row_key"]: row["currency"] for row in dim_rows
                     if row.get("row_key") and row.get("currency")
@@ -1801,14 +1801,14 @@ class Analyses:
         rules = select_rules(self.rules, body.get("rules"))
         scope = _scope(body)
         if op_id:
-            await self.host.progress_op(op_id, "loading")
+            await self.ops.progress_op(op_id, "loading")
         data = await self._input(job_id, target, requirements(rules) | {"links"})
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
         if op_id:
-            await self.host.progress_op(op_id, "semantics")
-            await self.host.progress_op(op_id, "mapping")
-            await self.host.progress_op(op_id, "evaluating")
+            await self.ops.progress_op(op_id, "semantics")
+            await self.ops.progress_op(op_id, "mapping")
+            await self.ops.progress_op(op_id, "evaluating")
         got = await self.compute_metrics(job_id, target, metrics)
         if await self._seal_before_publish(op_id) is False:
             return {"skipped": True}
@@ -1845,7 +1845,7 @@ class Analyses:
             impact, extra = await self._impact_of(job_id, target, spec, body, findings=current)
             warnings.extend(extra)
         if op_id:
-            await self.host.progress_op(op_id, "rendering")
+            await self.ops.progress_op(op_id, "rendering")
         text_rows, citations = _ratio_rows(got)
         head = target.head
         envelope = {
@@ -1907,18 +1907,18 @@ class Analyses:
         return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
 
     async def _cancelled(self, op_id: str) -> bool:
-        current = await self.host.get_op(op_id)
-        if current["status"] in {"succeeded", "failed", "cancelled"}:
+        current = await self.ops.get_op(op_id)
+        if is_terminal(current["status"]):
             return True
         if not await self.host.support.cache_get(f"fas:op:{op_id}:cancel"):
             return False
-        await self.host.finish_op(op_id, "cancelled")
+        await self.ops.finish_op(op_id, "cancelled")
         return True
 
     def _trace_plans(self, data, metrics: list[str]) -> None:
         """След читает тот же объект плана, что расчёт и аудит. metricTrace не публикуется."""
 
-        from finance_analysis.domain.graphs import trace_metric
+        from finance_analysis.domain.calculation import trace_metric
 
         catalog = self.host.model_types
         plans = data.plans or {}
@@ -2073,7 +2073,7 @@ class Analyses:
 
         if await claim_outcome(self.host.store, op_id, "commit") == "commit":
             return True
-        await self.host.finish_op(op_id, "cancelled")
+        await self.ops.finish_op(op_id, "cancelled")
         return False
 
     async def _commit_one_set(
@@ -2541,8 +2541,10 @@ class Analyses:
             publish_trace,
             record_trace_failure,
         )
-        from finance_analysis.domain.actor import trace_actor_fields
-        from finance_analysis.domain.trace_limit import TraceLimitError
+        from finance_analysis.domain.calculation import (
+            TraceLimitError,
+            trace_actor_fields,
+        )
 
         retention = self.host.settings.fas_trace_retention
         retainer = getattr(self.host, "trace_retainer", None)
@@ -2893,13 +2895,15 @@ class Analyses:
 def evidence_matrix() -> tuple[tuple[str, str, str], ...]:
     """Каждая реализация каталожной метрики: evidence_available или evidence_not_supported."""
 
-    import finance_analysis.domain.covenant
-    import finance_analysis.domain.cover_metrics
-    import finance_analysis.domain.debt_incl_off_balance
-    import finance_analysis.domain.housing_cover
-    import finance_analysis.domain.metrics
-    import finance_analysis.domain.total_debt  # noqa: F401
-    from finance_analysis.domain.metric_contract import REGISTRY
+    import finance_analysis.domain.calculation.coverage.covenant.bank
+    import finance_analysis.domain.calculation.coverage.covenant.cash
+    import finance_analysis.domain.calculation.coverage.covenant.reported
+    import finance_analysis.domain.calculation.coverage.engine.cover_metrics
+    import finance_analysis.domain.calculation.coverage.engine.housing_cover
+    import finance_analysis.domain.calculation.coverage.engine.metrics
+    import finance_analysis.domain.calculation.debt.debt_incl_off_balance
+    import finance_analysis.domain.calculation.debt.total_debt  # noqa: F401
+    from finance_analysis.domain.calculation import REGISTRY
 
     rows = []
     for (metric, formula), item in sorted(REGISTRY.items()):
@@ -2928,9 +2932,12 @@ def _bind_definition_hash(evidences, start: int, metric: str, catalog, variant, 
 
     from dataclasses import replace
 
-    from finance_analysis.domain.calculation_evidence import seal
-    from finance_analysis.domain.execution_contract import compile_definition
-    from finance_analysis.domain.metric_contract import REGISTRY, formula_id_of
+    from finance_analysis.domain.calculation import (
+        REGISTRY,
+        compile_definition,
+        formula_id_of,
+        seal,
+    )
 
     if start < 0:
         return
@@ -2993,7 +3000,7 @@ def _apply_trace(evidences: list, trace, start: int, metric: str) -> None:
 
     from dataclasses import replace
 
-    from finance_analysis.domain.calculation_evidence import seal, trace_fields
+    from finance_analysis.domain.calculation import seal, trace_fields
 
     fields = trace_fields(trace)
     if not fields or start < 0:
@@ -3027,7 +3034,7 @@ def _llcr_ready(branch_traces) -> object | None:
 
 
 def _unsupported(metric: str, sign_convention: str):
-    from finance_analysis.domain.trace_limit import not_supported_evidence
+    from finance_analysis.domain.calculation import not_supported_evidence
 
     versions = [version for name, version, status in evidence_matrix() if name == metric and status == "evidence_not_supported"]
     implementation = versions[0] if versions else f"{metric}@1"
@@ -3123,7 +3130,7 @@ def _with_row_scale(facts: list[dict], rows: list[dict]) -> list[dict]:
     """
 
     from finance_analysis.application.catalog import load_dimensions
-    from finance_analysis.domain.measure import stamp_facts
+    from finance_analysis.domain.calculation import stamp_facts
 
     return stamp_facts(facts, rows, load_dimensions().units)
 

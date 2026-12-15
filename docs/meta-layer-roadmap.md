@@ -54,7 +54,7 @@
 
 **Не-цели фазы:** новый датасет с дублированием `value*`/`concept`; UI; Iceberg; изменение конвейера привязки.
 
-**Поставка:** [financial-fact-provenance.md](financial-fact-provenance.md); код `finance_analysis.domain.provenance`; тесты `tests/unit/test_financial_fact_provenance.py`.
+**Поставка:** [financial-fact-provenance.md](financial-fact-provenance.md); код `finance_analysis.domain.kernel.provenance`; тесты `tests/unit/test_financial_fact_provenance.py`.
 
 **Критерии приёмки:**
 
@@ -76,7 +76,7 @@
 
 **Не-цели фазы:** OSI/Ossie export; объединение `derive_key` и SMV в один хеш; перенос метрик в object store, если достаточно git-отпечатка в составе SMV.
 
-**Поставка:** [semantic-model-version.md](semantic-model-version.md); код `finance_analysis.domain.semantic_model`; манифест `semantic_models/{version}.json`; поля в `_head.versions` / API / `run`.
+**Поставка:** [semantic-model-version.md](semantic-model-version.md); код `finance_analysis.domain.catalog.semantic_model`; манифест `semantic_models/{version}.json`; поля в `_head.versions` / API / `run`.
 
 **Критерии приёмки:**
 
@@ -100,7 +100,7 @@
 
 **Не-цели фазы:** переписывание всех правил аудита; автоматический вывод формул из `composed_of`; отдельный сервис метрик.
 
-**Поставка:** [financial-model-catalog.md](financial-model-catalog.md); схема `domain/contracts/financial_model_catalog.json`; код `finance_analysis.domain.financial_catalog` / `application.financial_catalog`; чтение `GET /v1/metrics`.
+**Поставка:** [financial-model-catalog.md](financial-model-catalog.md); схема `domain/catalog/contracts/financial_model_catalog.json`; код `finance_analysis.domain.catalog.financial_catalog` / `application.financial_catalog`; чтение `GET /v1/metrics`.
 
 **Критерии приёмки:**
 
@@ -122,7 +122,7 @@
 
 **Не-цели фазы:** замена networkx-эвристик привязки; полный lineage UI; запись третьего графа как копии YAML в Parquet без нужды.
 
-**Поставка:** [meta-layer-graphs.md](meta-layer-graphs.md); схема `domain/contracts/meta_layer_graphs.json`; код `finance_analysis.domain.graphs`; чтение `GET /v1/books/{job_id}/metrics/{metric_id}/trace`.
+**Поставка:** [meta-layer-graphs.md](meta-layer-graphs.md); схема `domain/calculation/cashflow/contracts/meta_layer_graphs.json`; код `finance_analysis.domain.calculation.cashflow.graphs`; чтение `GET /v1/books/{job_id}/metrics/{metric_id}/trace`.
 
 **Критерии приёмки:**
 
@@ -144,7 +144,7 @@
 
 **Не-цели фазы:** `LakePublisherPort`, внешние таблицы, Airflow-операторы внутри FAS, `_consumers` (снято в design).
 
-**Поставка:** [published-parquet-contract.md](published-parquet-contract.md); индекс `domain/contracts/published_parquet.json`; код `finance_analysis.domain.published_parquet`; тесты `tests/unit/test_published_parquet_contract.py`.
+**Поставка:** [published-parquet-contract.md](published-parquet-contract.md); индекс `domain/catalog/contracts/published_parquet.json`; код `finance_analysis.domain.catalog.published_parquet`; тесты `tests/unit/test_published_parquet_contract.py`.
 
 **Критерии приёмки:**
 

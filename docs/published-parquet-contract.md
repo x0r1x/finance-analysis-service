@@ -1,8 +1,8 @@
 # Published Parquet contract (DataMesh)
 
-Фаза 5 дорожной карты метаслоя ([meta-layer-roadmap.md](meta-layer-roadmap.md)). Целевая модель — [meta-layer.md](meta-layer.md) (G5). Нормативные внутренние правила записи — [design-v0.23.md](design-v0.23.md) §4.11–4.12. Схемы колонок — `src/finance_analysis/adapters/storage/schemas/*.json` с полем `dataset` (Parquet). JSON Schema API-контракты в той же папке (например `book_rows.json` с `$schema`) **не** входят в индекс датасетов. Машинный индекс наборов — `src/finance_analysis/domain/contracts/published_parquet.json`.
+Фаза 5 дорожной карты метаслоя ([meta-layer-roadmap.md](meta-layer-roadmap.md)). Целевая модель — [meta-layer.md](meta-layer.md) (G5). Нормативные внутренние правила записи — [design-v0.23.md](design-v0.23.md) §4.11–4.12. Схемы колонок — `src/finance_analysis/adapters/storage/schemas/*.json` с полем `dataset` (Parquet). JSON Schema API-контракты в той же папке (например `book_rows.json` с `$schema`) **не** входят в индекс датасетов. Машинный индекс наборов — `src/finance_analysis/domain/catalog/contracts/published_parquet.json`.
 
-Код проверок: `finance_analysis.domain.published_parquet`.
+Код проверок: `finance_analysis.domain.catalog.published_parquet`.
 
 Этот документ фиксирует **обещания внешнему читателю озера** поверх уже существующих маркеров и схем. FAS **не** пишет Iceberg/Hive/Delta и **не** регистрирует таблицы во внешнем Metastore.
 
@@ -87,7 +87,7 @@
 
 ## 7. Машинный индекс
 
-`src/finance_analysis/domain/contracts/published_parquet.json`:
+`src/finance_analysis/domain/catalog/contracts/published_parquet.json`:
 
 - `contract_version` — версия этого контракта;  
 - `aligns_with` — ссылки на design §4.11–4.12 и `fas_schema_version`;  

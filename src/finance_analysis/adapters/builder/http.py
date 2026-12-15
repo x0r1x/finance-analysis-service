@@ -26,7 +26,7 @@ from finance_analysis.domain.book import (
     Summary,
     WorkbookSnapshot,
 )
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.kernel import (
     DependencyUnavailable,
     NotFound,
     UnsupportedBuilderShape,

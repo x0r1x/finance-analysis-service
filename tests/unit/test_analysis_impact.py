@@ -4,7 +4,7 @@ import pytest
 
 from finance_analysis.application.analyses import AuditInput, _origins
 from finance_analysis.application.impact import impact_view
-from finance_analysis.domain.errors import NotFound
+from finance_analysis.domain.kernel import NotFound
 
 
 def test_impact_uses_cached_values_and_does_not_invent_external():

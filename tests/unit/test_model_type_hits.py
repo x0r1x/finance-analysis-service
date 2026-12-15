@@ -11,9 +11,14 @@ import yaml
 
 from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.catalog import load_catalog
-from finance_analysis.domain.book_cite import CITED_BY_TYPE
-from finance_analysis.domain.model_type import applicability, infer, open_concepts
-from finance_analysis.domain.model_type_eval import Expectation, build_report
+from finance_analysis.domain.mapping import CITED_BY_TYPE
+from finance_analysis.domain.model_types import (
+    Expectation,
+    applicability,
+    build_report,
+    infer,
+    open_concepts,
+)
 from tests.workbook_labels import resolved_workbook
 
 _BOOKS = Path(__file__).resolve().parents[1] / "fixtures" / "model_books"

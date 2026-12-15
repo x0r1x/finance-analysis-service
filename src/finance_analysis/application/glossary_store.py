@@ -16,7 +16,7 @@ LOG = logging.getLogger("fas.glossary")
 
 from finance_analysis.application.catalog import load_git_document
 from finance_analysis.domain.book import canonical_json, sha256_bytes
-from finance_analysis.domain.errors import (
+from finance_analysis.domain.kernel import (
     AlreadyExists,
     GlossaryRegression,
     InvalidArgument,
@@ -27,20 +27,18 @@ from finance_analysis.domain.errors import (
     ProposalDecided,
     StaleParent,
 )
-from finance_analysis.domain.glossary import (
+from finance_analysis.domain.kernel import profile_id as check_profile
+from finance_analysis.domain.mapping import label_id, structure_pass
+from finance_analysis.domain.periods import (
+    apply_ops,
+    label_diff,
     label_phrase,
     label_surface,
     normalize_label,
-    with_profile,
-)
-from finance_analysis.domain.glossary_release import (
-    apply_ops,
-    label_diff,
     package_of,
     version_for,
+    with_profile,
 )
-from finance_analysis.domain.ids import profile_id as check_profile
-from finance_analysis.domain.mapping import label_id, structure_pass
 
 HEAD = "glossary/_head.json"
 PROPOSALS = "glossary/proposals.json"
@@ -77,7 +75,7 @@ _ORIGIN = {"git_base": "base_git", "auto": "auto"}
 def _reject_undeclared_covenant(body: dict) -> None:
     """До записи версии: состав договора не шире объявленных входов реализации."""
 
-    from finance_analysis.domain.metric_contract import (
+    from finance_analysis.domain.calculation import (
         REGISTRY,
         load_implementations,
         profile_definition_problems,
@@ -414,7 +412,7 @@ class GlossaryStore:
 
     async def content(self, version: str | None, fmt: str) -> tuple[bytes, str]:
         if fmt not in {"json", "yaml"}:
-            from finance_analysis.domain.errors import NotAcceptable
+            from finance_analysis.domain.kernel import NotAcceptable
 
             raise NotAcceptable("формат json или yaml", extra={"formats": ["json", "yaml"]})
         head = await self.ensure()
@@ -543,7 +541,7 @@ class GlossaryStore:
     async def impact(self) -> dict:
         """Устаревший stub. Контракт — `GET …/releases/{version}/impact` (ещё не реализован)."""
 
-        from finance_analysis.domain.errors import NotImplementedYet
+        from finance_analysis.domain.kernel import NotImplementedYet
 
         raise NotImplementedYet(
             "GET /v1/glossary/impact устарел и не реализован; "
@@ -574,7 +572,7 @@ class GlossaryStore:
             )
         if "model_type_default" in body:
             from finance_analysis.application.model_types import load_model_types
-            from finance_analysis.domain.model_type import assignment_error
+            from finance_analysis.domain.model_types import assignment_error
             from finance_analysis.settings import Settings
 
             catalog = load_model_types()
@@ -588,7 +586,7 @@ class GlossaryStore:
         if "dscr_definition" in body:
             from finance_analysis.application.catalog import load_catalog
             from finance_analysis.application.model_types import load_model_types
-            from finance_analysis.domain.covenant import dscr_definition_error
+            from finance_analysis.domain.calculation import dscr_definition_error
 
             package = load_catalog()
             money = frozenset(name for name, item in package.concepts.items() if item.unit == "money")
@@ -604,50 +602,50 @@ class GlossaryStore:
         if "dscr_variant" in body and body["dscr_variant"] is not None and body["dscr_variant"] not in _DSCR_VARIANTS:
             raise InvalidArgument("dscr_variant: cash_covenant")
         if "icr_definition" in body and body["icr_definition"] is not None:
-            from finance_analysis.domain.covenant import icr_definition_error
+            from finance_analysis.domain.calculation import icr_definition_error
 
             problem = icr_definition_error(body["icr_definition"])
             if problem:
                 raise InvalidArgument(problem)
         if "ebitda_definition" in body and body["ebitda_definition"] is not None:
-            from finance_analysis.domain.metrics import ebitda_definition_error
+            from finance_analysis.domain.calculation import ebitda_definition_error
 
             problem = ebitda_definition_error(body["ebitda_definition"])
             if problem:
                 raise InvalidArgument(problem)
         if "debt_standard" in body and body["debt_standard"] is not None:
-            from finance_analysis.domain.total_debt import debt_standard_error
+            from finance_analysis.domain.calculation import debt_standard_error
 
             problem = debt_standard_error(body["debt_standard"])
             if problem:
                 raise InvalidArgument(problem)
         if "include_operating_lease_liability" in body and body["include_operating_lease_liability"] is not None:
-            from finance_analysis.domain.total_debt import operating_lease_flag_error
+            from finance_analysis.domain.calculation import operating_lease_flag_error
 
             problem = operating_lease_flag_error(body["include_operating_lease_liability"])
             if problem:
                 raise InvalidArgument(problem)
         if "interest_addback" in body and body["interest_addback"] is not None:
-            from finance_analysis.domain.housing_dscr import interest_addback_error
+            from finance_analysis.domain.calculation import interest_addback_error
 
             problem = interest_addback_error(body["interest_addback"])
             if problem:
                 raise InvalidArgument(problem)
         for flag in ("include_senior_fees", "include_senior_swaps", "guaranteed_funds_none"):
             if flag in body and body[flag] is not None:
-                from finance_analysis.domain.housing_dscr import profile_flag_error
+                from finance_analysis.domain.calculation import profile_flag_error
 
                 problem = profile_flag_error(flag, body[flag])
                 if problem:
                     raise InvalidArgument(problem)
         if "escrow_rate_scale" in body and body["escrow_rate_scale"] is not None:
-            from finance_analysis.domain.housing_cover import scale_error
+            from finance_analysis.domain.calculation import scale_error
 
             problem = scale_error(body["escrow_rate_scale"])
             if problem:
                 raise InvalidArgument(problem)
         if "llcr_definition" in body and body["llcr_definition"] is not None:
-            from finance_analysis.domain.housing_cover import llcr_definition_error
+            from finance_analysis.domain.calculation import llcr_definition_error
 
             problem = llcr_definition_error(body["llcr_definition"])
             if problem:

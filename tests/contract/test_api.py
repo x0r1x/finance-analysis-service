@@ -10,7 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.application.analyses import ANALYSIS_TYPES, RATIO_METRICS
 from finance_analysis.application.model_types import load_metric_inputs
-from finance_analysis.domain.errors import InvalidArgument
+from finance_analysis.domain.kernel import InvalidArgument
 from tests.books import (
     PACKT_PERIOD,
     PACKT_REVENUE_CELL,
@@ -433,8 +433,8 @@ async def test_glossary_resolve_text_alias(app):
 
 
 async def test_metrics_catalog_http(app, local_service):
-    # financial_model_catalog синхронный. Книга не нужна: read() ждёт async load, иначе await dict.
-    catalog = local_service.financial_model_catalog()
+    # financial_catalog.as_dict синхронный. Книга не нужна: read() ждёт async load, иначе await dict.
+    catalog = local_service.financial_catalog.as_dict()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
         listed = await client.get("/v1/metrics")
         known = await client.get("/v1/metrics/dscr")

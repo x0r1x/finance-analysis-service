@@ -15,16 +15,16 @@ from finance_analysis.application.model_types import (
     metrics_file,
     model_types_dir,
 )
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.mapping import (
+    CatalogIntegrityError,
+    ModelTypeInvalid,
+    validate_catalog_integrity,
+)
+from finance_analysis.domain.model_types import (
     MetricExpression,
     MetricInputs,
     RowFallback,
 )
-from finance_analysis.domain.validation.catalog_integrity import (
-    CatalogIntegrityError,
-    validate_catalog_integrity,
-)
-from finance_analysis.domain.validation.model_types import ModelTypeInvalid
 
 
 def _repo_payload():
@@ -310,7 +310,7 @@ def test_nested_unknown_keys_are_rejected():
 def test_coverage_tolerance_is_not_a_catalog_key():
     from decimal import Decimal
 
-    from finance_analysis.domain.covenant import _MISMATCH
+    from finance_analysis.domain.calculation.coverage.covenant.reported import _MISMATCH
 
     payload = _repo_payload()
     document = dict(payload["coverage_document"])

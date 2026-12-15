@@ -12,8 +12,7 @@ import json
 import logging
 from datetime import UTC, datetime
 
-from finance_analysis.domain.errors import AlreadyExists, InvalidArgument, NotFound
-from finance_analysis.domain.trace_limit import (
+from finance_analysis.domain.calculation import (
     OBJECT_BYTE_LIMIT,
     TraceLimitError,
     fit_object,
@@ -21,6 +20,7 @@ from finance_analysis.domain.trace_limit import (
     retention_policy,
     view_from_evidence,
 )
+from finance_analysis.domain.kernel import AlreadyExists, InvalidArgument, NotFound
 
 LOG = logging.getLogger("fas.trace")
 # Представление книги LLCR того же следа. Старый application/json его не выбирает.

@@ -18,7 +18,7 @@ from finance_analysis.application.glossary_store import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.service import FasService
 from finance_analysis.bootstrap import compose_service
-from finance_analysis.domain.glossary_release import package_of
+from finance_analysis.domain.periods import package_of
 
 CLUSTER_TASK = "fas.cluster_unmapped"
 MINE_TASK = "fas.glossary_mine"

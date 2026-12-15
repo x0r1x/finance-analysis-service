@@ -6,9 +6,9 @@ import asyncio
 
 import pytest
 
-from finance_analysis.adapters.queue.tasks import _SERVICE_STAGES
+from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import GlossaryRegression
+from finance_analysis.domain.kernel import GlossaryRegression
 from tests.books import job_id
 from tests.conftest import JOB
 
@@ -53,16 +53,17 @@ async def test_remap_stays_running_with_heartbeat_until_the_tail_is_done(local_s
     op_id = started["operation"]
     await _wait_calls(calls, lambda: (1, "job-a") in calls)
 
-    current = await local_service.get_op(op_id)
+    current = await local_service.ops.get_op(op_id)
     assert current["status"] == "running"
     assert current["payload"]["stage"] == "glossary.remap"
     assert current["payload"]["stage_args"]["cursor"] == "job-a"
     assert current["payload"]["queue"] == "fas:glossary"
     assert await local_service.support.cache_get(f"fas:op:{op_id}:hb")
-    assert _SERVICE_STAGES["glossary.remap"] == "perform_glossary_remap"
+    assert local_service.stages["glossary.remap"].__func__ is FasService.perform_glossary_remap
+    assert local_service.stages["glossary.remap"].__self__ is local_service
 
     gate.set()
-    done = await local_service.wait_op(op_id, 5000)
+    done = await local_service.ops.wait_op(op_id, 5000)
     assert done["status"] == "succeeded", done
     assert any(limit is None for limit, _cursor in calls)
     assert (1, "job-b") in calls
@@ -82,7 +83,7 @@ async def test_remap_requeue_resumes_from_the_payload_cursor(local_service):
         raise AssertionError(f"пересчёт начался не с курсора: {limit} {cursor}")
 
     _install(local_service, fake)
-    op = await local_service.create_op(
+    op = await local_service.ops.create_op(
         "glossary.remap",
         None,
         Actor(user_id="system"),
@@ -90,12 +91,12 @@ async def test_remap_requeue_resumes_from_the_payload_cursor(local_service):
     )
     task = asyncio.create_task(local_service.perform_glossary_remap(op_id=op["id"]))
     await _wait_calls(calls, lambda: calls == [(1, "job-a")])
-    assert (await local_service.get_op(op["id"]))["status"] == "running"
+    assert (await local_service.ops.get_op(op["id"]))["status"] == "running"
     assert await local_service.support.cache_get(f"fas:op:{op['id']}:hb")
     gate.set()
     result = await task
     assert result["remaining"] == []
-    assert (await local_service.get_op(op["id"]))["status"] == "running"
+    assert (await local_service.ops.get_op(op["id"]))["status"] == "running"
     assert any(limit is None for limit, _cursor in calls)
 
 
@@ -114,15 +115,15 @@ async def test_remap_batch_snapshot_and_rollback_restores_inferred(local_service
     moved = await local_service.remap_glossary(limit=1)
     first, second = sorted((JOB, RVI))
     assert moved["jobs"] == [first] and second in moved["remaining"]
-    stayed = (await local_service._read_head(second))[0]
-    shifted = (await local_service._read_head(first))[0]
+    stayed = (await local_service.books.read_head(second))[0]
+    shifted = (await local_service.books.read_head(first))[0]
     assert stayed.versions["glossary"] == before
     assert shifted.versions["glossary"] == released["version"]
     view = await local_service.describe(second, stayed, fresh=False)
     assert view.body["versions"]["glossary"] == before
 
-    head = (await local_service._read_head(RVI))[0]
-    rows = await local_service._dataset_rows(RVI, head, "dim_row")
+    head = (await local_service.books.read_head(RVI))[0]
+    rows = await local_service.books.dataset_rows(RVI, head, "dim_row")
     cfads = next(row for row in rows if row["label"] == "CFADS" and row["kind"] == "fact")
     debt = next(row for row in rows if row["label"] == "Total debt service" and row["kind"] == "fact")
     posted = await local_service.submit_decisions(
@@ -143,8 +144,8 @@ async def test_remap_batch_snapshot_and_rollback_restores_inferred(local_service
         removed["version"], "active", removed["etag"], force=True, reason="тест отката метки"
     )
     await local_service.remap_glossary()
-    fresh = (await local_service._read_head(RVI))[0]
-    bindings = await local_service._dataset_rows(RVI, fresh, "bindings")
+    fresh = (await local_service.books.read_head(RVI))[0]
+    bindings = await local_service.books.dataset_rows(RVI, fresh, "bindings")
     dropped = next(row for row in bindings if row["binding_key"] == cfads["binding_key"])
     kept = next(row for row in bindings if row["binding_key"] == debt["binding_key"])
     assert dropped["status"] == "unknown"
@@ -152,8 +153,8 @@ async def test_remap_batch_snapshot_and_rollback_restores_inferred(local_service
 
     await local_service.glossary.rollback(f"h-{(await local_service.glossary.bootstrap())['seq']}")
     await local_service.remap_glossary()
-    restored_head = (await local_service._read_head(RVI))[0]
-    restored = await local_service._dataset_rows(RVI, restored_head, "bindings")
+    restored_head = (await local_service.books.read_head(RVI))[0]
+    restored = await local_service.books.dataset_rows(RVI, restored_head, "bindings")
     back = next(row for row in restored if row["binding_key"] == cfads["binding_key"])
     still = next(row for row in restored if row["binding_key"] == debt["binding_key"])
     # Стадия 6 поднимает лексическую строку до verified, когда cfads, debt_service и dscr сходятся.

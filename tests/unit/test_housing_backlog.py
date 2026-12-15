@@ -12,15 +12,15 @@ from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.report import render_markdown
-from finance_analysis.domain.housing_cover import (
+from finance_analysis.domain.calculation import (
     dispatch_cover,
     housing_cover,
+    housing_dscr,
+    quantize_ratio,
     scale_error,
     use_housing_cover,
 )
-from finance_analysis.domain.housing_dscr import housing_dscr
-from finance_analysis.domain.metrics import quantize_ratio
-from finance_analysis.domain.model_type import applicability
+from finance_analysis.domain.model_types import applicability
 
 
 def _bind(concept: str, row: str, label: str, **extra) -> dict:

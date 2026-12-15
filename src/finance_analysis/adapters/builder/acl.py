@@ -22,7 +22,7 @@ from finance_analysis.domain.book import (
     Summary,
     WorkbookSnapshot,
 )
-from finance_analysis.domain.errors import UnsupportedBuilderShape
+from finance_analysis.domain.kernel import UnsupportedBuilderShape
 from finance_analysis.domain.mapping import marked_line_code
 
 

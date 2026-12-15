@@ -17,9 +17,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from finance_analysis.domain.covenant import composed_ratio
-from finance_analysis.domain.dimensions import default_aggregation
-from finance_analysis.domain.model_type import Composed, Side
+from finance_analysis.domain.calculation.composed_ratio import composed_ratio
+from finance_analysis.domain.model_types import Composed, Side, default_aggregation
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,47 +26,47 @@ _ROOT = Path(__file__).resolve().parents[2]
 AGGREGATION_INVENTORY = (
     (
         "default_table",
-        "src/finance_analysis/domain/dimensions.py",
+        "src/finance_analysis/domain/model_types/dimensions.py",
         '_AGGREGATION = {"flow": "sum", "stock": "last", "rate": "none", "point_in_time": "last"}',
     ),
     (
         "default_aggregation",
-        "src/finance_analysis/domain/dimensions.py",
+        "src/finance_analysis/domain/model_types/dimensions.py",
         "def default_aggregation(temporal: str) -> str:",
     ),
     (
         "effective_aggregation",
-        "src/finance_analysis/domain/glossary.py",
+        "src/finance_analysis/domain/periods/glossary.py",
         "def effective_aggregation(self) -> str:",
     ),
     (
         "explicit_concept_aggregation",
-        "src/finance_analysis/domain/glossary.py",
+        "src/finance_analysis/domain/periods/glossary.py",
         "self.aggregation or",
     ),
     (
         "default_taken_by_effective_aggregation",
-        "src/finance_analysis/domain/glossary.py",
+        "src/finance_analysis/domain/periods/glossary.py",
         "or default_aggregation(self.temporal_nature)",
     ),
     (
         "explicit_concept_field",
-        "src/finance_analysis/domain/dimensions.py",
+        "src/finance_analysis/domain/model_types/dimensions.py",
         'aggregation = body.get("aggregation")',
     ),
     (
         "explicit_term_fold",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
         "fold = aggregations.get(name)",
     ),
     (
         "substitute_absent_map",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
         "fold = None if not aggregations else aggregations.get(name)",
     ),
     (
         "substitute_term_fold_absent",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
         "if aggregations is None:",
     ),
     (
@@ -79,32 +78,32 @@ AGGREGATION_INVENTORY = (
     # Обычный путь analyses.py берёт effective_aggregation: stock → last оттуда.
     (
         "substitute_ebitda_stock_numerator",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         'num_default = "last" if aggregations is None and metric in _EBITDA_STOCK else "sum"',
     ),
     (
         "turnover_bounds_last_without_map",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
         'fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)',
     ),
     (
         "gross_margin_only_sum_inputs",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         'all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)',
     ),
     (
         "substitute_denominator_sum",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         'folds.update({name: _term_fold(name, aggregations, "sum") for name in den_names})',
     ),
     (
         "substitute_denominator_fold",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         'default="sum"',
     ),
     (
         "substitute_ebitda_stock_metrics",
-        "src/finance_analysis/domain/covenant.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
         '_EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
     ),
 )

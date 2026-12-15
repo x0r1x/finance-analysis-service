@@ -12,6 +12,7 @@ from finance_analysis.adapters.ml.http import build_models
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
 from finance_analysis.adapters.wren.query import WrenQuery
+from finance_analysis.application.operations import Operations
 from finance_analysis.application.service import FasService
 from finance_analysis.settings import Settings
 
@@ -25,6 +26,7 @@ def compose_service(settings: Settings, store, support, *, cpu) -> FasService:
     from finance_analysis.adapters.storage.trace_wiring import open_trace_tail
 
     pointer, retainer = open_trace_tail(settings)
+    operations = Operations(settings, store, support)
     return FasService(
         settings,
         store,
@@ -38,4 +40,5 @@ def compose_service(settings: Settings, store, support, *, cpu) -> FasService:
         trace_pointer=pointer,
         trace_retainer=retainer,
         cpu=cpu,
+        operations=operations,
     )

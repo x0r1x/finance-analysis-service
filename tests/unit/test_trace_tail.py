@@ -28,23 +28,21 @@ from finance_analysis.application.trace_tail import (
     reconcile_traces,
     sweep_expired_traces,
 )
-from finance_analysis.domain.calculation_evidence import (
+from finance_analysis.domain.calculation import (
     BasisSide,
     CalculationEvidence,
     EvidenceBook,
     FactObservation,
     FactUse,
     PeriodResult,
-    TransformationStep,
-)
-from finance_analysis.domain.metrics import _sums
-from finance_analysis.domain.trace_limit import (
     TraceLimitError,
+    TransformationStep,
     guard_traces,
     limit_trace,
     retention_policy,
     view_from_evidence,
 )
+from finance_analysis.domain.calculation.coverage.engine.metrics import _sums
 from finance_analysis.settings import Settings
 from tests.books import BUILDER_ROOT, job_id
 
@@ -171,7 +169,6 @@ def test_evidence_keeps_roles_window_and_step_links():
         metric="dscr",
         execution_status="computed",
         implementation="dscr@1",
-        calculation_stamp="abcd",
         plan_content_sha256=None,
         sign_convention="outflow_negative",
         marker_class=None,
@@ -403,7 +400,6 @@ def _rich_evidence() -> CalculationEvidence:
         metric="dscr",
         execution_status="succeeded",
         implementation="dscr@1",
-        calculation_stamp="abcd1234abcd1234",
         plan_content_sha256="plan-sha",
         sign_convention="outflow_negative",
         marker_class="actual",
@@ -480,7 +476,7 @@ def _rich_evidence() -> CalculationEvidence:
 def test_trace_schema_keeps_identity_stamp_and_fact_provenance():
     view = view_from_evidence(_rich_evidence())
     assert view["implementation"] == "dscr@1"
-    assert view["calculation_stamp"] == "abcd1234abcd1234"
+    assert "calculation" + "_stamp" not in view
     assert view["plan_content_sha256"] == "plan-sha"
     assert view["execution_status"] == "succeeded"
     assert view["sign_convention"] == "outflow_negative"
@@ -935,7 +931,6 @@ def test_observation_cap_strips_values_past_the_limit():
         metric="dscr",
         execution_status="succeeded",
         implementation="dscr@1",
-        calculation_stamp="abcd1234abcd1234",
         plan_content_sha256=None,
         sign_convention="outflow_negative",
         marker_class=None,
@@ -1006,7 +1001,7 @@ async def test_delete_checks_the_parent_analysis(tmp_path):
     from finance_analysis.adapters.api.route import analyses as route
     from finance_analysis.application import keys
     from finance_analysis.application.analyses import Analyses
-    from finance_analysis.domain.errors import NotFound
+    from finance_analysis.domain.kernel import NotFound
 
     job = "ab" * 32
     own = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
@@ -1247,7 +1242,7 @@ async def test_byte_limit_keeps_the_analysis(tmp_path, monkeypatch, caplog):
 
 
 def test_fit_object_shrinks_an_empty_observation_list_to_the_limit():
-    from finance_analysis.domain.trace_limit import fit_object
+    from finance_analysis.domain.calculation import fit_object
 
     view = {
         "fact_observations": [],
@@ -1273,7 +1268,7 @@ def test_fit_object_shrinks_an_empty_observation_list_to_the_limit():
 
 
 def test_fit_object_raises_when_nothing_smaller_fits():
-    from finance_analysis.domain.trace_limit import fit_object
+    from finance_analysis.domain.calculation import fit_object
 
     with pytest.raises(TraceLimitError):
         fit_object(
@@ -1286,7 +1281,7 @@ def test_fit_object_raises_when_nothing_smaller_fits():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["pending_commit", "pending_retention"])
 async def test_repeat_unfinished_publish_rejects_a_different_body(tmp_path, stage):
-    from finance_analysis.domain.errors import InvalidArgument
+    from finance_analysis.domain.kernel import InvalidArgument
 
     store = LocalStore(tmp_path / "objects")
     pointer = DuckDBTracePointer(tmp_path / "pointers.duckdb")
@@ -1521,7 +1516,6 @@ def _llcr_evidence(status: str) -> CalculationEvidence:
         metric="llcr",
         execution_status="succeeded" if status == "evidence_available" else "not_run",
         implementation="llcr@1",
-        calculation_stamp="50160077790a4188",
         plan_content_sha256=None,
         sign_convention="outflow_negative",
         marker_class=None,
@@ -1650,7 +1644,7 @@ async def test_committed_trace_does_not_retry_the_companion(tmp_path):
         now=NOW,
     )
     assert again["evidence_status"] == "evidence_not_supported"
-    from finance_analysis.domain.errors import NotFound
+    from finance_analysis.domain.kernel import NotFound
 
     with pytest.raises(NotFound):
         await store.get(book_key)

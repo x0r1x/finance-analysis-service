@@ -5,7 +5,7 @@ import pytest
 
 async def test_interactive_fairness_limit(redis_runtime):
     from finance_analysis.adapters.queue.fairness import admit, complete, push_waiting
-    from finance_analysis.domain.errors import RateLimited
+    from finance_analysis.domain.kernel import RateLimited
 
     redis = redis_runtime.redis
     user = "fair-user"

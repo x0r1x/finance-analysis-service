@@ -20,7 +20,7 @@ from finance_analysis.application.semantic_guard import SemanticWriteGuard
 from finance_analysis.application.service import Accepted
 from finance_analysis.cli import _settings_for
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.errors import RequestInProgress
+from finance_analysis.domain.kernel import RequestInProgress
 from finance_analysis.domain.periods import expand_ref
 from finance_analysis.settings import Settings
 from tests.conftest import JOB

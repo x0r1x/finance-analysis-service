@@ -2,7 +2,7 @@
 
 Фаза 4 дорожной карты метаслоя ([meta-layer-roadmap.md](meta-layer-roadmap.md)). Целевая модель — [meta-layer.md](meta-layer.md) (G2). Каталог показателей — [financial-model-catalog.md](financial-model-catalog.md). Провенанс факта — [financial-fact-provenance.md](financial-fact-provenance.md).
 
-Код: `finance_analysis.domain.graphs`. Схема контракта рёбер: `src/finance_analysis/domain/contracts/meta_layer_graphs.json`. Чтение: `GET /v1/books/{job_id}/metrics/{metric_id}/trace`.
+Код: `finance_analysis.domain.calculation.cashflow.graphs`. Схема контракта рёбер: `src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json`. Чтение: `GET /v1/books/{job_id}/metrics/{metric_id}/trace`.
 
 ## 1. Три графа — разные жизненные циклы
 
@@ -49,9 +49,9 @@ metric ──(metric:in)──► concept ──(sem:bind)──► binding_key 
 | Узел-строка | `binding_key` (стабилен через пересборки); материализация — `row_key` |
 | Узел-понятие | `concept` / `effective_concept` |
 | Ребро привязки | `sem:bind:{digest16}` — digest = `sha1(model_id \| build_key \| binding_key)[:16]` |
-| Ребро таксономии | `sem:rel:{type}:{source}->{target}`. `type` — активное имя из реестра `domain.relations` |
+| Ребро таксономии | `sem:rel:{type}:{source}->{target}`. `type` — активное имя из реестра `domain.model_types.relations` |
 
-Таксономические рёбра **не считают** и не подставляются во входы метрик. Какие типы вообще могут участвовать в сверке, решает реестр `domain.relations`; сейчас это только `composed_of`. Формат id зарезервирован; **в `MetricTrace` они не сериализуются** — читать таксономию нужно отдельно (каталог понятий / glossary package).
+Таксономические рёбра **не считают** и не подставляются во входы метрик. Какие типы вообще могут участвовать в сверке, решает реестр `domain.model_types.relations`; сейчас это только `composed_of`. Формат id зарезервирован; **в `MetricTrace` они не сериализуются** — читать таксономию нужно отдельно (каталог понятий / glossary package).
 
 ### 3.3 Формульный метрик
 

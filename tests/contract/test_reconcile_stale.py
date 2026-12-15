@@ -53,7 +53,7 @@ async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(local_se
     await _backdate(local_service, stuck["id"])
     await redis_runtime.cache_set("fas:api:previous-process", b"1", 60)
     assert await local_service.sweep_orphans() == 0
-    assert (await local_service.get_op(stuck["id"]))["status"] == "running"
+    assert (await local_service.ops.get_op(stuck["id"]))["status"] == "running"
 
     broker = _Broker()
     runtime_mod.RUNTIME = WorkerRuntime(
@@ -67,13 +67,13 @@ async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(local_se
     try:
         left = await reconcile_operations()
         assert left == {"resent": 0, "closed": 0}
-        assert (await local_service.get_op(stuck["id"]))["status"] == "running"
+        assert (await local_service.ops.get_op(stuck["id"]))["status"] == "running"
         assert broker.payloads == []
 
         await redis_runtime.cache_delete("fas:api:previous-process")
         closed = await reconcile_operations()
         assert closed == {"resent": 0, "closed": 1}
-        failed = await local_service.get_op(stuck["id"])
+        failed = await local_service.ops.get_op(stuck["id"])
         assert failed["status"] == "failed"
         assert failed["error"]["code"] == "interrupted"
         assert failed["error"]["type"] == "urn:fas:problem:interrupted"
@@ -97,7 +97,7 @@ async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(local_se
         assert resent == {"resent": 1, "closed": 0}
         assert broker.payloads[0]["op_id"] == replay["id"]
         assert broker.payloads[0]["stage"] == "marker"
-        assert (await local_service.get_op(replay["id"]))["status"] == "running"
+        assert (await local_service.ops.get_op(replay["id"]))["status"] == "running"
         await redis_runtime.cache_set(f"fas:op:{replay['id']}:hb", f"1:{time.time()}".encode(), 60)
 
         plain = await create_op(
@@ -111,7 +111,7 @@ async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(local_se
         await _backdate(local_service, plain["id"])
         other = await reconcile_operations()
         assert other == {"resent": 0, "closed": 1}
-        stalled = await local_service.get_op(plain["id"])
+        stalled = await local_service.ops.get_op(plain["id"])
         assert stalled["status"] == "failed"
         assert stalled["error"]["code"] == "dependency_unavailable"
     finally:

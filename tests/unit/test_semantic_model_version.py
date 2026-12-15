@@ -16,8 +16,7 @@ from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.rule_engine import load_rules
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION, Head, derive_key_for
-from finance_analysis.domain.errors import AlreadyExists
-from finance_analysis.domain.semantic_model import (
+from finance_analysis.domain.catalog import (
     HEAD_KEY,
     live_components,
     rules_stamp,
@@ -28,6 +27,7 @@ from finance_analysis.domain.semantic_model import (
     stamp_path,
     validate_manifest,
 )
+from finance_analysis.domain.kernel import AlreadyExists
 from finance_analysis.plugins.rules import RULES
 
 
@@ -142,7 +142,7 @@ def test_state_seq_changes_derive_key_not_smv():
         "rerank_model": "",
         "clm_model": "",
         "profile_version": "p-0",
-        "fas_derive_version": "1",
+        "derive_schema": "1",
         "model_types_version": "cccccccccccccccc",
         "model_type_seq": 0,
         "sheet_roles_version": "none",
@@ -337,7 +337,7 @@ async def test_describe_marks_estimated_smv_for_old_books(tmp_path: Path):
         }
 
     service.store.list = _list
-    service._manifest = _manifest
+    service.books = SimpleNamespace(manifest=_manifest)
     service._coverage_public = _coverage
     service.describe = FasService.describe.__get__(service, SimpleNamespace)
     head = Head(

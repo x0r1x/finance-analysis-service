@@ -6,9 +6,8 @@ from decimal import Decimal
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.covenant import covenant_dscr
+from finance_analysis.domain.calculation import covenant_dscr, coverage_ratio
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
-from finance_analysis.domain.metrics import coverage_ratio
 
 
 def test_marked_line_code_accepts_only_an_explicit_form():

@@ -11,8 +11,15 @@ import yaml
 
 from finance_analysis.application.catalog import catalog_file
 from finance_analysis.domain.book import canonical_json
-from finance_analysis.domain.ids import concept_id as check_concept_id
-from finance_analysis.domain.model_type import (
+from finance_analysis.domain.kernel import concept_id as check_concept_id
+from finance_analysis.domain.mapping import (
+    CatalogIntegrityError,
+    ModelTypeInvalid,
+    build_applicability_matrix,
+    validate_applicability_matrix,
+    validate_catalog_integrity,
+)
+from finance_analysis.domain.model_types import (
     Composed,
     MetricExpression,
     MetricInputs,
@@ -21,15 +28,6 @@ from finance_analysis.domain.model_type import (
     Side,
     Signal,
     TypeSpec,
-)
-from finance_analysis.domain.validation.catalog_integrity import (
-    CatalogIntegrityError,
-    validate_catalog_integrity,
-)
-from finance_analysis.domain.validation.model_types import (
-    ModelTypeInvalid,
-    build_applicability_matrix,
-    validate_applicability_matrix,
 )
 
 

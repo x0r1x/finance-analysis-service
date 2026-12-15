@@ -6,10 +6,14 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
-from finance_analysis.domain.covenant import select_ratio
-from finance_analysis.domain.metrics import coverage_ratio, quantize_ratio
-from finance_analysis.domain.model_type import applicability, infer
-from finance_analysis.domain.returns import fcf_identity, project_return
+from finance_analysis.domain.calculation import (
+    coverage_ratio,
+    fcf_identity,
+    project_return,
+    quantize_ratio,
+    select_ratio,
+)
+from finance_analysis.domain.model_types import applicability, infer
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "ppp"
 _NPV_TOL = Decimal("0.01")
@@ -422,8 +426,8 @@ async def _ratios(metrics, *, bindings=None, facts=None, periods=None):
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     class _Guard:
         async def read_all(self, _job_id):

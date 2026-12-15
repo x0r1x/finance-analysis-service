@@ -20,9 +20,9 @@ async def test_models_add_candidates_and_decisions_feed_learning(settings, redis
     service = await _service(settings, redis_runtime, builder, Models(embed=FakeEmbed(), rerank=FakeRerank(), clm=FakeClm()))
     await service.perform_load(RVI, actor=Actor(), fence=1)
     await service.settle()
-    head = (await service._read_head(RVI))[0]
-    bindings = await service._dataset_rows(RVI, head, "bindings")
-    rows = await service._dataset_rows(RVI, head, "dim_row")
+    head = (await service.books.read_head(RVI))[0]
+    bindings = await service.books.dataset_rows(RVI, head, "bindings")
+    rows = await service.books.dataset_rows(RVI, head, "dim_row")
     assert len(bindings) == sum(1 for row in rows if row["kind"] == "fact")
     with_candidates = [row for row in bindings if json.loads(row["evidence_json"]).get("candidates")]
     assert with_candidates, "у строк без точной метки есть кандидаты моделей"

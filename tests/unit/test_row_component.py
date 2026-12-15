@@ -13,10 +13,14 @@ from finance_analysis.domain.book import (
     FAS_SCHEMA_VERSION,
     FAS_VERSION,
 )
-from finance_analysis.domain.components import debt_instrument, scenario_of
-from finance_analysis.domain.mapping import assign_rows
-from finance_analysis.domain.questions import concept_questions
-from finance_analysis.domain.references import referenced_row, summed_row_refs
+from finance_analysis.domain.mapping import (
+    assign_rows,
+    concept_questions,
+    debt_instrument,
+    referenced_row,
+    scenario_of,
+    summed_row_refs,
+)
 from tests.unit.rule_inputs import check
 from tests.unit.test_row_selection import _row
 

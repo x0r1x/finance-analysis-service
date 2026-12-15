@@ -20,7 +20,7 @@ async def test_mapping_infer_refolds(app, local_service, task_workers):
     assert started.status_code == 202, started.text
     assert started.json()["payload"]["queue"] == "fas:interactive"
     assert started.json()["payload"]["stage"] == "mapping.infer"
-    done = await local_service.wait_op(started.json()["id"], 60_000)
+    done = await local_service.ops.wait_op(started.json()["id"], 60_000)
     assert done["status"] == "succeeded", done
     assert done["result"]["derive_key"]
     assert done["result"]["build_key"]
@@ -48,10 +48,10 @@ async def test_packt_semantics_mapping_and_one_fold(app, local_service, task_wor
         assert inferred.status_code == 202
         assert inferred.json()["kind"] == "mapping.infer"
 
-    head = (await local_service._read_head(JOB))[0]
+    head = (await local_service.books.read_head(JOB))[0]
     old_derive = head.derive_key
     before = local_service.fold_runs
-    rows = await local_service._dataset_rows(JOB, head, "dim_row")
+    rows = await local_service.books.dataset_rows(JOB, head, "dim_row")
     debt = next(row for row in rows if row["label"] == "Debt service" and row["kind"] == "fact")
     ebitda = next(row for row in rows if row["label"] == "EBITDA" and row["kind"] == "fact")
     posted = await local_service.submit_decisions(

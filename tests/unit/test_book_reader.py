@@ -15,7 +15,7 @@ import pytest
 from finance_analysis.application import keys
 from finance_analysis.application.acceptance import Accepted, Freshness
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.errors import NotFound
+from finance_analysis.domain.kernel import NotFound
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "finance_analysis" / "application"
 _JOB = "ab" * 32
@@ -153,6 +153,31 @@ async def test_projection_paths_stay_on_the_manifest_and_coverage_stays_on_done(
     assert await reader.dataset_rows(_JOB, head, "graph_links") == [{"side": "manifest", "name": "graph_links"}]
 
 
+def test_paths_omit_coverage_when_done_has_no_coverage_parquet():
+    reader = _reader(_Store(), _Parquet())
+    manifest = {
+        "files": {
+            _MANIFEST_FACTS: {},
+            _MANIFEST_DIM: {},
+            _MANIFEST_PERIOD: {},
+            _MANIFEST_BINDINGS: {},
+            _MANIFEST_ROWS: {},
+            _MANIFEST_PERIODS: {},
+            _MANIFEST_COVERAGE: {},
+        }
+    }
+    done = {"files": {_DONE_BINDINGS: {}, _DONE_ROWS: {}, _DONE_PERIODS: {}}}
+    paths = reader.paths(_JOB, _BUILD, manifest, done)
+    assert "coverage" not in paths
+    assert all(not value.endswith(_MANIFEST_COVERAGE) for value in paths.values())
+    assert paths["bindings"] == f"phys:books/{_JOB}/{_BUILD}/{_DONE_BINDINGS}"
+    assert paths["row_semantics"] == f"phys:books/{_JOB}/{_BUILD}/{_DONE_ROWS}"
+    assert paths["period_semantics"] == f"phys:books/{_JOB}/{_BUILD}/{_DONE_PERIODS}"
+    assert paths["fact_observation"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_FACTS}"
+    assert paths["dim_row"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_DIM}"
+    assert paths["dim_period"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_PERIOD}"
+
+
 @pytest.mark.asyncio
 async def test_pin_keeps_five_keys():
     reader, _store = _book()
@@ -242,6 +267,31 @@ async def test_head_ready_unwraps_ensure_without_a_facade():
         await reader.head_ready(_JOB, Actor(), 10)
     ensure.answer = head
     assert await reader.head_ready(_JOB, Actor(), 10) is head
+    assert calls == [2, 1, 2, 2, 2]
+
+
+@pytest.mark.asyncio
+async def test_served_keeps_freshness_and_an_empty_head():
+    calls: list[float] = []
+    head = _head()
+    accepted = Accepted({"id": "op"})
+
+    async def ensure(_job, _actor, *, wait_sec: float):
+        calls.append(wait_sec)
+        return ensure.answer
+
+    settings = SimpleNamespace(load_sync_sec=2)
+    reader = _reader(_Store(), _Parquet(), ensure=ensure, settings=settings)
+    ensure.answer = accepted
+    assert await reader.served(_JOB, Actor(), 10) is accepted
+    ensure.answer = Freshness(head)
+    assert await reader.served(_JOB, Actor(), 1) == (head, True)
+    ensure.answer = Freshness(None)
+    assert await reader.served(_JOB, Actor(), 10) == (None, True)
+    ensure.answer = None
+    assert await reader.served(_JOB, Actor(), 10) == (None, False)
+    ensure.answer = head
+    assert await reader.served(_JOB, Actor(), 10) == (head, False)
     assert calls == [2, 1, 2, 2, 2]
 
 

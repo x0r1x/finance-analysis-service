@@ -9,24 +9,22 @@ from pathlib import Path
 import pytest
 import yaml
 
+import finance_analysis.domain.periods.periods as periods  # noqa: PLR0402
 from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.project import project
-from finance_analysis.domain import periods
+from finance_analysis.domain import book
 from finance_analysis.domain.book import FAS_PROJECTION_VERSION
-from finance_analysis.domain.derive_fingerprint import (
-    CONFIG_SOURCES,
-    PACKAGE_SOURCES,
-    configs_root,
-    derive_fingerprint,
-)
-from finance_analysis.domain.dictionaries import (
+from finance_analysis.domain.kernel import configs_root
+from finance_analysis.domain.periods import (
+    GlossaryInvalid,
     clear_dictionaries_cache,
     load_dictionaries,
+    marker_class,
     marker_token_sets,
+    parse_dictionary_groups,
+    split_period_key,
 )
-from finance_analysis.domain.glossary import GlossaryInvalid, parse_dictionary_groups
-from finance_analysis.domain.periods import marker_class, split_period_key
 from tests.conftest import JOB
 
 
@@ -63,11 +61,21 @@ def test_yaml_only_marker_via_default_path(tmp_path: Path, monkeypatch: pytest.M
         path,
         markers={"actual": ["факт", novel], "plan": ["план"], "estimate": ["e"]},
     )
-    monkeypatch.setattr("finance_analysis.domain.dictionaries.dictionaries_file", lambda: path)
+    calls = {"n": 0}
+
+    def dictionaries_file():
+        calls["n"] += 1
+        return path
+
+    monkeypatch.setattr(
+        "finance_analysis.domain.periods.dictionaries.dictionaries_file",
+        dictionaries_file,
+    )
     clear_dictionaries_cache()
     assert marker_class(novel) == "actual"
     assert novel.casefold() in periods.MARKER_ACTUAL
     assert marker_class("план") == "plan"
+    assert calls["n"] >= 1
     clear_dictionaries_cache()
 
 
@@ -83,7 +91,16 @@ def test_default_marker_class_reads_repo_dictionaries_yaml():
 def test_yaml_change_recognized_after_cache_invalidation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     path = tmp_path / "dictionaries.yaml"
     _write_dicts(path, markers={"actual": ["факт"], "plan": ["план"], "estimate": ["e"]})
-    monkeypatch.setattr("finance_analysis.domain.dictionaries.dictionaries_file", lambda: path)
+    calls = {"n": 0}
+
+    def dictionaries_file():
+        calls["n"] += 1
+        return path
+
+    monkeypatch.setattr(
+        "finance_analysis.domain.periods.dictionaries.dictionaries_file",
+        dictionaries_file,
+    )
     clear_dictionaries_cache()
     assert marker_class("late_token") == "other"
 
@@ -94,6 +111,7 @@ def test_yaml_change_recognized_after_cache_invalidation(tmp_path: Path, monkeyp
     assert marker_class("late_token") == "other"
     clear_dictionaries_cache()
     assert marker_class("late_token") == "actual"
+    assert calls["n"] >= 1
     clear_dictionaries_cache()
 
 
@@ -170,13 +188,16 @@ def test_missing_marker_class_raises():
     assert "actual" in caught.value.labels
 
 
-def test_dictionaries_yaml_in_derive_fingerprint_and_projection_stamp():
-    assert "configs/glossary/dictionaries.yaml" in CONFIG_SOURCES
-    assert "domain/dictionaries.py" in PACKAGE_SOURCES
+def test_projection_version_includes_the_dictionary_file(tmp_path: Path):
     generation, separator, digest = FAS_PROJECTION_VERSION.partition(":")
     assert (generation, separator) == ("8", ":")
-    assert len(digest) == 12 and all(char in "0123456789abcdef" for char in digest)
-    assert derive_fingerprint() == derive_fingerprint()
+    assert digest == book._dictionaries_stamp()
+
+    original = tmp_path / "dictionaries.yaml"
+    original.write_bytes(b"markers:\n  actual: [fact]\n")
+    changed = tmp_path / "dictionaries-changed.yaml"
+    changed.write_bytes(b"markers:\n  actual: [fact, extra]\n")
+    assert book._dictionaries_stamp(original) != book._dictionaries_stamp(changed)
 
 
 def test_period_keys_classify_through_project_path():

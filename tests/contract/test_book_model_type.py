@@ -9,8 +9,8 @@ import pytest
 from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor, question_digest
-from finance_analysis.domain.cover_metrics import METRIC_INPUTS
-from finance_analysis.domain.model_type import asks_for, decision_labels
+from finance_analysis.domain.calculation import METRIC_INPUTS
+from finance_analysis.domain.model_types import asks_for, decision_labels
 from tests.books import job_id
 from tests.contract.conftest import _client
 
@@ -51,9 +51,9 @@ _SKIPPED = {
 
 
 async def _fact_counts(service, job: str) -> dict[str, int]:
-    head = (await service._read_head(job))[0]
-    rows = await service._dataset_rows(job, head, "dim_row")
-    bindings = await service._dataset_rows(job, head, "bindings")
+    head = (await service.books.read_head(job))[0]
+    rows = await service.books.dataset_rows(job, head, "dim_row")
+    bindings = await service.books.dataset_rows(job, head, "bindings")
     facts = {row["binding_key"] for row in rows if row.get("kind") == "fact" and row.get("binding_key")}
     counts: dict[str, int] = {}
     for item in bindings:
@@ -68,10 +68,10 @@ async def _ratios(service, job: str) -> dict:
     result = await service.analyses.run(job, {"type": "ratios", "metrics": list(RATIO_METRICS)}, Actor(), wait_sec=120)
     if not isinstance(result, Accepted):
         return result
-    operation = await service.wait_op(result.operation["id"], 120_000)
+    operation = await service.ops.wait_op(result.operation["id"], 120_000)
     assert operation["status"] == "succeeded", operation
     analysis_id = operation["result"]["analysis_id"]
-    head = (await service._read_head(job))[0]
+    head = (await service.books.read_head(job))[0]
     marker = json.loads(await service.store.get(f"books/{job}/{head.build_key}/results/{analysis_id}/result.json"))
     return marker["result"]
 
@@ -81,7 +81,7 @@ async def test_packt_and_rvi_are_project_finance(local_service, task_workers):
 
     for alias, job in (("packt", PACKT), ("rvi", RVI)):
         await local_service.perform_load(job, actor=Actor(), fence=1)
-        head = (await local_service._read_head(job))[0]
+        head = (await local_service.books.read_head(job))[0]
         verdict = await local_service.resolve_model_type(job, head)
         assert verdict.primary == "project_finance" and verdict.source == "inferred", alias
         assert verdict.scores["project_finance"] >= 0.6
@@ -221,7 +221,7 @@ async def test_model_type_set_needs_confirm_then_keeps_history(local_service):
     listed = await local_service.list_decisions(PACKT)
     types = [item for item in listed["items"] if item.get("type") == "model_type.set"]
     assert [item["value"]["primary"] for item in types] == ["corporate", "project_finance"]
-    head = (await local_service._read_head(PACKT))[0]
+    head = (await local_service.books.read_head(PACKT))[0]
     verdict = await local_service.resolve_model_type(PACKT, head)
     assert verdict.source == "confirmed" and verdict.primary == "project_finance"
 
@@ -269,8 +269,8 @@ async def test_concept_answer_keeps_question_id_and_binds_the_row(local_service)
     """Ответ на вопрос понятия привязывает строку и остаётся в журнале с question_id."""
 
     await local_service.perform_load(PACKT, actor=Actor(), fence=1)
-    head = (await local_service._read_head(PACKT))[0]
-    bindings = await local_service._dataset_rows(PACKT, head, "bindings")
+    head = (await local_service.books.read_head(PACKT))[0]
+    bindings = await local_service.books.dataset_rows(PACKT, head, "bindings")
     unknown = [row for row in bindings if row.get("status") == "unknown" and row.get("binding_key")]
     assert len(unknown) >= 2
     target, other = unknown[0], unknown[1]

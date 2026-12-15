@@ -3,10 +3,12 @@
 from datetime import date
 from decimal import Decimal
 
-from finance_analysis.domain.calculation_evidence import CalculationEvidence
-from finance_analysis.domain.cover_metrics import loan_life_ratio
-from finance_analysis.domain.model_type import MetricExpression
-from finance_analysis.domain.semantic_input import resolve_metric_plan
+from finance_analysis.domain.calculation import (
+    CalculationEvidence,
+    loan_life_ratio,
+    resolve_metric_plan,
+)
+from finance_analysis.domain.model_types import MetricExpression
 
 _LOAN = {
     "llcr": MetricExpression(
@@ -56,8 +58,8 @@ def test_llcr_evidence_is_kept_when_the_analysis_is_unpacked():
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head
-    from finance_analysis.domain.errors import NotFound
-    from finance_analysis.domain.model_type import Effective
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
 
     periods, facts, bindings = _book()
 
@@ -177,34 +179,6 @@ def test_horizon_debt_service_stays_in_the_evidence():
     assert "debt-2027" in evidence.actual_fact_uses
 
 
-def test_llcr_stamp_changes_when_the_discount_changes():
-    """Штамп читает путь NPV. Версия исполнителя его не заменяет."""
-
-    import hashlib
-
-    from finance_analysis.domain.calculation_evidence import (
-        llcr_calculation_sources,
-        llcr_calculation_stamp,
-    )
-
-    periods, facts, bindings = _book()
-    plan = resolve_metric_plan("llcr", bindings, _LOAN)
-    evidence = _execute(_common(periods, facts, bindings), plan).evidence
-    sources = dict(llcr_calculation_sources())
-    base = llcr_calculation_stamp()
-
-    assert evidence.implementation == "llcr@1"
-    assert evidence.calculation_stamp == base
-    assert evidence.calculation_stamp != evidence.implementation
-    for name in ("_npv", "_fractions", "DAYS_IN_YEAR"):
-        changed = [
-            (key, source + "\n" if key == name else source) for key, source in llcr_calculation_sources()
-        ]
-        text = "\n".join(f"{key}\n{source}" for key, source in changed)
-        assert hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] != base
-        assert name in sources
-
-
 def test_unresolved_debt_service_does_not_carry_full_evidence():
     periods, facts, bindings = _book()
     missing = resolve_metric_plan(
@@ -237,10 +211,10 @@ def _horizon_is_on(trace) -> None:
 
 
 def _execute(common: dict, plan, basis: str = "period_end"):
-    from finance_analysis.domain.execution_contract import MetricExecutionContext
-    from finance_analysis.domain.metric_dispatch import (
+    from finance_analysis.domain.calculation import (
         CalculationRequest,
         LoanLifeExecutor,
+        MetricExecutionContext,
     )
 
     request = CalculationRequest(metric="llcr", basis=basis, common=common)
