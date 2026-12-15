@@ -83,6 +83,7 @@ class Settings(BaseSettings):
         default=1.0, gt=0, alias="FAS_EMBEDDED_RESTART_BACKOFF_SEC"
     )
 
+    tls_cert_path: str | None = Field(default=None, alias="TLS_CERT_PATH")
     embed_model: str = Field(default="", alias="EMBED_MODEL")
     rerank_model: str = Field(default="", alias="RERANK_MODEL")
     clm_model: str = Field(default="", alias="CLM_MODEL")

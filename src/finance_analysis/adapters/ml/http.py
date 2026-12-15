@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import ssl
 
 from finance_analysis.adapters.ml.resilience import (
     CircuitBreaker,
@@ -130,10 +131,19 @@ def build_models(settings: Settings) -> Models:
     """Повторы — только embed и rerank (идемпотентны); LLM и CLM внутри запроса не повторяются."""
 
     budget = RetryBudget(settings.retry_budget_per_min)
+    tls_context = None
+    if settings.tls_cert_path:
+        try:
+            tls_context = ssl.create_default_context(cafile=settings.tls_cert_path)
+        except (OSError, ValueError) as exc:
+            raise ValueError("TLS_CERT_PATH: не удалось загрузить PEM-файл доверенных CA для моделей") from exc
 
     def endpoint(stage: str, url: str, concurrency: int, timeout: float, retries: int, headers=None) -> Endpoint:
         breaker = CircuitBreaker(stage, failures=settings.cb_failures, window_sec=settings.cb_window_sec, open_sec=settings.cb_open_sec)
-        return Endpoint(stage, url, concurrency=concurrency, timeout=timeout, breaker=breaker, retries=retries, budget=budget, headers=headers)
+        return Endpoint(
+            stage, url, concurrency=concurrency, timeout=timeout, breaker=breaker,
+            retries=retries, budget=budget, headers=headers, tls_context=tls_context,
+        )
 
     models = Models()
     if settings.embed_base_url and settings.embed_model:

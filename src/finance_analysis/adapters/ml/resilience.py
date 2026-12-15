@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import ssl
 import time
 from collections import deque
 
@@ -111,6 +112,7 @@ class Endpoint:
         budget: RetryBudget | None,
         headers: dict | None = None,
         client: httpx.AsyncClient | None = None,
+        tls_context: ssl.SSLContext | None = None,
     ) -> None:
         self.stage = stage
         self.base_url = base_url.rstrip("/")
@@ -121,6 +123,7 @@ class Endpoint:
         self._headers = headers or {}
         self._semaphore = asyncio.Semaphore(concurrency)
         self._client = client or httpx.AsyncClient(
+            verify=tls_context if tls_context is not None else True,
             limits=httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency),
             timeout=httpx.Timeout(timeout, connect=min(timeout, 2.0)),
         )
