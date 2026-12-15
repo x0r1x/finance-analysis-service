@@ -48,6 +48,7 @@ A stage is off until both its URL and its model name are set. Embed and rerank s
 
 | Name | Default | What the process does |
 | --- | --- | --- |
+| `TLS_CERT_PATH` | empty | PEM CA bundle for embed, rerank, CLM and LLM HTTPS clients only. Replaces the default trust roots. Empty keeps HTTPX defaults; an unreadable or invalid file prevents startup. |
 | `EMBED_BASE_URL` | empty | Embed server. The stage stays off while this or `EMBED_MODEL` is empty. Glossary lookup by label still works. |
 | `EMBED_MODEL` | empty | Model name sent to the embed server. Also the model recorded on the example index when embed is on. |
 | `EMBED_API_KEY` | empty | Key for the embed server. The `X-API-Key` header is omitted when empty. |
