@@ -44,14 +44,15 @@ S3 is on only when `FAS_S3_BUCKET`, `FAS_S3_ACCESS_KEY`, and `FAS_S3_SECRET_KEY`
 
 ## Models
 
-A stage is off until both its URL and its model name are set. Embed and rerank send their optional keys as `X-API-Key`; CLM and LLM use `Authorization: Bearer`. Embed and rerank retry `RETRY_MAX` times. CLM and LLM do not.
+A stage is off until both its URL and its model name are set. Embed sends its optional key as `X-API-Key` by default or as `Authorization: Bearer` with `EMBED_AUTH_MODE=bearer`. Rerank uses `X-API-Key`; CLM and LLM use `Authorization: Bearer`. Embed and rerank retry `RETRY_MAX` times. CLM and LLM do not.
 
 | Name | Default | What the process does |
 | --- | --- | --- |
 | `TLS_CERT_PATH` | empty | PEM CA bundle for embed, rerank, CLM and LLM HTTPS clients only. Replaces the default trust roots. Empty keeps HTTPX defaults; an unreadable or invalid file prevents startup. |
 | `EMBED_BASE_URL` | empty | Embed server. The stage stays off while this or `EMBED_MODEL` is empty. Glossary lookup by label still works. |
 | `EMBED_MODEL` | empty | Model name sent to the embed server. Also the model recorded on the example index when embed is on. |
-| `EMBED_API_KEY` | empty | Key for the embed server. The `X-API-Key` header is omitted when empty. |
+| `EMBED_AUTH_MODE` | `x-api-key` | Embed only. `x-api-key` sends `X-API-Key`; set `bearer` in the ConfigMap for `Authorization: Bearer <key>` instead. |
+| `EMBED_API_KEY` | empty | Key for the embed server. In Kubernetes supply it from a Secret. If empty, neither auth header is sent. |
 | `EMBED_TIMEOUT_SEC` | `2` | Timeout of one embed call. |
 | `EMBED_MAX_CONCURRENCY` | `16` | How many embed calls run at once. |
 | `RERANK_BASE_URL` | empty | Rerank server. The stage stays off while this or `RERANK_MODEL` is empty. |
