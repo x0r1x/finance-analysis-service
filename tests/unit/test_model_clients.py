@@ -5,6 +5,7 @@ import json
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from finance_analysis.adapters.ml.http import (
     HttpClm,
@@ -51,6 +52,7 @@ async def test_rerank_dialects_normalize_to_index_score():
     assert await HttpRerank(_endpoint(tei), "r", "tei").rerank("q", ["a", "b"], deadline=deadline, top_n=1) == [(1, 0.7)]
 
 
+@pytest.mark.parametrize("embed_mode", [None, "x-api-key", "bearer"])
 @pytest.mark.parametrize("dialect", ["cohere", "tei"])
 @pytest.mark.parametrize(
     ("embed_key", "rerank_key"),
@@ -63,12 +65,13 @@ async def test_rerank_dialects_normalize_to_index_score():
     ],
     ids=["unset", "embed-only", "rerank-only", "both", "empty"],
 )
-async def test_build_models_sends_only_its_own_key(monkeypatch, dialect, embed_key, rerank_key):
+async def test_build_models_sends_only_its_own_key(monkeypatch, dialect, embed_mode, embed_key, rerank_key):
     for stage in ("embed", "rerank", "clm", "llm"):
         monkeypatch.setenv(f"{stage.upper()}_BASE_URL", f"https://{stage}.invalid")
         monkeypatch.setenv(f"{stage.upper()}_MODEL", stage)
     monkeypatch.setenv("RERANK_DIALECT", dialect)
     for name, value in {
+        "EMBED_AUTH_MODE": embed_mode,
         "EMBED_API_KEY": embed_key,
         "RERANK_API_KEY": rerank_key,
         "CLM_API_KEY": "clm-test",
@@ -105,12 +108,21 @@ async def test_build_models_sends_only_its_own_key(monkeypatch, dialect, embed_k
     finally:
         await close_models(models)
 
+    embed_headers = (embed_key or None, None)
+    if embed_mode == "bearer" and embed_key:
+        embed_headers = (None, f"Bearer {embed_key}")
     assert [(r.url.host, r.headers.get("X-API-Key"), r.headers.get("Authorization")) for r in requests] == [
-        ("embed.invalid", embed_key or None, None),
+        ("embed.invalid", *embed_headers),
         ("rerank.invalid", rerank_key or None, None),
         ("clm.invalid", None, "Bearer clm-test"),
         ("llm.invalid", None, "Bearer llm-test"),
     ]
+
+
+def test_unknown_embed_auth_mode_is_rejected(monkeypatch):
+    monkeypatch.setenv("EMBED_AUTH_MODE", "both")
+    with pytest.raises(ValidationError, match="EMBED_AUTH_MODE"):
+        Settings(_env_file=None)
 
 
 async def test_embed_and_clm_reject_off_schema_answers():

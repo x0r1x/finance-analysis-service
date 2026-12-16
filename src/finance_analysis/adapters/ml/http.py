@@ -147,7 +147,12 @@ def build_models(settings: Settings) -> Models:
 
     models = Models()
     if settings.embed_base_url and settings.embed_model:
-        embed_headers = ({"X-API-Key": settings.embed_api_key} if settings.embed_api_key else None)
+        embed_headers = None
+        if settings.embed_api_key:
+            if settings.embed_auth_mode == "bearer":
+                embed_headers = {"Authorization": f"Bearer {settings.embed_api_key}"}
+            else:
+                embed_headers = {"X-API-Key": settings.embed_api_key}
         models.embed = HttpEmbed(
             endpoint("embed", settings.embed_base_url, settings.embed_max_concurrency, settings.embed_timeout_sec, settings.retry_max, embed_headers),
             settings.embed_model,
