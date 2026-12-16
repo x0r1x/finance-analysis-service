@@ -6,7 +6,7 @@ from finance_analysis.application.mapping_pipeline import (
     PipelineResult,
     few_shot_state,
 )
-from finance_analysis.application.ports import Models
+from finance_analysis.application.ports import BudgetDecision, Models
 from finance_analysis.domain.kernel import Deadline
 from finance_analysis.domain.mapping import Candidate, RowEvidence
 from finance_analysis.settings import Settings
@@ -28,7 +28,8 @@ async def test_clm_shots_stay_with_the_call_that_found_them():
         def __init__(self):
             self.states: list[str] = []
 
-        async def choose(self, state, questions, *, deadline):
+        async def choose_for_mapping(self, state, questions, *, deadline, reserve):
+            await reserve()
             self.states.append(state)
             return {"concept": {"choice": "cfads", "probabilities": {"cfads": 0.6, "debt_service": 0.3, "none": 0.1}}}
 
@@ -38,7 +39,7 @@ async def test_clm_shots_stay_with_the_call_that_found_them():
 
         async def take(self, key, limit, ttl):
             self.pipeline._shot_hits = {"k": [(0.9, {"path_text": "PATH-B", "concept": "debt_service"})]}
-            return True
+            return BudgetDecision(True)
 
     clm = Clm()
     pipeline = MappingPipeline(Models(embed=object(), clm=clm), settings=Settings(FAS_REDIS_URL="redis://unused"))

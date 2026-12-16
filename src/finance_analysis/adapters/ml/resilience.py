@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 from prometheus_client import Counter, Gauge, Histogram
 
+from finance_analysis.application.ports import BeforeSend
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 
 MODEL_CALLS = Counter("fas_model_calls_total", "Вызовы серверов моделей", ["server", "outcome"])
@@ -31,7 +32,7 @@ class CircuitBreaker:
         self._clock = clock
         self._errors: deque[float] = deque()
         self._open_until: float | None = None
-        self._probe = False
+        self._probe: asyncio.Task | None = None
 
     def state(self) -> str:
         if self._open_until is None:
@@ -46,13 +47,13 @@ class CircuitBreaker:
             return True
         if state == "open" or self._probe:
             return False
-        self._probe = True
+        self._probe = asyncio.current_task()
         return True
 
     def success(self) -> None:
         self._errors.clear()
         self._open_until = None
-        self._probe = False
+        self._probe = None
         BREAKER_STATE.labels(self.name).set(0)
 
     def failure(self) -> None:
@@ -66,12 +67,18 @@ class CircuitBreaker:
         if len(self._errors) >= self._limit:
             self._trip(now)
 
+    def still_allowed(self) -> bool:
+        """Пока шла бронь, цепь мог открыть соседний запрос. Второй пробный вызов не захватываем."""
+        state = self.state()
+        return state == "closed" or (state == "half_open" and self._probe is asyncio.current_task())
+
     def release_probe(self) -> None:
-        self._probe = False
+        if self._probe is asyncio.current_task():
+            self._probe = None
 
     def _trip(self, now: float) -> None:
         self._open_until = now + self._open_sec
-        self._probe = False
+        self._probe = None
         self._errors.clear()
         BREAKER_STATE.labels(self.name).set(1)
 
@@ -173,6 +180,31 @@ class Endpoint:
                 self._semaphore.release()
         finally:
             self.breaker.release_probe()
+
+    async def post_admitted(self, path: str, payload: dict, *, deadline: Deadline, reserve: BeforeSend) -> dict:
+        """Очередь привязок живёт до дедлайна книги, HTTP-таймаут начинается в _attempts."""
+        wait = deadline.budget(deadline.remaining())
+        if wait is None:
+            raise ModelDegraded(self.stage, "deadline")
+        try:
+            await asyncio.wait_for(self._semaphore.acquire(), timeout=wait)
+        except TimeoutError:
+            MODEL_CALLS.labels(self.stage, "deadline").inc()
+            raise ModelDegraded(self.stage, "deadline") from None
+        try:
+            if not self.breaker.allow():
+                MODEL_CALLS.labels(self.stage, "circuit_open").inc()
+                raise ModelDegraded(self.stage, "circuit_open")
+            try:
+                await reserve()
+                if not self.breaker.still_allowed():
+                    MODEL_CALLS.labels(self.stage, "circuit_open").inc()
+                    raise ModelDegraded(self.stage, "circuit_open")
+                return await self._attempts(path, payload, deadline)
+            finally:
+                self.breaker.release_probe()
+        finally:
+            self._semaphore.release()
 
     async def _attempts(self, path: str, payload: dict, deadline: Deadline) -> dict:
         attempt = 0

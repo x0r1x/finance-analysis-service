@@ -7,6 +7,7 @@ import hashlib
 import math
 import re
 
+from finance_analysis.application.ports import BudgetDecision
 from finance_analysis.domain.kernel import ModelDegraded
 
 _WORD = re.compile(r"[a-zа-яё0-9]+", re.IGNORECASE)
@@ -66,6 +67,10 @@ class FakeClm:
         self.fail = fail
         self.calls = 0
 
+    async def choose_for_mapping(self, state, questions, *, deadline, reserve):
+        await reserve()
+        return await self.choose(state, questions, deadline=deadline)
+
     async def choose(self, state, questions, *, deadline):
         self.calls += 1
         if self.fail:
@@ -92,4 +97,4 @@ class FakeBudget:
 
     async def take(self, key, limit, ttl):
         self.used[key] = self.used.get(key, 0) + 1
-        return self.used[key] <= limit
+        return BudgetDecision(self.used[key] <= limit)

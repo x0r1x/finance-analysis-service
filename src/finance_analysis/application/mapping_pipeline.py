@@ -13,8 +13,12 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from finance_analysis.application.ports import Models
-from finance_analysis.domain.kernel import Deadline, ModelDegraded
+from finance_analysis.application.ports import BudgetPort, Models
+from finance_analysis.domain.kernel import (
+    Deadline,
+    DependencyUnavailable,
+    ModelDegraded,
+)
 from finance_analysis.domain.mapping import (
     Calibrator,
     Candidate,
@@ -38,6 +42,39 @@ async def _breathe() -> None:
 CLM_GAP = 0.1
 CLM_MAX_CRITERIA = 8
 CLM_BUDGET_TTL = 86_400
+CLM_RESERVE_SEC = 1.0  # Не держать слот дольше таймаута Redis из-за проверки квоты.
+
+
+@dataclass
+class _BookBudget:
+    """Одна свёртка; ключ и срок окна общие для всех свёрток книги."""
+
+    budget: BudgetPort | None
+    key: str
+    limit: int
+    deadline: Deadline
+    exhausted: bool = False
+
+    async def reserve(self) -> None:
+        wait = self.deadline.budget(CLM_RESERVE_SEC)
+        if wait is None:
+            raise ModelDegraded("clm", "deadline")
+        if self.exhausted:
+            raise ModelDegraded("clm", "budget")
+        if self.budget is None:
+            raise ModelDegraded("clm", "budget_unavailable")
+        remaining_ms = self.deadline.remaining() * 1000
+        try:
+            async with asyncio.timeout(wait):
+                decision = await self.budget.take(self.key, self.limit, CLM_BUDGET_TTL)
+        except (TimeoutError, DependencyUnavailable) as exc:
+            reason = "deadline" if self.deadline.budget(CLM_RESERVE_SEC) is None else "budget_unavailable"
+            raise ModelDegraded("clm", reason) from exc
+        if not decision.granted:
+            # Только текущий прогон и только если новое окно уже не наступит до его конца.
+            if decision.ttl_ms > remaining_ms:
+                self.exhausted = True
+            raise ModelDegraded("clm", "budget")
 
 
 @dataclass
@@ -303,34 +340,34 @@ class MappingPipeline:
         def prob(candidate: Candidate) -> float:
             return calibrator.probability(candidate) if calibrator else heuristic_probability(candidate)
 
-        jobs = []
-        for index, row in enumerate(targets):
-            found = evidence[row["binding_key"]]
-            ranked = sorted(found.candidates, key=lambda c: -prob(c))
-            if len(ranked) < 2 or prob(ranked[0]) - prob(ranked[1]) >= CLM_GAP:
-                continue
-            jobs.append((index, row, ranked[:CLM_MAX_CRITERIA]))
+        quota = _BookBudget(self.budget, f"fas:clm:{job_id}", self.settings.clm_max_calls_per_book, deadline)
+        rows = enumerate(targets)
 
-        async def one(index, row, ranked) -> None:
-            key = row["binding_key"]
-            found = evidence[key]
-            if self.budget is not None:
-                # Бюджет на книгу, а не на прогон: пересборки и ремапы его не обнуляют (TTL 24 ч).
-                allowed = await self.budget.take(f"fas:clm:{job_id}", self.settings.clm_max_calls_per_book, CLM_BUDGET_TTL)
-                if not allowed:
-                    error = {"stage": "clm", "reason": "budget"}
-                    evidence[key] = replace(found, degraded=(*found.degraded, error))
-                    return
+        async def drain() -> None:
+            for index, row in rows:
+                key = row["binding_key"]
+                found = evidence[key]
+                ranked = sorted(found.candidates, key=lambda c: -prob(c))
+                if len(ranked) < 2 or prob(ranked[0]) - prob(ranked[1]) >= CLM_GAP:
+                    continue
+                try:
+                    if deadline.budget(CLM_RESERVE_SEC) is None:
+                        raise ModelDegraded("clm", "deadline")
+                    if quota.exhausted:
+                        raise ModelDegraded("clm", "budget")
+                    await one(index, key, found, ranked[:CLM_MAX_CRITERIA])
+                except ModelDegraded as exc:
+                    evidence[key] = replace(found, degraded=(*found.degraded, exc.as_dict()))
+                    if index % 100 == 99:
+                        await asyncio.sleep(0)  # Не задерживать таймеры на длинном хвосте отказов.
+
+        async def one(index, key, found, ranked) -> None:
             criteria = {item.concept: concept_document(package, item.concept) for item in ranked}
             criteria["none"] = "Ни одно из перечисленных"
             question = {"concept": {"type": "choice", "instructions": "Какому понятию соответствует строка?", "criteria": criteria}}
-            try:
-                shots = shot_hits.get(row["binding_key"]) or []
-                state = few_shot_state(texts[index], shots, self.settings.knn_k)
-                answer = (await self.models.clm.choose(state, question, deadline=deadline))["concept"]
-            except ModelDegraded as exc:
-                evidence[key] = replace(found, degraded=(*found.degraded, exc.as_dict()))
-                return
+            state = few_shot_state(texts[index], shot_hits.get(key) or [], self.settings.knn_k)
+            answers = await self.models.clm.choose_for_mapping(state, question, deadline=deadline, reserve=quota.reserve)
+            answer = answers["concept"]
             result.clm_calls += 1
             probabilities = apply_temperature(answer["probabilities"], temperature)
             candidates = tuple(
@@ -346,7 +383,10 @@ class MappingPipeline:
                 clm_none_prob=probabilities.get("none"),
             )
 
-        await asyncio.gather(*(one(*job) for job in jobs))
+        # Общий итератор, без ожидания последней строки в пачке и без задачи на каждую строку.
+        async with asyncio.TaskGroup() as group:
+            for _ in range(min(len(targets), self.settings.clm_max_concurrency)):
+                group.create_task(drain())
 
 
 def few_shot_state(text: str, hits: list, k: int = 5) -> str:

@@ -45,7 +45,7 @@ class Budget(FakeBudget):
 
     async def take(self, key, limit, ttl):
         allowed = await super().take(key, limit, ttl)
-        self.granted += allowed
+        self.granted += allowed.granted
         return allowed
 
 

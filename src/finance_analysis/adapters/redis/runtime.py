@@ -15,7 +15,7 @@ from importlib.resources import files
 
 import redis.asyncio as redis_async
 
-from finance_analysis.application.ports import Fence
+from finance_analysis.application.ports import BudgetDecision, Fence
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import (
     DependencyUnavailable,
@@ -453,18 +453,19 @@ class RedisRuntime:
         except redis_async.RedisError:
             return
 
-    async def take(self, key: str, limit: int, ttl: int) -> bool:
+    async def take(self, key: str, limit: int, ttl: int) -> BudgetDecision:
         """Атомарный счётчик бюджета (CLM на книгу, §4.13.4): INCR + TTL при первом взятии."""
 
         try:
             async with self.redis.pipeline(transaction=True) as pipe:
                 pipe.incr(key)
                 pipe.expire(key, ttl, nx=True)
-                used, _expire = await pipe.execute()
-        except redis_async.RedisError:
-            # Без Redis бюджет не проверить: CLM не вызываем, строка остаётся ambiguous.
-            return False
-        return int(used) <= limit
+                pipe.pttl(key)
+                used, _, ttl_ms = await pipe.execute()
+        except redis_async.RedisError as exc:
+            # Ответ мог потеряться уже после EXEC. Не повторяем и не компенсируем INCR.
+            raise DependencyUnavailable("Не удалось проверить бюджет CLM") from exc
+        return BudgetDecision(int(used) <= limit, int(ttl_ms))
 
     async def singleflight(self, key: str, factory):
         """Один расчёт на ключ. При отказе Redis вызывающий считает сам."""
