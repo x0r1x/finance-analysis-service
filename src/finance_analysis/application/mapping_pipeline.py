@@ -184,12 +184,9 @@ class MappingPipeline:
                 recall = [[] for _ in targets]
                 nearest_concept = [None for _ in targets]
                 nearest_example = [None for _ in targets]
-        if not any(recall):
-            # Без embed кандидаты для rerank — все понятия каталога.
-            # Candidate неизменяем, а _rerank собирает новые списки, поэтому список один на все строки.
-            shared = [Candidate(name) for name in concept_ids]
-            recall = [shared for _ in targets]
-        reranked = await self._rerank(texts, recall, package, deadline, result)
+        # Только потеря общей матрицы затрагивает все строки. Дальше ошибки адресные.
+        degraded = [tuple(result.degraded)] * len(targets)
+        reranked = await self._rerank(texts, recall, package, deadline, degraded)
         evidence = {}
         for index, row in enumerate(targets):
             if index % 1000 == 0:
@@ -198,10 +195,15 @@ class MappingPipeline:
                 candidates=tuple(reranked[index]),
                 nearest_concept_cos=nearest_concept[index],
                 nearest_example_cos=nearest_example[index],
-                degraded=tuple(result.degraded),
+                degraded=degraded[index],
             )
         if clm:
             await self._adjudicate(job_id, run_id, targets, texts, evidence, package, deadline, result, calibrator, shot_hits)
+        # Собираем сводку в порядке строк, независимо от времени ответа клиентов.
+        for found in evidence.values():
+            for error in found.degraded:
+                if error not in result.degraded:
+                    result.degraded.append(error)
         result.evidence = evidence
         return result
 
@@ -246,20 +248,22 @@ class MappingPipeline:
                     updated.append(Candidate(concept, knn_cos=cos, reasons=("cross_book_example",)))
             recall[index] = updated
 
-    async def _rerank(self, texts, recall, package, deadline: Deadline, result: PipelineResult) -> list[list[Candidate]]:
+    async def _rerank(self, texts, recall, package, deadline: Deadline, degraded: list[tuple[dict, ...]]) -> list[list[Candidate]]:
         top_n = self.settings.rerank_top_k
         if self.models.rerank is None:
             return [sorted(items, key=lambda c: -(c.recall_cos or 0.0))[: max(top_n, 1) * 2] for items in recall]
-        failures: list[dict] = []
+        # Полный каталог — только вход rerank. Без его ответа он не даёт кандидатов.
+        catalog = [Candidate(name) for name in sorted(package.concepts)] if not all(recall) else []
         # Один и тот же список кандидатов — те же документы. Без кэша книга считает их на каждую строку.
         ready: dict[int, tuple[list[Candidate], list[str]]] = {}
 
         async def one(index: int) -> list[Candidate]:
-            found = ready.get(id(recall[index]))
+            pool = recall[index] or catalog
+            found = ready.get(id(pool))
             if found is None:
-                items = [item for item in recall[index] if item.concept in package.concepts]
+                items = [item for item in pool if item.concept in package.concepts]
                 docs = [concept_document(package, item.concept) for item in items]
-                ready[id(recall[index])] = (items, docs)
+                ready[id(pool)] = (items, docs)
             else:
                 items, docs = found
             if not items:
@@ -267,13 +271,16 @@ class MappingPipeline:
             try:
                 ranked = await self.models.rerank.rerank(texts[index], docs, deadline=deadline, top_n=top_n)
             except ModelDegraded as exc:
-                failures.append(exc.as_dict())
-                return sorted(items, key=lambda c: -(c.recall_cos or 0.0))[: top_n * 2]
-            out = []
-            scores = [score for _idx, score in ranked]
-            for rank, (doc_index, score) in enumerate(ranked, start=1):
-                gap = score - scores[1] if rank == 1 and len(scores) > 1 else score - scores[0]
-                out.append(replace(items[doc_index], rerank_rank=rank, rerank_gap=gap))
+                degraded[index] += (exc.as_dict(),)
+                if not recall[index]:
+                    return []
+                out = sorted(items, key=lambda c: -(c.recall_cos or 0.0))[: top_n * 2]
+            else:
+                out = []
+                scores = [score for _idx, score in ranked]
+                for rank, (doc_index, score) in enumerate(ranked, start=1):
+                    gap = score - scores[1] if rank == 1 and len(scores) > 1 else score - scores[0]
+                    out.append(replace(items[doc_index], rerank_rank=rank, rerank_gap=gap))
             # Кандидат из примеров других книг остаётся признаком, даже если не попал в top-n rerank.
             kept = {item.concept for item in out}
             out.extend(item for item in items if item.knn_cos is not None and item.concept not in kept)
@@ -284,9 +291,7 @@ class MappingPipeline:
         for start in range(0, len(texts), 200):
             await _breathe()
             ranked.extend(await asyncio.gather(*(one(index) for index in range(start, min(start + 200, len(texts))))))
-        if failures:
-            result.degraded.append(failures[0])
-        return list(ranked)
+        return ranked
 
     async def _adjudicate(self, job_id, run_id, targets, texts, evidence, package, deadline, result, calibrator, shot_hits) -> None:
         """Стадия 8: только неоднозначные строки, бюджет CLM_MAX_CALLS_PER_BOOK атомарно в Redis."""
@@ -305,14 +310,16 @@ class MappingPipeline:
             if len(ranked) < 2 or prob(ranked[0]) - prob(ranked[1]) >= CLM_GAP:
                 continue
             jobs.append((index, row, ranked[:CLM_MAX_CRITERIA]))
-        failures: list[dict] = []
 
         async def one(index, row, ranked) -> None:
+            key = row["binding_key"]
+            found = evidence[key]
             if self.budget is not None:
                 # Бюджет на книгу, а не на прогон: пересборки и ремапы его не обнуляют (TTL 24 ч).
                 allowed = await self.budget.take(f"fas:clm:{job_id}", self.settings.clm_max_calls_per_book, CLM_BUDGET_TTL)
                 if not allowed:
-                    failures.append({"stage": "clm", "reason": "budget"})
+                    error = {"stage": "clm", "reason": "budget"}
+                    evidence[key] = replace(found, degraded=(*found.degraded, error))
                     return
             criteria = {item.concept: concept_document(package, item.concept) for item in ranked}
             criteria["none"] = "Ни одно из перечисленных"
@@ -322,18 +329,17 @@ class MappingPipeline:
                 state = few_shot_state(texts[index], shots, self.settings.knn_k)
                 answer = (await self.models.clm.choose(state, question, deadline=deadline))["concept"]
             except ModelDegraded as exc:
-                failures.append(exc.as_dict())
+                evidence[key] = replace(found, degraded=(*found.degraded, exc.as_dict()))
                 return
             result.clm_calls += 1
             probabilities = apply_temperature(answer["probabilities"], temperature)
-            found = evidence[row["binding_key"]]
             candidates = tuple(
                 replace(item, clm_prob=probabilities.get(item.concept, 0.0)).with_reason("clm")
                 if item.concept in criteria
                 else item
                 for item in found.candidates
             )
-            evidence[row["binding_key"]] = replace(
+            evidence[key] = replace(
                 found,
                 candidates=candidates,
                 clm_choice=answer["choice"],
@@ -341,10 +347,6 @@ class MappingPipeline:
             )
 
         await asyncio.gather(*(one(*job) for job in jobs))
-        if failures:
-            result.degraded.append(failures[0])
-            for key, found in list(evidence.items()):
-                evidence[key] = replace(found, degraded=tuple(result.degraded))
 
 
 def few_shot_state(text: str, hits: list, k: int = 5) -> str:
