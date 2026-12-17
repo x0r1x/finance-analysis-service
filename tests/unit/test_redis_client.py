@@ -1,7 +1,10 @@
 """Пул Redis закрывается вместе с клиентом, таймауты и повторы ограничены."""
 
+import pytest
+
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
 from finance_analysis.adapters.redis.runtime import RedisRuntime
+from tests.conftest import _teardown_redis
 
 
 async def test_runtime_close_closes_the_connection_pool(settings):
@@ -49,3 +52,17 @@ async def test_jobs_client_uses_the_same_timeouts(settings, monkeypatch):
     finally:
         await jobs.redis.aclose()
         await jobs.schedule.shutdown()
+
+
+async def test_teardown_closes_runtime_when_flush_fails(settings, monkeypatch):
+    runtime = RedisRuntime.connect(settings)
+    await runtime.ping()
+    conn = runtime.redis.connection_pool._available_connections[0]
+
+    async def boom():
+        raise RuntimeError("flush")
+
+    monkeypatch.setattr(runtime.redis, "flushdb", boom)
+    with pytest.raises(RuntimeError, match="flush"):
+        await _teardown_redis(runtime)
+    assert conn.is_connected is False

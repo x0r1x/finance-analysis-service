@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import warnings
 
 import redis.asyncio as redis_async
@@ -24,6 +25,8 @@ from finance_analysis.domain.kernel import DependencyUnavailable, InvalidArgumen
 from finance_analysis.settings import Settings
 
 from . import fairness
+
+LOG = logging.getLogger(__name__)
 
 
 def open_schedule(url: str) -> RedisScheduleSource:
@@ -84,10 +87,21 @@ class TaskiqJobs:
             await broker.startup()
 
     async def shutdown(self) -> None:
-        for broker in self.brokers.values():
-            await broker.shutdown()
-        await self.redis.aclose()
-        await self.schedule.shutdown()
+        errors: list[Exception] = []
+
+        async def step(label: str, call) -> None:
+            try:
+                await call()
+            except Exception as exc:
+                LOG.exception("остановка %s", label)
+                errors.append(exc)
+
+        for name, broker in self.brokers.items():
+            await step(name, broker.shutdown)
+        await step("redis", self.redis.aclose)
+        await step("schedule", self.schedule.shutdown)
+        if errors:
+            raise errors[0]
 
     async def submit(self, kind: str, payload: dict, *, queue: str, actor: Actor) -> dict:
         if queue not in QUEUES:
@@ -112,6 +126,11 @@ class TaskiqJobs:
         try:
             await self.redis.publish(f"fas:op:{operation['id']}", "running")
         except redis_async.RedisError as exc:
+            if queue == INTERACTIVE:
+                try:
+                    await fairness.settle_open(self.redis, queue, actor.user_id, operation["id"])
+                except Exception:
+                    LOG.exception("не удалось снять открытый слот после сбоя публикации")
             raise DependencyUnavailable("Redis недоступен") from exc
         if queue == INTERACTIVE:
             try:

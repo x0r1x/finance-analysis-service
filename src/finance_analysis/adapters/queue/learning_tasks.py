@@ -89,6 +89,24 @@ async def cluster_unmapped() -> dict:
     return await learning.cluster_unmapped(package)
 
 
+async def shutdown_cached() -> None:
+    """Останавливает сервис воркера до закрытия замков Redis."""
+
+    rt = runtime_mod.RUNTIME
+    service = _SERVICE.pop(id(rt), None) if rt is not None else None
+    if rt is not None:
+        _CACHE.pop(id(rt), None)
+        _CPU.pop(id(rt), None)
+    if service is None:
+        return
+    service.draining = True
+    await service.settle()
+    from finance_analysis.adapters.ml.http import close_models
+
+    await close_models(service.models)
+    await service.builder.aclose()
+
+
 async def _mine_service() -> FasService:
     """Собирает сервис фасада на хранилище воркера и возвращает его.
 

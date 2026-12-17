@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import os
 import signal
+from contextlib import AsyncExitStack
 from pathlib import Path
 
 from taskiq.acks import AcknowledgeType
@@ -13,6 +14,7 @@ from taskiq.receiver import Receiver
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.jobs import build_broker, open_schedule
+from finance_analysis.adapters.queue.learning_tasks import shutdown_cached
 from finance_analysis.adapters.queue.retry import FasRetryMiddleware
 from finance_analysis.adapters.queue.runtime import WorkerRuntime
 from finance_analysis.adapters.queue.tasks import fail_exhausted, register_tasks
@@ -31,58 +33,63 @@ async def serve(
 ) -> None:
     if not settings.fas_redis_url:
         raise SystemExit("FAS_REDIS_URL не задан")
-    locks = RedisRuntime.connect(settings)
-    version = await locks.server_version()
-    if not version_at_least(version):
-        raise SystemExit(f"нужен Redis 8.6.5 или новее, сейчас {version}")
-    schedule = open_schedule(settings.fas_redis_url)
-    if broker_cls is None:
-        broker = build_broker(
-            settings.fas_redis_url,
-            settings,
-            queue,
-            schedule,
-            schedules=False,
-            exhausted=fail_exhausted,
+    async with AsyncExitStack() as stack:
+        locks = RedisRuntime.connect(settings)
+        stack.push_async_callback(locks.close)
+        version = await locks.server_version()
+        if not version_at_least(version):
+            raise SystemExit(f"нужен Redis 8.6.5 или новее, сейчас {version}")
+        schedule = open_schedule(settings.fas_redis_url)
+        stack.push_async_callback(schedule.shutdown)
+        if broker_cls is None:
+            broker = build_broker(
+                settings.fas_redis_url,
+                settings,
+                queue,
+                schedule,
+                schedules=False,
+                exhausted=fail_exhausted,
+            )
+        else:
+            broker = broker_cls(settings.fas_redis_url, settings=settings, queue_name=queue)
+            broker.add_middlewares(
+                FasRetryMiddleware(settings=settings, schedule_source=schedule, on_exhausted=fail_exhausted)
+            )
+            register_tasks(broker, schedules=False, cron=settings.gc_cron, settings=settings)
+        stack.push_async_callback(broker.shutdown)
+        store = await open_storage(settings)
+        runtime_mod.RUNTIME = WorkerRuntime(
+            settings=settings,
+            redis=locks.redis,
+            store=store,
+            schedule=schedule,
+            broker=broker,
+            locks=locks,
         )
-    else:
-        broker = broker_cls(settings.fas_redis_url, settings=settings, queue_name=queue)
-        broker.add_middlewares(
-            FasRetryMiddleware(settings=settings, schedule_source=schedule, on_exhausted=fail_exhausted)
+        await broker.startup()
+        if ready_path:
+            Path(ready_path).write_text(broker.consumer_name)
+        receiver = Receiver(
+            broker,
+            max_async_tasks=max_async_tasks,
+            max_prefetch=0,
+            ack_type=AcknowledgeType.WHEN_EXECUTED,
+            run_startup=False,
         )
-        register_tasks(broker, schedules=False, cron=settings.gc_cron, settings=settings)
-    store = await open_storage(settings)
-    runtime_mod.RUNTIME = WorkerRuntime(
-        settings=settings,
-        redis=locks.redis,
-        store=store,
-        schedule=schedule,
-        broker=broker,
-        locks=locks,
-    )
-    await broker.startup()
-    if ready_path:
-        Path(ready_path).write_text(broker.consumer_name)
-    receiver = Receiver(
-        broker,
-        max_async_tasks=max_async_tasks,
-        max_prefetch=0,
-        ack_type=AcknowledgeType.WHEN_EXECUTED,
-        run_startup=False,
-    )
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                loop.add_signal_handler(sig, stop.set)
+            except NotImplementedError:
+                pass
         try:
-            loop.add_signal_handler(sig, stop.set)
-        except NotImplementedError:
-            pass
-    try:
-        await receiver.listen(stop)
-    finally:
-        await broker.shutdown()
-        await schedule.shutdown()
-        await locks.close()
+            await receiver.listen(stop)
+        finally:
+            try:
+                await shutdown_cached()
+            finally:
+                runtime_mod.RUNTIME = None
 
 
 def main(argv: list[str] | None = None) -> None:

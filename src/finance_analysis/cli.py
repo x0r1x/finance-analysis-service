@@ -75,12 +75,33 @@ async def _restore_findings(job_id: str, analysis_id: str, op_id: str) -> None:
 async def _requeue(entry_id: str | None) -> None:
     settings = Settings()
     jobs = await TaskiqJobs.open(settings)
-    await jobs.startup()
     try:
+        await jobs.startup()
         report = await requeue_dlq(jobs.redis, jobs.store, jobs.kick, entry_id=entry_id)
     finally:
         await jobs.shutdown()
     print(report)
+
+
+async def _close_service(service, support) -> None:
+    from finance_analysis.adapters.ml.http import close_models
+
+    errors: list[Exception] = []
+
+    async def step(call) -> None:
+        try:
+            await call()
+        except Exception as exc:  # noqa: BLE001 — закрываем остальные ресурсы и поднимаем первую ошибку
+            errors.append(exc)
+
+    await step(service.settle)
+    if service.jobs is not None:
+        await step(service.jobs.shutdown)
+    await step(lambda: close_models(service.models))
+    await step(service.builder.aclose)
+    await step(support.close)
+    if errors:
+        raise errors[0]
 
 
 async def _with_service(run):
@@ -90,8 +111,7 @@ async def _with_service(run):
     try:
         return await run(service)
     finally:
-        await service.settle()
-        await support.close()
+        await _close_service(service, support)
 
 
 def _print(payload) -> None:
