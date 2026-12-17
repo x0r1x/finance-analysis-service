@@ -32,20 +32,6 @@ _SIX = frozenset(
         "finance_analysis.domain.calculation.plan.semantic_input",
     }
 )
-# Временная шестёрка, пока свойства проверок живут на AuditInput.
-# В следующем коммите удаляется. Постоянным именем не остаётся.
-_TEMPORARY = frozenset(
-    {
-        "finance_analysis.domain.findings",
-        "finance_analysis.domain.calculation.evidence.measure",
-        "finance_analysis.domain.identities.cash_section_identity",
-        "finance_analysis.domain.identities.cfo_bridge",
-        "finance_analysis.domain.identities.gross_profit_identity",
-        "finance_analysis.domain.identities.debt_rollforward_identity",
-    }
-)
-
-
 def _module_name(path: Path) -> str:
     parts = list(path.relative_to(_SRC).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -180,7 +166,7 @@ def test_calculation_modules_do_not_import_their_barrel() -> None:
     assert offenders == []
 
 
-def test_larger_components_are_the_six_or_the_audit_cycle() -> None:
+def test_larger_components_are_only_the_six() -> None:
     graph = _domain_graph()
     seen: set[frozenset[str]] = set()
     for module in graph.modules:
@@ -188,5 +174,32 @@ def test_larger_components_are_the_six_or_the_audit_cycle() -> None:
         if len(component) == 1 or component in seen:
             continue
         seen.add(component)
-        assert component in {_SIX, _TEMPORARY}, sorted(component)
-    assert seen == {_SIX, _TEMPORARY}
+        assert component == _SIX, sorted(component)
+    assert seen == {_SIX}
+
+
+def test_findings_does_not_import_audit_identities_or_calculation() -> None:
+    tree = ast.parse((_DOMAIN / "findings" / "__init__.py").read_text(encoding="utf-8"))
+    banned = (
+        "finance_analysis.domain.audit",
+        "finance_analysis.domain.identities",
+        "finance_analysis.domain.calculation",
+    )
+    package = ["finance_analysis", "domain", "findings"]
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        modules: list[str] = []
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = package
+            if node.level:
+                base = package[: 1 - node.level] if node.level > 1 else package
+                extra = node.module.split(".") if node.module else []
+                modules.append(".".join([*base, *extra]))
+            else:
+                modules.append(node.module or "")
+        for module in modules:
+            if any(module == name or module.startswith(f"{name}.") for name in banned):
+                hits.append(module)
+    assert hits == []

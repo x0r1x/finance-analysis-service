@@ -9,6 +9,7 @@ from finance_analysis.domain.audit import (
     ROWS_LINKS,
     Rule,
     RuleRunResult,
+    gross_profit_checks,
 )
 from finance_analysis.domain.calculation import (
     EvidenceBook,
@@ -36,7 +37,7 @@ class GrossProfitIdentity(Rule):
     def run(self, data: AuditInput) -> RuleRunResult:
         findings = []
         checked: dict[tuple[str, str], list[ProfitCheck]] = defaultdict(list)
-        for item in data.gross_profit_checks:
+        for item in gross_profit_checks(data):
             if self.unchecked and item.issues:
                 findings.append(_finding(self, data, item))
             if not self.unchecked and item.delta is not None:

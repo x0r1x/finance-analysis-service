@@ -202,3 +202,84 @@ def test_moved_public_names_are_not_audit_attributes():
     assert typing.get_type_hints(Rule.run)
     assert typing.get_type_hints(Rule.finding)
     assert typing.get_type_hints(RuleRunResult)
+
+
+def test_identity_checks_run_once_including_an_empty_result(monkeypatch):
+    from finance_analysis.domain import audit
+
+    calls = {"sections": 0, "bridges": 0, "profit": 0, "debt": 0}
+
+    def sections(_data):
+        calls["sections"] += 1
+        return []
+
+    def bridges(_data):
+        calls["bridges"] += 1
+        return []
+
+    def profit(_data):
+        calls["profit"] += 1
+        return []
+
+    def debt(_data):
+        calls["debt"] += 1
+        return []
+
+    monkeypatch.setattr(audit, "check_sections", sections)
+    monkeypatch.setattr(audit, "check_bridges", bridges)
+    monkeypatch.setattr(audit, "check_gross_profit", profit)
+    monkeypatch.setattr(audit, "check_debt_rollforward", debt)
+    first = AuditInput()
+    second = AuditInput()
+    for name, key in (
+        ("cash_section_checks", "sections"),
+        ("cfo_bridges", "bridges"),
+        ("gross_profit_checks", "profit"),
+        ("debt_rollforward_checks", "debt"),
+    ):
+        function = getattr(audit, name)
+        assert function(first) == []
+        assert function(first) == []
+        assert calls[key] == 1
+        assert function(second) == []
+        assert calls[key] == 2
+
+
+def test_old_check_attributes_raise_on_a_cold_and_a_warm_input():
+    from finance_analysis.domain import audit
+
+    data = AuditInput()
+    names = (
+        "cash_section_checks",
+        "cfo_bridges",
+        "gross_profit_checks",
+        "debt_rollforward_checks",
+    )
+    for name in names:
+        with pytest.raises(AttributeError):
+            getattr(data, name)
+    audit.cash_section_checks(data)
+    audit.cfo_bridges(data)
+    audit.gross_profit_checks(data)
+    audit.debt_rollforward_checks(data)
+    for name in names:
+        with pytest.raises(AttributeError):
+            getattr(data, name)
+
+
+def test_memo_keys_do_not_collide():
+    import dataclasses
+    from functools import cached_property
+
+    keys = {
+        "_audit_cash_section_checks",
+        "_audit_cfo_bridges",
+        "_audit_gross_profit_checks",
+        "_audit_debt_rollforward_checks",
+    }
+    fields = {item.name for item in dataclasses.fields(AuditInput)}
+    cached = {name for name, value in vars(AuditInput).items() if isinstance(value, cached_property)}
+    occupied = {"selected_rule_codes", "_formula_shapes"}
+    assert keys.isdisjoint(fields)
+    assert keys.isdisjoint(cached)
+    assert keys.isdisjoint(occupied)

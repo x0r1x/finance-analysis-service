@@ -140,7 +140,12 @@ class LinkCell:
 
 @dataclass
 class AuditInput:
-    """Строки проекции сборки и счётчики R1 из manifest."""
+    """Строки проекции сборки и счётчики R1 из manifest.
+
+    Занятые ключи `__dict__`: `selected_rule_codes`, `_formula_shapes`,
+    `_audit_cash_section_checks`, `_audit_cfo_bridges`,
+    `_audit_gross_profit_checks`, `_audit_debt_rollforward_checks`.
+    """
 
     rows: list[dict] = field(default_factory=list)
     periods: list[dict] = field(default_factory=list)
@@ -182,35 +187,6 @@ class AuditInput:
     plans: dict | None = None
     # Точные метки явно названных строк отчёта без числового ряда.
     glossary: GlossaryPackage | None = None
-
-    @cached_property
-    def cash_section_checks(self):
-        from finance_analysis.domain.identities.cash_section_identity import (
-            check_sections,
-        )
-
-        return check_sections(self)
-
-    @cached_property
-    def cfo_bridges(self):
-        from finance_analysis.domain.identities.cfo_bridge import check_bridges
-
-        return check_bridges(self)
-    @cached_property
-    def gross_profit_checks(self):
-        from finance_analysis.domain.identities.gross_profit_identity import (
-            check_gross_profit,
-        )
-
-        return check_gross_profit(self)
-
-    @cached_property
-    def debt_rollforward_checks(self):
-        from finance_analysis.domain.identities.debt_rollforward_identity import (
-            check_debt_rollforward,
-        )
-
-        return check_debt_rollforward(self)
 
     @cached_property
     def rows_by_key(self) -> dict[str, dict]:

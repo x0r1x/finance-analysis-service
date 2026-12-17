@@ -16,6 +16,7 @@ from finance_analysis.domain.audit import (
     ROWS_LINKS,
     Rule,
     RuleRunResult,
+    debt_rollforward_checks,
 )
 from finance_analysis.domain.calculation import (
     EvidenceBook,
@@ -50,7 +51,7 @@ class DebtRollforwardIdentity(Rule):
         )
         findings = []
         checked: dict[tuple[str, str], list[DebtCheck]] = defaultdict(list)
-        for item in data.debt_rollforward_checks:
+        for item in debt_rollforward_checks(data):
             if self.mode == "unchecked":
                 if item.issues:
                     findings.append(_finding(self, data, item))

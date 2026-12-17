@@ -29,7 +29,33 @@ from finance_analysis.domain.findings import (
 from finance_analysis.domain.findings import (
     fingerprint as _fingerprint,
 )
+from finance_analysis.domain.identities.cash_section_identity import check_sections
+from finance_analysis.domain.identities.cfo_bridge import check_bridges
+from finance_analysis.domain.identities.debt_rollforward_identity import (
+    check_debt_rollforward,
+)
+from finance_analysis.domain.identities.gross_profit_identity import check_gross_profit
 from finance_analysis.domain.periods import split_period_key
+
+__all__ = (
+    "ROWS",
+    "ROWS_COUNTERS",
+    "ROWS_LINKS",
+    "ROWS_SEMANTICS",
+    "Rule",
+    "RuleRunResult",
+    "actuals_end_from_journal",
+    "actuals_end_value_error",
+    "cash_section_checks",
+    "cfo_bridges",
+    "debt_rollforward_checks",
+    "default_finding_kind",
+    "gross_profit_checks",
+    "group_cells",
+    "grouped_finding",
+    "project_finance_dscr",
+    "promote_needs_findings",
+)
 
 # Наборы входов правила (`Rule.requires`): планировщик грузит только их.
 ROWS = frozenset({"rows", "periods", "facts"})
@@ -279,3 +305,32 @@ def grouped_finding(rule: Rule, data: _AuditInput, key: tuple, cells: list[_Loca
     if key[0] == "cell":
         return rule.finding(data, locations=ordered, subject=f"cell:{key[1]}", **kwargs)
     return rule.finding(data, locations=ordered, row_key=key[1], axis_id=key[2], **kwargs)
+
+
+def _memo(data: _AuditInput, key: str, build):
+    """Кеш на экземпляре по наличию ключа.
+
+    Занятые ключи `__dict__`: `selected_rule_codes`, `_formula_shapes`,
+    `_audit_cash_section_checks`, `_audit_cfo_bridges`,
+    `_audit_gross_profit_checks`, `_audit_debt_rollforward_checks`.
+    """
+
+    if key not in data.__dict__:
+        data.__dict__[key] = build()
+    return data.__dict__[key]
+
+
+def cash_section_checks(data: _AuditInput):
+    return _memo(data, "_audit_cash_section_checks", lambda: check_sections(data))
+
+
+def cfo_bridges(data: _AuditInput):
+    return _memo(data, "_audit_cfo_bridges", lambda: check_bridges(data))
+
+
+def gross_profit_checks(data: _AuditInput):
+    return _memo(data, "_audit_gross_profit_checks", lambda: check_gross_profit(data))
+
+
+def debt_rollforward_checks(data: _AuditInput):
+    return _memo(data, "_audit_debt_rollforward_checks", lambda: check_debt_rollforward(data))

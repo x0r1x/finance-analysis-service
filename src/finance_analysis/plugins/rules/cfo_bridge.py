@@ -9,6 +9,7 @@ from finance_analysis.domain.audit import (
     ROWS_LINKS,
     Rule,
     RuleRunResult,
+    cfo_bridges,
 )
 from finance_analysis.domain.calculation import (
     CalculationEvidence,
@@ -34,7 +35,7 @@ class CfoBridgeRule(Rule):
     def run(self, data: AuditInput) -> RuleRunResult:
         findings = []
         complete: dict[tuple[str, str], list[Bridge]] = defaultdict(list)
-        for bridge in data.cfo_bridges:
+        for bridge in cfo_bridges(data):
             if self.unchecked:
                 if bridge.issues:
                     findings.append(self.finding(

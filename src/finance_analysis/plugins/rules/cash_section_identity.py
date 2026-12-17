@@ -9,6 +9,7 @@ from finance_analysis.domain.audit import (
     ROWS_LINKS,
     Rule,
     RuleRunResult,
+    cash_section_checks,
 )
 from finance_analysis.domain.calculation import (
     EvidenceBook,
@@ -36,7 +37,7 @@ class CashSectionIdentity(Rule):
     def run(self, data: AuditInput) -> RuleRunResult:
         findings = []
         checked: dict[tuple[str, str], list[SectionCheck]] = defaultdict(list)
-        for check in data.cash_section_checks:
+        for check in cash_section_checks(data):
             if self.unchecked and check.issues:
                 findings.append(_finding(self, data, check))
             if not self.unchecked and check.residual is not None:
