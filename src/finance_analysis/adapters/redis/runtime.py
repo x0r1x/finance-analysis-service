@@ -14,6 +14,8 @@ from functools import cache
 from importlib.resources import files
 
 import redis.asyncio as redis_async
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 
 from finance_analysis.application.ports import Fence
 from finance_analysis.domain.book import Actor
@@ -88,6 +90,27 @@ def _lua(name: str) -> str:
 _GCRA = _lua("gcra")
 
 
+# redis-py 8.1 по умолчанию повторяет команду 10 раз. Healthcheck PING тогда
+# держит запрос на время всех попыток. Одной повторной попытки достаточно.
+_REDIS_RETRIES = 1
+_SOCKET_TIMEOUT = 1
+_HEALTH_CHECK_INTERVAL = 30
+
+
+def open_redis(url: str, settings: Settings) -> redis_async.Redis:
+    """Общий клиент: внешний пул закрывается вместе с клиентом."""
+
+    pool = redis_async.ConnectionPool.from_url(
+        url,
+        max_connections=settings.redis_max_connections,
+        socket_timeout=_SOCKET_TIMEOUT,
+        socket_connect_timeout=_SOCKET_TIMEOUT,
+        health_check_interval=_HEALTH_CHECK_INTERVAL,
+        retry=Retry(NoBackoff(), _REDIS_RETRIES),
+    )
+    return redis_async.Redis.from_pool(pool)
+
+
 def version_at_least(version: str | None, minimum: tuple[int, int, int] = (8, 6, 5)) -> bool:
     if not version:
         return False
@@ -154,13 +177,7 @@ class RedisRuntime:
     def connect(cls, settings: Settings) -> RedisRuntime:
         if not settings.fas_redis_url:
             raise DependencyUnavailable("FAS_REDIS_URL не задан")
-        pool = redis_async.ConnectionPool.from_url(
-            settings.fas_redis_url,
-            max_connections=settings.redis_max_connections,
-            socket_timeout=1,
-            socket_connect_timeout=1,
-        )
-        return cls(redis_async.Redis(connection_pool=pool), settings)
+        return cls(open_redis(settings.fas_redis_url, settings), settings)
 
     async def server_version(self) -> str | None:
         try:
@@ -317,9 +334,8 @@ class RedisRuntime:
             return
 
     async def messages(self, channel: str):
-        pubsub = self.redis.pubsub()
-        await pubsub.subscribe(channel)
-        try:
+        async with self.redis.pubsub() as pubsub:
+            await pubsub.subscribe(channel)
             while True:
                 message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
                 if not message or message.get("type") != "message":
@@ -330,8 +346,6 @@ class RedisRuntime:
                     data = data.decode()
                 if isinstance(data, str):
                     yield data
-        finally:
-            await pubsub.aclose()
 
     async def rate_limit(self, actor: Actor) -> None:
         now_ms = int(time.time() * 1000)

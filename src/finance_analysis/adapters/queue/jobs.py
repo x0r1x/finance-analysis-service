@@ -16,6 +16,7 @@ from finance_analysis.adapters.queue.tasks import (
     fail_exhausted,
     register_tasks,
 )
+from finance_analysis.adapters.redis.runtime import open_redis
 from finance_analysis.adapters.storage.store import open_storage
 from finance_analysis.application.operations import create_op
 from finance_analysis.domain.book import Actor
@@ -63,7 +64,7 @@ class TaskiqJobs:
         if not settings.fas_redis_url:
             raise DependencyUnavailable("FAS_REDIS_URL не задан")
         store = await open_storage(settings)
-        redis = redis_async.Redis.from_url(settings.fas_redis_url, socket_timeout=None)
+        redis = open_redis(settings.fas_redis_url, settings)
         schedule = open_schedule(settings.fas_redis_url)
         brokers = {
             queue: build_broker(

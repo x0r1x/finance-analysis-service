@@ -101,7 +101,11 @@ async def test_serve_lifecycle(monkeypatch, tmp_path, failure, expected):
 
     locks = Mock()
     locks.server_version = version
-    locks.close = AsyncMock()
+
+    async def close():
+        assert calls == []
+
+    locks.close = close
     locks.redis.connection_pool.disconnect = AsyncMock()
     monkeypatch.setattr(scheduler.RedisRuntime, "connect", lambda _: locks)
     instance = scheduler.TaskiqScheduler(Component("broker"), [Component("labels"), Component("redis")])
@@ -119,8 +123,7 @@ async def test_serve_lifecycle(monkeypatch, tmp_path, failure, expected):
     assert calls == expected
     assert not ready.exists()
     assert not signals
-    locks.close.assert_awaited_once_with()
-    locks.redis.connection_pool.disconnect.assert_awaited_once_with()
+    locks.redis.connection_pool.disconnect.assert_not_awaited()
     assert not asyncio.all_tasks() - before
 
 
