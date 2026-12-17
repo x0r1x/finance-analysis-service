@@ -310,13 +310,31 @@ async def held_op(redis, queue: str, user_id: str) -> str | None:
 
 
 async def claimed_op(redis, queue: str, user_id: str) -> str | None:
-    """Операция, которую сверка уже забрала из ожидания и ещё ставит в поток."""
+    """Операция с ограниченной по времени бронью на отправку."""
 
-    raw = await redis.get(_kick_key(queue, user_id))
-    if not raw:
+    key = _kick_key(queue, user_id)
+    async with redis.pipeline(transaction=True) as pipe:
+        raw, ttl = await pipe.get(key).pttl(key).execute()
+    if not raw or ttl <= 0:
         return None
     text = _text(raw)
     return text or None
+
+
+async def unread_messages(redis, queue: str):
+    """Непрочитанный хвост группы и возраст сообщений по часам Redis."""
+    if not await redis.xlen(queue):
+        return
+    group = await _group(redis, queue)
+    if not group or _field(group, "lag") == 0:
+        return
+    cursor = "(" + _text(_field(group, "last-delivered-id"))
+    seconds, micros = await redis.time()
+    now = seconds * 1000 + micros // 1000
+    while rows := await redis.xrange(queue, cursor, str(now), count=128):
+        for msg_id, fields in rows:
+            yield fields, now - _stream_id(msg_id)[0]
+        cursor = "(" + _text(rows[-1][0])
 
 
 async def holder_op_ids(redis, queue: str, user_id: str) -> set[str]:

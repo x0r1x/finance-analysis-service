@@ -207,6 +207,20 @@ async def append_event(store, op_id: str, event: dict, *, terminal_once: bool = 
     raise PreconditionFailed("слишком много событий операции")
 
 
+async def try_append_reconcile_failure(store, op_id: str, *, after: int, error: dict) -> bool:
+    """Отказ сверки действителен только для проверенной версии операции."""
+    seq = after + 1
+    if seq >= 64:
+        raise PreconditionFailed("слишком много событий операции")
+    body = {"seq": seq, "at": _now(), "status": "failed", "error": error, "_reconciled": True}
+    try:
+        await store.put_if_absent(keys.operation_event_key(op_id, seq), dumps(body))
+    except AlreadyExists:
+        # За время проверки записали отмену, старт или другое событие.
+        return False
+    return True
+
+
 async def read_events(store, op_id: str, after: int = 0) -> list[dict]:
     found = []
     start = after + 1 if after > 0 else 1
@@ -214,13 +228,22 @@ async def read_events(store, op_id: str, after: int = 0) -> list[dict]:
         meta = await store.stat(keys.operation_event_key(op_id, seq))
         if meta is None:
             break
-        found.append(json.loads(await store.get(keys.operation_event_key(op_id, seq))))
+        event = json.loads(await store.get(keys.operation_event_key(op_id, seq)))
+        event.pop("_reconciled", None)  # Внутренний признак не входит в события SSE.
+        found.append(event)
     return found
 
 
 async def read_op(store, op_id: str) -> dict:
+    body, _ = await read_op_with_reconcile_flag(store, op_id)
+    return body
+
+
+async def read_op_with_reconcile_flag(store, op_id: str) -> tuple[dict, bool]:
+    """Возвращает операцию и признак того, что текущий отказ записала сверка."""
     body = json.loads(await store.get(keys.operation_key(op_id)))
     closed = False
+    reconciled = False
     for seq in range(1, 64):
         meta = await store.stat(keys.operation_event_key(op_id, seq))
         if meta is None:
@@ -243,6 +266,7 @@ async def read_op(store, op_id: str) -> dict:
         if "status" in event:
             body["status"] = event["status"]
             closed = event["status"] in _TERMINAL
+            reconciled = event.get("_reconciled") is True
         if event.get("status") == "succeeded":
             body["progress"] = 1
         elif reopened or new_attempt:
@@ -271,7 +295,7 @@ async def read_op(store, op_id: str) -> dict:
         if "run_attempt" in event:
             body["run_attempt"] = event["run_attempt"]
         body["updated_at"] = event.get("at", body["updated_at"])
-    return body
+    return body, reconciled
 
 
 def is_terminal(status: str) -> bool:

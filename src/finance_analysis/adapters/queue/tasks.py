@@ -18,6 +18,7 @@ from taskiq.kicker import AsyncKicker
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.fairness import (
     claim_delivery,
+    claimed_op,
     deliver_once,
     fair_keys,
     held_op,
@@ -25,10 +26,17 @@ from finance_analysis.adapters.queue.fairness import (
     park_once,
     release_claim,
     release_if_holder_gone,
+    unread_messages,
 )
 from finance_analysis.adapters.queue.fairness import complete as fair_complete
 from finance_analysis.adapters.queue.isolated import run_isolated
-from finance_analysis.adapters.queue.names import BATCH, DLQ, INTERACTIVE, MAINTENANCE
+from finance_analysis.adapters.queue.names import (
+    BATCH,
+    CONSUMER_GROUP,
+    DLQ,
+    INTERACTIVE,
+    MAINTENANCE,
+)
 from finance_analysis.adapters.queue.retry import full_jitter
 from finance_analysis.application.gc import gc_incomplete
 from finance_analysis.application.operations import (
@@ -37,8 +45,11 @@ from finance_analysis.application.operations import (
     claim_load_terminal,
     decision_orphan_evidence,
     is_terminal,
+    read_events,
     read_op,
+    read_op_with_reconcile_flag,
     recover_load_terminal,
+    try_append_reconcile_failure,
 )
 from finance_analysis.application.stage_registry import STAGE_CALLS
 from finance_analysis.domain.kernel import FasError
@@ -396,26 +407,38 @@ async def _cancelled(rt, op_id: str) -> bool:
     return current.get("status") == "cancelled"
 
 
-async def _finish(rt, op_id: str, attempt: int | None, status: str, **fields) -> None:
+async def _finish(
+    rt, op_id: str, attempt: int | None, status: str, *, stale_attempt: int | None = None, **fields,
+) -> bool:
     if attempt is not None:
         current = int(await rt.redis.get(f"fas:op:{op_id}:attempt") or 0)
         if current != attempt:
-            return
+            return False
     try:
+        # Фиксируем длину журнала до повторной проверки состояния.
+        events = await read_events(rt.store, op_id) if stale_attempt is not None else None
         operation = await read_op(rt.store, op_id)
     except (FasError, OSError, ValueError, TypeError):
-        return
+        return False
     if is_terminal(operation.get("status", "")):
-        return
+        return False
     event = {"status": status, **fields}
     if api_book_load(operation):
         event = await append_event(rt.store, op_id, event, terminal_once=True)
+    elif events is not None:
+        if operation.get("run_attempt") != stale_attempt:
+            return False
+        if not await _stale(rt, op_id, require_heartbeat=True, attempt=stale_attempt, events=events):
+            return False
+        if not await try_append_reconcile_failure(rt.store, op_id, after=len(events), error=event["error"]):
+            return False
     else:
         await append_event(rt.store, op_id, event)
     try:
         await rt.redis.publish(f"fas:op:{op_id}", event["status"])
     except redis_async.RedisError:
-        return
+        pass
+    return True
 
 
 async def _dlq(rt, op_id: str, reason: str, payload: dict) -> None:
@@ -638,6 +661,143 @@ async def _lease_live(rt, operation: dict) -> bool:
     return bool(await rt.redis.exists(f"fas:api:{owner}"))
 
 
+def _interactive_identity(fields: dict) -> tuple[str, str] | None:
+    message = _wait_body(fields.get(b"data", fields.get("data", "")))
+    if not message or message.get("task_name") != RUN_TASK:
+        return None
+    args = message.get("args")
+    if not isinstance(args, list) or not args or not isinstance(args[0], dict):
+        return None
+    payload = args[0]
+    user, op_id = payload.get("user_id"), payload.get("op_id")
+    if payload.get("queue") == INTERACTIVE and isinstance(user, str) and isinstance(op_id, str):
+        return user, op_id
+    return None
+
+
+async def _pending_runs(rt, *, fresh_only: bool):
+    """Читаем только записи fas.run из PEL, без подтверждённой истории потока."""
+    start = "-"
+    page_size = 128
+    while True:
+        try:
+            rows = await rt.redis.xpending_range(INTERACTIVE, CONSUMER_GROUP, start, "+", page_size)
+        except redis_async.ResponseError as exc:
+            if str(exc).startswith("NOGROUP"):
+                return
+            raise
+        if not rows:
+            return
+        async with rt.redis.pipeline(transaction=False) as pipe:
+            freshness = []
+            for row in rows:
+                fresh = row["time_since_delivered"] < rt.settings.taskiq_idle_timeout_ms
+                if fresh or not fresh_only:
+                    freshness.append(fresh)
+                    msg_id = row["message_id"]
+                    pipe.xrange(INTERACTIVE, msg_id, msg_id)
+            messages = await pipe.execute()
+        for fresh, entries in zip(freshness, messages, strict=True):
+            if not entries:  # После усечения потока в PEL ещё может оставаться ID.
+                continue
+            _, fields = entries[0]
+            if identity := _interactive_identity(fields):
+                user, op_id = identity
+                yield user, op_id, fresh
+        if len(rows) < page_size:
+            return
+        last = rows[-1]["message_id"]
+        start = "(" + (last.decode() if isinstance(last, bytes) else last)
+
+
+async def _interactive_leases(rt) -> dict[str, set[str]]:
+    leases: dict[str, set[str]] = {}
+    async for user, op_id, _ in _pending_runs(rt, fresh_only=True):
+        leases.setdefault(user, set()).add(op_id)
+    return leases
+
+
+async def _live_lease_holder(rt, holder: str, *, pending: bool = True) -> bool:
+    """Держатель слота может сам ещё ждать места в Receiver."""
+    if not await _stale(rt, holder, require_heartbeat=True):
+        return True
+    try:
+        owner, reconciled = await read_op_with_reconcile_flag(rt.store, holder)
+    except (FasError, OSError, ValueError, TypeError):
+        return False
+    # Воркер передаёт слот после любого исхода, в том числе ошибки шага.
+    # При отказе самой сверки брокер может продлевать PEL зависшей попытки.
+    if is_terminal(owner.get("status", "")):
+        return pending and not reconciled
+    if owner.get("status") != "running":
+        return False
+    attempt = owner.get("run_attempt")
+    return attempt == 0 or not await _stale(rt, holder, require_heartbeat=True, attempt=attempt)
+
+
+async def _in_transfer(rt, user: str, op_id: str, waiting: set[str]) -> bool:
+    """LPOP и бронь атомарны. После XADD held может исчезнуть до чтения воркером."""
+    claim = await claimed_op(rt.redis, INTERACTIVE, user)
+    queued = op_id in waiting
+    if not queued and claim != op_id:
+        return False
+    if claim and claim != op_id and not await _live_lease_holder(rt, claim, pending=False):
+        claim = None
+    if claim and await held_op(rt.redis, INTERACTIVE, user) == claim:
+        return True
+    window = min(int(rt.settings.op_stale_sec * 1000), rt.settings.taskiq_idle_timeout_ms)
+    async for fields, age_ms in unread_messages(rt.redis, INTERACTIVE):
+        identity = _interactive_identity(fields)
+        if not identity or identity[0] != user:
+            continue
+        holder = identity[1]
+        if queued and holder != op_id and not await _stale(rt, holder, require_heartbeat=True):
+            return True
+        if holder == claim and age_ms < window:
+            # При передаче старая операция получает новую запись в потоке.
+            # При первичном submit и операция, и запись ещё молоды.
+            age = await _created_age(rt, claim)
+            return age is not None and age * 1000 >= window
+    return False
+
+
+async def _awaiting_delivery(rt, operation: dict, leased: set[str]) -> bool:
+    payload = operation["payload"]
+    user = payload.get("user_id")
+    if not user or payload.get("queue") != INTERACTIVE or operation.get("run_attempt") != 0:
+        return False
+    op_id = operation["id"]
+    if op_id in leased:
+        return True
+    _, wait_key = fair_keys(INTERACTIVE, user)
+    waiting, _ = await _waiting(rt.redis, wait_key)
+    if op_id in waiting:
+        for holder in leased:
+            if await _live_lease_holder(rt, holder):
+                return True
+
+    # Отрицательный ответ из начала обхода устаревает при передаче слота.
+    # Проверяем по порядку передачи: wait → held → непрочитанное → PEL.
+    if await _in_transfer(rt, user, op_id, waiting):
+        return True
+    async for owner, holder, fresh in _pending_runs(rt, fresh_only=op_id not in waiting):
+        if owner != user:
+            continue
+        if holder == op_id:
+            if fresh:
+                return True
+        elif op_id in waiting:
+            if fresh and await _live_lease_holder(rt, holder):
+                return True
+            if not fresh and not await _stale(rt, holder, require_heartbeat=True):
+                return True
+    if op_id not in waiting:
+        return False
+    # За время проверки могли передать как сам запрос, так и его предшественника.
+    remaining, _ = await _waiting(rt.redis, wait_key)
+    return not waiting.issubset(remaining)
+
+
 async def reconcile_operations() -> dict:
     """Закрывает или продолжает операции без свежей метки живости.
 
@@ -659,6 +819,7 @@ async def reconcile_operations() -> dict:
     closed = 0
     resent = 0
     interactive: list[dict] = []
+    leases = None
     async for item in rt.store.list("operations"):
         if not item.key.endswith("/op.json"):
             continue
@@ -698,26 +859,54 @@ async def reconcile_operations() -> dict:
                 await _kick(rt.broker, payload)
                 resent += 1
             continue
+        if payload.get("stage") and payload.get("queue") == INTERACTIVE and operation.get("run_attempt") == 0:
+            # До run.started брокер продлевает аренду через XCLAIM, heartbeat ещё нет.
+            # После начала исполнения аренда не заменяет heartbeat операции.
+            if leases is None:
+                leases = await _interactive_leases(rt)
+            leased = leases.get(payload.get("user_id"), set())
+            if await _awaiting_delivery(rt, operation, leased):
+                continue
         if not payload.get("stage"):
-            await _finish(rt, op_id, None, "failed", error=_operation_problem(Interrupted()))
+            error = _operation_problem(Interrupted())
+        else:
+            error = {"code": "dependency_unavailable", "title": "Нет heartbeat операции"}
+            if operation.get("kind") == "book.decisions":
+                error.update(decision_orphan_evidence(operation))
+        if await _finish(rt, op_id, None, "failed", stale_attempt=operation.get("run_attempt"), error=error):
             closed += 1
-            continue
-        error = {"code": "dependency_unavailable", "title": "Нет heartbeat операции"}
-        if operation.get("kind") == "book.decisions":
-            error.update(decision_orphan_evidence(operation))
-        await _finish(rt, op_id, None, "failed", error=error)
-        closed += 1
     resent += await _recover_interactive(rt, interactive)
     return {"resent": resent, "closed": closed}
 
 
-async def _stale(rt, op_id: str) -> bool:
+def _awaiting_first_heartbeat(settings, attempt: int, events: list[dict]) -> bool:
+    """Только run.started текущей попытки открывает окно. Progress его не продлевает."""
+    window = min(settings.op_stale_sec, max(2 * settings.op_heartbeat_sec, 1))
+    for event in reversed(events):
+        if event.get("type") == "requeue" or is_terminal(event.get("status", "")):
+            return False
+        if event.get("type") == "run.started":
+            age = _age(event.get("at"))
+            return event.get("run_attempt") == attempt and age is not None and 0 <= age < window
+    return False
+
+
+async def _stale(
+    rt, op_id: str, *, require_heartbeat: bool = False, attempt: int | None = None, events: list[dict] | None = None,
+) -> bool:
     raw = await rt.redis.get(f"fas:op:{op_id}:hb")
+    text = raw.decode() if isinstance(raw, bytes) else str(raw or "")
+    hb_attempt, _, ts_s = text.partition(":")
+    if attempt and hb_attempt != str(attempt):
+        if events is None:
+            events = await read_events(rt.store, op_id)
+        if _awaiting_first_heartbeat(rt.settings, attempt, events):
+            return False
     if not raw:
+        if require_heartbeat:
+            return True
         created = await _created_age(rt, op_id)
         return created is None or created >= rt.settings.op_stale_sec
-    text = raw.decode() if isinstance(raw, bytes) else str(raw)
-    _attempt, _, ts_s = text.partition(":")
     try:
         age = time.time() - float(ts_s)
     except ValueError:
@@ -730,8 +919,11 @@ async def _created_age(rt, op_id: str) -> float | None:
         operation = await read_op(rt.store, op_id)
     except (FasError, OSError, ValueError, TypeError):
         return None
-    raw = operation.get("created_at")
-    if not raw:
+    return _age(operation.get("created_at"))
+
+
+def _age(raw: str | None) -> float | None:
+    if not isinstance(raw, str):
         return None
     try:
         stamp = datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
