@@ -17,7 +17,7 @@ from finance_analysis.adapters.queue.tasks import (
     fail_exhausted,
     register_tasks,
 )
-from finance_analysis.adapters.redis.runtime import open_redis
+from finance_analysis.adapters.redis.client import open_redis
 from finance_analysis.adapters.storage.store import open_storage
 from finance_analysis.application.operations import create_op
 from finance_analysis.domain.book import Actor

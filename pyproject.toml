@@ -219,6 +219,16 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Redis adapter internals"
+type = "layers"
+containers = ["finance_analysis.adapters.redis"]
+layers = [
+  "runtime",
+  "locks | pubsub | limits | idempotency | cache",
+  "client",
+]
+
+[[tool.importlinter.contracts]]
 name = "Mapping layers"
 type = "layers"
 layers = [

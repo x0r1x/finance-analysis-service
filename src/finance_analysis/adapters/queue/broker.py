@@ -13,7 +13,7 @@ from taskiq import AckableMessage
 from taskiq_redis import RedisStreamBroker
 
 from finance_analysis.adapters.queue.names import CONSUMER_GROUP
-from finance_analysis.adapters.redis.runtime import redis_script
+from finance_analysis.adapters.redis.client import redis_script
 
 
 def _text(value) -> str:

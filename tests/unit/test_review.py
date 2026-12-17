@@ -411,12 +411,13 @@ async def test_user_slot_logs_loss_and_keeps_renewing_after_transient_error(redi
 
     from redis.exceptions import ConnectionError as RedisConnectionError
 
-    from finance_analysis.adapters.redis import runtime
+    from finance_analysis.adapters.redis import limits
+    from finance_analysis.adapters.redis.client import _lua
 
     actor = Actor("alex", "desk")
     key = "fas:conc:user:alex"
-    monkeypatch.setattr(runtime, "_USER_INFLIGHT_STALE_SEC", 1)
-    renew_sha = hashlib.sha1(runtime._lua("renew_user_slot").encode()).hexdigest()
+    monkeypatch.setattr(limits, "_USER_INFLIGHT_STALE_SEC", 1)
+    renew_sha = hashlib.sha1(_lua("renew_user_slot").encode()).hexdigest()
     actual = redis_runtime.redis.evalsha
     renewed = asyncio.Event()
     lost = asyncio.Event()

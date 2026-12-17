@@ -1000,11 +1000,11 @@ async def test_duplicate_decision_reports_the_original_question(http, loaded, lo
 @pytest.mark.parametrize("fails", [False, True])
 async def test_background_decision_holds_user_slot(http, loaded, local_service, settings, monkeypatch, fails):
     from finance_analysis.adapters.builder.fixture import FixtureBuilder
-    from finance_analysis.adapters.redis import runtime
+    from finance_analysis.adapters.redis import limits
     from tests.conftest import BUILDER_ROOT
 
     settings.user_max_inflight = 1
-    monkeypatch.setattr(runtime, "_USER_INFLIGHT_STALE_SEC", 1)
+    monkeypatch.setattr(limits, "_USER_INFLIGHT_STALE_SEC", 1)
     _, target = loaded
     other_job = "a" * 64
     fixture_dir = FixtureBuilder._dir
@@ -1224,7 +1224,7 @@ async def test_transient_redis_error_does_not_lose_decision_response(
     from redis.exceptions import ConnectionError as RedisConnectionError
     from redis.exceptions import NoScriptError
 
-    from finance_analysis.adapters.redis.runtime import _lua
+    from finance_analysis.adapters.redis.client import _lua
 
     _before, target = loaded
     finish_sha = hashlib.sha1(_lua("finish_pending").encode()).hexdigest()

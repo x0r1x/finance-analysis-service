@@ -6,14 +6,14 @@ import pytest
 import redis.asyncio as redis_async
 
 from finance_analysis.adapters.queue import tasks
-from finance_analysis.adapters.redis import runtime as redis_runtime_mod
+from finance_analysis.adapters.redis import locks as redis_locks
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import DependencyUnavailable, RequestInProgress
 
 
 async def test_lock_releases_only_after_the_renew_task(redis_runtime, monkeypatch):
     created: list[asyncio.Task] = []
-    real_create = redis_runtime_mod.asyncio.create_task
+    real_create = redis_locks.asyncio.create_task
     real_evalsha = redis_runtime.redis.evalsha
 
     def create(coro, **kwargs):
@@ -25,7 +25,7 @@ async def test_lock_releases_only_after_the_renew_task(redis_runtime, monkeypatc
         assert created and created[-1].done()
         return await real_evalsha(sha, numkeys, *args)
 
-    monkeypatch.setattr(redis_runtime_mod.asyncio, "create_task", create)
+    monkeypatch.setattr(redis_locks.asyncio, "create_task", create)
     monkeypatch.setattr(redis_runtime.redis, "evalsha", evalsha)
     async with redis_runtime.lock("book", 60_000) as fence:
         assert fence.fence >= 1
@@ -34,7 +34,7 @@ async def test_lock_releases_only_after_the_renew_task(redis_runtime, monkeypatc
 
 async def test_try_lock_releases_only_after_the_renew_task(redis_runtime, monkeypatch):
     created: list[asyncio.Task] = []
-    real_create = redis_runtime_mod.asyncio.create_task
+    real_create = redis_locks.asyncio.create_task
     real_evalsha = redis_runtime.redis.evalsha
 
     def create(coro, **kwargs):
@@ -46,7 +46,7 @@ async def test_try_lock_releases_only_after_the_renew_task(redis_runtime, monkey
         assert created and created[-1].done()
         return await real_evalsha(sha, numkeys, *args)
 
-    monkeypatch.setattr(redis_runtime_mod.asyncio, "create_task", create)
+    monkeypatch.setattr(redis_locks.asyncio, "create_task", create)
     monkeypatch.setattr(redis_runtime.redis, "evalsha", evalsha)
     async with redis_runtime.try_lock("book", 60_000) as fence:
         assert fence is not None
