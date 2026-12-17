@@ -202,24 +202,28 @@ class AuditInput:
 
     @cached_property
     def cash_section_checks(self):
-        from finance_analysis.domain.cash_section_identity import check_sections
+        from finance_analysis.domain.identities.cash_section_identity import (
+            check_sections,
+        )
 
         return check_sections(self)
 
     @cached_property
     def cfo_bridges(self):
-        from finance_analysis.domain.cfo_bridge import check_bridges
+        from finance_analysis.domain.identities.cfo_bridge import check_bridges
 
         return check_bridges(self)
     @cached_property
     def gross_profit_checks(self):
-        from finance_analysis.domain.gross_profit_identity import check_gross_profit
+        from finance_analysis.domain.identities.gross_profit_identity import (
+            check_gross_profit,
+        )
 
         return check_gross_profit(self)
 
     @cached_property
     def debt_rollforward_checks(self):
-        from finance_analysis.domain.debt_rollforward_identity import (
+        from finance_analysis.domain.identities.debt_rollforward_identity import (
             check_debt_rollforward,
         )
 

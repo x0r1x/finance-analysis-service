@@ -36,10 +36,10 @@ _AUDIT = frozenset(
     {
         "finance_analysis.domain.audit",
         "finance_analysis.domain.calculation.evidence.measure",
-        "finance_analysis.domain.cash_section_identity",
-        "finance_analysis.domain.cfo_bridge",
-        "finance_analysis.domain.gross_profit_identity",
-        "finance_analysis.domain.debt_rollforward_identity",
+        "finance_analysis.domain.identities.cash_section_identity",
+        "finance_analysis.domain.identities.cfo_bridge",
+        "finance_analysis.domain.identities.gross_profit_identity",
+        "finance_analysis.domain.identities.debt_rollforward_identity",
     }
 )
 

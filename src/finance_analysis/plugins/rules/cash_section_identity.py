@@ -18,7 +18,7 @@ from finance_analysis.domain.calculation import (
     PeriodResult,
     TransformationStep,
 )
-from finance_analysis.domain.cash_section_identity import (
+from finance_analysis.domain.identities.cash_section_identity import (
     TOLERANCE,
     SectionCheck,
 )

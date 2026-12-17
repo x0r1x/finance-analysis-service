@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from finance_analysis.application.catalog import load_catalog, load_identities
 from finance_analysis.domain.audit import AuditInput
-from finance_analysis.domain.noi_identity import load_noi_difference
+from finance_analysis.domain.identities.noi_identity import load_noi_difference
 from tests.unit.rule_inputs import PERIODS, check, fact, link, row
 
 _EGI = "S|1|S!r2"

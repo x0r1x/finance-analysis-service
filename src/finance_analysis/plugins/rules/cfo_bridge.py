@@ -19,7 +19,7 @@ from finance_analysis.domain.calculation import (
     PeriodResult,
     TransformationStep,
 )
-from finance_analysis.domain.cfo_bridge import TOLERANCE, Bridge
+from finance_analysis.domain.identities.cfo_bridge import TOLERANCE, Bridge
 
 
 @dataclass(frozen=True)

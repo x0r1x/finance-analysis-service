@@ -18,7 +18,7 @@ from finance_analysis.domain.calculation import (
     PeriodResult,
     TransformationStep,
 )
-from finance_analysis.domain.gross_profit_identity import (
+from finance_analysis.domain.identities.gross_profit_identity import (
     TOLERANCE,
     ProfitCheck,
 )

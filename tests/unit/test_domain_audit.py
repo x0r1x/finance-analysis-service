@@ -1,4 +1,4 @@
-"""Отпечаток находки и номер оси (`domain/audit.py`, §6.1)."""
+"""Отпечаток находки и номер оси (`domain/audit/__init__.py`, §6.1)."""
 
 from __future__ import annotations
 

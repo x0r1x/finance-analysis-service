@@ -92,10 +92,6 @@ from finance_analysis.domain.book import (
     with_links,
 )
 from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
-from finance_analysis.domain.cash_balance_profile import (
-    CashProfileQuery,
-    cash_balance_profile,
-)
 from finance_analysis.domain.catalog import (
     dumps_manifest,
     head_body,
@@ -104,6 +100,10 @@ from finance_analysis.domain.catalog import (
     semantic_model_version_for,
     should_advance_head,
     validate_manifest,
+)
+from finance_analysis.domain.identities.cash_balance_profile import (
+    CashProfileQuery,
+    cash_balance_profile,
 )
 from finance_analysis.domain.kernel import (
     AlreadyExists,
