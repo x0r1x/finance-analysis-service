@@ -30,56 +30,8 @@ from finance_analysis.settings import Settings
 
 LOG = logging.getLogger(__name__)
 
-_RELEASE = """
-if redis.call('get', KEYS[1]) == ARGV[1] then
-  return redis.call('del', KEYS[1])
-else
-  return 0
-end
-"""
-
-_RENEW = """
-if redis.call('get', KEYS[1]) == ARGV[1] then
-  return redis.call('pexpire', KEYS[1], ARGV[2])
-else
-  return 0
-end
-"""
-
-_ABORT_PENDING = """
-local raw = redis.call('GET', KEYS[1])
-if not raw then
-  return 0
-end
-if string.find(raw, '"status": "pending"', 1, true) then
-  return redis.call('DEL', KEYS[1])
-end
-return 0
-"""
-
-_FINISH_PENDING = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
-end
-return 0
-"""
-
 _USER_INFLIGHT_STALE_SEC = 120
-_ACQUIRE_USER_SLOT = """
-local now = tonumber(ARGV[1])
-local ttl = tonumber(ARGV[2])
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
-if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then return 0 end
-redis.call('ZADD', KEYS[1], now, ARGV[4])
-redis.call('EXPIRE', KEYS[1], math.ceil(ttl * 1.5))
-return 1
-"""
-_RENEW_USER_SLOT = """
-if not redis.call('ZSCORE', KEYS[1], ARGV[3]) then return 0 end
-redis.call('ZADD', KEYS[1], ARGV[1], ARGV[3])
-redis.call('EXPIRE', KEYS[1], math.ceil(tonumber(ARGV[2]) * 1.5))
-return 1
-"""
+
 
 @cache
 def _lua(name: str) -> str:
@@ -87,7 +39,10 @@ def _lua(name: str) -> str:
     return script.read_text(encoding="utf-8")
 
 
-_GCRA = _lua("gcra")
+def redis_script(client, name: str):
+    """EVALSHA с перезагрузкой при NOSCRIPT."""
+
+    return client.register_script(_lua(name))
 
 
 # redis-py 8.1 по умолчанию повторяет команду 10 раз. Healthcheck PING тогда
@@ -172,6 +127,14 @@ class RedisRuntime:
     def __init__(self, client: redis_async.Redis, settings: Settings) -> None:
         self.redis = client
         self.settings = settings
+        self._scripts: dict[str, object] = {}
+
+    def _script(self, name: str):
+        found = self._scripts.get(name)
+        if found is None:
+            found = redis_script(self.redis, name)
+            self._scripts[name] = found
+        return found
 
     @classmethod
     def connect(cls, settings: Settings) -> RedisRuntime:
@@ -224,7 +187,7 @@ class RedisRuntime:
                 fence = int(await runtime.redis.incr(fence_key))
             except redis_async.RedisError as exc:
                 try:
-                    await runtime.redis.eval(_RELEASE, 1, key, token)
+                    await runtime._script("release")(keys=[key], args=[token])
                 except redis_async.RedisError:
                     pass
                 raise DependencyUnavailable("Redis недоступен") from exc
@@ -239,7 +202,7 @@ class RedisRuntime:
                     except TimeoutError:
                         pass
                     try:
-                        await runtime.redis.eval(_RENEW, 1, key, token, str(ttl_ms))
+                        await runtime._script("renew")(keys=[key], args=[token, str(ttl_ms)])
                     except redis_async.RedisError:
                         return
 
@@ -252,7 +215,7 @@ class RedisRuntime:
                 with suppress(asyncio.CancelledError):
                     await task
                 try:
-                    await runtime.redis.eval(_RELEASE, 1, key, token)
+                    await runtime._script("release")(keys=[key], args=[token])
                 except redis_async.RedisError:
                     pass
 
@@ -278,7 +241,7 @@ class RedisRuntime:
                 fence = int(await runtime.redis.incr(fence_key))
             except redis_async.RedisError as exc:
                 try:
-                    await runtime.redis.eval(_RELEASE, 1, key, token)
+                    await runtime._script("release")(keys=[key], args=[token])
                 except redis_async.RedisError:
                     pass
                 raise DependencyUnavailable("Redis недоступен") from exc
@@ -293,7 +256,7 @@ class RedisRuntime:
                     except TimeoutError:
                         pass
                     try:
-                        await runtime.redis.eval(_RENEW, 1, key, token, str(ttl_ms))
+                        await runtime._script("renew")(keys=[key], args=[token, str(ttl_ms)])
                     except redis_async.RedisError:
                         return
 
@@ -306,7 +269,7 @@ class RedisRuntime:
                 with suppress(asyncio.CancelledError):
                     await task
                 try:
-                    await runtime.redis.eval(_RELEASE, 1, key, token)
+                    await runtime._script("release")(keys=[key], args=[token])
                 except redis_async.RedisError:
                     pass
 
@@ -371,7 +334,9 @@ class RedisRuntime:
         for key, rps, burst in checks:
             interval = max(int(1000 / rps), 1)
             try:
-                allowed, retry = await self.redis.eval(_GCRA, 1, key, str(now_ms), str(interval), str(burst), "1")
+                allowed, retry = await self._script("gcra")(
+                    keys=[key], args=[str(now_ms), str(interval), str(burst), "1"]
+                )
             except redis_async.RedisError:
                 return
             if int(allowed) == 0:
@@ -384,7 +349,7 @@ class RedisRuntime:
         ttl = _USER_INFLIGHT_STALE_SEC
         limit = self.settings.user_max_inflight
         try:
-            if not await self.redis.eval(_ACQUIRE_USER_SLOT, 1, key, time.time(), ttl, limit, member):
+            if not await self._script("acquire_user_slot")(keys=[key], args=[time.time(), ttl, limit, member]):
                 raise TooManyInflight("слишком много запросов пользователя", extra={"retry_after": 1, "limit": limit})
         except redis_async.RedisError as exc:
             raise DependencyUnavailable("Redis недоступен") from exc
@@ -393,7 +358,7 @@ class RedisRuntime:
             while True:
                 await asyncio.sleep(ttl / 3)
                 try:
-                    if not await self.redis.eval(_RENEW_USER_SLOT, 1, key, time.time(), ttl, member):
+                    if not await self._script("renew_user_slot")(keys=[key], args=[time.time(), ttl, member]):
                         LOG.warning("Redis больше не хранит слот выполняемого запроса")
                         return
                 except redis_async.RedisError:
@@ -454,7 +419,7 @@ class RedisRuntime:
                 await asyncio.sleep(ttl / 3)
                 try:
                     # One old owner cannot extend a replacement even for the same body.
-                    if not await self.redis.eval(_RENEW, 1, redis_key, expected, ttl * 1000):
+                    if not await self._script("renew")(keys=[redis_key], args=[expected, ttl * 1000]):
                         return
                 except redis_async.RedisError:
                     # A transient outage can recover before the lease expires.
@@ -474,9 +439,10 @@ class RedisRuntime:
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
         try:
             if owner is None:
-                await self.redis.eval(_ABORT_PENDING, 1, redis_key)
+                await self._script("abort_pending")(keys=[redis_key])
             else:
-                await self.redis.eval(_RELEASE, 1, redis_key, _pending_idem(hashlib.sha256(body).hexdigest(), owner))
+                pending = _pending_idem(hashlib.sha256(body).hexdigest(), owner)
+                await self._script("release")(keys=[redis_key], args=[pending])
         except redis_async.RedisError:
             return
 
@@ -523,7 +489,7 @@ class RedisRuntime:
             return value
         finally:
             try:
-                await self.redis.eval(_RELEASE, 1, lock, token)
+                await self._script("release")(keys=[lock], args=[token])
             except redis_async.RedisError:
                 pass
 
@@ -546,8 +512,8 @@ class RedisRuntime:
             try:
                 # A zero result means we no longer own the pending reservation
                 # (including an earlier successful write with a lost ACK).
-                await self.redis.eval(
-                    _FINISH_PENDING, 1, redis_key, expected, payload, self.settings.idempotency_ttl,
+                await self._script("finish_pending")(
+                    keys=[redis_key], args=[expected, payload, self.settings.idempotency_ttl]
                 )
                 return
             except (redis_async.ConnectionError, redis_async.TimeoutError):

@@ -13,14 +13,7 @@ from taskiq import AckableMessage
 from taskiq_redis import RedisStreamBroker
 
 from finance_analysis.adapters.queue.names import CONSUMER_GROUP
-
-_RELEASE = """
-if redis.call('get', KEYS[1]) == ARGV[1] then
-  return redis.call('del', KEYS[1])
-else
-  return 0
-end
-"""
+from finance_analysis.adapters.redis.runtime import redis_script
 
 
 def _text(value) -> str:
@@ -196,7 +189,7 @@ class FasStreamBroker(RedisStreamBroker):
         return token
 
     async def _release_reclaim_lock(self, redis, token: str) -> None:
-        await redis.eval(_RELEASE, 1, self.reclaim_lock_key(), token)
+        await redis_script(redis, "release")(keys=[self.reclaim_lock_key()], args=[token])
 
     async def _autoclaim(self, redis) -> None:
         cursor = "0-0"

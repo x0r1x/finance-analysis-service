@@ -14,20 +14,19 @@ from finance_analysis.domain.kernel import DependencyUnavailable, RequestInProgr
 async def test_lock_releases_only_after_the_renew_task(redis_runtime, monkeypatch):
     created: list[asyncio.Task] = []
     real_create = redis_runtime_mod.asyncio.create_task
-    real_eval = redis_runtime.redis.eval
+    real_evalsha = redis_runtime.redis.evalsha
 
     def create(coro, **kwargs):
         task = real_create(coro, **kwargs)
         created.append(task)
         return task
 
-    async def eval_hook(script, *args):
-        if "del" in str(script):
-            assert created and created[-1].done()
-        return await real_eval(script, *args)
+    async def evalsha(sha, numkeys, *args):
+        assert created and created[-1].done()
+        return await real_evalsha(sha, numkeys, *args)
 
     monkeypatch.setattr(redis_runtime_mod.asyncio, "create_task", create)
-    monkeypatch.setattr(redis_runtime.redis, "eval", eval_hook)
+    monkeypatch.setattr(redis_runtime.redis, "evalsha", evalsha)
     async with redis_runtime.lock("book", 60_000) as fence:
         assert fence.fence >= 1
     assert not await redis_runtime.held("book")
@@ -36,20 +35,19 @@ async def test_lock_releases_only_after_the_renew_task(redis_runtime, monkeypatc
 async def test_try_lock_releases_only_after_the_renew_task(redis_runtime, monkeypatch):
     created: list[asyncio.Task] = []
     real_create = redis_runtime_mod.asyncio.create_task
-    real_eval = redis_runtime.redis.eval
+    real_evalsha = redis_runtime.redis.evalsha
 
     def create(coro, **kwargs):
         task = real_create(coro, **kwargs)
         created.append(task)
         return task
 
-    async def eval_hook(script, *args):
-        if "del" in str(script):
-            assert created and created[-1].done()
-        return await real_eval(script, *args)
+    async def evalsha(sha, numkeys, *args):
+        assert created and created[-1].done()
+        return await real_evalsha(sha, numkeys, *args)
 
     monkeypatch.setattr(redis_runtime_mod.asyncio, "create_task", create)
-    monkeypatch.setattr(redis_runtime.redis, "eval", eval_hook)
+    monkeypatch.setattr(redis_runtime.redis, "evalsha", evalsha)
     async with redis_runtime.try_lock("book", 60_000) as fence:
         assert fence is not None
     assert not await redis_runtime.held("book")
@@ -63,11 +61,11 @@ async def test_fence_failure_still_raises_when_release_fails(redis_runtime, monk
             raise redis_async.RedisError("fence")
         return await real_incr(key)
 
-    async def eval_hook(*_args):
+    async def evalsha(*_args):
         raise redis_async.RedisError("release")
 
     monkeypatch.setattr(redis_runtime.redis, "incr", incr)
-    monkeypatch.setattr(redis_runtime.redis, "eval", eval_hook)
+    monkeypatch.setattr(redis_runtime.redis, "evalsha", evalsha)
     with pytest.raises(DependencyUnavailable):
         async with redis_runtime.lock("book", 1_000):
             pass
