@@ -18,8 +18,8 @@ from finance_analysis.application.analyses import (
     restoration_from_operation,
     restore_findings_source,
 )
-from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.book import Actor, Head
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.kernel import AlreadyExists, NoAudit, NotFound
 from tests.books import job_id
 

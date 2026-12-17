@@ -1,7 +1,7 @@
-"""Находки аудита, отпечаток и вход правил (§6.1).
+"""Находка, вход аудита и граф формул (§6.1).
 
-Модуль чистый: без I/O. Правила получают `AuditInput` со строками
-проекции и счётчиками R1 и возвращают `Finding`.
+Здесь не только находка: `AuditInput`, `LinkCell` и сильно связные
+компоненты графа формул (`cycles`, `strongly_connected`).
 """
 
 from __future__ import annotations
@@ -10,24 +10,29 @@ import hashlib
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
 from functools import cached_property
 
 from finance_analysis.domain.book import SEP
-from finance_analysis.domain.calculation import CalculationEvidence
 from finance_analysis.domain.periods import GlossaryPackage, split_period_key
 
+__all__ = (
+    "ERROR_CLASSES",
+    "FINDING_KINDS",
+    "AuditInput",
+    "Finding",
+    "Location",
+    "axis_ordinals",
+    "check_finding_kind",
+    "fingerprint",
+    "severity_rank",
+)
+
 SEVERITIES = ("info", "low", "medium", "high", "critical")
-# Наборы входов правила (`Rule.requires`): планировщик грузит только их.
-ROWS = frozenset({"rows", "periods", "facts"})
-ROWS_LINKS = ROWS | {"links"}
-ROWS_COUNTERS = ROWS | {"counters"}
-# Правила фазы 2: знак строки из `row_semantics` (§5.4).
-ROWS_SEMANTICS = ROWS | {"semantics"}
+
+
 ERROR_CLASSES = frozenset({"mechanical", "logic", "omission", "quantitative", "qualitative"})
 # Виды находки (§6.1 / analytical-core-roadmap фаза 3): ортогональны severity и error_class.
 FINDING_KINDS = ("error", "warning", "methodology", "insufficient_data", "ambiguity")
-LOCATIONS_MAX = 32
 
 
 def check_finding_kind(kind: str) -> str:
@@ -35,28 +40,6 @@ def check_finding_kind(kind: str) -> str:
         raise ValueError(f"finding_kind вне набора: {kind!r}")
     return kind
 
-
-def default_finding_kind(error_class: str, severity: str) -> str:
-    """Нормативный default по `error_class`+`severity`; `Rule.finding_kind` авторитетен.
-
-    - mechanical / logic → error
-    - quantitative high|critical → error; иначе warning
-    - omission → insufficient_data как **кандидат** (только required-gap /
-      обязательная проверка; optional → warning/methodology через override)
-    - qualitative → warning (practice notes — override → methodology)
-
-    Неизвестный `error_class` — ошибка конфигурации, не silent warning.
-    """
-
-    if error_class not in ERROR_CLASSES:
-        raise ValueError(f"неизвестный error_class: {error_class!r}")
-    if error_class in {"mechanical", "logic"}:
-        return "error"
-    if error_class == "quantitative":
-        return "error" if severity in {"high", "critical"} else "warning"
-    if error_class == "omission":
-        return "insufficient_data"
-    return "warning"
 
 _AXIS = re.compile(r"^(?P<sheet>.*)!r(?P<row>\d+)$")
 
@@ -157,7 +140,12 @@ class LinkCell:
 
 @dataclass
 class AuditInput:
-    """Строки проекции сборки и счётчики R1 из manifest."""
+    """Строки проекции сборки и счётчики R1 из manifest.
+
+    Занятые ключи `__dict__`: `selected_rule_codes`, `_formula_shapes`,
+    `_audit_cash_section_checks`, `_audit_cfo_bridges`,
+    `_audit_gross_profit_checks`, `_audit_debt_rollforward_checks`.
+    """
 
     rows: list[dict] = field(default_factory=list)
     periods: list[dict] = field(default_factory=list)
@@ -199,31 +187,6 @@ class AuditInput:
     plans: dict | None = None
     # Точные метки явно названных строк отчёта без числового ряда.
     glossary: GlossaryPackage | None = None
-
-    @cached_property
-    def cash_section_checks(self):
-        from finance_analysis.domain.cash_section_identity import check_sections
-
-        return check_sections(self)
-
-    @cached_property
-    def cfo_bridges(self):
-        from finance_analysis.domain.cfo_bridge import check_bridges
-
-        return check_bridges(self)
-    @cached_property
-    def gross_profit_checks(self):
-        from finance_analysis.domain.gross_profit_identity import check_gross_profit
-
-        return check_gross_profit(self)
-
-    @cached_property
-    def debt_rollforward_checks(self):
-        from finance_analysis.domain.debt_rollforward_identity import (
-            check_debt_rollforward,
-        )
-
-        return check_debt_rollforward(self)
 
     @cached_property
     def rows_by_key(self) -> dict[str, dict]:
@@ -303,204 +266,6 @@ class AuditInput:
         return Location(cell, row_key, None, None)
 
 
-def actuals_end_from_journal(events: list[dict], state_seq: int) -> str | None:
-    """Последняя запись `actuals_end.set` не новее `state_seq`."""
-
-    found = None
-    seq = -1
-    for event in events:
-        if event.get("type") != "actuals_end.set":
-            continue
-        number = event.get("seq")
-        if isinstance(number, bool) or not isinstance(number, int) or number > state_seq or number < seq:
-            continue
-        value = event.get("value")
-        if isinstance(value, str) and value.strip():
-            seq = number
-            found = value.strip()
-    return found
-
-
-def actuals_end_value_error(value, periods: list[dict]) -> str | None:
-    """Граница факта — дата ISO или период этой книги."""
-
-    if not isinstance(value, str) or not value.strip():
-        return "граница факта должна быть периодом или датой"
-    text = value.strip()
-    if _iso_date(text) is not None:
-        return None
-    names = {
-        name
-        for period in periods
-        for name in (period.get("period_id"), period.get("period_key_base"))
-        if name
-    }
-    if text in names:
-        return None
-    return "период границы факта не найден"
-
-
-def _iso_date(text: str) -> date | None:
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        return None
-
-
-@dataclass(frozen=True)
-class RuleRunResult:
-    """Прогон правил. Находки только в поле `findings`: сам объект списком не обходится."""
-
-    findings: tuple[Finding, ...]
-    calculation_evidence: tuple[CalculationEvidence, ...] = ()
-    sources: tuple[str, ...] = ()
-
-
-def project_finance_dscr(data: AuditInput) -> bool:
-    """Правила CFADS ÷ debt service. Ковенантный вариант их не запускает."""
-
-    if data.applicable_metrics is not None and "dscr" not in data.applicable_metrics:
-        return False
-    return data.dscr_variant in (None, "pf")
-
-
-@dataclass(frozen=True)
-class Rule:
-    code: str
-    version: str
-    error_class: str
-    severity: str
-    basis: tuple[str, ...]
-    title: str
-    requires: frozenset[str]
-    phase: int = 1
-    # None — default_finding_kind(error_class, severity находки); иначе явный override.
-    finding_kind: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.error_class not in ERROR_CLASSES:
-            raise ValueError(f"неизвестный error_class: {self.error_class!r}")
-        if self.finding_kind is not None:
-            check_finding_kind(self.finding_kind)
-
-    def resolved_kind(self, severity: str | None = None) -> str:
-        if self.finding_kind is not None:
-            return check_finding_kind(self.finding_kind)
-        return default_finding_kind(self.error_class, severity or self.severity)
-
-    def describe(self) -> dict:
-        return {
-            "code": self.code,
-            "version": self.version,
-            "error_class": self.error_class,
-            "severity": self.severity,
-            "finding_kind": self.resolved_kind(),
-            "basis": list(self.basis),
-            "title": self.title,
-            "requires": sorted(self.requires),
-            "phase": self.phase,
-        }
-
-    def run(self, data: AuditInput) -> RuleRunResult:
-        return RuleRunResult(tuple(self.check(data)))
-
-    def check(self, data: AuditInput) -> list[Finding]:
-        raise NotImplementedError
-
-    def finding(
-        self,
-        data: AuditInput,
-        *,
-        locations: Iterable[Location] = (),
-        row_key: str | None = None,
-        axis_id: str | None = None,
-        period_id: str | None = None,
-        subject: str | None = None,
-        params: dict | None = None,
-        severity: str | None = None,
-        finding_kind: str | None = None,
-        truncated: bool = False,
-    ) -> Finding:
-        """Отпечаток строится из `binding_key` строки, периода и номера оси.
-
-        Находка уровня книги берёт вместо `binding_key` пустую строку или
-        `subject` (номер цикла, ячейка вне строк книги).
-        """
-
-        located = list(locations)
-        row = data.rows_by_key.get(row_key or "")
-        binding = row["binding_key"] if row else None
-        base, marker = ("", "")
-        if axis_id is not None and period_id is not None:
-            base, marker = data.period_keys.get((axis_id, period_id), split_period_key(period_id))
-            marker = marker or ""
-        ordinal = "" if axis_id is None else str(data.ordinals.get(axis_id, ""))
-        print_ = fingerprint(self.code, binding or subject or "", base, marker, ordinal)
-        if not located and (row_key or axis_id):
-            located = [Location(None, row_key, axis_id, period_id)]
-        level = severity or self.severity
-        kind = check_finding_kind(finding_kind) if finding_kind is not None else self.resolved_kind(level)
-        return Finding(
-            code=self.code,
-            version=self.version,
-            error_class=self.error_class,
-            severity=level,
-            params=params or {},
-            locations=tuple(located[:LOCATIONS_MAX]),
-            fingerprint=print_,
-            binding_key=binding,
-            truncated=truncated or len(located) > LOCATIONS_MAX,
-            basis=self.basis,
-            finding_kind=kind,
-        )
-
-
-def promote_needs_findings(needs: list[dict]) -> list[Finding]:
-    """Выбранные `needs_input` / `missing_input` → поверхность аудита без дубля каждого вопроса.
-
-    - `ambiguous` → `binding_ambiguity` / finding_kind=ambiguity
-    - `concept_unknown` | `no_binding` | `stale` → `insufficient_input` / insufficient_data
-    Один subject — одна находка. `binding_key` / `subject` переносятся для среза
-    `scope.concepts` (без выдуманных sheet/row locations).
-    """
-
-    seen: set[tuple[str, str]] = set()
-    out: list[Finding] = []
-    for item in needs:
-        reason = str(item.get("reason") or "")
-        subject = str(item.get("subject") or "").strip()
-        if not subject:
-            continue
-        if reason == "ambiguous":
-            code, kind, error_class, severity = "binding_ambiguity", "ambiguity", "qualitative", "low"
-        elif reason in {"concept_unknown", "no_binding", "stale"}:
-            code, kind, error_class, severity = "insufficient_input", "insufficient_data", "omission", "medium"
-        else:
-            continue
-        key = (code, subject)
-        if key in seen:
-            continue
-        seen.add(key)
-        raw_binding = item.get("binding_key")
-        binding = raw_binding.strip() if isinstance(raw_binding, str) and raw_binding.strip() else None
-        out.append(
-            Finding(
-                code=code,
-                version="1",
-                error_class=error_class,
-                severity=severity,
-                params={"reason": reason, "subject": subject, "source": item.get("kind")},
-                locations=(),
-                fingerprint=fingerprint(code, binding or subject, "", "", ""),
-                binding_key=binding,
-                truncated=False,
-                basis=(),
-                finding_kind=kind,
-            )
-        )
-    return out
-
-
 def strongly_connected(edges: dict[str, list[str]]) -> list[tuple[str, ...]]:
     """Тарьян без рекурсии. Компонента — цикл, если в ней ≥ 2 ячеек или петля."""
 
@@ -549,23 +314,3 @@ def strongly_connected(edges: dict[str, list[str]]) -> list[tuple[str, ...]]:
                 if len(members) > 1 or node in edges.get(node, ()):
                     found.append(tuple(sorted(members)))
     return sorted(found, key=lambda item: (len(item), item))
-
-
-def group_cells(locations: Iterable[Location]) -> dict[tuple, list[Location]]:
-    """Ячейки по (строка, ось). Ячейка вне строк книги — своя группа."""
-
-    grouped: dict[tuple, list[Location]] = {}
-    for location in locations:
-        if location.row_key is None:
-            key: tuple = ("cell", location.cell_id)
-        else:
-            key = ("row", location.row_key, location.axis_id)
-        grouped.setdefault(key, []).append(location)
-    return grouped
-
-
-def grouped_finding(rule: Rule, data: AuditInput, key: tuple, cells: list[Location], **kwargs) -> Finding:
-    ordered = sorted(cells, key=lambda item: item.cell_id or "")
-    if key[0] == "cell":
-        return rule.finding(data, locations=ordered, subject=f"cell:{key[1]}", **kwargs)
-    return rule.finding(data, locations=ordered, row_key=key[1], axis_id=key[2], **kwargs)

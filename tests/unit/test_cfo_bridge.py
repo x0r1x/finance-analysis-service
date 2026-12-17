@@ -7,7 +7,7 @@ from finance_analysis.application.rule_engine import (
     load_rules,
     select_rules,
 )
-from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.findings import AuditInput
 from tests.unit.rule_inputs import fact, link, row
 
 BREAK = "cfo_bridge_break"

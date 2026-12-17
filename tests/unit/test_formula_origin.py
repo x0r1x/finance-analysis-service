@@ -7,8 +7,8 @@ from finance_analysis.application.rule_engine import (
     load_rules,
     select_rules,
 )
-from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.calculation import origin_view
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.model_types import MetricExpression
 from tests.unit.rule_inputs import PERIODS, fact, link, row
 

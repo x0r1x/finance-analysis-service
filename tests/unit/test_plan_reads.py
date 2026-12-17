@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from finance_analysis.application.model_types import load_metric_catalog
-from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.calculation import bindings_for_plan, resolve_metric_plan
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.model_types import MetricExpression
 
 EXPRESSIONS = {

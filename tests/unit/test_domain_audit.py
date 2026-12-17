@@ -1,4 +1,4 @@
-"""Отпечаток находки и номер оси (`domain/audit.py`, §6.1)."""
+"""Отпечаток находки и номер оси (`domain/findings/__init__.py`, §6.1)."""
 
 from __future__ import annotations
 
@@ -6,16 +6,19 @@ import pytest
 
 from finance_analysis.adapters.storage.parquet_io import load_schema, write_table
 from finance_analysis.domain.audit import (
-    FINDING_KINDS,
-    AuditInput,
-    Finding,
     Rule,
-    axis_ordinals,
+    RuleRunResult,
     default_finding_kind,
-    fingerprint,
     promote_needs_findings,
 )
 from finance_analysis.domain.catalog import check_additive_evolution
+from finance_analysis.domain.findings import (
+    FINDING_KINDS,
+    AuditInput,
+    Finding,
+    axis_ordinals,
+    fingerprint,
+)
 
 
 def test_fingerprint_and_axis_ordinal():
@@ -171,3 +174,111 @@ def test_findings_schema_includes_finding_kind_append_only():
     )
     assert count == 1
     assert payload[:4] == b"PAR1"
+
+
+def test_moved_public_names_are_not_audit_attributes():
+    import typing
+
+    import finance_analysis.domain.audit as audit_module
+
+    moved = (
+        "SEVERITIES",
+        "ERROR_CLASSES",
+        "FINDING_KINDS",
+        "check_finding_kind",
+        "severity_rank",
+        "fingerprint",
+        "axis_ordinals",
+        "Location",
+        "Finding",
+        "LinkCell",
+        "AuditInput",
+        "strongly_connected",
+    )
+    for name in moved:
+        assert hasattr(audit_module, name) is False
+        with pytest.raises(ImportError):
+            exec(f"from finance_analysis.domain.audit import {name}", {})  # noqa: S102
+    assert typing.get_type_hints(Rule.run)
+    assert typing.get_type_hints(Rule.finding)
+    assert typing.get_type_hints(RuleRunResult)
+
+
+def test_identity_checks_run_once_including_an_empty_result(monkeypatch):
+    from finance_analysis.domain import audit
+
+    calls = {"sections": 0, "bridges": 0, "profit": 0, "debt": 0}
+
+    def sections(_data):
+        calls["sections"] += 1
+        return []
+
+    def bridges(_data):
+        calls["bridges"] += 1
+        return []
+
+    def profit(_data):
+        calls["profit"] += 1
+        return []
+
+    def debt(_data):
+        calls["debt"] += 1
+        return []
+
+    monkeypatch.setattr(audit, "check_sections", sections)
+    monkeypatch.setattr(audit, "check_bridges", bridges)
+    monkeypatch.setattr(audit, "check_gross_profit", profit)
+    monkeypatch.setattr(audit, "check_debt_rollforward", debt)
+    first = AuditInput()
+    second = AuditInput()
+    for name, key in (
+        ("cash_section_checks", "sections"),
+        ("cfo_bridges", "bridges"),
+        ("gross_profit_checks", "profit"),
+        ("debt_rollforward_checks", "debt"),
+    ):
+        function = getattr(audit, name)
+        assert function(first) == []
+        assert function(first) == []
+        assert calls[key] == 1
+        assert function(second) == []
+        assert calls[key] == 2
+
+
+def test_old_check_attributes_raise_on_a_cold_and_a_warm_input():
+    from finance_analysis.domain import audit
+
+    data = AuditInput()
+    names = (
+        "cash_section_checks",
+        "cfo_bridges",
+        "gross_profit_checks",
+        "debt_rollforward_checks",
+    )
+    for name in names:
+        with pytest.raises(AttributeError):
+            getattr(data, name)
+    audit.cash_section_checks(data)
+    audit.cfo_bridges(data)
+    audit.gross_profit_checks(data)
+    audit.debt_rollforward_checks(data)
+    for name in names:
+        with pytest.raises(AttributeError):
+            getattr(data, name)
+
+
+def test_memo_keys_do_not_collide():
+    import dataclasses
+
+    keys = {
+        "_audit_cash_section_checks",
+        "_audit_cfo_bridges",
+        "_audit_gross_profit_checks",
+        "_audit_debt_rollforward_checks",
+    }
+    fields = {item.name for item in dataclasses.fields(AuditInput)}
+    attributes = set(vars(AuditInput))
+    occupied = {"selected_rule_codes", "_formula_shapes"}
+    assert keys.isdisjoint(fields)
+    assert keys.isdisjoint(attributes)
+    assert keys.isdisjoint(occupied)

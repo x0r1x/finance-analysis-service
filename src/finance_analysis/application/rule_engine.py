@@ -10,10 +10,12 @@ from __future__ import annotations
 from importlib.metadata import entry_points
 
 from finance_analysis.domain.audit import (
-    AuditInput,
-    Finding,
     Rule,
     RuleRunResult,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
     severity_rank,
 )
 from finance_analysis.domain.kernel import InvalidArgument

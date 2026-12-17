@@ -7,10 +7,9 @@ from dataclasses import dataclass
 
 from finance_analysis.domain.audit import (
     ROWS_LINKS,
-    AuditInput,
-    Finding,
     Rule,
     RuleRunResult,
+    cash_section_checks,
 )
 from finance_analysis.domain.calculation import (
     EvidenceBook,
@@ -18,10 +17,12 @@ from finance_analysis.domain.calculation import (
     PeriodResult,
     TransformationStep,
 )
-from finance_analysis.domain.cash_section_identity import (
-    TOLERANCE,
-    SectionCheck,
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
 )
+from finance_analysis.domain.identities import SectionCheck
+from finance_analysis.domain.identities.cash_section_identity import TOLERANCE
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ class CashSectionIdentity(Rule):
     def run(self, data: AuditInput) -> RuleRunResult:
         findings = []
         checked: dict[tuple[str, str], list[SectionCheck]] = defaultdict(list)
-        for check in data.cash_section_checks:
+        for check in cash_section_checks(data):
             if self.unchecked and check.issues:
                 findings.append(_finding(self, data, check))
             if not self.unchecked and check.residual is not None:

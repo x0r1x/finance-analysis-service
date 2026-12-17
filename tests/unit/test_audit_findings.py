@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.findings import AuditInput
 from tests.unit.rule_inputs import PERIODS, check, fact, link, row
 
 A = "S|5|S!r2"

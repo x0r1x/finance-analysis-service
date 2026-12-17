@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal, localcontext
 
-from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.calculation import (
     condition_only_refs,
@@ -26,6 +25,7 @@ from finance_analysis.domain.calculation import (
     signed_refs,
 )
 from finance_analysis.domain.calculation import eligible as _eligible
+from finance_analysis.domain.findings import AuditInput, Location
 from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     debt_instrument,

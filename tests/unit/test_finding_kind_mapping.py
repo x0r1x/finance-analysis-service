@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.audit import AuditInput, promote_needs_findings
+from finance_analysis.domain.audit import promote_needs_findings
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.plugins.rules.checks import NO_MASTER_CHECK
 from finance_analysis.plugins.rules.formulas import (
     HARDCODED_FORMULA,

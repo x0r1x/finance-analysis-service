@@ -9,7 +9,8 @@ from finance_analysis.application.rule_engine import (
     requirements,
     select_rules,
 )
-from finance_analysis.domain.audit import FINDING_KINDS, default_finding_kind
+from finance_analysis.domain.audit import default_finding_kind
+from finance_analysis.domain.findings import FINDING_KINDS
 from finance_analysis.domain.kernel import InvalidArgument
 
 # Правила фазы 1 по таблице §6.1.

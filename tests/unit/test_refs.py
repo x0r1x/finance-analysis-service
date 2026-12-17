@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.findings import AuditInput
 from tests.unit.rule_inputs import PERIODS, check, fact, golden_count, link, row
 
 

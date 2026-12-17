@@ -12,7 +12,7 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[2]
 _DOMAIN = _ROOT / "src" / "finance_analysis" / "domain"
 _TYPE_CHECKING_LAYERS = ("kernel", "catalog", "periods", "model_types")
-_STUB_LAYERS = ("mapping", "calculation")
+_STUB_LAYERS = ("mapping", "calculation", "identities")
 
 
 def _all_names(path: Path) -> set[str]:

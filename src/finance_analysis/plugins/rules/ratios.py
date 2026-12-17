@@ -9,9 +9,6 @@ from decimal import Decimal
 from finance_analysis.domain.audit import (
     ROWS,
     ROWS_LINKS,
-    AuditInput,
-    Finding,
-    Location,
     Rule,
     RuleRunResult,
     project_finance_dscr,
@@ -21,6 +18,11 @@ from finance_analysis.domain.calculation import (
     dependency_measure,
     metadata_factor,
     stamp_facts,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+    Location,
 )
 from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.model_types import sheet_name_key

@@ -2,7 +2,7 @@
 
 Проверка остатка, не коэффициент. Каталог показателей (`configs/metrics/coverage.yaml`) и матрица типов её не содержат. Строка книги не подменяется расчётом.
 
-Код: `finance_analysis.domain.cash_rollforward`. Правило аудита `cash_rollforward_break`. Расхождение строки баланса и остатка отчёта — отдельная находка `cash_statement_tie`.
+Код: `finance_analysis.domain.identities.cash_rollforward`. Правило аудита `cash_rollforward_break`. Расхождение строки баланса и остатка отчёта — отдельная находка `cash_statement_tie`.
 
 ## Формула
 

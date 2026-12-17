@@ -198,13 +198,16 @@ name = "Domain layers"
 type = "layers"
 containers = ["finance_analysis.domain"]
 layers = [
+  "audit",
+  "identities",
   "calculation",
+  "findings",
   "mapping",
   "catalog | periods",
   "model_types | book",
   "kernel",
 ]
-exhaustive = false
+exhaustive = true
 
 [[tool.importlinter.contracts]]
 name = "Covenant layers"

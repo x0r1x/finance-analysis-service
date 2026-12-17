@@ -7,10 +7,9 @@ from dataclasses import dataclass
 
 from finance_analysis.domain.audit import (
     ROWS_LINKS,
-    AuditInput,
-    Finding,
     Rule,
     RuleRunResult,
+    cfo_bridges,
 )
 from finance_analysis.domain.calculation import (
     CalculationEvidence,
@@ -19,7 +18,12 @@ from finance_analysis.domain.calculation import (
     PeriodResult,
     TransformationStep,
 )
-from finance_analysis.domain.cfo_bridge import TOLERANCE, Bridge
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+)
+from finance_analysis.domain.identities import Bridge
+from finance_analysis.domain.identities.cfo_bridge import TOLERANCE
 
 
 @dataclass(frozen=True)
@@ -32,7 +36,7 @@ class CfoBridgeRule(Rule):
     def run(self, data: AuditInput) -> RuleRunResult:
         findings = []
         complete: dict[tuple[str, str], list[Bridge]] = defaultdict(list)
-        for bridge in data.cfo_bridges:
+        for bridge in cfo_bridges(data):
             if self.unchecked:
                 if bridge.issues:
                     findings.append(self.finding(

@@ -12,15 +12,17 @@ from decimal import Decimal
 from finance_analysis.domain.audit import (
     ROWS_COUNTERS,
     ROWS_LINKS,
-    AuditInput,
-    Finding,
-    Location,
     Rule,
     default_finding_kind,
     group_cells,
     grouped_finding,
 )
 from finance_analysis.domain.calculation import FormulaFacts, analyze, row_shapes
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+    Location,
+)
 
 _VALUED = frozenset({"cached", "zero_explicit"})
 LONG_FORMULA_CHARS = 120

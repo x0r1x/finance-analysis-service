@@ -13,9 +13,6 @@ from decimal import Decimal
 
 from finance_analysis.domain.audit import (
     ROWS,
-    AuditInput,
-    Finding,
-    Location,
     Rule,
     RuleRunResult,
     project_finance_dscr,
@@ -30,6 +27,11 @@ from finance_analysis.domain.calculation import (
 from finance_analysis.domain.calculation.coverage.engine.metrics import (
     _groups,
     _primaries,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+    Location,
 )
 from finance_analysis.domain.mapping import declared_concept
 

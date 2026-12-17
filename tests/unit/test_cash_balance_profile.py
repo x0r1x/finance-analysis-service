@@ -2,10 +2,8 @@ from datetime import date
 
 import pytest
 
-from finance_analysis.domain.cash_balance_profile import (
-    CashProfileQuery,
-    cash_balance_profile,
-)
+from finance_analysis.domain.identities import CashProfileQuery
+from finance_analysis.domain.identities.cash_balance_profile import cash_balance_profile
 
 
 def _row(key, number, *, label="Closing cash balance", **extra):
