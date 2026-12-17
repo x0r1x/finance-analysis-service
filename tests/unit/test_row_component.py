@@ -8,11 +8,11 @@ import time
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.sheet_roles import load_sheet_roles
-from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.book import (
     FAS_SCHEMA_VERSION,
     FAS_VERSION,
 )
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.mapping import (
     assign_rows,
     concept_questions,

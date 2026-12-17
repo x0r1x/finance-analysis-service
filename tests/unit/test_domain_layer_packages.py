@@ -12,7 +12,7 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SRC = _ROOT / "src"
-_LAYERS = ("kernel", "book", "model_types", "catalog", "periods", "mapping", "calculation")
+_LAYERS = ("kernel", "book", "model_types", "catalog", "periods", "mapping", "calculation", "findings")
 
 
 def _module_name(path: Path) -> str:

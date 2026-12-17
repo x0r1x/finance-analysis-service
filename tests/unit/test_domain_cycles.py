@@ -6,8 +6,8 @@ grimp не строит граф пакета, у которого родите�
 
 Ленивая бочка ``calculation`` для grimp невидима: ``__getattr__`` не импорт.
 Имена из ``from finance_analysis.domain.calculation import X`` дописываются
-ребром к модулю ``_EXPORTS[X]``. Иначе цикл audit теряет ``measure``:
-тождества берут ``metadata_factor`` через бочку, а ``measure`` импортирует ``audit``.
+ребром к модулю ``_EXPORTS[X]``. Иначе ребро бочки на ``measure`` не видно:
+тождества берут ``metadata_factor`` через бочку.
 """
 
 from __future__ import annotations
@@ -32,9 +32,11 @@ _SIX = frozenset(
         "finance_analysis.domain.calculation.plan.semantic_input",
     }
 )
-_AUDIT = frozenset(
+# Временная шестёрка, пока свойства проверок живут на AuditInput.
+# В следующем коммите удаляется. Постоянным именем не остаётся.
+_TEMPORARY = frozenset(
     {
-        "finance_analysis.domain.audit",
+        "finance_analysis.domain.findings",
         "finance_analysis.domain.calculation.evidence.measure",
         "finance_analysis.domain.identities.cash_section_identity",
         "finance_analysis.domain.identities.cfo_bridge",
@@ -186,5 +188,5 @@ def test_larger_components_are_the_six_or_the_audit_cycle() -> None:
         if len(component) == 1 or component in seen:
             continue
         seen.add(component)
-        assert component in {_SIX, _AUDIT}, sorted(component)
-    assert seen == {_SIX, _AUDIT}
+        assert component in {_SIX, _TEMPORARY}, sorted(component)
+    assert seen == {_SIX, _TEMPORARY}

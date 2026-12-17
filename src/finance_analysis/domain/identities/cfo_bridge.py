@@ -6,9 +6,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 
-from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.calculation import metadata_factor, signed_refs
+from finance_analysis.domain.findings import AuditInput, Location
 from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
 from finance_analysis.domain.mapping import declared_concept, scenario_of
 from finance_analysis.domain.mapping.rows.components import path as _path

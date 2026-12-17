@@ -4,7 +4,6 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.calculation import (
     coverage_ratio,
     free_cash_flow,
@@ -13,6 +12,7 @@ from finance_analysis.domain.calculation import (
     resolve_semantic_inputs,
     trace_metric,
 )
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.model_types import MetricExpression
 
 EXPRESSIONS = {
@@ -933,8 +933,8 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
     from finance_analysis.application.analyses import Analyses, Target
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
-    from finance_analysis.domain.audit import AuditInput
     from finance_analysis.domain.book import Actor, Head
+    from finance_analysis.domain.findings import AuditInput
     from finance_analysis.domain.kernel import NotFound
     from finance_analysis.domain.model_types import Effective
 

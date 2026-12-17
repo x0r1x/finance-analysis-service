@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from finance_analysis.domain.audit import (
     ROWS_COUNTERS,
     ROWS_LINKS,
-    AuditInput,
-    Finding,
     Rule,
     group_cells,
     grouped_finding,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
 )
 
 REFS_SHOWN = 10

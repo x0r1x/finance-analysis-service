@@ -14,8 +14,6 @@ from dataclasses import dataclass
 
 from finance_analysis.domain.audit import (
     ROWS_LINKS,
-    AuditInput,
-    Finding,
     Rule,
     RuleRunResult,
 )
@@ -24,6 +22,10 @@ from finance_analysis.domain.calculation import (
     FactUse,
     PeriodResult,
     TransformationStep,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
 )
 from finance_analysis.domain.identities.debt_rollforward_identity import (
     TOLERANCE,

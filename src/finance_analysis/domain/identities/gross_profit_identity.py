@@ -19,7 +19,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 
-from finance_analysis.domain.audit import AuditInput, Location
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.calculation import (
     condition_only_refs,
@@ -30,6 +29,7 @@ from finance_analysis.domain.calculation import eligible as _eligible
 from finance_analysis.domain.calculation import perimeter as _perimeter
 from finance_analysis.domain.calculation import period_key as _period_key
 from finance_analysis.domain.calculation import scenario as _scenario
+from finance_analysis.domain.findings import AuditInput, Location
 from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.periods import basis_of, marker_class
 

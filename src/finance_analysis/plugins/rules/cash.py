@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from finance_analysis.domain.audit import ROWS, ROWS_LINKS, AuditInput, Finding, Rule
+from finance_analysis.domain.audit import (
+    ROWS,
+    ROWS_LINKS,
+    Rule,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+)
 from finance_analysis.domain.identities.cash_rollforward import (
     CashNote,
     check_cash,

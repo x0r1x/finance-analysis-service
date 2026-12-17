@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.mapping import ModelTypeInvalid, validate_model_types
 from finance_analysis.domain.model_types import (
     applicability,

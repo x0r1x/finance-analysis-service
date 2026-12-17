@@ -13,7 +13,6 @@ from finance_analysis.application.model_types import (
     load_model_types,
 )
 from finance_analysis.application.report import render_markdown
-from finance_analysis.domain.audit import AuditInput, Finding, Location
 from finance_analysis.domain.calculation import (
     coverage_ratio,
     free_cash_flow,
@@ -21,6 +20,7 @@ from finance_analysis.domain.calculation import (
     resolve_semantic_inputs,
     trace_metric,
 )
+from finance_analysis.domain.findings import AuditInput, Finding, Location
 from finance_analysis.domain.model_types import MetricExpression
 
 

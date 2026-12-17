@@ -1,4 +1,4 @@
-"""Отпечаток находки и номер оси (`domain/audit/__init__.py`, §6.1)."""
+"""Отпечаток находки и номер оси (`domain/findings/__init__.py`, §6.1)."""
 
 from __future__ import annotations
 
@@ -6,16 +6,19 @@ import pytest
 
 from finance_analysis.adapters.storage.parquet_io import load_schema, write_table
 from finance_analysis.domain.audit import (
-    FINDING_KINDS,
-    AuditInput,
-    Finding,
     Rule,
-    axis_ordinals,
+    RuleRunResult,
     default_finding_kind,
-    fingerprint,
     promote_needs_findings,
 )
 from finance_analysis.domain.catalog import check_additive_evolution
+from finance_analysis.domain.findings import (
+    FINDING_KINDS,
+    AuditInput,
+    Finding,
+    axis_ordinals,
+    fingerprint,
+)
 
 
 def test_fingerprint_and_axis_ordinal():
@@ -171,3 +174,31 @@ def test_findings_schema_includes_finding_kind_append_only():
     )
     assert count == 1
     assert payload[:4] == b"PAR1"
+
+
+def test_moved_public_names_are_not_audit_attributes():
+    import typing
+
+    import finance_analysis.domain.audit as audit_module
+
+    moved = (
+        "SEVERITIES",
+        "ERROR_CLASSES",
+        "FINDING_KINDS",
+        "check_finding_kind",
+        "severity_rank",
+        "fingerprint",
+        "axis_ordinals",
+        "Location",
+        "Finding",
+        "LinkCell",
+        "AuditInput",
+        "strongly_connected",
+    )
+    for name in moved:
+        assert hasattr(audit_module, name) is False
+        with pytest.raises(ImportError):
+            exec(f"from finance_analysis.domain.audit import {name}", {})  # noqa: S102
+    assert typing.get_type_hints(Rule.run)
+    assert typing.get_type_hints(Rule.finding)
+    assert typing.get_type_hints(RuleRunResult)

@@ -5,7 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from finance_analysis.domain.audit import ROWS, AuditInput, Finding, Location, Rule
+from finance_analysis.domain.audit import (
+    ROWS,
+    Rule,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+    Location,
+)
 
 _VALUED = frozenset({"cached", "zero_explicit"})
 

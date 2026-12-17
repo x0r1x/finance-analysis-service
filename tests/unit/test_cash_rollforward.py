@@ -9,13 +9,13 @@ import pytest
 from finance_analysis.application.catalog import load_catalog, load_identities
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.rule_engine import load_rules, select_rules
-from finance_analysis.domain.audit import AuditInput
 from finance_analysis.domain.catalog import (
     live_components,
     semantic_model_version_for,
     stamp_path,
     validate_manifest,
 )
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.identities.cash_rollforward import check_cash
 from finance_analysis.domain.kernel import configs_root
 from tests.unit.rule_inputs import check, fact, link, row

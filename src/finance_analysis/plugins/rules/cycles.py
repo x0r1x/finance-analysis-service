@@ -7,9 +7,11 @@ from dataclasses import dataclass
 from finance_analysis.domain.audit import (
     ROWS_COUNTERS,
     ROWS_LINKS,
+    Rule,
+)
+from finance_analysis.domain.findings import (
     AuditInput,
     Finding,
-    Rule,
 )
 
 
