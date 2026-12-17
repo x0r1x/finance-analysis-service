@@ -128,7 +128,7 @@ class FasStreamBroker(RedisStreamBroker):
 
     async def _recover(self) -> None:
         try:
-            await self.connection_pool.disconnect(inuse_connections=True)
+            await self.connection_pool.disconnect(inuse_connections=False)
             await self._ensure_group()
         except (RedisError, OSError, ResponseError, RuntimeError):
             return
@@ -189,7 +189,10 @@ class FasStreamBroker(RedisStreamBroker):
         return token
 
     async def _release_reclaim_lock(self, redis, token: str) -> None:
-        await redis_script(redis, "release")(keys=[self.reclaim_lock_key()], args=[token])
+        try:
+            await redis_script(redis, "release")(keys=[self.reclaim_lock_key()], args=[token])
+        except RedisError:
+            return
 
     async def _autoclaim(self, redis) -> None:
         cursor = "0-0"
