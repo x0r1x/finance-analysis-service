@@ -223,7 +223,10 @@ class RedisRuntime:
             try:
                 fence = int(await runtime.redis.incr(fence_key))
             except redis_async.RedisError as exc:
-                await runtime.redis.eval(_RELEASE, 1, key, token)
+                try:
+                    await runtime.redis.eval(_RELEASE, 1, key, token)
+                except redis_async.RedisError:
+                    pass
                 raise DependencyUnavailable("Redis недоступен") from exc
             stop = asyncio.Event()
 
@@ -246,6 +249,8 @@ class RedisRuntime:
             finally:
                 stop.set()
                 task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
                 try:
                     await runtime.redis.eval(_RELEASE, 1, key, token)
                 except redis_async.RedisError:
@@ -272,7 +277,10 @@ class RedisRuntime:
             try:
                 fence = int(await runtime.redis.incr(fence_key))
             except redis_async.RedisError as exc:
-                await runtime.redis.eval(_RELEASE, 1, key, token)
+                try:
+                    await runtime.redis.eval(_RELEASE, 1, key, token)
+                except redis_async.RedisError:
+                    pass
                 raise DependencyUnavailable("Redis недоступен") from exc
             stop = asyncio.Event()
 
@@ -295,6 +303,8 @@ class RedisRuntime:
             finally:
                 stop.set()
                 task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
                 try:
                     await runtime.redis.eval(_RELEASE, 1, key, token)
                 except redis_async.RedisError:
@@ -409,24 +419,27 @@ class RedisRuntime:
     ) -> dict | None:
         digest = hashlib.sha256(body).hexdigest()
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
-        try:
-            existing = await self.redis.get(redis_key)
-        except redis_async.RedisError as exc:
-            raise DependencyUnavailable("Redis недоступен") from exc
-        if existing:
-            stored = json.loads(existing)
-            if stored["hash"] != digest:
-                raise IdempotencyReused("ключ идемпотентности использован с другим телом")
-            if stored["status"] == "pending":
-                raise RequestInProgress("запрос с этим ключом ещё выполняется", extra={"retry_after": 1})
-            return stored
-        try:
-            ok = await self.redis.set(redis_key, _pending_idem(digest, owner), nx=True, ex=self._idem_pending_ttl())
-        except redis_async.RedisError as exc:
-            raise DependencyUnavailable("Redis недоступен") from exc
-        if not ok:
-            return await self.idem_begin(actor, method, route, key, body, owner=owner)
-        return None
+        for _attempt in range(5):
+            try:
+                existing = await self.redis.get(redis_key)
+            except redis_async.RedisError as exc:
+                raise DependencyUnavailable("Redis недоступен") from exc
+            if existing:
+                stored = json.loads(existing)
+                if stored["hash"] != digest:
+                    raise IdempotencyReused("ключ идемпотентности использован с другим телом")
+                if stored["status"] == "pending":
+                    raise RequestInProgress("запрос с этим ключом ещё выполняется", extra={"retry_after": 1})
+                return stored
+            try:
+                ok = await self.redis.set(
+                    redis_key, _pending_idem(digest, owner), nx=True, ex=self._idem_pending_ttl()
+                )
+            except redis_async.RedisError as exc:
+                raise DependencyUnavailable("Redis недоступен") from exc
+            if ok:
+                return None
+        raise RequestInProgress("запрос с этим ключом ещё выполняется", extra={"retry_after": 1})
 
     @asynccontextmanager
     async def idem_keepalive(

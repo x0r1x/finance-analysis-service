@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import time
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -55,6 +56,15 @@ from finance_analysis.application.stage_registry import STAGE_CALLS
 from finance_analysis.domain.kernel import FasError
 
 LOG = logging.getLogger(__name__)
+_DIAGNOSTIC_TTL_SEC = 86_400
+
+
+async def _incr_expiring(redis, key: str, ttl: int = _DIAGNOSTIC_TTL_SEC) -> int:
+    async with redis.pipeline(transaction=True) as pipe:
+        pipe.incr(key)
+        pipe.expire(key, ttl, nx=True)
+        used, _expire = await pipe.execute()
+    return int(used)
 
 RUN_TASK = "fas.run"
 GC_TASK = "fas.gc_builds"
@@ -173,6 +183,8 @@ async def _run_locked(rt, payload: dict) -> dict:
     finally:
         stop.set()
         beater.cancel()
+        with suppress(asyncio.CancelledError):
+            await beater
         await rt.redis.delete(f"fas:op:{op_id}:hb")
         if terminal:
             await _release_fair(rt, payload)
@@ -180,7 +192,7 @@ async def _run_locked(rt, payload: dict) -> dict:
 
 async def _begin_run(rt, op_id: str) -> tuple[str, int]:
     key = f"fas:op:{op_id}:attempt"
-    attempt = int(await rt.redis.incr(key))
+    attempt = await _incr_expiring(rt.redis, key)
     raw = await rt.redis.get(f"fas:op:{op_id}:hb")
     if raw:
         text = raw.decode() if isinstance(raw, bytes) else str(raw)
@@ -216,7 +228,10 @@ async def _beat(rt, op_id: str, attempt: int, stop: asyncio.Event) -> None:
     ttl = max(int(interval * 2), 1)
     key = f"fas:op:{op_id}:hb"
     while not stop.is_set():
-        await rt.redis.set(key, f"{attempt}:{time.time()}", ex=ttl)
+        try:
+            await rt.redis.set(key, f"{attempt}:{time.time()}", ex=ttl)
+        except redis_async.RedisError:
+            pass
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
@@ -238,17 +253,17 @@ async def _stage(rt, payload: dict, attempt: int) -> dict:
     if name == "sleep":
         return await _sleep(rt, op_id, attempt, float(args.get("seconds") or 0))
     if name == "kill":
-        await rt.redis.incr(f"fas:exec:{op_id}")
+        await _incr_expiring(rt.redis, f"fas:exec:{op_id}")
         os.kill(os.getpid(), signal.SIGKILL)
         return {"ok": False, "status": "failed"}
     if name == "oom":
-        await rt.redis.incr(f"fas:exec:{op_id}")
+        await _incr_expiring(rt.redis, f"fas:exec:{op_id}")
         _oom()
         return {"ok": False, "status": "failed"}
     if name == "duckdb":
         return await _duckdb(rt, payload)
     if name == "once":
-        commits = int(await rt.redis.incr(f"fas:commit:{op_id}"))
+        commits = await _incr_expiring(rt.redis, f"fas:commit:{op_id}")
         return {"ok": True, "status": "succeeded", "commits": commits}
     if name == "marker":
         await rt.redis.set(f"fas:marker:{op_id}", "1", nx=True)
@@ -292,7 +307,7 @@ async def _service_stage(name: str, args: dict, op_id: str) -> dict:
 
 
 async def _sleep(rt, op_id: str, attempt: int, seconds: float) -> dict:
-    await rt.redis.incr(f"fas:exec:{op_id}")
+    await _incr_expiring(rt.redis, f"fas:exec:{op_id}")
     await rt.redis.rpush(f"fas:start:{op_id}", str(time.time()))
     flagged = False
     loop = asyncio.get_running_loop()
@@ -300,7 +315,7 @@ async def _sleep(rt, op_id: str, attempt: int, seconds: float) -> dict:
     try:
         while True:
             if await _overlap(rt, op_id, attempt) and not flagged:
-                await rt.redis.incr(f"fas:op:{op_id}:parallel")
+                await _incr_expiring(rt.redis, f"fas:op:{op_id}:parallel")
                 flagged = True
             if loop.time() >= deadline:
                 return {"ok": True, "status": "succeeded"}
