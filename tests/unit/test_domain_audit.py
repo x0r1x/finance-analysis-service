@@ -269,7 +269,6 @@ def test_old_check_attributes_raise_on_a_cold_and_a_warm_input():
 
 def test_memo_keys_do_not_collide():
     import dataclasses
-    from functools import cached_property
 
     keys = {
         "_audit_cash_section_checks",
@@ -278,8 +277,8 @@ def test_memo_keys_do_not_collide():
         "_audit_debt_rollforward_checks",
     }
     fields = {item.name for item in dataclasses.fields(AuditInput)}
-    cached = {name for name, value in vars(AuditInput).items() if isinstance(value, cached_property)}
+    attributes = set(vars(AuditInput))
     occupied = {"selected_rule_codes", "_formula_shapes"}
     assert keys.isdisjoint(fields)
-    assert keys.isdisjoint(cached)
+    assert keys.isdisjoint(attributes)
     assert keys.isdisjoint(occupied)

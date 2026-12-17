@@ -201,20 +201,18 @@ def test_findings_does_not_import_audit_identities_or_calculation() -> None:
         "finance_analysis.domain.identities",
         "finance_analysis.domain.calculation",
     )
-    package = ["finance_analysis", "domain", "findings"]
+    package = "finance_analysis.domain.findings"
     hits: list[str] = []
     for node in ast.walk(tree):
         modules: list[str] = []
         if isinstance(node, ast.Import):
             modules.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            base = package
-            if node.level:
-                base = package[: 1 - node.level] if node.level > 1 else package
-                extra = node.module.split(".") if node.module else []
-                modules.append(".".join([*base, *extra]))
-            else:
-                modules.append(node.module or "")
+            base = _import_base(package, node)
+            modules.append(base)
+            modules.extend(
+                f"{base}.{alias.name}" for alias in node.names if alias.name != "*"
+            )
         for module in modules:
             if any(module == name or module.startswith(f"{name}.") for name in banned):
                 hits.append(module)
