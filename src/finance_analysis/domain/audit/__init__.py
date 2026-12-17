@@ -29,12 +29,12 @@ from finance_analysis.domain.findings import (
 from finance_analysis.domain.findings import (
     fingerprint as _fingerprint,
 )
-from finance_analysis.domain.identities.cash_section_identity import check_sections
-from finance_analysis.domain.identities.cfo_bridge import check_bridges
-from finance_analysis.domain.identities.debt_rollforward_identity import (
+from finance_analysis.domain.identities import (
+    check_bridges,
     check_debt_rollforward,
+    check_gross_profit,
+    check_sections,
 )
-from finance_analysis.domain.identities.gross_profit_identity import check_gross_profit
 from finance_analysis.domain.periods import split_period_key
 
 __all__ = (

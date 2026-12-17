@@ -16,7 +16,7 @@ from finance_analysis.domain.catalog import (
     validate_manifest,
 )
 from finance_analysis.domain.findings import AuditInput
-from finance_analysis.domain.identities.cash_rollforward import check_cash
+from finance_analysis.domain.identities import check_cash
 from finance_analysis.domain.kernel import configs_root
 from tests.unit.rule_inputs import check, fact, link, row
 

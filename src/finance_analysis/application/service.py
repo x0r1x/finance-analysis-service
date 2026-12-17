@@ -101,10 +101,8 @@ from finance_analysis.domain.catalog import (
     should_advance_head,
     validate_manifest,
 )
-from finance_analysis.domain.identities.cash_balance_profile import (
-    CashProfileQuery,
-    cash_balance_profile,
-)
+from finance_analysis.domain.identities import CashProfileQuery
+from finance_analysis.domain.identities.cash_balance_profile import cash_balance_profile
 from finance_analysis.domain.kernel import (
     AlreadyExists,
     BookBusy,

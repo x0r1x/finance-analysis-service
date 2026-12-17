@@ -22,7 +22,8 @@ from finance_analysis.domain.findings import (
     AuditInput,
     Finding,
 )
-from finance_analysis.domain.identities.cfo_bridge import TOLERANCE, Bridge
+from finance_analysis.domain.identities import Bridge
+from finance_analysis.domain.identities.cfo_bridge import TOLERANCE
 
 
 @dataclass(frozen=True)

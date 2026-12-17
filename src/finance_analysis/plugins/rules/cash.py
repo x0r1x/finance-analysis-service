@@ -13,11 +13,7 @@ from finance_analysis.domain.findings import (
     AuditInput,
     Finding,
 )
-from finance_analysis.domain.identities.cash_rollforward import (
-    CashNote,
-    check_cash,
-    statement_tie,
-)
+from finance_analysis.domain.identities import CashNote, check_cash, statement_tie
 
 
 def _notes(rule: Rule, data: AuditInput, notes: list[CashNote]) -> list[Finding]:

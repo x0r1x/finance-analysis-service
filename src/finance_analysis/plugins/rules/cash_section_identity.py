@@ -21,10 +21,8 @@ from finance_analysis.domain.findings import (
     AuditInput,
     Finding,
 )
-from finance_analysis.domain.identities.cash_section_identity import (
-    TOLERANCE,
-    SectionCheck,
-)
+from finance_analysis.domain.identities import SectionCheck
+from finance_analysis.domain.identities.cash_section_identity import TOLERANCE
 
 
 @dataclass(frozen=True)

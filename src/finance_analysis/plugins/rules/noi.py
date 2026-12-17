@@ -12,7 +12,7 @@ from finance_analysis.domain.findings import (
     AuditInput,
     Finding,
 )
-from finance_analysis.domain.identities.noi_identity import reconcile
+from finance_analysis.domain.identities import reconcile
 
 _METHOD = frozenset({"double_land", "double_reserve", "forbidden"})
 _COVERAGE = frozenset({"period_unchecked", "optional_omitted"})

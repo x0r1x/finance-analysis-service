@@ -28,10 +28,8 @@ from finance_analysis.domain.findings import (
     AuditInput,
     Finding,
 )
-from finance_analysis.domain.identities.debt_rollforward_identity import (
-    TOLERANCE,
-    DebtCheck,
-)
+from finance_analysis.domain.identities import DebtCheck
+from finance_analysis.domain.identities.debt_rollforward_identity import TOLERANCE
 from finance_analysis.plugins.rules.structure import ROLLFORWARD_BREAK
 
 

@@ -22,6 +22,7 @@ _LAYERS = (
     "calculation",
     "findings",
     "audit",
+    "identities",
 )
 
 

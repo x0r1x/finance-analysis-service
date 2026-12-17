@@ -21,10 +21,8 @@ from finance_analysis.domain.findings import (
     AuditInput,
     Finding,
 )
-from finance_analysis.domain.identities.gross_profit_identity import (
-    TOLERANCE,
-    ProfitCheck,
-)
+from finance_analysis.domain.identities import ProfitCheck
+from finance_analysis.domain.identities.gross_profit_identity import TOLERANCE
 
 
 @dataclass(frozen=True)
