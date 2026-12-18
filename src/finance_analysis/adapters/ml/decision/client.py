@@ -11,6 +11,9 @@ class HttpClm:
         self.endpoint = endpoint
         self.model = model
 
+    def breaker_state(self) -> str:
+        return self.endpoint.breaker.state()
+
     async def choose(self, state: str, questions: dict, *, deadline: Deadline) -> dict[str, dict]:
         body = await self.endpoint.post("", {"model": self.model, "state": state, "questions": questions}, deadline=deadline)
         answers = body.get("questions") or body.get("answers") if isinstance(body, dict) else None
@@ -28,7 +31,12 @@ class HttpClm:
                 raise ModelDegraded("clm", "schema")
             clean = {}
             for key, value in probabilities.items():
-                if key not in criteria or not isinstance(value, int | float) or not 0 <= float(value) <= 1:
+                if (
+                    key not in criteria
+                    or isinstance(value, bool)
+                    or not isinstance(value, int | float)
+                    or not 0 <= float(value) <= 1
+                ):
                     raise ModelDegraded("clm", "schema")
                 clean[key] = float(value)
             out[name] = {"choice": choice, "probabilities": clean}

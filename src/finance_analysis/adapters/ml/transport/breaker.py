@@ -28,14 +28,15 @@ class CircuitBreaker:
             return "open"
         return "half_open"
 
-    def allow(self) -> bool:
+    def allow(self) -> tuple[bool, bool]:
+        """(можно вызвать, этот вызов владеет half-open пробой)."""
         state = self.state()
         if state == "closed":
-            return True
+            return True, False
         if state == "open" or self._probe:
-            return False
+            return False, False
         self._probe = True
-        return True
+        return True, True
 
     def success(self) -> None:
         self._errors.clear()

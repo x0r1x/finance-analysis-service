@@ -11,6 +11,9 @@ class HttpLlm:
         self.endpoint = endpoint
         self.model = model
 
+    def breaker_state(self) -> str:
+        return self.endpoint.breaker.state()
+
     async def complete(self, messages: list[dict], *, deadline: Deadline, max_tokens: int = 800) -> str:
         payload = {"model": self.model, "messages": messages, "max_tokens": max_tokens, "temperature": 0}
         body = await self.endpoint.post("/v1/chat/completions", payload, deadline=deadline)

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import random
 import ssl
 import time
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -23,6 +26,29 @@ def build_tls_context(cert_path: str | None) -> ssl.SSLContext | None:
         return ssl.create_default_context(cafile=cert_path)
     except (OSError, ValueError) as exc:
         raise ValueError("TLS_CERT_PATH: не удалось загрузить PEM-файл доверенных CA для моделей") from exc
+
+
+def _retry_after(header: str | None) -> float | None:
+    """Секунды Retry-After или HTTP-date. Прошедшая дата — 0, мусор — None."""
+    if header is None or not header.strip():
+        return None
+    text = header.strip()
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = None
+    else:
+        if seconds < 0 or not math.isfinite(seconds):
+            return None
+        return seconds
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    delay = (when - datetime.now(UTC)).total_seconds()
+    return 0.0 if delay < 0 else delay
 
 
 def open_endpoint(
@@ -78,25 +104,34 @@ class Endpoint:
         self._budget = budget
         self._headers = headers or {}
         self._semaphore = asyncio.Semaphore(concurrency)
+        self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
             verify=tls_context if tls_context is not None else True,
-            limits=httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency),
+            follow_redirects=False,
+            limits=httpx.Limits(
+                max_connections=concurrency + 2,
+                max_keepalive_connections=concurrency,
+                keepalive_expiry=30.0,
+            ),
             timeout=httpx.Timeout(timeout, connect=min(timeout, 2.0)),
         )
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        if self._owns_client:
+            await self._client.aclose()
 
     async def post(self, path: str, payload: dict, *, deadline: Deadline) -> dict:
         if deadline.budget(self.timeout) is None:
             MODEL_CALLS.labels(self.stage, "deadline").inc()
             raise ModelDegraded(self.stage, "deadline")
-        if not self.breaker.allow():
+        allowed, owns_probe = self.breaker.allow()
+        if not allowed:
             MODEL_CALLS.labels(self.stage, "circuit_open").inc()
             raise ModelDegraded(self.stage, "circuit_open")
         try:
             wait = deadline.budget(self.timeout)
             if wait is None:
+                MODEL_CALLS.labels(self.stage, "deadline").inc()
                 raise ModelDegraded(self.stage, "deadline")
             try:
                 await asyncio.wait_for(self._semaphore.acquire(), timeout=wait)
@@ -108,7 +143,8 @@ class Endpoint:
             finally:
                 self._semaphore.release()
         finally:
-            self.breaker.release_probe()
+            if owns_probe:
+                self.breaker.release_probe()
 
     async def _attempts(self, path: str, payload: dict, deadline: Deadline) -> dict:
         attempt = 0
@@ -119,11 +155,15 @@ class Endpoint:
                 raise ModelDegraded(self.stage, "deadline")
             started = time.monotonic()
             reason = None
+            response = None
             try:
                 # Таймауты httpx — на фазу (connect/read), а нужен общий предел вызова: wait_for.
                 response = await asyncio.wait_for(
                     self._client.post(
-                        join_model_url(self.base_url, path), json=payload, headers=self._headers, timeout=budget
+                        join_model_url(self.base_url, path),
+                        json=payload,
+                        headers=self._headers,
+                        timeout=httpx.Timeout(budget, connect=min(budget, 2.0)),
                     ),
                     timeout=budget,
                 )
@@ -131,13 +171,13 @@ class Endpoint:
                 reason = "timeout"
             except httpx.HTTPError:
                 reason = "error"
-            else:
+            finally:
                 MODEL_SECONDS.labels(self.stage).observe(time.monotonic() - started)
-                if response.status_code >= 500:
+            if reason is None:
+                if response.status_code in {408, 429} or response.status_code >= 500:
                     reason = f"http_{response.status_code}"
                 elif response.status_code >= 400:
-                    # Ответ сервера по существу: цепь не размыкаем, стадию пропускаем.
-                    self.breaker.success()
+                    # 4xx по существу: цепь не размыкаем и окно ошибок не сбрасываем.
                     MODEL_CALLS.labels(self.stage, "rejected").inc()
                     raise ModelDegraded(self.stage, f"http_{response.status_code}")
                 else:
@@ -156,8 +196,12 @@ class Endpoint:
                 raise ModelDegraded(self.stage, reason)
             if self._budget is None or not self._budget.take():
                 raise ModelDegraded(self.stage, f"{reason}_no_retry_budget")
-            attempt += 1
-            delay = random.random() * min(1.0, 0.05 * (2**attempt))
-            if deadline.budget(self.timeout) is None or deadline.remaining() <= delay:
+            header = response.headers.get("Retry-After") if response is not None and response.status_code in {408, 429} else None
+            delay = _retry_after(header)
+            if delay is None:
+                delay = random.random() * min(1.0, 0.05 * (2**attempt))
+            if deadline.budget(self.timeout) is None or delay > deadline.remaining():
+                MODEL_CALLS.labels(self.stage, "deadline").inc()
                 raise ModelDegraded(self.stage, "deadline")
+            attempt += 1
             await asyncio.sleep(delay)

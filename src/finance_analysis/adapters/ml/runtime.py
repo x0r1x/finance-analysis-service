@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import AsyncExitStack
+
 from finance_analysis.adapters.ml.decision.config import build_decision
 from finance_analysis.adapters.ml.embed.config import build_embed
 from finance_analysis.adapters.ml.llm.config import build_llm
@@ -24,17 +26,9 @@ def build_models(settings: Settings) -> Models:
     )
 
 
-def breaker_states(models: Models) -> dict[str, str]:
-    out = {}
-    for name in ("embed", "rerank", "clm", "llm"):
-        client = getattr(models, name)
-        endpoint = getattr(client, "endpoint", None)
-        out[name] = "absent" if endpoint is None else endpoint.breaker.state()
-    return out
-
-
 async def close_models(models: Models) -> None:
-    for name in ("embed", "rerank", "clm", "llm"):
-        endpoint = getattr(getattr(models, name), "endpoint", None)
-        if endpoint is not None:
-            await endpoint.aclose()
+    async with AsyncExitStack() as stack:
+        for name in ("llm", "clm", "rerank", "embed"):
+            endpoint = getattr(getattr(models, name), "endpoint", None)
+            if endpoint is not None:
+                stack.push_async_callback(endpoint.aclose)
