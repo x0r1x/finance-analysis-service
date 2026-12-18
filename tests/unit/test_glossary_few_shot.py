@@ -28,21 +28,13 @@ async def test_clm_shots_stay_with_the_call_that_found_them():
         def __init__(self):
             self.states: list[str] = []
 
-        async def choose(self, state, questions, *, deadline):
+        async def choose_for_mapping(self, state, questions, *, deadline, reserve):
+            await reserve()
             self.states.append(state)
             return {"concept": {"choice": "cfads", "probabilities": {"cfads": 0.6, "debt_service": 0.3, "none": 0.1}}}
 
-    class Budget:
-        def __init__(self, pipeline):
-            self.pipeline = pipeline
-
-        async def take(self, key, limit, ttl):
-            self.pipeline._shot_hits = {"k": [(0.9, {"path_text": "PATH-B", "concept": "debt_service"})]}
-            return True
-
     clm = Clm()
     pipeline = MappingPipeline(Models(embed=object(), clm=clm), settings=Settings(FAS_REDIS_URL="redis://unused"))
-    pipeline.budget = Budget(pipeline)
     evidence = {
         "k": RowEvidence(candidates=(Candidate("cfads", recall_cos=0.9), Candidate("debt_service", recall_cos=0.9)))
     }
@@ -60,4 +52,3 @@ async def test_clm_shots_stay_with_the_call_that_found_them():
         hits,
     )
     assert clm.states and "PATH-A → cfads" in clm.states[0]
-    assert "PATH-B" not in clm.states[0]

@@ -64,9 +64,9 @@ A stage is off until both its URL and its model name are set. Embed sends its op
 | `CLM_BASE_URL` | empty | Choice server. The stage stays off while this or `CLM_MODEL` is empty. |
 | `CLM_MODEL` | empty | Model name sent to the choice server. |
 | `CLM_API_KEY` | empty | Bearer token for CLM. Omitted from the request when empty. |
-| `CLM_TIMEOUT_SEC` | `10` | Timeout of one CLM call, and of the embed used to pick few-shot examples for a cluster. |
+| `CLM_TIMEOUT_SEC` | `10` | Timeout of one CLM call, and of the embed used to pick few-shot examples for a cluster. During mapping, waiting for a CLM slot uses the mapping deadline, not this timeout. |
 | `CLM_MAX_CONCURRENCY` | `4` | How many CLM calls run at once. |
-| `CLM_MAX_CALLS_PER_BOOK` | `50` | Choice calls allowed for one book. `0` skips those calls even when the server is configured. |
+| `CLM_MAX_CALLS_PER_BOOK` | `50` | How many CLM calls one mapping run may make. `0` disables calls. Rows past the cap get `budget`, and CLM is not called for them. The next run starts again at zero. |
 | `LLM_BASE_URL` | empty | Completion server. The stage stays off while this or `LLM_MODEL` is empty. |
 | `LLM_MODEL` | empty | Model name sent to the completion server. |
 | `LLM_API_KEY` | empty | Bearer token for the LLM. Omitted from the request when empty. |

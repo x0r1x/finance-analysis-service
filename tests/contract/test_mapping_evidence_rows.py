@@ -59,7 +59,6 @@ async def resolve(service, settings, redis_runtime):
     assert response.status_code == 200, response.text
     result = response.json()["results"][0]
     assert result["stages"] == ["lexical", "model"]
-    assert not await redis_runtime.redis.exists("fas:clm:resolve")
     return result
 
 
@@ -82,7 +81,7 @@ async def test_load_preserves_shared_and_row_specific_errors(settings, redis_run
     assert lexical["concept"] == "principal" and not exact.get("degraded")
     result = await resolve(service, settings, redis_runtime)
     assert result["match"] is None and result["candidates"] == []
-    assert models.clm.calls == 0 and not await redis_runtime.redis.exists(f"fas:clm:{JOB}")
+    assert models.clm.calls == 0
 
 
 async def test_published_budget_and_resolve_with_valid_ties(settings, redis_runtime, publication):
@@ -99,7 +98,6 @@ async def test_published_budget_and_resolve_with_valid_ties(settings, redis_runt
     models = Models(embed=EqualEmbed(), clm=Recorded())
     service = await _service(settings, redis_runtime, publication, models)
     bindings = await load(service)
-    assert int(await redis_runtime.redis.get(f"fas:clm:{JOB}")) == 2
     for label in LABELS[:2]:
         _, evidence = bindings[label]
         sent = label in models.clm.state

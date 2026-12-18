@@ -146,6 +146,39 @@ class Endpoint:
             if owns_probe:
                 self.breaker.release_probe()
 
+    async def post_admitted(self, path: str, payload: dict, *, deadline: Deadline, reserve) -> dict:
+        """Очередь привязок живёт до дедлайна книги, HTTP-таймаут начинается в _attempts."""
+
+        wait = deadline.budget(deadline.remaining())
+        if wait is None:
+            MODEL_CALLS.labels(self.stage, "deadline").inc()
+            raise ModelDegraded(self.stage, "deadline")
+        if self.breaker.state() == "open":
+            MODEL_CALLS.labels(self.stage, "circuit_open").inc()
+            raise ModelDegraded(self.stage, "circuit_open")
+        try:
+            await asyncio.wait_for(self._semaphore.acquire(), timeout=wait)
+        except TimeoutError:
+            MODEL_CALLS.labels(self.stage, "deadline").inc()
+            raise ModelDegraded(self.stage, "deadline") from None
+        owns_probe = False
+        try:
+            allowed, owns_probe = self.breaker.allow()
+            if not allowed:
+                MODEL_CALLS.labels(self.stage, "circuit_open").inc()
+                raise ModelDegraded(self.stage, "circuit_open")
+            try:
+                await reserve()
+                if not self.breaker.still_allowed():
+                    MODEL_CALLS.labels(self.stage, "circuit_open").inc()
+                    raise ModelDegraded(self.stage, "circuit_open")
+                return await self._attempts(path, payload, deadline)
+            finally:
+                if owns_probe:
+                    self.breaker.release_probe()
+        finally:
+            self._semaphore.release()
+
     async def _attempts(self, path: str, payload: dict, deadline: Deadline) -> dict:
         attempt = 0
         while True:

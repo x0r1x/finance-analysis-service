@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -146,12 +146,21 @@ class RerankPort(Protocol):
     async def rerank(self, query: str, documents: list[str], *, deadline: Deadline, top_n: int) -> list[tuple[int, float]]: ...
 
 
+BeforeSend = Callable[[], Awaitable[None]]
+
+
 class ChoiceModelPort(Protocol):
     model: str
 
     async def breaker_state(self) -> str: ...
 
     async def choose(self, state: str, questions: dict, *, deadline: Deadline) -> dict[str, dict]: ...
+
+    async def choose_for_mapping(
+        self, state: str, questions: dict, *, deadline: Deadline, reserve: BeforeSend,
+    ) -> dict[str, dict]:
+        """Дождаться слота в пределах deadline, затем вызвать reserve перед отправкой."""
+        ...
 
 
 class LlmPort(Protocol):
@@ -172,10 +181,6 @@ class VectorIndexPort(Protocol):
 
 class ClusterPort(Protocol):
     async def cluster(self, vectors: list[list[float]], *, min_cluster_size: int) -> list[int]: ...
-
-
-class BudgetPort(Protocol):
-    async def take(self, key: str, limit: int, ttl: int) -> bool: ...
 
 
 @dataclass

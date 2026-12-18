@@ -19,7 +19,7 @@ class CircuitBreaker:
         self._clock = clock
         self._errors: deque[float] = deque()
         self._open_until: float | None = None
-        self._probe = False
+        self._probe = None
 
     def state(self) -> str:
         if self._open_until is None:
@@ -41,7 +41,7 @@ class CircuitBreaker:
     def success(self) -> None:
         self._errors.clear()
         self._open_until = None
-        self._probe = False
+        self._probe = None
         BREAKER_STATE.labels(self.name).set(0)
 
     def failure(self) -> None:
@@ -55,11 +55,17 @@ class CircuitBreaker:
         if len(self._errors) >= self._limit:
             self._trip(now)
 
+    def still_allowed(self) -> bool:
+        """Пока шла бронь, цепь мог открыть соседний запрос."""
+
+        state = self.state()
+        return state == "closed" or (state == "half_open" and bool(self._probe))
+
     def release_probe(self) -> None:
-        self._probe = False
+        self._probe = None
 
     def _trip(self, now: float) -> None:
         self._open_until = now + self._open_sec
-        self._probe = False
+        self._probe = None
         self._errors.clear()
         BREAKER_STATE.labels(self.name).set(1)

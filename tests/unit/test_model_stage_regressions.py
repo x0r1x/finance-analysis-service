@@ -35,19 +35,14 @@ def _settings(tmp_path: Path) -> Settings:
     )
 
 
-class _Budget:
-    def __init__(self) -> None:
-        self.taken = 0
-
-    async def take(self, key, limit, ttl) -> bool:
-        del key, limit, ttl
-        self.taken += 1
-        return True
-
-
-def _pipeline(clm, budget, *, timeout_sec: float = 10):
-    settings = SimpleNamespace(clm_max_calls_per_book=8, clm_timeout_sec=timeout_sec, knn_k=5)
-    return MappingPipeline(Models(clm=clm), budget=budget, settings=settings)
+def _pipeline(clm, *, timeout_sec: float = 10, calls: int = 8, concurrency: int = 4):
+    settings = SimpleNamespace(
+        clm_max_calls_per_book=calls,
+        clm_timeout_sec=timeout_sec,
+        clm_max_concurrency=concurrency,
+        knn_k=5,
+    )
+    return MappingPipeline(Models(clm=clm), settings=settings)
 
 
 def _jobs(count: int):
@@ -65,25 +60,24 @@ def _jobs(count: int):
     return package, targets, ["строка"] * count, evidence
 
 
-async def test_adjudicate_does_not_spend_budget_when_the_breaker_is_open_or_the_deadline_is_gone():
-    budget = _Budget()
-
+async def test_adjudicate_does_not_call_clm_when_the_breaker_is_open_or_the_deadline_is_gone():
     class Open:
         async def breaker_state(self) -> str:
             return "open"
 
-        async def choose(self, state, questions, *, deadline):
-            del state, questions, deadline
+        async def choose_for_mapping(self, state, questions, *, deadline, reserve):
+            del state, questions, deadline, reserve
             raise AssertionError("сеть при открытой цепи")
 
     package, targets, texts, evidence = _jobs(1)
-    await _pipeline(Open(), budget)._adjudicate("job", "run", targets, texts, evidence, package, Deadline.after_ms(5000), PipelineResult(), None, {})
-    assert budget.taken == 0
+    await _pipeline(Open())._adjudicate(
+        "job", "run", targets, texts, evidence, package, Deadline.after_ms(5000), PipelineResult(), None, {}
+    )
     assert evidence["r0"].degraded == ({"stage": "clm", "reason": "circuit_open"},)
 
     class Ready:
-        async def choose(self, state, questions, *, deadline):
-            del state, questions, deadline
+        async def choose_for_mapping(self, state, questions, *, deadline, reserve):
+            del state, questions, deadline, reserve
             raise AssertionError("сеть без дедлайна")
 
     class Expired:
@@ -91,17 +85,17 @@ async def test_adjudicate_does_not_spend_budget_when_the_breaker_is_open_or_the_
             del timeout
 
     package, targets, texts, evidence = _jobs(1)
-    await _pipeline(Ready(), budget)._adjudicate("job", "run", targets, texts, evidence, package, Expired(), PipelineResult(), None, {})
-    assert budget.taken == 0
+    await _pipeline(Ready())._adjudicate("job", "run", targets, texts, evidence, package, Expired(), PipelineResult(), None, {})
     assert evidence["r0"].degraded == ({"stage": "clm", "reason": "deadline"},)
 
 
-async def test_adjudicate_runs_choice_in_chunks_of_200():
+async def test_adjudicate_bounds_choice_by_clm_concurrency():
     current = {"n": 0, "peak": 0}
 
     class Clm:
-        async def choose(self, state, questions, *, deadline):
+        async def choose_for_mapping(self, state, questions, *, deadline, reserve):
             del state, questions, deadline
+            await reserve()
             current["n"] += 1
             current["peak"] = max(current["peak"], current["n"])
             await asyncio.sleep(0)
@@ -110,9 +104,11 @@ async def test_adjudicate_runs_choice_in_chunks_of_200():
 
     package, targets, texts, evidence = _jobs(201)
     result = PipelineResult()
-    await _pipeline(Clm(), None)._adjudicate("job", "run", targets, texts, evidence, package, Deadline.after_ms(5000), result, None, {})
+    await _pipeline(Clm(), calls=201, concurrency=4)._adjudicate(
+        "job", "run", targets, texts, evidence, package, Deadline.after_ms(5000), result, None, {}
+    )
     assert result.clm_calls == 201
-    assert current["peak"] <= 200
+    assert current["peak"] <= 4
 
 
 async def test_embed_batches_are_64_and_shots_use_the_embed_timeout():
