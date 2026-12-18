@@ -10,7 +10,7 @@ from finance_analysis.application.ports import Models
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.domain.mapping import Calibrator, assign_rows, decide
 from finance_analysis.settings import Settings
-from tests.models import FakeBudget, FakeClm, FakeEmbed, FakeRerank
+from tests.models import FakeClm, FakeEmbed, FakeRerank
 
 CATALOG = load_catalog()
 EMBED = {"stage": "embed", "reason": "timeout"}
@@ -40,28 +40,19 @@ class Choices(FakeClm):
         return await super().choose(state, questions, deadline=deadline)
 
 
-class Budget(FakeBudget):
-    granted = 0
-
-    async def take(self, key, limit, ttl):
-        allowed = await super().take(key, limit, ttl)
-        self.granted += allowed.granted
-        return allowed
-
-
-async def score(rows, models, *, budget=None, examples=None, settings=None, **kwargs):
-    pipeline = MappingPipeline(models, examples, budget, settings=Settings(FAS_REDIS_URL="redis://unused", **(settings or {})))
+async def score(rows, models, *, examples=None, settings=None, **kwargs):
+    pipeline = MappingPipeline(models, examples, settings=Settings(FAS_REDIS_URL="redis://unused", **(settings or {})))
     return await pipeline.score("synthetic", "run", rows, CATALOG, glossary_version="v", deadline=Deadline.after_ms(60000), **kwargs)
 
 
 @pytest.mark.parametrize("embed,rerank,errors", [(True, False, [EMBED]), (True, True, [EMBED, RERANK]), (False, True, [RERANK])])
 async def test_no_ranking_means_no_candidates_or_quota(embed, rerank, errors):
     rows = [row("a"), row("b", "Расчётный поток сегмента"), row("c")]
-    budget, clm = Budget(), Choices()
+    clm = Choices()
     models = Models(embed=FakeEmbed(fail=True) if embed else None, rerank=FakeRerank(fail=True) if rerank else None, clm=clm)
-    result = await score(rows, models, budget=budget)
+    result = await score(rows, models)
     assert result.degraded == errors
-    assert not budget.used and not clm.requests and result.clm_calls == 0
+    assert not clm.requests and result.clm_calls == 0
     for item in rows:
         found = result.evidence[item["binding_key"]]
         assert not found.candidates
@@ -74,11 +65,10 @@ async def test_no_ranking_means_no_candidates_or_quota(embed, rerank, errors):
 @pytest.mark.parametrize("count,limit", [(222, 50), (7, 2)])
 async def test_budget_only_marks_rows_without_permission(count, limit):
     rows = [row(str(i)) for i in range(count)]
-    budget, clm = Budget(), Choices()
+    clm = Choices()
     settings = {"CLM_MAX_CALLS_PER_BOOK": limit, "RECALL_TOP_K": 2}
-    result = await score(rows, Models(embed=EqualEmbed(), clm=clm), budget=budget, settings=settings)
-    assert budget.used == {"fas:clm:synthetic": count}
-    assert budget.granted == clm.calls == len(clm.requests) == result.clm_calls == limit
+    result = await score(rows, Models(embed=EqualEmbed(), clm=clm), settings=settings)
+    assert clm.calls == len(clm.requests) == result.clm_calls == limit
     assert result.degraded == [BUDGET]
     successful = {item["binding_key"] for item in rows if row_text(item) in clm.requests}
     assert len(successful) == limit
@@ -101,15 +91,15 @@ async def test_rerank_can_use_entire_catalog_without_vectors(embed):
             assert len(documents) == len(CATALOG.concepts)
             return [(len(documents) - 1, 0.0), (0, 0.0)]
 
-    budget, clm = Budget(), Choices()
-    result = await score([row("x")], Models(embed=embed, rerank=LastFirst(), clm=clm), budget=budget, calibrator=TIED)
+    clm = Choices()
+    result = await score([row("x")], Models(embed=embed, rerank=LastFirst(), clm=clm), calibrator=TIED)
     found = result.evidence["x"]
     assert found.degraded == ((EMBED,) if embed else ())
     expected = [max(CATALOG.concepts), min(CATALOG.concepts)]
     assert [c.concept for c in found.candidates] == expected
     assert [c.rerank_rank for c in found.candidates] == [1, 2]
     assert clm.requests == {"Synthetic term x": [*expected, "none"]}
-    assert result.clm_calls == budget.granted == 1
+    assert result.clm_calls == 1
 
 
 @pytest.mark.parametrize("enabled,limit", [(False, 3), (True, 0)])
@@ -118,11 +108,11 @@ async def test_zero_cosine_is_present_even_when_clm_is_disabled(enabled, limit):
         async def embed(self, texts, *, deadline):
             return [[1.0, 0.0] if text == "Synthetic term z" else [0.0, 1.0] for text in texts]
 
-    budget, clm = Budget(), Choices()
-    result = await score([row("z")], Models(embed=Orthogonal(), clm=clm), budget=budget, clm=enabled,
+    clm = Choices()
+    result = await score([row("z")], Models(embed=Orthogonal(), clm=clm), clm=enabled,
                          settings={"CLM_MAX_CALLS_PER_BOOK": limit, "RECALL_TOP_K": 2})
     assert [c.recall_cos for c in result.evidence["z"].candidates] == [0.0, 0.0]
-    assert not budget.used and not clm.requests and not result.degraded
+    assert not clm.requests and not result.degraded
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -145,11 +135,10 @@ async def test_mixed_failures_follow_actual_calls(reverse):
     rows = [row(k) for k in ("ok1", "slow1", "skip", "fallback", "ok2", "slow2")]
     if reverse:
         rows.reverse()
-    budget, clm = Budget(), Clm()
-    result = await score(rows, Models(embed=EqualEmbed(), rerank=Rank(), clm=clm), budget=budget, calibrator=TIED,
+    clm = Clm()
+    result = await score(rows, Models(embed=EqualEmbed(), rerank=Rank(), clm=clm), calibrator=TIED,
                          settings={"CLM_MAX_CALLS_PER_BOOK": 4, "RECALL_TOP_K": 2})
-    assert budget.used == {"fas:clm:synthetic": 5}
-    assert budget.granted == len(clm.requests) == 4
+    assert len(clm.requests) == 4
     assert len(result.degraded) == 3 and all(e in result.degraded for e in (RERANK, TIMEOUT, BUDGET))
     successes = 0
     for item in rows:

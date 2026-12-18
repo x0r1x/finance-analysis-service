@@ -175,16 +175,6 @@ class ClusterPort(Protocol):
     async def cluster(self, vectors: list[list[float]], *, min_cluster_size: int) -> list[int]: ...
 
 
-@dataclass(frozen=True)
-class BudgetDecision:
-    granted: bool
-    ttl_ms: int = 0
-
-
-class BudgetPort(Protocol):
-    async def take(self, key: str, limit: int, ttl: int) -> BudgetDecision: ...
-
-
 @dataclass
 class Models:
     """Серверы моделей, каких нет — None; конвейер деградирует до lexical + structure + numeric."""

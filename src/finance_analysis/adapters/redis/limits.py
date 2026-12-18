@@ -1,4 +1,4 @@
-"""Квоты, слоты пользователя и бюджет CLM."""
+"""Квоты и слоты пользователя."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from contextlib import asynccontextmanager, suppress
 
 import redis.asyncio as redis_async
 
-from finance_analysis.application.ports import BudgetDecision
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import (
     DependencyUnavailable,
@@ -81,17 +80,3 @@ class RedisLimits:
                 await self.redis.zrem(key, member)
             except redis_async.RedisError:
                 pass
-
-    async def take(self, key: str, limit: int, ttl: int) -> BudgetDecision:
-        """Атомарный счётчик бюджета (CLM на книгу, §4.13.4): INCR + TTL при первом взятии."""
-
-        try:
-            async with self.redis.pipeline(transaction=True) as pipe:
-                pipe.incr(key)
-                pipe.expire(key, ttl, nx=True)
-                pipe.pttl(key)
-                used, _, ttl_ms = await pipe.execute()
-        except redis_async.RedisError as exc:
-            # Ответ мог потеряться уже после EXEC. Не повторяем и не компенсируем INCR.
-            raise DependencyUnavailable("Не удалось проверить бюджет CLM") from exc
-        return BudgetDecision(int(used) <= limit, int(ttl_ms))

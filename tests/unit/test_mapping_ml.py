@@ -14,7 +14,7 @@ from finance_analysis.domain.kernel import Deadline
 from finance_analysis.domain.mapping import Candidate, RowEvidence, assign_rows, decide
 from finance_analysis.settings import Settings
 from tests.books import BUILDER_ROOT, job_id
-from tests.models import FakeBudget, FakeClm, FakeEmbed, FakeRerank
+from tests.models import FakeClm, FakeEmbed, FakeRerank
 
 CATALOG = load_catalog()
 
@@ -116,9 +116,8 @@ async def test_pipeline_ranks_and_spends_clm_budget(tmp_path):
             }
         ]
     )
-    budget = FakeBudget()
     models = type("M", (), {"embed": FakeEmbed(), "rerank": FakeRerank(), "clm": FakeClm("interest"), "llm": None})()
-    pipeline = MappingPipeline(models, examples, budget, settings=_settings(CLM_MAX_CALLS_PER_BOOK=1))
+    pipeline = MappingPipeline(models, examples, settings=_settings(CLM_MAX_CALLS_PER_BOOK=1))
     rows = prepare_rows(
         {"dim_row": [_row("a", "Finance costs paid", sheet="Debt", unit="money"), _row("b", "Interest and principal", sheet="Debt", unit="money")]},
         [],
@@ -130,7 +129,6 @@ async def test_pipeline_ranks_and_spends_clm_budget(tmp_path):
     assert first.nearest_example_cos is not None and first.nearest_example_cos > 0.9
     assert any("cross_book_example" in c.reasons for c in first.candidates if c.concept == "interest")
     assert set(result.embeddings) == {"a", "b"}
-    assert budget.used.get("fas:clm:job", 0) <= 2
     assert models.clm.calls <= 1
     calls = models.clm.calls
     await pipeline.score("job", "run", rows, CATALOG, glossary_version="g", deadline=Deadline.after_ms(5000), clm=False)

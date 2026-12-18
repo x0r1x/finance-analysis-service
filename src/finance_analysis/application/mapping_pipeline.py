@@ -13,12 +13,8 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from finance_analysis.application.ports import BudgetPort, Models
-from finance_analysis.domain.kernel import (
-    Deadline,
-    DependencyUnavailable,
-    ModelDegraded,
-)
+from finance_analysis.application.ports import Models
+from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.domain.mapping import (
     Calibrator,
     Candidate,
@@ -41,43 +37,22 @@ async def _breathe() -> None:
     await future
 CLM_GAP = 0.1
 CLM_MAX_CRITERIA = 8
-CLM_BUDGET_TTL = 86_400
-CLM_RESERVE_SEC = 1.0  # Не держать слот дольше таймаута Redis из-за проверки квоты.
+CLM_RESERVE_SEC = 1.0  # Не начинать вызов, если до дедлайна книги осталось меньше этой паузы.
 
 
 @dataclass
 class _BookBudget:
-    """Одна свёртка; ключ и срок окна общие для всех свёрток книги.
+    """Потолок вызовов CLM на один прогон привязки. Следующий прогон начинает с нуля."""
 
-    Без порта бюджета квота не проверяется и CLM не вызывается: строка получает budget_unavailable.
-    """
-
-    budget: BudgetPort | None
-    key: str
     limit: int
-    deadline: Deadline
+    used: int = 0
     exhausted: bool = False
 
     async def reserve(self) -> None:
-        wait = self.deadline.budget(CLM_RESERVE_SEC)
-        if wait is None:
-            raise ModelDegraded("clm", "deadline")
-        if self.exhausted:
+        if self.used >= self.limit:
+            self.exhausted = True
             raise ModelDegraded("clm", "budget")
-        if self.budget is None:
-            raise ModelDegraded("clm", "budget_unavailable")
-        remaining_ms = self.deadline.remaining() * 1000
-        try:
-            async with asyncio.timeout(wait):
-                decision = await self.budget.take(self.key, self.limit, CLM_BUDGET_TTL)
-        except (TimeoutError, DependencyUnavailable) as exc:
-            reason = "deadline" if self.deadline.budget(CLM_RESERVE_SEC) is None else "budget_unavailable"
-            raise ModelDegraded("clm", reason) from exc
-        if not decision.granted:
-            # Только текущий прогон и только если новое окно уже не наступит до его конца.
-            if decision.ttl_ms > remaining_ms:
-                self.exhausted = True
-            raise ModelDegraded("clm", "budget")
+        self.used += 1
 
 
 @dataclass
@@ -150,10 +125,9 @@ def _cosines(rows: np.ndarray, concepts: np.ndarray) -> np.ndarray:
 
 
 class MappingPipeline:
-    def __init__(self, models: Models, examples=None, budget=None, *, settings) -> None:
+    def __init__(self, models: Models, examples=None, *, settings) -> None:
         self.models = models
         self.examples = examples
-        self.budget = budget
         self.settings = settings
         self._concept_vectors: dict[tuple[str, str], tuple[list[str], np.ndarray]] = {}
 
@@ -334,7 +308,7 @@ class MappingPipeline:
         return ranked
 
     async def _adjudicate(self, job_id, run_id, targets, texts, evidence, package, deadline, result, calibrator, shot_hits) -> None:
-        """Стадия 8: только неоднозначные строки, бюджет CLM_MAX_CALLS_PER_BOOK атомарно в Redis."""
+        """Стадия 8: только неоднозначные строки, потолок CLM_MAX_CALLS_PER_BOOK на этот прогон."""
 
         if self.models.clm is None or self.settings.clm_max_calls_per_book <= 0:
             return
@@ -343,7 +317,7 @@ class MappingPipeline:
         def prob(candidate: Candidate) -> float:
             return calibrator.probability(candidate) if calibrator else heuristic_probability(candidate)
 
-        quota = _BookBudget(self.budget, f"fas:clm:{job_id}", self.settings.clm_max_calls_per_book, deadline)
+        quota = _BookBudget(self.settings.clm_max_calls_per_book)
         rows = enumerate(targets)
 
         async def drain() -> None:
