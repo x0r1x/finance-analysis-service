@@ -276,14 +276,17 @@ async def test_shutdown_cached_stops_owner_models_and_builder():
     async def close_models(_models):
         closed.append("models")
 
-    from finance_analysis.adapters.ml import http
+    from finance_analysis.adapters import ml
 
-    original = http.close_models
-    http.close_models = close_models
+    original = getattr(ml, "close_models", None)
+    ml.close_models = close_models
     try:
         await learning_tasks.shutdown_cached()
     finally:
-        http.close_models = original
+        if original is None:
+            del ml.close_models
+        else:
+            ml.close_models = original
         runtime_mod.RUNTIME = previous
         learning_tasks._SERVICE.pop(id(runtime), None)
         learning_tasks._CACHE.pop(id(runtime), None)
@@ -294,7 +297,7 @@ async def test_shutdown_cached_stops_owner_models_and_builder():
 
 
 async def test_shutdown_cached_closes_learning_models_when_settle_fails():
-    from finance_analysis.adapters.ml import http
+    from finance_analysis.adapters import ml
     from finance_analysis.adapters.queue import learning_tasks
 
     closed: list[str] = []
@@ -319,13 +322,16 @@ async def test_shutdown_cached_closes_learning_models_when_settle_fails():
     async def close_models(models):
         closed.append(models)
 
-    original = http.close_models
-    http.close_models = close_models
+    original = getattr(ml, "close_models", None)
+    ml.close_models = close_models
     try:
         with pytest.raises(RuntimeError, match="settle"):
             await learning_tasks.shutdown_cached()
     finally:
-        http.close_models = original
+        if original is None:
+            del ml.close_models
+        else:
+            ml.close_models = original
         runtime_mod.RUNTIME = previous
         learning_tasks._SERVICE.pop(id(runtime), None)
         learning_tasks._CACHE.pop(id(runtime), None)
@@ -334,7 +340,7 @@ async def test_shutdown_cached_closes_learning_models_when_settle_fails():
 
 
 async def test_shutdown_cached_closes_learning_models_without_a_service():
-    from finance_analysis.adapters.ml import http
+    from finance_analysis.adapters import ml
     from finance_analysis.adapters.queue import learning_tasks
 
     closed: list[str] = []
@@ -347,12 +353,15 @@ async def test_shutdown_cached_closes_learning_models_without_a_service():
     async def close_models(models):
         closed.append(models)
 
-    original = http.close_models
-    http.close_models = close_models
+    original = getattr(ml, "close_models", None)
+    ml.close_models = close_models
     try:
         await learning_tasks.shutdown_cached()
     finally:
-        http.close_models = original
+        if original is None:
+            del ml.close_models
+        else:
+            ml.close_models = original
         runtime_mod.RUNTIME = previous
         learning_tasks._CACHE.pop(id(runtime), None)
     assert closed == ["learning-models"]
@@ -455,7 +464,7 @@ async def test_with_service_closes_every_resource_when_jobs_fail(monkeypatch):
         return service, support
 
     monkeypatch.setattr("finance_analysis.main.assemble", assemble)
-    monkeypatch.setattr("finance_analysis.adapters.ml.http.close_models", _record(closed, "models"))
+    monkeypatch.setattr("finance_analysis.adapters.ml.close_models", _record(closed, "models"))
     with pytest.raises(RuntimeError, match="jobs"):
         await _with_service(lambda _service: _ok())
     assert closed == ["settle", "jobs", "models", "builder", "support"]

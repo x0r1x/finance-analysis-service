@@ -237,3 +237,43 @@ layers = [
   "finance_analysis.domain.mapping.matching",
   "finance_analysis.domain.mapping.rows",
 ]
+
+[[tool.importlinter.contracts]]
+name = "ML adapter layers"
+type = "layers"
+containers = ["finance_analysis.adapters.ml"]
+layers = [
+  "runtime",
+  "embed | reranker | decision | llm",
+  "transport",
+]
+
+[[tool.importlinter.contracts]]
+name = "ML model subpackages are independent"
+type = "independence"
+modules = [
+  "finance_analysis.adapters.ml.embed",
+  "finance_analysis.adapters.ml.reranker",
+  "finance_analysis.adapters.ml.decision",
+  "finance_analysis.adapters.ml.llm",
+  "finance_analysis.adapters.ml.cluster",
+]
+
+[[tool.importlinter.contracts]]
+name = "External code imports ML adapter via facade"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.main",
+  "finance_analysis.cli",
+  "finance_analysis.bootstrap",
+  "finance_analysis.adapters.queue",
+  "finance_analysis.adapters.api",
+]
+forbidden_modules = [
+  "finance_analysis.adapters.ml.transport",
+  "finance_analysis.adapters.ml.embed",
+  "finance_analysis.adapters.ml.reranker",
+  "finance_analysis.adapters.ml.decision",
+  "finance_analysis.adapters.ml.llm",
+]
+allow_indirect_imports = false

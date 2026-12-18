@@ -9,8 +9,9 @@ import time
 import httpx
 import pytest
 
-from finance_analysis.adapters.ml.http import HttpEmbed, HttpRerank
-from finance_analysis.adapters.ml.resilience import (
+from finance_analysis.adapters.ml.embed.client import HttpEmbed
+from finance_analysis.adapters.ml.reranker.client import HttpRerank
+from finance_analysis.adapters.ml.transport import (
     CircuitBreaker,
     Endpoint,
     RetryBudget,

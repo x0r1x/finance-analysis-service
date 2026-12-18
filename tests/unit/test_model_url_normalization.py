@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from finance_analysis.adapters.ml.http import build_models, close_models
+from finance_analysis.adapters.ml import build_models, close_models
 from finance_analysis.application.explain import narrate
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.settings import Settings

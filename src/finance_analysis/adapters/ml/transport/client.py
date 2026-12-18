@@ -1,4 +1,4 @@
-"""Bulkhead, circuit breaker, бюджет повторов и дедлайн на сервер модели (§4.13.4)."""
+"""HTTP-клиент одного сервера модели: bulkhead, дедлайн, повторы."""
 
 from __future__ import annotations
 
@@ -6,115 +6,51 @@ import asyncio
 import random
 import ssl
 import time
-from collections import deque
-from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-from prometheus_client import Counter, Gauge, Histogram
 
+from finance_analysis.adapters.ml.transport.breaker import CircuitBreaker
+from finance_analysis.adapters.ml.transport.budget import RetryBudget
+from finance_analysis.adapters.ml.transport.metrics import MODEL_CALLS, MODEL_SECONDS
+from finance_analysis.adapters.ml.transport.url import join_model_url
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 
-MODEL_CALLS = Counter("fas_model_calls_total", "Вызовы серверов моделей", ["server", "outcome"])
-MODEL_SECONDS = Histogram("fas_model_seconds", "Латентность серверов моделей", ["server"])
-BREAKER_STATE = Gauge("fas_model_breaker_open", "Цепь сервера модели открыта (1) или нет (0)", ["server"])
-RETRY_TOKENS = Gauge("fas_model_retry_budget", "Остаток бюджета повторов процесса")
+
+def build_tls_context(cert_path: str | None) -> ssl.SSLContext | None:
+    if not cert_path:
+        return None
+    try:
+        return ssl.create_default_context(cafile=cert_path)
+    except (OSError, ValueError) as exc:
+        raise ValueError("TLS_CERT_PATH: не удалось загрузить PEM-файл доверенных CA для моделей") from exc
 
 
-class CircuitBreaker:
-    """N ошибок или таймаутов за окно → open на open_sec, затем один пробный вызов (half-open)."""
-
-    def __init__(self, name: str, *, failures: int, window_sec: float, open_sec: float, clock=time.monotonic) -> None:
-        self.name = name
-        self._limit = max(failures, 1)
-        self._window = window_sec
-        self._open_sec = open_sec
-        self._clock = clock
-        self._errors: deque[float] = deque()
-        self._open_until: float | None = None
-        self._probe = False
-
-    def state(self) -> str:
-        if self._open_until is None:
-            return "closed"
-        if self._clock() < self._open_until:
-            return "open"
-        return "half_open"
-
-    def allow(self) -> bool:
-        state = self.state()
-        if state == "closed":
-            return True
-        if state == "open" or self._probe:
-            return False
-        self._probe = True
-        return True
-
-    def success(self) -> None:
-        self._errors.clear()
-        self._open_until = None
-        self._probe = False
-        BREAKER_STATE.labels(self.name).set(0)
-
-    def failure(self) -> None:
-        now = self._clock()
-        if self.state() == "half_open":
-            self._trip(now)
-            return
-        self._errors.append(now)
-        while self._errors and now - self._errors[0] > self._window:
-            self._errors.popleft()
-        if len(self._errors) >= self._limit:
-            self._trip(now)
-
-    def release_probe(self) -> None:
-        self._probe = False
-
-    def _trip(self, now: float) -> None:
-        self._open_until = now + self._open_sec
-        self._probe = False
-        self._errors.clear()
-        BREAKER_STATE.labels(self.name).set(1)
-
-
-class RetryBudget:
-    """Token bucket на процесс: RETRY_BUDGET_PER_MIN повторов в минуту на все серверы."""
-
-    def __init__(self, per_minute: int, *, clock=time.monotonic) -> None:
-        self._capacity = float(max(per_minute, 0))
-        self._tokens = self._capacity
-        self._rate = self._capacity / 60.0
-        self._clock = clock
-        self._at = clock()
-
-    def take(self) -> bool:
-        now = self._clock()
-        self._tokens = min(self._capacity, self._tokens + (now - self._at) * self._rate)
-        self._at = now
-        if self._tokens < 1:
-            RETRY_TOKENS.set(self._tokens)
-            return False
-        self._tokens -= 1
-        RETRY_TOKENS.set(self._tokens)
-        return True
-
-
-def _join_model_url(base_url: str, path: str) -> str:
-    """Склеивает базу и маршрут. Конечный сегмент v1 не повторяет первый сегмент маршрута.
-
-    Query и fragment в базе не разбираются и склеиваются прежней конкатенацией.
-    """
-
-    base = base_url.rstrip("/")
-    if path == "":
-        return base
-    route = path if path.startswith("/") else f"/{path}"
-    if "?" in base or "#" in base:
-        return f"{base}{route}"
-    parts = urlsplit(base)
-    base_path = parts.path
-    if base_path.endswith("/v1") and (route == "/v1" or route.startswith("/v1/")):
-        route = route[len("/v1"):]
-    return urlunsplit((parts.scheme, parts.netloc, f"{base_path}{route}", "", ""))
+def open_endpoint(
+    stage: str,
+    url: str,
+    *,
+    concurrency: int,
+    timeout: float,
+    retries: int,
+    failures: int,
+    window_sec: float,
+    open_sec: float,
+    budget: RetryBudget | None,
+    headers: dict | None,
+    tls_context: ssl.SSLContext | None,
+) -> Endpoint:
+    breaker = CircuitBreaker(stage, failures=failures, window_sec=window_sec, open_sec=open_sec)
+    return Endpoint(
+        stage,
+        url,
+        concurrency=concurrency,
+        timeout=timeout,
+        breaker=breaker,
+        retries=retries,
+        budget=budget,
+        headers=headers,
+        tls_context=tls_context,
+    )
 
 
 class Endpoint:
@@ -187,7 +123,7 @@ class Endpoint:
                 # Таймауты httpx — на фазу (connect/read), а нужен общий предел вызова: wait_for.
                 response = await asyncio.wait_for(
                     self._client.post(
-                        _join_model_url(self.base_url, path), json=payload, headers=self._headers, timeout=budget
+                        join_model_url(self.base_url, path), json=payload, headers=self._headers, timeout=budget
                     ),
                     timeout=budget,
                 )

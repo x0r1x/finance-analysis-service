@@ -7,8 +7,7 @@ from pathlib import Path
 
 from finance_analysis.adapters.builder.fixture import FixtureBuilder
 from finance_analysis.adapters.builder.http import HttpBuilder
-from finance_analysis.adapters.ml.cluster import HdbscanCluster
-from finance_analysis.adapters.ml.http import build_models
+from finance_analysis.adapters.ml import HdbscanCluster, build_models
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
 from finance_analysis.adapters.wren.query import WrenQuery

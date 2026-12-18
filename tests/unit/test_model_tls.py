@@ -11,7 +11,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from finance_analysis.adapters.ml.http import build_models, close_models
+from finance_analysis.adapters.ml import build_models, close_models
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.settings import Settings
 

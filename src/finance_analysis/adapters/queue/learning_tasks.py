@@ -9,8 +9,7 @@ from contextlib import AsyncExitStack
 
 import anyio
 
-from finance_analysis.adapters.ml.cluster import HdbscanCluster
-from finance_analysis.adapters.ml.http import build_models
+from finance_analysis.adapters.ml import HdbscanCluster, build_models
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
@@ -100,7 +99,7 @@ async def shutdown_cached() -> None:
     cached = _CACHE.pop(key, None) if key is not None else None
     if key is not None:
         _CPU.pop(key, None)
-    from finance_analysis.adapters.ml.http import close_models
+    from finance_analysis.adapters.ml import close_models
 
     learning = cached[0] if isinstance(cached, tuple) and cached else None
     learning_models = getattr(learning, "models", None)
