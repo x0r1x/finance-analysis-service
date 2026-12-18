@@ -244,11 +244,22 @@ async def test_get_does_not_bootstrap_and_bootstrap_publishes(app, local_service
 async def test_parallel_bootstrap_converges_under_redis_lock(local_service, redis_runtime):
     import asyncio
 
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
 
     assert await local_service.glossary.peek() is None
-    left = GlossaryStore(local_service.store, redis_runtime, lock_ttl_ms=local_service.settings.lock_ttl_ms)
-    right = GlossaryStore(local_service.store, redis_runtime, lock_ttl_ms=local_service.settings.lock_ttl_ms)
+    limit = local_service.settings.model_type_max_labels
+    left = GlossaryStore(
+        local_service.store,
+        redis_runtime,
+        lock_ttl_ms=local_service.settings.lock_ttl_ms,
+        model_type_max_labels=limit,
+    )
+    right = GlossaryStore(
+        local_service.store,
+        redis_runtime,
+        lock_ttl_ms=local_service.settings.lock_ttl_ms,
+        model_type_max_labels=limit,
+    )
     first, second = await asyncio.gather(left.bootstrap(), right.bootstrap())
     assert first["active"] == second["active"]
     assert first["seq"] == 1

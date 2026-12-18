@@ -16,7 +16,7 @@ from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
 from finance_analysis.application.calibrators import CalibratorStore
 from finance_analysis.application.examples import ExampleStore
-from finance_analysis.application.glossary_store import GlossaryStore
+from finance_analysis.application.glossary import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.service import FasService
 from finance_analysis.bootstrap import compose_service
@@ -85,7 +85,12 @@ def _learning_cached() -> tuple[Learning, GlossaryStore, CalibratorStore]:
     settings = rt.settings
     parquet = PyarrowParquet()
     models, _created = _take_models(settings)
-    glossary = GlossaryStore(rt.store, rt.locks, lock_ttl_ms=settings.lock_ttl_ms)
+    glossary = GlossaryStore(
+        rt.store,
+        rt.locks,
+        lock_ttl_ms=settings.lock_ttl_ms,
+        model_type_max_labels=settings.model_type_max_labels,
+    )
     examples = ExampleStore(
         rt.store,
         parquet,

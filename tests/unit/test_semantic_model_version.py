@@ -296,7 +296,7 @@ async def test_stale_delayed_publish_cannot_overwrite_newer_head(tmp_path: Path)
 
 @pytest.mark.asyncio
 async def test_recover_semantic_model_republishes_active(tmp_path: Path):
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
 
     store = LocalStore(tmp_path / "store")
     service = _service(store, glossary="g-3", glossary_seq=3)
@@ -442,7 +442,7 @@ async def test_run_parquet_writes_smv_beside_derive_key(tmp_path: Path):
 
 @pytest.mark.asyncio
 async def test_glossary_notify_survives_smv_publish_failure(tmp_path: Path):
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
 
     store = LocalStore(tmp_path / "store")
 

@@ -196,7 +196,7 @@ async def test_glossary_resolve_lists_ambiguous_candidates_and_skips_the_model(t
     from copy import deepcopy
 
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
 
     gloss = GlossaryStore(LocalStore(tmp_path))
     head = await gloss.bootstrap()

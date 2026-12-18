@@ -35,7 +35,7 @@ from finance_analysis.application.evaluation import Evaluator
 from finance_analysis.application.examples import ExampleStore
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.gc import gc_incomplete
-from finance_analysis.application.glossary_store import GlossaryStore, state_of
+from finance_analysis.application.glossary import GlossaryStore, state_of
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.mapping_pipeline import MappingPipeline
 from finance_analysis.application.metrics import (
@@ -397,7 +397,12 @@ class FasService:
             max_labels=settings.model_type_max_labels,
             service_subjects=settings.service_subjects,
         )
-        self.glossary = GlossaryStore(store, support, lock_ttl_ms=settings.lock_ttl_ms)
+        self.glossary = GlossaryStore(
+            store,
+            support,
+            lock_ttl_ms=settings.lock_ttl_ms,
+            model_type_max_labels=settings.model_type_max_labels,
+        )
         self.fold_runs = 0
         self._fold_locks: dict[str, asyncio.Lock] = {}
         self._rules_versions = {code: rule.version for code, rule in load_rules().items()}

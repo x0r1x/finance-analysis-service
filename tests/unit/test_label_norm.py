@@ -5,7 +5,7 @@ import json
 import pytest
 
 from finance_analysis.application.catalog import load_catalog, load_git_document
-from finance_analysis.application.glossary_store import provenance_of
+from finance_analysis.application.glossary.persistence import provenance_of
 from finance_analysis.application.project import derive_rows
 from finance_analysis.domain.mapping import label_id
 from finance_analysis.domain.periods import (

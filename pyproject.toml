@@ -121,7 +121,7 @@ source_modules = [
   "finance_analysis.application.examples",
   "finance_analysis.application.explain",
   "finance_analysis.application.financial_catalog",
-  "finance_analysis.application.glossary_store",
+  "finance_analysis.application.glossary",
   "finance_analysis.application.impact",
   "finance_analysis.application.keys",
   "finance_analysis.application.learning",
@@ -189,6 +189,44 @@ layers = [
   "_contracts",
 ]
 exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Glossary internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.application.glossary.persistence",
+  "finance_analysis.application.glossary.profiles",
+  "finance_analysis.application.glossary.proposals",
+  "finance_analysis.application.glossary.reads",
+  "finance_analysis.application.glossary.releases",
+  "finance_analysis.application.glossary.store",
+]
+allowed_importers = [
+  "finance_analysis.application.glossary",
+]
+
+[[tool.importlinter.contracts]]
+name = "Glossary package layers"
+type = "layers"
+containers = ["finance_analysis.application.glossary"]
+layers = [
+  "store",
+  "releases | profiles | proposals | reads",
+  "persistence",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Glossary does not import the facade or settings"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.application.glossary",
+]
+forbidden_modules = [
+  "finance_analysis.application.service",
+  "finance_analysis.settings",
+]
+allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
 name = "Operations do not import the facade"

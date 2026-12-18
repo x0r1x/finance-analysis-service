@@ -591,7 +591,7 @@ def test_stored_profile_reads_a_non_string_ebitda_definition_as_invalid(tmp_path
     import json
 
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
     from finance_analysis.domain.kernel import InvalidArgument
 
     async def run():
@@ -624,7 +624,7 @@ def test_stored_profile_reads_a_non_string_ebitda_definition_as_invalid(tmp_path
 
 def test_profile_stores_only_book_ras_or_ifrs(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
     from finance_analysis.domain.kernel import InvalidArgument
 
     async def run():

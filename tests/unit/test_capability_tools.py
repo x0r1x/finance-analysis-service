@@ -6,7 +6,7 @@ import pytest
 
 from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.application.catalog import load_git_document
-from finance_analysis.application.glossary_store import GlossaryStore
+from finance_analysis.application.glossary import GlossaryStore
 from finance_analysis.application.service import filter_bindings
 from finance_analysis.domain.kernel import InvalidArgument, NotFound
 from finance_analysis.domain.periods import version_for
