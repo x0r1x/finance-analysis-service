@@ -18,7 +18,7 @@ from finance_analysis.application.stage_registry import (
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
-_TASKS = _ROOT / "src/finance_analysis/adapters/queue/tasks.py"
+_TASKS = _ROOT / "src/finance_analysis/adapters/queue/execution/runner.py"
 _REGISTRY = _ROOT / "src/finance_analysis/application/stage_registry.py"
 _METHODS = (
     "perform_glossary_transition",

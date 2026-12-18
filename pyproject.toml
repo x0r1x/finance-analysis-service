@@ -298,6 +298,43 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Queue adapter layers"
+type = "layers"
+containers = ["finance_analysis.adapters.queue"]
+layers = [
+  "worker | scheduler",
+  "processes",
+  "jobs",
+  "execution | reconcile | maintenance",
+  "interactive",
+  "broker",
+  "runtime | retry | names",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Queue worker subpackages are independent"
+type = "independence"
+modules = [
+  "finance_analysis.adapters.queue.execution",
+  "finance_analysis.adapters.queue.reconcile",
+  "finance_analysis.adapters.queue.maintenance",
+]
+
+[[tool.importlinter.contracts]]
+name = "Queue internals do not import bootstrap"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.adapters.queue.broker",
+  "finance_analysis.adapters.queue.execution",
+  "finance_analysis.adapters.queue.interactive",
+  "finance_analysis.adapters.queue.reconcile",
+  "finance_analysis.adapters.queue.maintenance",
+]
+forbidden_modules = ["finance_analysis.bootstrap"]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
 name = "Mapping layers"
 type = "layers"
 layers = [

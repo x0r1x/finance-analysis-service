@@ -16,6 +16,7 @@ from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import (
     AlreadyExists,
     DependencyUnavailable,
+    FasError,
     NotFound,
     PreconditionFailed,
 )
@@ -23,6 +24,33 @@ from finance_analysis.domain.kernel import ulid as check_ulid
 from finance_analysis.settings import Settings
 
 LOG = logging.getLogger(__name__)
+
+
+def operation_problem(exc: BaseException) -> dict:
+    """Собирает тело ошибки операции в той же форме, что ответ problem+json.
+
+    `exc` — исключение, которым завершился фоновый шаг. Если это ошибка
+    домена, словарь получает поля `type`, `title`, `status`, `detail`,
+    `code`, `retryable` и дополнительные поля исключения. Для любого другого
+    исключения остаются `code` со значением `failed` и текст ошибки.
+    Вызывающий код записывает словарь в поле `error` операции со статусом
+    `failed`.
+    """
+
+    if not isinstance(exc, FasError):
+        return {"code": "failed", "detail": str(exc)}
+    body = {
+        "type": f"urn:fas:problem:{exc.code}",
+        "title": exc.title,
+        "status": exc.status,
+        "detail": exc.detail,
+        "code": exc.code,
+        "retryable": exc.retryable,
+    }
+    for key, value in exc.extra.items():
+        if key not in body:
+            body[key] = value
+    return body
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
 _LOAD_OUTCOME = {"succeeded": "commit", "failed": "fail", "cancelled": "cancel"}

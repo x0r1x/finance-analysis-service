@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from finance_analysis.adapters.queue import learning_tasks
 from finance_analysis.adapters.queue import runtime as runtime_mod
+from finance_analysis.adapters.queue.execution.runner import (
+    _run_locked,
+    _service_stage,
+)
 from finance_analysis.adapters.queue.runtime import WorkerRuntime
-from finance_analysis.adapters.queue.tasks import _run_locked, _service_stage
 from finance_analysis.domain.book import Actor
 from tests.conftest import JOB
 
@@ -22,7 +24,7 @@ async def test_closed_mapping_infer_skips_the_write(local_service, redis_runtime
     async def _mine():
         return local_service
 
-    monkeypatch.setattr(learning_tasks, "_mine_service", _mine)
+    monkeypatch.setattr(runtime_mod, "current_worker_service", _mine)
     failed = await local_service.ops.create_op(
         "mapping.infer",
         JOB,

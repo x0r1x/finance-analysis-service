@@ -334,8 +334,10 @@ async def test_reconcile_published_load_after_failures(
 ):
     from finance_analysis.adapters.queue import runtime as runtime_mod
     from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue.reconcile.operations import (
+        reconcile_operations,
+    )
     from finance_analysis.adapters.queue.runtime import WorkerRuntime
-    from finance_analysis.adapters.queue.tasks import reconcile_operations
 
     calls = 0
     attempts = 0
@@ -478,8 +480,10 @@ async def test_reconcile_published_load_after_failures(
 @pytest.mark.parametrize("watch", ["startup", "scheduled", "cancel"])
 async def test_legacy_cancel_seal_without_event_recovers(http, local_service, redis_runtime, monkeypatch, watch):
     from finance_analysis.adapters.queue import runtime as runtime_mod
+    from finance_analysis.adapters.queue.reconcile.operations import (
+        reconcile_operations,
+    )
     from finance_analysis.adapters.queue.runtime import WorkerRuntime
-    from finance_analysis.adapters.queue.tasks import reconcile_operations
 
     owner = "old-api"
     op = await create_op(local_service.store, "book.load", JOB, Actor("original", "desktop"), {}, owner=owner)
@@ -589,8 +593,10 @@ async def test_incomplete_load_record_is_not_terminal_evidence(
     http, local_service, redis_runtime, monkeypatch, watch, record, raw,
 ):
     from finance_analysis.adapters.queue import runtime as runtime_mod
+    from finance_analysis.adapters.queue.reconcile.operations import (
+        reconcile_operations,
+    )
     from finance_analysis.adapters.queue.runtime import WorkerRuntime
-    from finance_analysis.adapters.queue.tasks import reconcile_operations
 
     async def orphan() -> str:
         op = await create_op(local_service.store, "book.load", JOB, Actor(), {}, owner="missing-api")

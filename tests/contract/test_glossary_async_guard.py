@@ -52,7 +52,7 @@ async def _validate_op(local_service) -> dict:
 async def test_transition_refreshes_heartbeat_until_it_finishes(app, local_service, redis_runtime):
     from types import SimpleNamespace
 
-    from finance_analysis.adapters.queue.tasks import _beat
+    from finance_analysis.adapters.queue.execution.runner import _beat
 
     local_service.settings.op_heartbeat_sec = 0.05
     started = asyncio.Event()

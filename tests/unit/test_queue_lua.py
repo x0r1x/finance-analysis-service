@@ -2,7 +2,7 @@
 
 from importlib.resources import files
 
-from finance_analysis.adapters.queue import fairness
+from finance_analysis.adapters.queue.broker import fairness
 
 _NAMES = ("admit", "rollback", "settle", "complete", "release", "claim", "park", "release_claim")
 

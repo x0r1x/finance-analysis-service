@@ -56,6 +56,9 @@ from finance_analysis.application.operations import (
     recover_load_terminal,
     stage_load_terminal,
 )
+from finance_analysis.application.operations import (
+    operation_problem as _operation_problem,
+)
 from finance_analysis.application.ports import Models, OperationPort
 from finance_analysis.application.project import (
     attach_graph_links,
@@ -179,33 +182,6 @@ def _decision_state_seq(result: dict) -> int:
 
 def _decisions_apply_stage(result: dict) -> dict:
     return {"stage": "decisions.apply", **_recorded_state(result)}
-
-
-def _operation_problem(exc: BaseException) -> dict:
-    """Собирает тело ошибки операции в той же форме, что ответ problem+json.
-
-    `exc` — исключение, которым завершился фоновый шаг. Если это ошибка
-    домена, словарь получает поля `type`, `title`, `status`, `detail`,
-    `code`, `retryable` и дополнительные поля исключения. Для любого другого
-    исключения остаются `code` со значением `failed` и текст ошибки.
-    Вызывающий код записывает словарь в поле `error` операции со статусом
-    `failed`.
-    """
-
-    if not isinstance(exc, FasError):
-        return {"code": "failed", "detail": str(exc)}
-    body = {
-        "type": f"urn:fas:problem:{exc.code}",
-        "title": exc.title,
-        "status": exc.status,
-        "detail": exc.detail,
-        "code": exc.code,
-        "retryable": exc.retryable,
-    }
-    for key, value in exc.extra.items():
-        if key not in body:
-            body[key] = value
-    return body
 
 
 def _published_load_result(head: Head) -> dict:

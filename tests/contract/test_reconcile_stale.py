@@ -8,8 +8,9 @@ import time
 import pytest
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
+from finance_analysis.adapters.queue.execution.runner import _stage
+from finance_analysis.adapters.queue.reconcile.operations import reconcile_operations
 from finance_analysis.adapters.queue.runtime import WorkerRuntime
-from finance_analysis.adapters.queue.tasks import _stage, reconcile_operations
 from finance_analysis.application import keys
 from finance_analysis.application.operations import create_op
 from finance_analysis.domain.book import Actor

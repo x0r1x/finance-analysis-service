@@ -5,69 +5,32 @@
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import AsyncExitStack
 
-import anyio
-
-from finance_analysis.adapters.ml import HdbscanCluster, build_models
+from finance_analysis.adapters.ml import HdbscanCluster
 from finance_analysis.adapters.queue import runtime as runtime_mod
+from finance_analysis.adapters.queue.names import (
+    CLUSTER_TASK,
+    COMPACT_TASK,
+    MINE_TASK,
+    RECALIBRATE_TASK,
+)
+from finance_analysis.adapters.queue.runtime import (
+    _CACHE,
+    _CPU,
+    _MODELS,
+    _SERVICE,
+    _lock,
+    _shared_cpu,
+    _take_models,
+)
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
 from finance_analysis.application.calibrators import CalibratorStore
 from finance_analysis.application.examples import ExampleStore
 from finance_analysis.application.glossary import GlossaryStore
 from finance_analysis.application.learning import Learning
-from finance_analysis.application.service import FasService
-from finance_analysis.bootstrap import compose_service
 from finance_analysis.domain.periods import package_of
-
-CLUSTER_TASK = "fas.cluster_unmapped"
-MINE_TASK = "fas.glossary_mine"
-COMPACT_TASK = "fas.compact_learning"
-RECALIBRATE_TASK = "fas.recalibrate"
-
-_CACHE: dict = {}
-_SERVICE: dict = {}
-_CPU: dict = {}
-_MODELS: dict = {}
-_LAZY: asyncio.Lock | None = None
-_LAZY_LOOP: asyncio.AbstractEventLoop | None = None
-
-
-def _lock() -> asyncio.Lock:
-    """Замок текущего цикла. Следующий цикл тестов получает свой."""
-
-    global _LAZY, _LAZY_LOOP
-    loop = asyncio.get_running_loop()
-    if _LAZY is None or _LAZY_LOOP is not loop:
-        _LAZY = asyncio.Lock()
-        _LAZY_LOOP = loop
-    return _LAZY
-
-
-def _shared_cpu(settings):
-    """Один ограничитель на процесс воркера. Второй с тем же числом — уже не потолок."""
-
-    rt = runtime_mod.RUNTIME
-    key = id(rt) if rt is not None else id(settings)
-    found = _CPU.get(key)
-    if found is None:
-        found = anyio.CapacityLimiter(settings.cpu_threads)
-        _CPU[key] = found
-    return found
-
-
-def _take_models(settings):
-    """Один Models на процесс. Вызывающий уже держит _lock()."""
-
-    key = id(runtime_mod.RUNTIME)
-    found = _MODELS.get(key)
-    if found is not None:
-        return found, False
-    found = build_models(settings)
-    _MODELS[key] = found
-    return found, True
 
 
 async def _learning() -> tuple[Learning, GlossaryStore, CalibratorStore]:
@@ -169,48 +132,10 @@ async def _shutdown_cached() -> None:
             await service.settle()
 
 
-async def _mine_service() -> FasService:
-    """Собирает сервис фасада на хранилище воркера и возвращает его.
-
-    Ночной разбор предложений и шаги глоссария и подбора идут через этот
-    сервис: у него те же книги, глоссарий и замки, что у воркера. Повторный
-    вызов возвращает уже собранный экземпляр. Сервис держит аренду владельца
-    `fas:api:{id}`, чтобы проверка сирот на API не закрыла его операции как
-    прерванные перезапуском. Метку живости самого шага пишет очередь, не этот
-    метод.
-    """
-
-    async with _lock():
-        rt = runtime_mod.RUNTIME
-        if rt is None:
-            raise RuntimeError("worker runtime не привязан")
-        key = id(rt)
-        cached = _SERVICE.get(key)
-        if cached:
-            await cached.refresh_owner_lease()
-            cached.hold_owner()
-            return cached
-        settings = rt.settings
-        cpu = _shared_cpu(settings)
-        models, created = _take_models(settings)
-        from finance_analysis.adapters.ml import close_models
-
-        async with AsyncExitStack() as stack:
-            if created:
-                stack.push_async_callback(close_models, models)
-                stack.callback(_MODELS.pop, key, None)
-            service = compose_service(settings, rt.store, rt.locks, cpu=cpu, models=models)
-            stack.push_async_callback(service.builder.aclose)
-            await service.refresh_owner_lease()
-            service.hold_owner()
-            _SERVICE.clear()
-            _SERVICE[key] = service
-            stack.pop_all()
-            return service
 
 
 async def glossary_mine() -> dict:
-    service = await _mine_service()
+    service = await runtime_mod.current_worker_service()
     package, document = await _active(service.glossary)
     return await service.learning.mine(package, document)
 

@@ -71,7 +71,7 @@ async def test_reclaim_release_error_stays_inside_finally(settings, monkeypatch)
 
         return _run
 
-    monkeypatch.setattr("finance_analysis.adapters.queue.broker.redis_script", boom)
+    monkeypatch.setattr("finance_analysis.adapters.queue.broker.stream.redis_script", boom)
     await broker._reclaim_once()
     await broker.connection_pool.disconnect()
 

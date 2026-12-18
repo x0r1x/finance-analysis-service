@@ -7,21 +7,23 @@ from contextlib import ExitStack
 
 import pytest
 
-from finance_analysis.adapters.queue import tasks
-from finance_analysis.adapters.queue.fairness import (
+from finance_analysis.adapters.queue.broker.fairness import (
     complete,
     fair_keys,
     holder_op_ids,
     push_waiting,
     release_claim,
 )
+from finance_analysis.adapters.queue.execution import runner as run_tasks
+from finance_analysis.adapters.queue.interactive import delivery as slot_tasks
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
 from finance_analysis.adapters.queue.names import (
     CONSUMER_GROUP,
     INTERACTIVE,
     MAINTENANCE,
 )
-from finance_analysis.adapters.queue.tasks import (
+from finance_analysis.adapters.queue.reconcile import operations as reconcile_tasks
+from finance_analysis.adapters.queue.reconcile.operations import (
     _awaiting_delivery,
     _interactive_leases,
     reconcile_operations,
@@ -137,7 +139,7 @@ async def test_full_leaves_wait_during_reconciliation(settings, redis_runtime, m
         async def transfer(rt):
             leases = await _interactive_leases(rt)
             assert op_id not in leases.get(user, set())
-            monkeypatch.setattr(tasks, "_interactive_leases", _interactive_leases)
+            monkeypatch.setattr(reconcile_tasks, "_interactive_leases", _interactive_leases)
             payload = await complete(redis, INTERACTIVE, user)
             assert payload["op_id"] == op_id
             if phase == "lost":
@@ -149,9 +151,9 @@ async def test_full_leaves_wait_during_reconciliation(settings, redis_runtime, m
                 assert await _pending(redis, op_id)
             return leases
 
-        monkeypatch.setattr(tasks, "_interactive_leases", transfer)
+        monkeypatch.setattr(reconcile_tasks, "_interactive_leases", transfer)
         assert await reconcile_operations() == {"resent": 0, "closed": 2 if phase == "lost" else 0}
-        waiting, _ = await tasks._waiting(redis, fair_keys(INTERACTIVE, user)[1])
+        waiting, _ = await slot_tasks._waiting(redis, fair_keys(INTERACTIVE, user)[1])
         assert waiting == {follower["id"]}
         if phase != "lost":
             assert (await read_op(jobs.store, op_id))["status"] == "running"
@@ -184,10 +186,10 @@ async def test_worker_holds_slot_only_until_delivery_lost(settings, redis_runtim
             await _backdate(jobs.store, op_id)
         await redis.xreadgroup(CONSUMER_GROUP, "worker", {INTERACTIVE: ">"}, count=1)
         msg_id = (await _pending(redis, first))["message_id"]
-        assert await tasks._begin_run(jobs, first) == ("run", 1)
+        assert await run_tasks._begin_run(jobs, first) == ("run", 1)
         await redis.set(f"fas:op:{first}:hb", f"1:{time.time()}")
         fields = {"result": {}} if terminal == "succeeded" else {"error": {"code": "not_found", "status": 404}}
-        assert await tasks._finish(jobs, first, 1, terminal, **fields)
+        assert await slot_tasks._finish(jobs, first, 1, terminal, **fields)
         await redis.delete(f"fas:op:{first}:hb")
         assert await reconcile_operations() == {"resent": 0, "closed": 0}
 
@@ -217,7 +219,7 @@ async def test_reconciled_failure_does_not_hold_slot(settings, redis_runtime):
             for _ in range(2)
         ]
         await jobs.redis.xreadgroup(CONSUMER_GROUP, "worker", {INTERACTIVE: ">"}, count=1)
-        assert await tasks._begin_run(jobs, first) == ("run", 1)
+        assert await run_tasks._begin_run(jobs, first) == ("run", 1)
         await jobs.redis.set(f"fas:op:{first}:hb", f"1:{time.time() - 60}")
         assert await reconcile_operations() == {"resent": 0, "closed": 1}
         failed = await read_op(jobs.store, first)
@@ -232,10 +234,10 @@ async def test_reconciled_failure_does_not_hold_slot(settings, redis_runtime):
 
         # После requeue тот же отказ может вернуть сам воркер.
         await append_event(jobs.store, first, {"type": "requeue", "status": "running"})
-        assert await tasks._begin_run(jobs, first) == ("run", 2)
-        assert await tasks._finish(jobs, first, 2, "failed", error=failed["error"])
-        assert await tasks._live_lease_holder(jobs, first)
-        assert not await tasks._live_lease_holder(jobs, first, pending=False)
+        assert await run_tasks._begin_run(jobs, first) == ("run", 2)
+        assert await slot_tasks._finish(jobs, first, 2, "failed", error=failed["error"])
+        assert await reconcile_tasks._live_lease_holder(jobs, first)
+        assert not await reconcile_tasks._live_lease_holder(jobs, first, pending=False)
 
 
 @pytest.mark.parametrize("change", ["attempt", "heartbeat"])
@@ -247,11 +249,11 @@ async def test_worker_progress_during_stale_check(settings, redis_runtime, monke
         if change == "heartbeat":
             await append_event(jobs.store, op_id, {"type": "run.started", "status": "running", "run_attempt": 1})
         await jobs.redis.set(key, f"1:{time.time() - 60}")
-        original = tasks._stale
+        original = reconcile_tasks._stale
 
         async def progress(rt, target, **kwargs):
             stale = await original(rt, target, **kwargs)
-            monkeypatch.setattr(tasks, "_stale", original)
+            monkeypatch.setattr(reconcile_tasks, "_stale", original)
             assert stale and target == op_id
             if change == "attempt":
                 await append_event(jobs.store, op_id, {"type": "run.started", "status": "running", "run_attempt": 1})
@@ -259,7 +261,7 @@ async def test_worker_progress_during_stale_check(settings, redis_runtime, monke
                 await jobs.redis.set(key, f"1:{time.time()}")
             return stale
 
-        monkeypatch.setattr(tasks, "_stale", progress)
+        monkeypatch.setattr(reconcile_tasks, "_stale", progress)
         assert await reconcile_operations() == {"resent": 0, "closed": 0}
         assert (await read_op(jobs.store, op_id))["status"] == "running"
         await jobs.redis.set(key, f"1:{time.time() - 60}")
@@ -298,7 +300,7 @@ async def test_slot_until_ack_or_first_heartbeat(app, settings, redis_runtime, o
             })
             if owner == "starting":
                 await jobs.redis.set(f"fas:op:{first}:attempt", 1)
-                assert await tasks._begin_run(jobs, first) == ("run", 2)
+                assert await run_tasks._begin_run(jobs, first) == ("run", 2)
             await append_event(jobs.store, first, {"type": "progress", "stage": "loading"})
 
         if owner in {"cancelled", "starting"}:

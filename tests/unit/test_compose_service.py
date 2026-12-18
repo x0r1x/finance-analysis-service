@@ -196,8 +196,9 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     tmp_path, monkeypatch
 ) -> None:
     import finance_analysis.main as main_mod
-    from finance_analysis.adapters.queue import learning_tasks
+    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
     from finance_analysis.application.service import FasService
+    from finance_analysis.bootstrap import compose_service
     from finance_analysis.main import assemble
 
     monkeypatch.delenv("FAS_FIXTURE_DIR", raising=False)
@@ -242,6 +243,7 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
         schedule=None,
         broker=None,
         locks=worker_locks,
+        service_factory=compose_service,
     )
     held: list[object] = []
     real_hold = FasService.hold_owner
@@ -256,8 +258,8 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     worker = None
     shared_cpu = None
     try:
-        worker = await learning_tasks._mine_service()
-        again = await learning_tasks._mine_service()
+        worker = await runtime_mod.current_worker_service()
+        again = await runtime_mod.current_worker_service()
         shared_cpu = learning_tasks._CPU[id(runtime)]
     finally:
         runtime_mod.RUNTIME = previous

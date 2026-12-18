@@ -14,21 +14,22 @@ from decimal import Decimal
 import pytest
 import redis.asyncio as redis_async
 
-from finance_analysis.adapters.queue import learning_tasks
 from finance_analysis.adapters.queue import runtime as runtime_mod
+from finance_analysis.adapters.queue.execution.runner import run_operation
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
+from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
 from finance_analysis.adapters.queue.names import INTERACTIVE
-from finance_analysis.adapters.queue.runtime import WorkerRuntime
-from finance_analysis.adapters.queue.tasks import (
+from finance_analysis.adapters.queue.reconcile.operations import (
     _resumable,
     reconcile_operations,
-    run_operation,
 )
+from finance_analysis.adapters.queue.runtime import WorkerRuntime
 from finance_analysis.application import keys
 from finance_analysis.application.analyses import Analyses
 from finance_analysis.application.analyses.target import stamp
 from finance_analysis.application.operations import create_op
 from finance_analysis.application.service import Accepted
+from finance_analysis.bootstrap import compose_service
 from finance_analysis.domain.book import Actor, sha256_bytes
 from finance_analysis.domain.kernel import DependencyUnavailable, NotFound
 from tests.books import job_id
@@ -116,6 +117,7 @@ async def test_operation_survives_crash_after_create_op_before_kick(
             schedule=jobs.schedule,
             broker=jobs.brokers[INTERACTIVE],
             locks=redis_runtime,
+            service_factory=compose_service,
         )
         resumed = await reconcile_operations()
         assert resumed == {"resent": 1, "closed": 0}
@@ -178,6 +180,7 @@ async def _runtime(local_service, settings, redis_runtime, monkeypatch):
         schedule=jobs.schedule,
         broker=jobs.brokers[INTERACTIVE],
         locks=redis_runtime,
+        service_factory=compose_service,
     )
     try:
         yield jobs
@@ -264,6 +267,7 @@ async def test_operation_survives_crash_after_redis_before_kick(
             schedule=jobs.schedule,
             broker=jobs.brokers[INTERACTIVE],
             locks=redis_runtime,
+            service_factory=compose_service,
         )
         resumed = await reconcile_operations()
         assert resumed == {"resent": 1, "closed": 0}

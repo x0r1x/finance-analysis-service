@@ -9,22 +9,34 @@ import redis.asyncio as redis_async
 from taskiq_redis import RedisScheduleSource
 from ulid import ULID
 
-from finance_analysis.adapters.queue.broker import FasStreamBroker
-from finance_analysis.adapters.queue.names import INTERACTIVE, QUEUES
-from finance_analysis.adapters.queue.retry import FasRetryMiddleware
-from finance_analysis.adapters.queue.tasks import (
-    RUN_TASK,
+from finance_analysis.adapters.queue.broker import FasStreamBroker, fairness
+from finance_analysis.adapters.queue.execution.runner import (
     fail_exhausted,
-    register_tasks,
+    run_operation,
 )
+from finance_analysis.adapters.queue.maintenance.housekeeping import (
+    gc_builds,
+    sweep_traces,
+)
+from finance_analysis.adapters.queue.maintenance.learning import register_learning
+from finance_analysis.adapters.queue.names import (
+    BATCH,
+    GC_TASK,
+    INTERACTIVE,
+    MAINTENANCE,
+    QUEUES,
+    RECONCILE_TASK,
+    RUN_TASK,
+    SWEEP_TRACES_TASK,
+)
+from finance_analysis.adapters.queue.reconcile.operations import reconcile_operations
+from finance_analysis.adapters.queue.retry import FasRetryMiddleware
 from finance_analysis.adapters.redis.client import open_redis
 from finance_analysis.adapters.storage.store import open_storage
 from finance_analysis.application.operations import create_op
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import DependencyUnavailable, InvalidArgument
 from finance_analysis.settings import Settings
-
-from . import fairness
 
 LOG = logging.getLogger(__name__)
 
@@ -160,3 +172,23 @@ class TaskiqJobs:
         broker = self.brokers[queue]
         task = broker.find_task(RUN_TASK)
         await task.kicker().with_labels(queue_name=queue).kiq(payload)
+
+
+def register_tasks(broker, *, schedules: bool, cron: str, settings=None) -> None:
+    broker.register_task(run_operation, task_name=RUN_TASK)
+    labels = {"queue_name": MAINTENANCE}
+    register_learning(broker, schedules=schedules, settings=settings, batch=BATCH, maintenance=MAINTENANCE)
+    sweep_cron = getattr(settings, "trace_sweep_cron", None) or "15 3 * * *"
+    if schedules:
+        broker.register_task(gc_builds, task_name=GC_TASK, schedule=[{"cron": cron}], **labels)
+        broker.register_task(
+            reconcile_operations,
+            task_name=RECONCILE_TASK,
+            schedule=[{"cron": "* * * * *"}],
+            **labels,
+        )
+        broker.register_task(sweep_traces, task_name=SWEEP_TRACES_TASK, schedule=[{"cron": sweep_cron}], **labels)
+    else:
+        broker.register_task(gc_builds, task_name=GC_TASK, **labels)
+        broker.register_task(reconcile_operations, task_name=RECONCILE_TASK, **labels)
+        broker.register_task(sweep_traces, task_name=SWEEP_TRACES_TASK, **labels)

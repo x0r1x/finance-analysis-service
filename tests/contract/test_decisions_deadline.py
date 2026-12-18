@@ -1394,9 +1394,10 @@ async def test_decision_terminal_result_survives_transient_storage_failure(
 
 @pytest.fixture
 async def reconciler(settings, local_service, redis_runtime, monkeypatch):
-    from finance_analysis.adapters.queue import runtime, tasks
+    from finance_analysis.adapters.queue import runtime
     from finance_analysis.adapters.queue.jobs import TaskiqJobs
     from finance_analysis.adapters.queue.names import MAINTENANCE
+    from finance_analysis.adapters.queue.reconcile import operations as tasks
 
     jobs = await TaskiqJobs.open(settings)
     await jobs.startup()
