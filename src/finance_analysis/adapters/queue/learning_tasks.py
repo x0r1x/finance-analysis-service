@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import AsyncExitStack
 
 import anyio
@@ -29,6 +30,20 @@ RECALIBRATE_TASK = "fas.recalibrate"
 _CACHE: dict = {}
 _SERVICE: dict = {}
 _CPU: dict = {}
+_MODELS: dict = {}
+_LAZY: asyncio.Lock | None = None
+_LAZY_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+def _lock() -> asyncio.Lock:
+    """Замок текущего цикла. Следующий цикл тестов получает свой."""
+
+    global _LAZY, _LAZY_LOOP
+    loop = asyncio.get_running_loop()
+    if _LAZY is None or _LAZY_LOOP is not loop:
+        _LAZY = asyncio.Lock()
+        _LAZY_LOOP = loop
+    return _LAZY
 
 
 def _shared_cpu(settings):
@@ -43,7 +58,24 @@ def _shared_cpu(settings):
     return found
 
 
-def _learning() -> tuple[Learning, GlossaryStore, CalibratorStore]:
+def _take_models(settings):
+    """Один Models на процесс. Вызывающий уже держит _lock()."""
+
+    key = id(runtime_mod.RUNTIME)
+    found = _MODELS.get(key)
+    if found is not None:
+        return found, False
+    found = build_models(settings)
+    _MODELS[key] = found
+    return found, True
+
+
+async def _learning() -> tuple[Learning, GlossaryStore, CalibratorStore]:
+    async with _lock():
+        return _learning_cached()
+
+
+def _learning_cached() -> tuple[Learning, GlossaryStore, CalibratorStore]:
     rt = runtime_mod.RUNTIME
     if rt is None:
         raise RuntimeError("worker runtime не привязан")
@@ -52,7 +84,7 @@ def _learning() -> tuple[Learning, GlossaryStore, CalibratorStore]:
         return cached
     settings = rt.settings
     parquet = PyarrowParquet()
-    models = build_models(settings)
+    models, _created = _take_models(settings)
     glossary = GlossaryStore(rt.store, rt.locks, lock_ttl_ms=settings.lock_ttl_ms)
     examples = ExampleStore(
         rt.store,
@@ -85,7 +117,7 @@ async def _active(glossary: GlossaryStore):
 
 
 async def cluster_unmapped() -> dict:
-    learning, glossary, _cal = _learning()
+    learning, glossary, _cal = await _learning()
     package, _document = await _active(glossary)
     return await learning.cluster_unmapped(package)
 
@@ -93,23 +125,30 @@ async def cluster_unmapped() -> dict:
 async def shutdown_cached() -> None:
     """Останавливает сервис воркера до закрытия замков Redis."""
 
+    async with _lock():
+        await _shutdown_cached()
+
+
+async def _shutdown_cached() -> None:
     rt = runtime_mod.RUNTIME
     key = id(rt) if rt is not None else None
     service = _SERVICE.pop(key, None) if key is not None else None
     cached = _CACHE.pop(key, None) if key is not None else None
     if key is not None:
         _CPU.pop(key, None)
+        _MODELS.pop(key, None)
     from finance_analysis.adapters.ml import close_models
 
     learning = cached[0] if isinstance(cached, tuple) and cached else None
     learning_models = getattr(learning, "models", None)
+    service_models = getattr(service, "models", None)
 
     async def close_service_models() -> None:
-        if service is not None:
-            await close_models(service.models)
+        if service_models is not None:
+            await close_models(service_models)
 
     async def close_learning_models() -> None:
-        if learning_models is not None:
+        if learning_models is not None and learning_models is not service_models:
             await close_models(learning_models)
 
     async def close_builder() -> None:
@@ -136,22 +175,33 @@ async def _mine_service() -> FasService:
     метод.
     """
 
-    rt = runtime_mod.RUNTIME
-    if rt is None:
-        raise RuntimeError("worker runtime не привязан")
-    cached = _SERVICE.get(id(rt))
-    if cached:
-        await cached.refresh_owner_lease()
-        cached.hold_owner()
-        return cached
-    settings = rt.settings
-    cpu = _shared_cpu(settings)
-    service = compose_service(settings, rt.store, rt.locks, cpu=cpu)
-    await service.refresh_owner_lease()
-    service.hold_owner()
-    _SERVICE.clear()
-    _SERVICE[id(rt)] = service
-    return service
+    async with _lock():
+        rt = runtime_mod.RUNTIME
+        if rt is None:
+            raise RuntimeError("worker runtime не привязан")
+        key = id(rt)
+        cached = _SERVICE.get(key)
+        if cached:
+            await cached.refresh_owner_lease()
+            cached.hold_owner()
+            return cached
+        settings = rt.settings
+        cpu = _shared_cpu(settings)
+        models, created = _take_models(settings)
+        from finance_analysis.adapters.ml import close_models
+
+        async with AsyncExitStack() as stack:
+            if created:
+                stack.push_async_callback(close_models, models)
+                stack.callback(_MODELS.pop, key, None)
+            service = compose_service(settings, rt.store, rt.locks, cpu=cpu, models=models)
+            stack.push_async_callback(service.builder.aclose)
+            await service.refresh_owner_lease()
+            service.hold_owner()
+            _SERVICE.clear()
+            _SERVICE[key] = service
+            stack.pop_all()
+            return service
 
 
 async def glossary_mine() -> dict:
@@ -161,14 +211,14 @@ async def glossary_mine() -> dict:
 
 
 async def compact_learning() -> dict:
-    learning, _glossary, _cal = _learning()
+    learning, _glossary, _cal = await _learning()
     return await learning.compact()
 
 
 async def recalibrate() -> dict:
     """Обучает калибратор-кандидат; активирует его только `fas calibrator activate` (§5.6)."""
 
-    learning, _glossary, calibrators = _learning()
+    learning, _glossary, calibrators = await _learning()
     rt = runtime_mod.RUNTIME
     body = await calibrators.train(
         await learning.examples.all_rows(), max_risk=rt.settings.calibrator_max_risk

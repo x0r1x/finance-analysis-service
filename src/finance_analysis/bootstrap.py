@@ -16,7 +16,7 @@ from finance_analysis.application.service import FasService
 from finance_analysis.settings import Settings
 
 
-def compose_service(settings: Settings, store, support, *, cpu) -> FasService:
+def compose_service(settings: Settings, store, support, *, cpu, models=None) -> FasService:
     fixture = os.environ.get("FAS_FIXTURE_DIR")
     if fixture:
         builder = FixtureBuilder(Path(fixture))
@@ -33,7 +33,7 @@ def compose_service(settings: Settings, store, support, *, cpu) -> FasService:
         builder,
         WrenQuery(settings),
         support,
-        models=build_models(settings),
+        models=build_models(settings) if models is None else models,
         vector_index=NumpyIndex(),
         cluster=HdbscanCluster(),
         trace_pointer=pointer,

@@ -23,7 +23,11 @@ from finance_analysis.application.examples import (
     pack_vector,
     unpack_vector,
 )
-from finance_analysis.application.mapping_pipeline import _breathe, few_shot_state
+from finance_analysis.application.mapping_pipeline import (
+    EMBED_BATCH,
+    _breathe,
+    few_shot_state,
+)
 from finance_analysis.application.prompts import load as prompt_load
 from finance_analysis.domain.kernel import (
     Deadline,
@@ -245,8 +249,12 @@ class Learning:
     async def _embed_or_none(self, texts: list[str]) -> list[list[float] | None]:
         if self.models.embed is None or not any(texts):
             return [None for _ in texts]
+        filled = [text or "-" for text in texts]
+        deadline = Deadline.after_ms(self.settings.embed_timeout_sec * 1000 * 2)
+        vectors: list[list[float]] = []
         try:
-            vectors = await self.models.embed.embed([text or "-" for text in texts], deadline=Deadline.after_ms(self.settings.embed_timeout_sec * 1000 * 2))
+            for start in range(0, len(filled), EMBED_BATCH):
+                vectors.extend(await self.models.embed.embed(filled[start : start + EMBED_BATCH], deadline=deadline))
         except ModelDegraded:
             return [None for _ in texts]
         return [vector if text else None for vector, text in zip(vectors, texts, strict=True)]
@@ -568,7 +576,7 @@ class Learning:
         if embed is None:
             return state
         try:
-            vectors = await embed.embed([label], deadline=Deadline.after_ms(self.settings.clm_timeout_sec * 1000))
+            vectors = await embed.embed([label], deadline=Deadline.after_ms(self.settings.embed_timeout_sec * 1000))
             found = await self.examples.search(vectors, self.settings.knn_k)
         except ModelDegraded:
             return state

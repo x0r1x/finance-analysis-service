@@ -315,6 +315,13 @@ class MappingPipeline:
         async def one(index, row, ranked) -> None:
             key = row["binding_key"]
             found = evidence[key]
+            report = getattr(self.models.clm, "breaker_state", None)
+            if report is not None and report() == "open":
+                evidence[key] = replace(found, degraded=(*found.degraded, {"stage": "clm", "reason": "circuit_open"}))
+                return
+            if deadline.budget(self.settings.clm_timeout_sec) is None:
+                evidence[key] = replace(found, degraded=(*found.degraded, {"stage": "clm", "reason": "deadline"}))
+                return
             if self.budget is not None:
                 # Бюджет на книгу, а не на прогон: пересборки и ремапы его не обнуляют (TTL 24 ч).
                 allowed = await self.budget.take(f"fas:clm:{job_id}", self.settings.clm_max_calls_per_book, CLM_BUDGET_TTL)
@@ -348,7 +355,9 @@ class MappingPipeline:
                 clm_none_prob=probabilities.get("none"),
             )
 
-        await asyncio.gather(*(one(*job) for job in jobs))
+        for start in range(0, len(jobs), 200):
+            await _breathe()
+            await asyncio.gather(*(one(*job) for job in jobs[start : start + 200]))
 
 
 def few_shot_state(text: str, hits: list, k: int = 5) -> str:
