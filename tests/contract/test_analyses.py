@@ -16,10 +16,10 @@ from finance_analysis.adapters.storage.parquet_io import PyarrowParquet, load_sc
 from finance_analysis.adapters.storage.store import open_storage
 from finance_analysis.adapters.wren.query import WrenQuery
 from finance_analysis.application import keys
-from finance_analysis.application import service as service_module
 from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.model_types import load_metric_inputs
 from finance_analysis.application.service import FasService
+from finance_analysis.application.service.loads import ingestion as ingestion_module
 from finance_analysis.domain import book as book_module
 from finance_analysis.domain.book import Actor
 from tests.books import BUILDER_ROOT, job_id
@@ -734,7 +734,7 @@ async def test_fingerprint_stable_on_rebuild_in_place(tmp_path, settings, redis_
 async def test_projection_upgrade_rebuilds_with_same_etag(app, local_service, monkeypatch, task_workers):
     """Сборка проекции 1 при неизменном ETag builder перестраивается (§4.10)."""
 
-    monkeypatch.setattr(service_module, "FAS_PROJECTION_VERSION", "1")
+    monkeypatch.setattr(ingestion_module, "FAS_PROJECTION_VERSION", "1")
     old = await local_service.perform_load(RVI, actor=Actor(), fence=1)
     monkeypatch.undo()
     # Manifest до проекции 2 не знал fas_projection_version и счётчиков R1.

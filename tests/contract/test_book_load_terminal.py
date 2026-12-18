@@ -11,7 +11,6 @@ import pytest
 
 from finance_analysis.application import keys
 from finance_analysis.application import operations as operations_module
-from finance_analysis.application import service as service_module
 from finance_analysis.application.operations import (
     claim_outcome,
     create_op,
@@ -19,6 +18,7 @@ from finance_analysis.application.operations import (
     is_terminal,
     read_events,
 )
+from finance_analysis.application.service.loads import ingestion as ingestion_module
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import DependencyUnavailable
 from tests.conftest import JOB
@@ -744,7 +744,7 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
     monkeypatch.setattr(local_service, "perform_load", counted_load)
     monkeypatch.setattr(local_service.store, "put_if_absent", fail_persistence)
     if mode in {"permanent", "hang"}:
-        monkeypatch.setattr(service_module, "_LOAD_TERMINAL_RETRY_TIMEOUT_SEC", 0.5)
+        monkeypatch.setattr(ingestion_module, "_LOAD_TERMINAL_RETRY_TIMEOUT_SEC", 0.5)
     accepted = await http.post(
         f"{BOOK}:load", headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": mode},
     )
@@ -779,7 +779,7 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
     if mode in {"cancel", "foreign"}:
         assert len(times) == 4
     elif mode == "permanent":
-        assert 6 <= len(times) <= 2 * len(service_module._LOAD_TERMINAL_WRITE_DELAYS)
+        assert 6 <= len(times) <= 2 * len(ingestion_module._LOAD_TERMINAL_WRITE_DELAYS)
         assert times[-1] - times[0] >= 0.045
     else:
         assert len(times) == 5

@@ -11,7 +11,10 @@ import pytest
 from openpyxl import Workbook
 
 from finance_analysis.application.project import attach_graph_links
-from finance_analysis.application.service import FasService
+from finance_analysis.application.service.loads.derivation import (
+    _fold_derived,
+    derive_for_build,
+)
 from finance_analysis.domain.calculation import (
     MIXED_BASIS,
     PARTIAL_DENOMINATOR,
@@ -163,8 +166,8 @@ def test_a_later_derive_keeps_formula_links_on_the_projection():
         "period",
         "default",
     )
-    assert "attach_graph_links" in inspect.getsource(FasService.derive_for_build)
-    assert "attach_graph_links" in inspect.getsource(FasService._fold_derived)
+    assert "attach_graph_links" in inspect.getsource(derive_for_build)
+    assert "attach_graph_links" in inspect.getsource(_fold_derived)
 
 
 def test_ltm_formula_slides_across_years_and_a_reset_or_cross_row_does_not():

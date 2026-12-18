@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from finance_analysis.adapters.queue.processes import scheduler
 from finance_analysis.adapters.queue.names import BATCH, MAINTENANCE
+from finance_analysis.adapters.queue.processes import scheduler
 from tests.chaos.harness import SchedulerProc
 
 

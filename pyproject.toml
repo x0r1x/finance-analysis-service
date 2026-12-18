@@ -229,6 +229,44 @@ forbidden_modules = [
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
+name = "Service internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.application.service.context",
+  "finance_analysis.application.service.facade",
+  "finance_analysis.application.service.loads",
+  "finance_analysis.application.service.decisions",
+  "finance_analysis.application.service.book_views",
+  "finance_analysis.application.service.glossary_flow",
+  "finance_analysis.application.service.analysis_flow",
+]
+allowed_importers = [
+  "finance_analysis.application.service",
+]
+
+[[tool.importlinter.contracts]]
+name = "Service package layers"
+type = "layers"
+containers = ["finance_analysis.application.service"]
+layers = [
+  "facade",
+  "decisions | book_views | glossary_flow | analysis_flow",
+  "loads",
+  "context",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Service use-case subpackages are independent"
+type = "independence"
+modules = [
+  "finance_analysis.application.service.decisions",
+  "finance_analysis.application.service.book_views",
+  "finance_analysis.application.service.glossary_flow",
+  "finance_analysis.application.service.analysis_flow",
+]
+
+[[tool.importlinter.contracts]]
 name = "Operations do not import the facade"
 type = "forbidden"
 source_modules = [

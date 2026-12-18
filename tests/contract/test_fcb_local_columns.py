@@ -8,8 +8,8 @@ import pytest
 
 from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.adapters.builder.fixture import FixtureBuilder
-from finance_analysis.application import service as service_module
 from finance_analysis.application.project import derive_rows, project
+from finance_analysis.application.service.loads import ingestion as ingestion_module
 from finance_analysis.domain.book import FAS_PROJECTION_VERSION, Actor
 from finance_analysis.domain.kernel import UnsupportedBuilderShape
 from finance_analysis.domain.mapping import resolve_operational_year
@@ -332,7 +332,7 @@ async def test_projection_refresh_preserves_bindings_and_resolves_only_calendar_
 
     with monkeypatch.context() as legacy:
         legacy.setattr(builder, "context", legacy_context)
-        legacy.setattr(service_module, "FAS_PROJECTION_VERSION", "3:previous")
+        legacy.setattr(ingestion_module, "FAS_PROJECTION_VERSION", "3:previous")
         old = await local_service.perform_load(JOB, actor=Actor(), fence=1)
     legacy_periods = await local_service.books.dataset_rows(JOB, old, "dim_period")
     assert any(
