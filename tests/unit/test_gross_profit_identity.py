@@ -162,7 +162,7 @@ async def test_filtered_audit_loads_sign_semantics(codes):
     rules = select_rules(analyses.rules, list(codes))
     head = Head(build_key="build", state_seq=1, derive_key="derived", versions={})
     target = Target(head, "build", {"files": [f"projection/{table}.parquet" for table in tables]}, False)
-    loaded = await analyses._input("job", target, requirements(rules) | {"links"})
+    loaded = await analyses.input("job", target, requirements(rules) | {"links"})
     assert loaded.semantics == row_semantics
     result = execute_rules(rules, loaded)
     assert [finding.code for finding in result.findings] == ([UNCHECKED] if UNCHECKED in codes else [])

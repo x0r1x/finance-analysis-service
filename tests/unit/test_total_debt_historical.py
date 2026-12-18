@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from finance_analysis.application.analyses import Analyses, Target, _ratio_rows
+from finance_analysis.application.analyses import Analyses, Target, ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import Head
@@ -96,7 +96,7 @@ def _debt(bindings, facts, periods, *, planned=True, profile=None):
 
 
 def _published(row, bindings, facts, periods):
-    rows, citations = _ratio_rows(
+    rows, citations = ratio_rows(
         {
             "facts": facts,
             "bindings": bindings,

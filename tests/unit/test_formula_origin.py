@@ -372,14 +372,14 @@ async def test_formula_origin_is_absent_on_ratios_and_present_on_audit_and_full(
     analyses._metric_findings = no_findings
     analyses._annotate = noop
     analyses._save_tables = save_tables
-    analyses._input = lambda *_args, **_kwargs: _empty_input()
+    analyses.input = lambda *_args, **_kwargs: _empty_input()
     head = Head(build_key="b", state_seq=1, derive_key="d", versions={})
     target = Target(head, "b", {"builder_ref": {}}, False, "d")
-    ratios = await analyses._execute_ratios("job", target, "ratios", ["dscr"], {}, Actor())
+    ratios = await analyses.execute_ratios("job", target, "ratios", ["dscr"], {}, Actor())
     assert "formula_origin" not in ratios["result_data"]
     audit = analyses._envelope("job", target, "audit", [], AuditInput(), [], [])
     assert "formula_origin" in audit["result_data"]
-    await analyses._execute_full("job", target, "full", ["dscr"], None, {"rules": []}, Actor(), "")
+    await analyses.execute_full("job", target, "full", ["dscr"], None, {"rules": []}, Actor(), "")
     assert "formula_origin" in saved["envelope"]["result_data"]
 
 
@@ -453,8 +453,8 @@ async def test_audit_input_threads_graph_links_availability():
         False,
         "d",
     )
-    absent = await analyses._input("job", missing, frozenset({"links"}))
-    loaded = await analyses._input("job", empty, frozenset({"links"}))
+    absent = await analyses.input("job", missing, frozenset({"links"}))
+    loaded = await analyses.input("job", empty, frozenset({"links"}))
     assert absent.links == [] and absent.graph_links_available is False
     assert loaded.links == [] and loaded.graph_links_available is True
     absent_view = origin_view(absent, [], {})
@@ -551,12 +551,12 @@ async def test_book_without_formulas_publishes_empty_graph_links_and_stays_compl
     service.store = store
     analyses = Analyses(service, service)
     head = Head(build_key=build, state_seq=1, derive_key="d", versions={})
-    published = await analyses._input(job, Target(head, build, {"files": files}, False, "d"), frozenset({"links"}))
+    published = await analyses.input(job, Target(head, build, {"files": files}, False, "d"), frozenset({"links"}))
     assert published.links == [] and published.graph_links_available is True
     complete = origin_view(published, [], {})
     assert complete["physical_lineage_complete"] is True
     assert complete["note"] is None
-    old = await analyses._input(
+    old = await analyses.input(
         job,
         Target(head, build, {"files": {}}, False, "d"),
         frozenset({"links"}),

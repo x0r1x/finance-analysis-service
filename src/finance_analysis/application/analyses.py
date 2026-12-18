@@ -93,6 +93,41 @@ from finance_analysis.plugins.rules.coverage import (
     PERIOD_GRAIN_MISMATCH,
 )
 
+__all__ = (
+    "ANALYSIS_TYPES",
+    "EVIDENCE_AVAILABLE",
+    "RATIO_METRICS",
+    "SCOPE_LISTS",
+    "SCOPE_TEXT",
+    "Analyses",
+    "Target",
+    "absent_params",
+    "attach_book_rows",
+    "citations",
+    "composed_definitions",
+    "coverage_catalog",
+    "coverage_definitions",
+    "decimal_text",
+    "dscr_variant",
+    "error_from_operation",
+    "evidence_matrix",
+    "findings_complete",
+    "findings_request",
+    "full_metrics",
+    "impact_target",
+    "in_scope",
+    "index_counts",
+    "origins",
+    "pinned",
+    "prepare_analysis_body",
+    "ratio_rows",
+    "report_index",
+    "restoration_from_operation",
+    "restore_findings_source",
+    "scope",
+    "stamp",
+)
+
 ANALYSIS_TYPES = ("audit", "ratios", "impact", "full")
 _INTERACTIVE = "fas:interactive"
 RATIO_METRICS = (
@@ -156,7 +191,7 @@ TRACE_DEPTH = 8
 TRACE_DEPTH_MAX = 32
 
 
-def _dscr_variant(catalog, verdict, profile: dict | None = None) -> str | None:
+def dscr_variant(catalog, verdict, profile: dict | None = None) -> str | None:
     named = (profile or {}).get("dscr_variant")
     if isinstance(named, str) and named:
         return named
@@ -169,7 +204,7 @@ def _profile_dscr(profile: dict | None):
     return profile_dscr_expression(profile)
 
 
-def _coverage_definitions(
+def coverage_definitions(
     metrics,
     expressions,
     *,
@@ -266,7 +301,7 @@ def _coverage_definitions(
     return found, None if profile_for_dscr is None else profile_for_dscr.expression
 
 
-def _coverage_catalog(model_types, financial) -> dict:
+def coverage_catalog(model_types, financial) -> dict:
     """Записи каталога целиком: формула, версия, окно и база. Исполнитель покрытия свой."""
 
     from finance_analysis.application.model_types import load_coverage_document
@@ -316,7 +351,7 @@ _COMPOSED_METRICS = frozenset(
 ) | AVERAGE_STOCK_METRICS | STATEMENT_TRACE_METRICS
 
 
-def _composed_definitions(
+def composed_definitions(
     model_types,
     financial,
     outflows: frozenset[str] | None = None,
@@ -365,7 +400,7 @@ def _composed_definitions(
     return found
 
 
-def _attach_book_rows(envelope: dict, got: dict) -> None:
+def attach_book_rows(envelope: dict, got: dict) -> None:
     """Кладёт цитаты строк книги в результат, только когда список не пуст.
 
     Пустой список у другого типа и у нерешённого типа ключ не добавляет:
@@ -386,7 +421,7 @@ def _identity_variant_absent(result: dict) -> bool:
     )
 
 
-def _absent_params(metric: str, result: dict) -> dict:
+def absent_params(metric: str, result: dict) -> dict:
     """Параметры пропуска необязательной метрики.
 
     Для DSCR в параметры входят конкретные недостающие понятия и фраза,
@@ -410,23 +445,23 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _stamp(moment: datetime) -> str:
+def stamp(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _clock(value, fallback: datetime) -> str:
     if isinstance(value, datetime):
-        return _stamp(value)
+        return stamp(value)
     if isinstance(value, str) and value:
         return value
-    return _stamp(fallback)
+    return stamp(fallback)
 
 
 def _dumps(payload: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False, default=str).encode()
 
 
-def _decimal_text(value) -> str | None:
+def decimal_text(value) -> str | None:
     if value is None:
         return None
     text = format(value, "f") if hasattr(value, "as_tuple") else str(value)
@@ -435,7 +470,7 @@ def _decimal_text(value) -> str | None:
     return text
 
 
-def _pinned(target) -> Head:
+def pinned(target) -> Head:
     derive = target.head.derive_key if target.build == target.head.build_key else target.derived
     if not derive:
         raise NotFound("производное состояние сборки не найдено")
@@ -491,7 +526,7 @@ class Target:
         }
 
 
-def _scope(body: dict) -> dict:
+def scope(body: dict) -> dict:
     raw = body.get("scope") or {}
     if not isinstance(raw, dict):
         raise InvalidArgument("scope должен быть объектом")
@@ -544,7 +579,7 @@ class _Periods:
 _PROMOTED_NEED_CODES = frozenset({"insufficient_input", "binding_ambiguity"})
 
 
-def _in_scope(finding: Finding, scope: dict, data: AuditInput, bound: set[str]) -> bool:
+def in_scope(finding: Finding, scope: dict, data: AuditInput, bound: set[str]) -> bool:
     """Находка в срезе, если хоть одно её место проходит все условия `scope`.
 
     Находка уровня книги без locations (циклы, счётчики R1, `no_master_check`)
@@ -619,9 +654,9 @@ def _citation(data: AuditInput, location: Location) -> dict | None:
         "axis_id": fact["axis_id"],
         "period_id": fact["period_id"],
         "label": row.get("label"),
-        "value": _decimal_text(fact.get("value_dec")),
+        "value": decimal_text(fact.get("value_dec")),
         "value_status": fact.get("value_status"),
-        "normalized_value": _decimal_text(fact.get("normalized_value")),
+        "normalized_value": decimal_text(fact.get("normalized_value")),
         "scale_factor": fact.get("scale_factor"),
         "binding_key": row.get("binding_key"),
     }
@@ -639,9 +674,9 @@ def _fact_citation(fact: dict, row: dict) -> dict:
         "axis_id": fact["axis_id"],
         "period_id": fact["period_id"],
         "label": row.get("label"),
-        "value": _decimal_text(fact.get("value_dec")),
+        "value": decimal_text(fact.get("value_dec")),
         "value_status": fact.get("value_status"),
-        "normalized_value": _decimal_text(fact.get("normalized_value")),
+        "normalized_value": decimal_text(fact.get("normalized_value")),
         "scale_factor": fact.get("scale_factor"),
         "binding_key": row.get("binding_key"),
     }
@@ -687,7 +722,7 @@ def _finding_citations(data: AuditInput, locations: list[Location], params: dict
     return out
 
 
-def _citations(data: AuditInput, findings: list[Finding]) -> list[dict]:
+def citations(data: AuditInput, findings: list[Finding]) -> list[dict]:
     seen: set[str] = set()
     out = []
     for finding in findings:
@@ -826,7 +861,7 @@ def _apply_rule_evidence(envelope: dict, records: list) -> None:
         finding["evidence_status"] = "published" if complete else worst["status"]
 
 
-def _index_counts(marker: dict) -> tuple[int, list]:
+def index_counts(marker: dict) -> tuple[int, list]:
     if marker.get("analysis_type") == "audit":
         result = marker.get("result") or {}
         findings = (result.get("result_data") or {}).get("findings") or []
@@ -842,14 +877,14 @@ def findings_complete(body: dict) -> bool:
     списком и полным прогоном не считается.
     """
 
-    prepared = _prepare_analysis_body(body)
-    return prepared.get("rules") is None and _scope(prepared) == {}
+    prepared = prepare_analysis_body(body)
+    return prepared.get("rules") is None and scope(prepared) == {}
 
 
 def findings_request(body: dict) -> dict:
     """Снимок запроса: `rules: null` — ключа не было, scope ещё списки, не множества."""
 
-    prepared = _prepare_analysis_body(body)
+    prepared = prepare_analysis_body(body)
     return {"rules": prepared.get("rules"), "scope": _requested_scope(prepared)}
 
 
@@ -961,7 +996,7 @@ def _same_build_state(record: dict, build: str, state_seq: int) -> bool:
     return record.get("build_key") == build and record.get("state_seq") == state_seq
 
 
-def _report_index(marker: dict, actor: Actor, *, finding_count: int, rules: list) -> dict:
+def report_index(marker: dict, actor: Actor, *, finding_count: int, rules: list) -> dict:
     index = {
         "analysis_id": marker["analysis_id"],
         "analysis_type": marker["analysis_type"],
@@ -981,7 +1016,7 @@ def _report_index(marker: dict, actor: Actor, *, finding_count: int, rules: list
     return index
 
 
-def _error_from_operation(error: dict) -> FasError:
+def error_from_operation(error: dict) -> FasError:
     """Поднимает ту же ошибку, что воркер записал в операцию."""
 
     detail = str(error.get("detail") or error.get("title") or "операция не выполнена")
@@ -1011,7 +1046,7 @@ class Analyses:
     def capabilities(self) -> list[dict]:
         return [rule.describe() for rule in self.rules.values()]
 
-    async def _target(
+    async def target(
         self,
         job_id: str,
         actor: Actor,
@@ -1058,7 +1093,7 @@ class Analyses:
             analysis_semantic_model=live_smv,
         )
 
-    async def _target_pinned(
+    async def target_pinned(
         self,
         job_id: str,
         *,
@@ -1109,7 +1144,7 @@ class Analyses:
                 return done.get("derive_key")
         return None
 
-    async def _input(self, job_id: str, target: Target, needed: frozenset[str]) -> AuditInput:
+    async def input(self, job_id: str, target: Target, needed: frozenset[str]) -> AuditInput:
         files = target.manifest.get("files") or {}
 
         async def rows(dataset: str) -> list[dict]:
@@ -1127,11 +1162,11 @@ class Analyses:
         bindings: list[dict] = []
         row_semantics: list[dict] = []
         try:
-            pinned = _pinned(target)
-            bindings = await self.books.dataset_rows(job_id, pinned, "bindings")
-            semantics = await self.books.dataset_rows(job_id, pinned, "period_semantics")
+            pinned_head = pinned(target)
+            bindings = await self.books.dataset_rows(job_id, pinned_head, "bindings")
+            semantics = await self.books.dataset_rows(job_id, pinned_head, "period_semantics")
             if "semantics" in needed:
-                row_semantics = await self.books.dataset_rows(job_id, pinned, "row_semantics")
+                row_semantics = await self.books.dataset_rows(job_id, pinned_head, "row_semantics")
         except (NotFound, StopIteration):
             semantics = []
         phases = {(row["axis_id"], row["period_id"]): row.get("phase") for row in semantics if row.get("phase")}
@@ -1169,7 +1204,7 @@ class Analyses:
             profile=profile,
             absent=await self._absent(job_id, target),
             applicable_metrics=live,
-            dscr_variant=_dscr_variant(self.host.model_types, verdict, profile),
+            dscr_variant=dscr_variant(self.host.model_types, verdict, profile),
             statement_sheets=frozenset(load_sheet_roles().statement),
             actuals_end=await self._actuals_end(job_id, target),
             glossary=(
@@ -1238,7 +1273,7 @@ class Analyses:
             raise InvalidArgument("поле include не принимается")
         if "include" in body:
             body = {key: value for key, value in body.items() if key != "include"}
-        body = _prepare_analysis_body(body)
+        body = prepare_analysis_body(body)
         kind = body.get("type")
         render = body.get("render")
         if render not in (None, "json", "md"):
@@ -1249,15 +1284,15 @@ class Analyses:
         if kind == "ratios":
             metrics = _check_metrics(body.get("metrics"))
         elif kind == "impact":
-            _impact_target(body.get("target"))
+            impact_target(body.get("target"))
         elif kind == "full":
             if body.get("target"):
-                _impact_target(body.get("target"))
-            metrics = _full_metrics(body)
+                impact_target(body.get("target"))
+            metrics = full_metrics(body)
         else:
             select_rules(self.rules, body.get("rules"))
-            _scope(body)
-        target = await self._target(
+            scope(body)
+        target = await self.target(
             job_id, actor, body.get("build_key"), wait_sec=wait_sec, require_published=True,
             min_state_seq=body.get("min_state_seq"),
         )
@@ -1284,11 +1319,11 @@ class Analyses:
             return await enqueue()
         # A generic request-only flight can replay another analysis pinned
         # before the caller's decision. Resolve and fence first, then share.
-        scope = [
+        flight = [
             actor.user_id, actor.client_id, job_id, target.build, target.head.state_seq, target.derive_key,
             target.analysis_semantic_model, queue, body,
         ]
-        digest = sha256_bytes(json.dumps(scope, sort_keys=True, separators=(",", ":")).encode())
+        digest = sha256_bytes(json.dumps(flight, sort_keys=True, separators=(",", ":")).encode())
         return await self.host.support.singleflight(f"analysis:{digest}", enqueue)
 
     async def _wider_than_sync(self, job_id: str, target: Target) -> bool:
@@ -1334,25 +1369,25 @@ class Analyses:
         if done["status"] == "succeeded":
             return await self.result(job_id, analysis_id)
         if done["status"] == "failed":
-            raise _error_from_operation(done.get("error") or {})
+            raise error_from_operation(done.get("error") or {})
         return accepted
 
     async def compute_metrics(self, job_id: str, target: Target, metrics: list[str]) -> dict:
         """Строки метрик на закреплённой сборке и состоянии; общий код `ratios` и `:compare`."""
 
         svc = self.host
-        pinned = _pinned(target)
-        bindings = await self.books.dataset_rows(job_id, pinned, "bindings")
-        facts = await self.books.dataset_rows(job_id, pinned, "fact_observation")
-        periods = await self.books.dataset_rows(job_id, pinned, "dim_period")
-        dim_rows = await _dim_rows(self.books, job_id, pinned)
+        pinned_head = pinned(target)
+        bindings = await self.books.dataset_rows(job_id, pinned_head, "bindings")
+        facts = await self.books.dataset_rows(job_id, pinned_head, "fact_observation")
+        periods = await self.books.dataset_rows(job_id, pinned_head, "dim_period")
+        dim_rows = await _dim_rows(self.books, job_id, pinned_head)
         facts = _with_row_scale(facts, dim_rows)
         try:
-            semantics = await self.books.dataset_rows(job_id, pinned, "period_semantics")
+            semantics = await self.books.dataset_rows(job_id, pinned_head, "period_semantics")
         except (NotFound, StopIteration):
             semantics = []
         try:
-            links = await self.books.dataset_rows(job_id, pinned, "graph_links")
+            links = await self.books.dataset_rows(job_id, pinned_head, "graph_links")
         except (NotFound, StopIteration):
             links = []
         phase_of = {(row["axis_id"], row["period_id"]): row.get("phase") for row in semantics}
@@ -1393,24 +1428,24 @@ class Analyses:
         )
         profile_ref = target.head.versions.get("profile")
         variant_of = confirmed_variants(svc.model_types, verdict)
-        dscr_variant = _dscr_variant(svc.model_types, verdict, body)
-        coverage_catalog = _coverage_catalog(svc.model_types, getattr(svc, "financial_catalog", None))
-        definitions, profile_expression = _coverage_definitions(
+        named_dscr = dscr_variant(svc.model_types, verdict, body)
+        cover_catalog = coverage_catalog(svc.model_types, getattr(svc, "financial_catalog", None))
+        definitions, profile_expression = coverage_definitions(
             metrics,
             svc.model_types.metric_expressions,
-            dscr_variant=dscr_variant,
+            dscr_variant=named_dscr,
             variant_of=variant_of,
             profile=body,
             profile_ref=profile_ref if isinstance(profile_ref, str) else None,
             concepts=svc.catalog.ids,
             money=money,
             warnings=warnings,
-            catalog=coverage_catalog,
+            catalog=cover_catalog,
             variants=variant_ids(svc.model_types.composed),
             semantic_model_version=target.semantic_model,
         )
         definitions.update(
-            _composed_definitions(
+            composed_definitions(
                 svc.model_types,
                 getattr(svc, "financial_catalog", None),
                 outflows=outflows,
@@ -1422,7 +1457,7 @@ class Analyses:
             bindings,
             svc.model_types.metric_expressions,
             variant_of=variant_of,
-            dscr_variant=dscr_variant,
+            dscr_variant=named_dscr,
             interest_order=svc.model_types.interest_order,
             row_fallbacks=svc.model_types.row_fallbacks,
             absent=common["absent"],
@@ -1433,7 +1468,7 @@ class Analyses:
             semantic_model_version=target.semantic_model,
             build_key=target.build,
             model_id=job_id,
-            dscr_expression=profile_expression if dscr_variant in {None, "pf"} else _profile_dscr(body),
+            dscr_expression=profile_expression if named_dscr in {None, "pf"} else _profile_dscr(body),
             definitions=definitions,
         )
         for metric in metrics:
@@ -1452,7 +1487,7 @@ class Analyses:
             route = route_for(
                 metric,
                 metric_variant=variant_of.get(metric),
-                dscr_variant=dscr_variant,
+                dscr_variant=named_dscr,
                 profile=body,
             )
             plan = plans.get("dscr") if route in {"reduced", "adscr"} else plans.get(metric)
@@ -1493,9 +1528,9 @@ class Analyses:
                 route,
                 CalculationRequest(
                     metric=metric,
-                    variant=dscr_variant if metric == "dscr" else variant_of.get(metric),
+                    variant=named_dscr if metric == "dscr" else variant_of.get(metric),
                     metric_variant=variant_of.get(metric),
-                    dscr_variant=dscr_variant,
+                    dscr_variant=named_dscr,
                     common=metric_inputs,
                     basis=basis,
                     direction=direction,
@@ -1531,9 +1566,9 @@ class Analyses:
                 evidences,
                 before,
                 metric,
-                coverage_catalog,
-                dscr_variant if metric == "dscr" else variant_of.get(metric),
-                dscr_variant,
+                cover_catalog,
+                named_dscr if metric == "dscr" else variant_of.get(metric),
+                named_dscr,
             )
             if result.get("reason") in {
                 "missing_executor",
@@ -1545,7 +1580,7 @@ class Analyses:
                 warnings.append({"code": result["reason"], "params": {"metric": metric}})
             if use == "optional" and result["status"] in {"needs_input", "missing_input"}:
                 uses.append({"metric": metric, "applicability": "optional", "skipped": "input_absent"})
-                warnings.append({"code": "input_absent", "params": _absent_params(metric, result)})
+                warnings.append({"code": "input_absent", "params": absent_params(metric, result)})
                 continue
             if use == "optional" and _identity_variant_absent(result):
                 uses.append({"metric": metric, "applicability": "optional", "skipped": "variant_absent"})
@@ -1563,9 +1598,9 @@ class Analyses:
                     evidences,
                     len(evidences) - 1,
                     metric,
-                    coverage_catalog,
-                    dscr_variant if metric == "dscr" else variant_of.get(metric),
-                    dscr_variant,
+                    cover_catalog,
+                    named_dscr if metric == "dscr" else variant_of.get(metric),
+                    named_dscr,
                 )
             entry = {"metric": metric, "applicability": use}
             if result.get("definition_source"):
@@ -1595,7 +1630,7 @@ class Analyses:
             "absent": common["absent"],
             "applicability": uses,
             "model_type": verdict.as_dict(),
-            "dscr_variant": dscr_variant,
+            "dscr_variant": named_dscr,
             "plans": plans,
             "evidences": evidences,
             "branch_traces": branch_traces,
@@ -1615,7 +1650,7 @@ class Analyses:
             ),
         }
 
-    async def _execute_ratios(
+    async def execute_ratios(
         self,
         job_id: str,
         target: Target,
@@ -1627,7 +1662,7 @@ class Analyses:
     ) -> dict:
         started = _now()
         head = target.head
-        scope = _scope(body)
+        chosen = scope(body)
         ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
         if ready is not None:
             return ready["result"]
@@ -1645,7 +1680,7 @@ class Analyses:
             branch_traces=got.get("branch_traces"),
         )
         computed, needs, warnings = got["rows"], got["needs_input"], got["warnings"]
-        text_rows, citations = _ratio_rows(got)
+        text_rows, citations = ratio_rows(got)
         attached = await self._metric_findings(
             job_id,
             target,
@@ -1663,8 +1698,8 @@ class Analyses:
         rule_evidence = list(getattr(attached, "publications", ()))
         candidates = list(attached) + promote_needs_findings(needs)
         bound: set[str] = set()
-        if "concepts" in scope:
-            bound = await self._bound_keys(job_id, target, target.derive_key, scope["concepts"])
+        if "concepts" in chosen:
+            bound = await self._bound_keys(job_id, target, target.derive_key, chosen["concepts"])
         data = AuditInput(
             periods=got["periods"],
             facts=got["facts"],
@@ -1672,7 +1707,7 @@ class Analyses:
             dscr_variant=got.get("dscr_variant"),
             plans=got.get("plans"),
         )
-        attached = [item for item in candidates if _in_scope(item, scope, data, bound)]
+        attached = [item for item in candidates if in_scope(item, chosen, data, bound)]
         envelope = {
             "analysis_id": analysis_id,
             "status": "succeeded",
@@ -1699,7 +1734,7 @@ class Analyses:
         }
         envelope["versions"]["model_types"] = self.host.model_types.version
         envelope["result_data"]["metrics"] = got["applicability"]
-        _attach_book_rows(envelope, got)
+        attach_book_rows(envelope, got)
         _apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
         stored = _ratio_stored(job_id, target, analysis_id, head, computed)
@@ -1712,7 +1747,7 @@ class Analyses:
             return {"skipped": True}
         return envelope
 
-    async def _execute_impact(
+    async def execute_impact(
         self,
         job_id: str,
         target: Target,
@@ -1767,9 +1802,9 @@ class Analyses:
         if direction not in {"precedents", "dependents"}:
             raise InvalidArgument("direction: precedents или dependents")
         depth = _trace_depth(body.get("depth"), {})
-        data = await self._input(job_id, target, frozenset({"links"}))
-        origins = _origins(data, spec)
-        locations = [Location(cell, None, None, None) for cell in origins]
+        data = await self.input(job_id, target, frozenset({"links"}))
+        cells = origins(data, spec)
+        locations = [Location(cell, None, None, None) for cell in cells]
         trace = await self._trace(job_id, target, data, locations, direction=direction, depth=depth)
         if findings is None:
             try:
@@ -1781,7 +1816,7 @@ class Analyses:
         view = impact_view(trace, data.link_cells, findings, str(origin), data.facts_by_cell)
         return view, list(view["warnings"])
 
-    async def _execute_full(
+    async def execute_full(
         self,
         job_id: str,
         target: Target,
@@ -1801,10 +1836,10 @@ class Analyses:
             return {"skipped": True}
         started = _now()
         rules = select_rules(self.rules, body.get("rules"))
-        scope = _scope(body)
+        chosen = scope(body)
         if op_id:
             await self.ops.progress_op(op_id, "loading")
-        data = await self._input(job_id, target, requirements(rules) | {"links"})
+        data = await self.input(job_id, target, requirements(rules) | {"links"})
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
         if op_id:
@@ -1836,10 +1871,10 @@ class Analyses:
         )
         found = ruled.findings
         bound: set[str] = set()
-        if "concepts" in scope:
-            bound = await self._bound_keys(job_id, target, target.derive_key, scope["concepts"])
+        if "concepts" in chosen:
+            bound = await self._bound_keys(job_id, target, target.derive_key, chosen["concepts"])
         candidates = list(found) + promote_needs_findings(got["needs_input"])
-        findings = [item for item in candidates if _in_scope(item, scope, data, bound)]
+        findings = [item for item in candidates if in_scope(item, chosen, data, bound)]
         warnings = list(got["warnings"])
         impact = None
         if spec:
@@ -1848,7 +1883,7 @@ class Analyses:
             warnings.extend(extra)
         if op_id:
             await self.ops.progress_op(op_id, "rendering")
-        text_rows, citations = _ratio_rows(got)
+        text_rows, citations = ratio_rows(got)
         head = target.head
         envelope = {
             "analysis_id": analysis_id,
@@ -1880,7 +1915,7 @@ class Analyses:
         envelope["versions"]["model_types"] = self.host.model_types.version
         envelope["result_data"]["metrics"] = got["applicability"]
         envelope["result_data"]["formula_origin"] = self._formula_origin(data, findings)
-        _attach_book_rows(envelope, got)
+        attach_book_rows(envelope, got)
         _apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
         stored = [_finding_row(job_id, target.build, head.state_seq, analysis_id, item) for item in findings]
@@ -1975,7 +2010,7 @@ class Analyses:
             rules.append(MISSING_TOTAL_ROW)
         if not rules:
             return []
-        dim_rows = await self.books.dataset_rows(job_id, _pinned(target), "dim_row")
+        dim_rows = await self.books.dataset_rows(job_id, pinned(target), "dim_row")
         staged = [{**period, "phase": phase_of.get((period["axis_id"], period["period_id"]))} for period in periods]
         data = AuditInput(
             rows=dim_rows,
@@ -1986,7 +2021,7 @@ class Analyses:
             profile=profile or {},
             absent=absent,
             applicable_metrics=live,
-            dscr_variant=_dscr_variant(self.host.model_types, verdict, profile),
+            dscr_variant=dscr_variant(self.host.model_types, verdict, profile),
             statement_sheets=frozenset(load_sheet_roles().statement),
             plans=plans,
         )
@@ -2101,8 +2136,8 @@ class Analyses:
 
         attempt = str(ULID()) if op_id else None
         files: dict = {}
-        created_at = _stamp(started)
-        finished_at = _stamp(finished)
+        created_at = stamp(started)
+        finished_at = stamp(finished)
         for dataset, rows in tables.items():
             payload, _count = await self.host.parquet.write(dataset, rows, build_key=build)
             name = f"{dataset}.parquet"
@@ -2150,7 +2185,7 @@ class Analyses:
             name = rel.rsplit("/", 1)[-1]
             staged = await self.store.get(keys.operation_stage_key(op_id, winner, name))
             await self._keep_first(keys.result_key(job_id, build, analysis_id, name), staged)
-        finding_count, rules = _index_counts(marker)
+        finding_count, rules = index_counts(marker)
         await self._commit_result(
             job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
         )
@@ -2180,7 +2215,7 @@ class Analyses:
             await self.store.put_if_absent(key, _dumps(marker))
         except AlreadyExists:
             marker = json.loads(await self.store.get(key))
-            finding_count, rules = _index_counts(marker)
+            finding_count, rules = index_counts(marker)
         await self._put_report_index(
             job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
         )
@@ -2195,26 +2230,26 @@ class Analyses:
         finding_count: int,
         rules: list,
     ) -> None:
-        index = _report_index(marker, actor, finding_count=finding_count, rules=rules)
+        index = report_index(marker, actor, finding_count=finding_count, rules=rules)
         try:
             await self.store.put_if_absent(keys.report_index_key(job_id, analysis_id), _dumps(index))
         except AlreadyExists:
             pass
 
-    async def _repair_published(self, job_id: str, build: str, analysis_id: str, actor: Actor) -> dict | None:
+    async def repair_published(self, job_id: str, build: str, analysis_id: str, actor: Actor) -> dict | None:
         """Если объект результата уже есть, дописывает индекс и новый объект не пишет."""
 
         try:
             marker = json.loads(await self.store.get(keys.result_key(job_id, build, analysis_id, "result.json")))
         except NotFound:
             return None
-        finding_count, rules = _index_counts(marker)
+        finding_count, rules = index_counts(marker)
         await self._put_report_index(
             job_id, analysis_id, marker, actor, finding_count=finding_count, rules=rules
         )
         return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
 
-    async def _execute(
+    async def execute(
         self,
         job_id: str,
         target: Target,
@@ -2230,7 +2265,7 @@ class Analyses:
             return ready["result"]
         started = _now()
         needed = requirements(rules)
-        data = await self._input(job_id, target, needed)
+        data = await self.input(job_id, target, needed)
         catalog = self.host.model_types
         names = (
             sorted(data.applicable_metrics)
@@ -2268,7 +2303,7 @@ class Analyses:
         bound: set[str] = set()
         if "concepts" in scope:
             bound = await self._bound_keys(job_id, target, target.derive_key, scope["concepts"])
-        findings = [item for item in found if _in_scope(item, scope, data, bound)]
+        findings = [item for item in found if in_scope(item, scope, data, bound)]
         warnings = list(notes)
         if target.fresh:
             warnings.insert(0, {"code": "freshness_unknown", "params": {}})
@@ -2320,7 +2355,7 @@ class Analyses:
                 }
             ],
             "charts": [],
-            "citations": _citations(data, findings),
+            "citations": citations(data, findings),
             "needs_input": [],
             "warnings": warnings,
         }
@@ -2762,7 +2797,7 @@ class Analyses:
         )
 
     async def findings(self, job_id: str, actor: Actor, query: dict, *, wait_sec: float):
-        target = await self._target(job_id, actor, query.get("build_key"), wait_sec=wait_sec)
+        target = await self.target(job_id, actor, query.get("build_key"), wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
         marker = await self._last_findings_report(job_id, target)
@@ -2809,7 +2844,7 @@ class Analyses:
 
     async def finding(self, job_id: str, print_: str, actor: Actor, query: dict, *, wait_sec: float):
         check_fingerprint(print_)
-        target = await self._target(job_id, actor, query.get("build_key"), wait_sec=wait_sec)
+        target = await self.target(job_id, actor, query.get("build_key"), wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
         marker = await self._last_findings_report(job_id, target)
@@ -2819,7 +2854,7 @@ class Analyses:
         )
         if found is None:
             raise NotFound("находка не найдена в последнем отчёте с находками")
-        data = await self._input(job_id, target, frozenset({"links"}))
+        data = await self.input(job_id, target, frozenset({"links"}))
         rule = self.rules.get(found["code"])
         locations = [Location(**item) for item in found["locations"]]
         direction = query.get("direction") or "precedents"
@@ -3047,7 +3082,7 @@ _NULL_ABSENT = ("metrics", "rules", "render", "build_key", "scope")
 _TARGET_KEYS = ("cell_id", "row_key", "concept")
 
 
-def _prepare_analysis_body(body: dict) -> dict:
+def prepare_analysis_body(body: dict) -> dict:
     """null у необязательных полей и объект target из пустых значений — как отсутствие ключа."""
 
     prepared = dict(body)
@@ -3060,7 +3095,7 @@ def _prepare_analysis_body(body: dict) -> dict:
     return prepared
 
 
-def _full_metrics(body: dict) -> list[str]:
+def full_metrics(body: dict) -> list[str]:
     """Нет ключа — DSCR. Пустой список и null проверяет `_check_metrics`."""
 
     metrics = body.get("metrics") if "metrics" in body else ["dscr"]
@@ -3076,7 +3111,7 @@ def _check_metrics(metrics) -> list[str]:
     return list(metrics)
 
 
-def _impact_target(raw) -> dict:
+def impact_target(raw) -> dict:
     if isinstance(raw, str) and raw.strip():
         text = raw.strip()
         if "|" in text:
@@ -3091,7 +3126,7 @@ def _impact_target(raw) -> dict:
     raise InvalidArgument("target: одно из cell_id, row_key, concept")
 
 
-def _origins(data: AuditInput, spec: dict) -> list[str]:
+def origins(data: AuditInput, spec: dict) -> list[str]:
     row_key = spec.get("row_key")
     if spec.get("cell_id"):
         cell = str(spec["cell_id"])
@@ -3137,7 +3172,7 @@ def _with_row_scale(facts: list[dict], rows: list[dict]) -> list[dict]:
     return stamp_facts(facts, rows, load_dimensions().units)
 
 
-def _ratio_rows(got: dict) -> tuple[list[dict], list[dict]]:
+def ratio_rows(got: dict) -> tuple[list[dict], list[dict]]:
     text_rows = []
     citations: dict[str, dict] = {}
     bound = {item["row_key"]: item for item in got["bindings"] if item.get("row_key")}
@@ -3149,7 +3184,7 @@ def _ratio_rows(got: dict) -> tuple[list[dict], list[dict]]:
         text_rows.append(
             {
                 **row,
-                "value": _decimal_text(value),
+                "value": decimal_text(value),
                 "value_f": None if value is None else float(value),
                 "cell_ids": sorted(fact["cell_id"] for fact in cells),
             }

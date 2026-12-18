@@ -13,7 +13,7 @@ from decimal import Decimal, localcontext
 import anyio
 
 from finance_analysis.application.acceptance import Accepted
-from finance_analysis.application.analyses import RATIO_METRICS, Target, _decimal_text
+from finance_analysis.application.analyses import RATIO_METRICS, Target, decimal_text
 from finance_analysis.application.book_reader import BookRead
 from finance_analysis.application.rule_engine import (
     execute_rules,
@@ -102,8 +102,8 @@ def _input_deltas(left: dict[tuple, Decimal | None], right: dict[tuple, Decimal 
             {
                 "row_key": key[0],
                 "period_key_base": key[1],
-                "base": _decimal_text(before),
-                "other": _decimal_text(after),
+                "base": decimal_text(before),
+                "other": decimal_text(after),
                 **_delta(before, after),
             }
         )
@@ -145,7 +145,7 @@ def _delta(base: Decimal | None, other: Decimal | None) -> dict:
         ctx.rounding = "ROUND_HALF_EVEN"
         diff = other - base
         pct = None if base == 0 else (diff / abs(base)).quantize(RATIO)
-    return {"delta_abs": _decimal_text(diff), "delta_pct": _decimal_text(pct)}
+    return {"delta_abs": decimal_text(diff), "delta_pct": decimal_text(pct)}
 
 
 def _number(value) -> Decimal | None:
@@ -189,10 +189,10 @@ class Comparisons:
         rules = None
         if body.get("rules") is not None:
             rules = select_rules(self.analyses.rules, body.get("rules"))
-        base = await self.analyses._target(job_id, actor, base_side.get("build_key"), wait_sec=wait_sec)
+        base = await self.analyses.target(job_id, actor, base_side.get("build_key"), wait_sec=wait_sec)
         if isinstance(base, Accepted):
             return base
-        other = await self.analyses._target(job_id, actor, other_side.get("build_key"), wait_sec=wait_sec)
+        other = await self.analyses.target(job_id, actor, other_side.get("build_key"), wait_sec=wait_sec)
         if isinstance(other, Accepted):
             return other
         if base.build == other.build:
@@ -225,7 +225,7 @@ class Comparisons:
         build = base_side.get("build_key") or other_side.get("build_key")
         if base_side.get("build_key") and other_side.get("build_key") and base_side["build_key"] != other_side["build_key"]:
             raise InvalidArgument("сценарии сравниваются внутри одной сборки")
-        target = await self.analyses._target(job_id, actor, build, wait_sec=wait_sec)
+        target = await self.analyses.target(job_id, actor, build, wait_sec=wait_sec)
         if isinstance(target, Accepted):
             return target
         work = self.host.spawn(self._scenarios(job_id, target, base_side["scenario"], other_side["scenario"]))
@@ -238,7 +238,7 @@ class Comparisons:
             return await self._defer(job_id, actor, work)
 
     async def _scenarios(self, job_id: str, target, left_name: str, right_name: str) -> dict:
-        data = await self.analyses._input(job_id, target, frozenset())
+        data = await self.analyses.input(job_id, target, frozenset())
         left_periods = match_periods(data.periods, left_name)
         right_periods = match_periods(data.periods, right_name)
         if not left_periods or not right_periods:
@@ -264,10 +264,10 @@ class Comparisons:
         if not isinstance(metrics, list) or any(item not in RATIO_METRICS for item in metrics):
             raise InvalidArgument("неизвестная метрика", extra={"supported": list(RATIO_METRICS)})
         rules = select_rules(self.analyses.rules, body.get("rules")) if body.get("rules") is not None else None
-        base = await self.analyses._target(job_id, actor, base_side.get("build_key"), wait_sec=wait_sec)
+        base = await self.analyses.target(job_id, actor, base_side.get("build_key"), wait_sec=wait_sec)
         if isinstance(base, Accepted):
             return base
-        other = await self.analyses._target(right_job, actor, other_side.get("build_key"), wait_sec=wait_sec)
+        other = await self.analyses.target(right_job, actor, other_side.get("build_key"), wait_sec=wait_sec)
         if isinstance(other, Accepted):
             return other
         if job_id == right_job and base.build == other.build:
@@ -331,8 +331,8 @@ class Comparisons:
                     "variant": shown.get("variant"),
                     "axis_id": shown.get("axis_id"),
                     "period_id": shown.get("period_id"),
-                    "base": None if before is None else _decimal_text(before.get("value")),
-                    "other": None if after is None else _decimal_text(after.get("value")),
+                    "base": None if before is None else decimal_text(before.get("value")),
+                    "other": None if after is None else decimal_text(after.get("value")),
                     "base_status": None if before is None else before["status"],
                     "other_status": None if after is None else after["status"],
                     **_delta(
@@ -371,18 +371,18 @@ class Comparisons:
                 {
                     "concept": key[0],
                     "period_id": key[-1],
-                    "base": _decimal_text(before),
-                    "other": _decimal_text(after),
+                    "base": decimal_text(before),
+                    "other": decimal_text(after),
                     **_delta(before, after),
                 }
             )
         return found
 
     async def _structure(self, left_job: str, right_job: str, base: Target, other: Target, left: dict, right: dict) -> dict:
-        from finance_analysis.application.analyses import _pinned
+        from finance_analysis.application.analyses import pinned
 
-        rows_before = {row["binding_key"]: row for row in await self.books.dataset_rows(left_job, _pinned(base), "dim_row")}
-        rows_after = {row["binding_key"]: row for row in await self.books.dataset_rows(right_job, _pinned(other), "dim_row")}
+        rows_before = {row["binding_key"]: row for row in await self.books.dataset_rows(left_job, pinned(base), "dim_row")}
+        rows_after = {row["binding_key"]: row for row in await self.books.dataset_rows(right_job, pinned(other), "dim_row")}
 
         def periods(side: dict) -> set[tuple]:
             axes = _axis_key(side["periods"])
@@ -411,7 +411,7 @@ class Comparisons:
         found = {}
         jobs = {"base": left_job, "other": right_job}
         for name, target in (("base", base), ("other", other)):
-            data = await self.analyses._input(jobs[name], target, needed)
+            data = await self.analyses.input(jobs[name], target, needed)
             ruled = await anyio.to_thread.run_sync(
                 lambda data=data: execute_rules(rules, data), limiter=self.host._cpu
             )

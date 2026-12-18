@@ -2,8 +2,9 @@
 
 import pytest
 
-from finance_analysis.application.analyses import AuditInput, _origins
+from finance_analysis.application.analyses import origins
 from finance_analysis.application.impact import impact_view
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.kernel import NotFound
 
 
@@ -80,7 +81,7 @@ def test_unknown_cell_is_not_an_empty_impact():
         facts=[{"row_key": "row", "cell_id": "S!A1"}],
         links=[{"cell": "S!B1", "row_key": "row"}],
     )
-    assert _origins(data, {"cell_id": "S!A1"}) == ["S!A1"]
-    assert _origins(data, {"cell_id": "S!B1"}) == ["S!B1"]
+    assert origins(data, {"cell_id": "S!A1"}) == ["S!A1"]
+    assert origins(data, {"cell_id": "S!B1"}) == ["S!B1"]
     with pytest.raises(NotFound):
-        _origins(data, {"cell_id": "NotACell!A1"})
+        origins(data, {"cell_id": "NotACell!A1"})

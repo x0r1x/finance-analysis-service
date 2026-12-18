@@ -843,7 +843,7 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
     from finance_analysis.application.analyses import (
         Analyses,
         Target,
-        _coverage_catalog,
+        coverage_catalog,
     )
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.keys import report_index_key
@@ -954,7 +954,7 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
     parents = [parent for item in saved for parent in item.get("parent_evidence_ids") or []]
     assert parents
     assert set(parents) <= by_id
-    catalog = _coverage_catalog(service.model_types, None)
+    catalog = coverage_catalog(service.model_types, None)
 
     def _hash(key: str, executor_id: str, executor_version: str) -> str:
         record = catalog[key]

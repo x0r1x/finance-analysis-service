@@ -5,8 +5,8 @@ import pytest
 from finance_analysis.application.analyses import (
     Analyses,
     Target,
-    _full_metrics,
-    _prepare_analysis_body,
+    full_metrics,
+    prepare_analysis_body,
 )
 from finance_analysis.application.compare import Comparisons
 from finance_analysis.domain.book import Actor, Head
@@ -14,15 +14,15 @@ from finance_analysis.domain.kernel import InvalidArgument
 
 
 def test_full_rejects_an_empty_metrics_list():
-    assert _full_metrics({}) == ["dscr"]
+    assert full_metrics({}) == ["dscr"]
     with pytest.raises(InvalidArgument):
-        _full_metrics({"metrics": []})
+        full_metrics({"metrics": []})
     with pytest.raises(InvalidArgument):
-        _full_metrics({"metrics": None})
+        full_metrics({"metrics": None})
 
 
 def test_prepare_drops_null_fields_and_a_blank_target():
-    body = _prepare_analysis_body(
+    body = prepare_analysis_body(
         {
             "type": "full",
             "metrics": None,
@@ -34,7 +34,7 @@ def test_prepare_drops_null_fields_and_a_blank_target():
         }
     )
     assert body == {"type": "full"}
-    assert _full_metrics(body) == ["dscr"]
+    assert full_metrics(body) == ["dscr"]
 
 
 class _Stop(Exception):

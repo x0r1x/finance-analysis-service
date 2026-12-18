@@ -187,8 +187,8 @@ def test_four_call_sites_read_the_findings_field():
     from finance_analysis.application import analyses, compare
 
     pairs = (
-        (analyses.Analyses._execute, "audit"),
-        (analyses.Analyses._execute_full, "full"),
+        (analyses.Analyses.execute, "audit"),
+        (analyses.Analyses.execute_full, "full"),
         (analyses.Analyses._metric_findings, "ratios"),
         (compare.Comparisons._finding_deltas, "compare"),
     )
@@ -261,12 +261,12 @@ async def test_audit_writes_execution_source_and_not_a_plan(tmp_path, monkeypatc
     async def _save(*args, **_kwargs):
         saved["envelope"] = args[5]
 
-    analyses._input = _input
+    analyses.input = _input
     analyses._annotate = _quiet
     analyses._save = _save
     analyses._formula_origin = lambda data, findings: {}
     rule = _echo("formula_pattern_break")
-    await analyses._execute("job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", [rule], {}, [], Actor(user_id="ada", client_id="desk"))
+    await analyses.execute("job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", [rule], {}, [], Actor(user_id="ada", client_id="desk"))
     assert pointer.list_all() == []
     assert "calculation_traces" not in saved["envelope"]["result_data"]
     assert saved["envelope"]["result_data"]["findings"][0]["fingerprint"] == rule.check(AuditInput())[0].fingerprint
@@ -281,7 +281,7 @@ async def test_audit_writes_execution_source_and_not_a_plan(tmp_path, monkeypatc
             return RuleRunResult(tuple(self.check(data)), (evidence,))
 
     calc_rule = _Calc("ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset())
-    await analyses._execute("job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FAW", [calc_rule], {}, [], Actor(user_id="ada", client_id="desk"))
+    await analyses.execute("job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FAW", [calc_rule], {}, [], Actor(user_id="ada", client_id="desk"))
     rows = pointer.list_analysis("01ARZ3NDEKTSV4RRFFQ69G5FAW")
     assert len(rows) == 1
     payload = json.loads(await analyses.store.get(rows[0]["object_key"]))
@@ -336,7 +336,7 @@ async def test_full_keeps_two_dscr_runs_apart(tmp_path, monkeypatch):
     async def _quiet(*args, **kwargs):
         return None
 
-    analyses._input = _input
+    analyses.input = _input
     analyses.compute_metrics = _metrics
     analyses._trace_plans = lambda data, metrics: None
     analyses._formula_origin = lambda data, findings: {}
@@ -346,7 +346,7 @@ async def test_full_keeps_two_dscr_runs_apart(tmp_path, monkeypatch):
         "finance_analysis.application.analyses.select_rules",
         lambda registry, codes: [calc_rule],
     )
-    await analyses._execute_full(
+    await analyses.execute_full(
         "job",
         _target(),
         "01ARZ3NDEKTSV4RRFFQ69G5FAX",
@@ -380,7 +380,7 @@ async def test_compare_reads_findings_and_does_not_publish(tmp_path):
     async def _input(job_id, target, needed):
         return AuditInput()
 
-    analyses._input = _input
+    analyses.input = _input
     compared = Comparisons(analyses)
     rule = _echo()
     delta = await compared._finding_deltas("a" * 64, "b" * 64, _target(), _target(), [rule])
@@ -719,12 +719,12 @@ async def test_two_evidences_of_one_rule_keep_distinct_execution_ids(tmp_path):
     async def _save(*args, **_kwargs):
         return None
 
-    analyses._input = _input
+    analyses.input = _input
     analyses._annotate = _save
     analyses._save = _save
     analyses._formula_origin = lambda data, findings: {}
     rule = _Calc("ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset())
-    await analyses._execute(
+    await analyses.execute(
         "job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FAZ", [rule], {}, [], Actor(user_id="ada", client_id="desk")
     )
     rows = pointer.list_analysis("01ARZ3NDEKTSV4RRFFQ69G5FAZ")
@@ -757,7 +757,7 @@ async def _audit_when_publish_fails(tmp_path, monkeypatch, error):
     async def _quiet(*_args, **_kwargs):
         return None
 
-    analyses._input = _input
+    analyses.input = _input
     analyses._annotate = _quiet
     analyses._save = _save
     analyses._formula_origin = lambda data, findings: {}
@@ -771,7 +771,7 @@ async def _audit_when_publish_fails(tmp_path, monkeypatch, error):
             return RuleRunResult(tuple(self.check(data)), (evidence,))
 
     rule = _Calc("ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset())
-    await analyses._execute(
+    await analyses.execute(
         "job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FBA", [rule], {}, [], Actor(user_id="ada", client_id="desk")
     )
     return saved["envelope"]

@@ -1094,7 +1094,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
     monkeypatch.setattr(analyses, "_save_tables", _noop)
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
     target = Target(head=head, build="build", manifest={}, fresh=True)
-    await analyses._execute_full(
+    await analyses.execute_full(
         "job", target, "analysis", ["icr"], None, {"rules": []}, Actor(), ""
     )
     assert calls == [("icr",)]

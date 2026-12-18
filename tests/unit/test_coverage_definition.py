@@ -421,12 +421,12 @@ def _definitions(
     catalog=None,
     variants=None,
 ):
-    from finance_analysis.application.analyses import _coverage_definitions
+    from finance_analysis.application.analyses import coverage_definitions
 
     kwargs = {}
     if variants is not None:
         kwargs["variants"] = variants
-    found, _accepted = _coverage_definitions(
+    found, _accepted = coverage_definitions(
         ["dscr"],
         {"dscr": _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))},
         dscr_variant=None,
@@ -555,9 +555,9 @@ def test_base_metric_is_compiled_from_the_catalog_record():
         formula_id="icr",
         definition_version="icr@1",
     )
-    from finance_analysis.application.analyses import _coverage_definitions
+    from finance_analysis.application.analyses import coverage_definitions
 
-    found, _accepted = _coverage_definitions(
+    found, _accepted = coverage_definitions(
         ["icr"],
         {"dscr": parent.expression, "icr": child.expression},
         dscr_variant=None,

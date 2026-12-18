@@ -7,7 +7,7 @@ from pathlib import Path
 
 import openpyxl
 
-from finance_analysis.application.analyses import RATIO_METRICS, _attach_book_rows
+from finance_analysis.application.analyses import RATIO_METRICS, attach_book_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION
@@ -1040,8 +1040,8 @@ def test_two_primaries_are_ambiguous_and_human_type_skips_inferred_rows():
 
 
 def test_book_rows_are_attached_on_ratios_and_full():
-    text = Path(_attach_book_rows.__code__.co_filename).read_text(encoding="utf-8")
-    assert text.count("_attach_book_rows(envelope, got)") == 2
+    text = Path(attach_book_rows.__code__.co_filename).read_text(encoding="utf-8")
+    assert text.count("attach_book_rows(envelope, got)") == 2
 
 
 def test_citation_stays_out_of_the_ratio_matrix_and_an_empty_list_adds_no_key():
@@ -1076,9 +1076,9 @@ def test_citation_stays_out_of_the_ratio_matrix_and_an_empty_list_adds_no_key():
     assert catalog.types["real_estate_income"].variants["dscr"] == "pf"
     assert catalog.types["renewables_dpm"].variants["dscr"] == "pf"
     envelope: dict = {"result_data": {}}
-    _attach_book_rows(envelope, {"book_rows": []})
+    attach_book_rows(envelope, {"book_rows": []})
     assert "book_rows" not in envelope["result_data"]
-    _attach_book_rows(
+    attach_book_rows(
         envelope,
         {
             "book_rows": [

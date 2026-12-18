@@ -76,8 +76,8 @@ async def test_full_does_not_save_after_cancel():
     async def unused(*args, **kwargs):
         saved.append("work")
 
-    analyses._input = unused
+    analyses.input = unused
     analyses._save_tables = unused
-    await analyses._execute_full("job", None, "analysis", ["dscr"], None, {}, Actor(), "op")
+    await analyses.execute_full("job", None, "analysis", ["dscr"], None, {}, Actor(), "op")
     assert saved == []
     assert svc.finished == ("op", "cancelled")

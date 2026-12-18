@@ -8,7 +8,7 @@
 from datetime import date
 from decimal import Decimal
 
-from finance_analysis.application.analyses import _composed_definitions
+from finance_analysis.application.analyses import composed_definitions
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.calculation import resolve_metric_plan, slots_for
@@ -60,7 +60,7 @@ def _fact(row, axis, index, value):
 
 def _turnover(bindings, facts, periods, target):
     models = load_model_types()
-    definition = _composed_definitions(
+    definition = composed_definitions(
         models, load_financial_catalog(), outflows=frozenset({"cogs"}),
     )["inventory_turnover"]
     plan = resolve_metric_plan(

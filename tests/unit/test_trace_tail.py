@@ -803,7 +803,7 @@ def test_public_result_does_not_grow_a_trace_field():
     from finance_analysis.application.analyses import Analyses
 
     assert "calculation_traces" not in inspect.getsource(Analyses.compute_metrics)
-    assert "calculation_traces" not in inspect.getsource(Analyses._execute_ratios)
+    assert "calculation_traces" not in inspect.getsource(Analyses.execute_ratios)
 
 
 class _Sticky(LocalStore):
@@ -1150,7 +1150,7 @@ async def test_trace_write_failure_keeps_the_analysis(tmp_path, caplog, stage, m
     before = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
     analysis_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     with caplog.at_level(logging.ERROR, logger="fas.trace"):
-        envelope = await analyses._execute_ratios("job", _ratio_target(), analysis_id, ["dscr"], {}, Actor())
+        envelope = await analyses.execute_ratios("job", _ratio_target(), analysis_id, ["dscr"], {}, Actor())
     if stage == "pointer":
         pointer.commit = original  # type: ignore[method-assign]
     assert envelope["status"] == "succeeded"
@@ -1210,7 +1210,7 @@ async def test_metric_calculation_failure_still_fails_the_analysis(tmp_path, cap
     analyses.compute_metrics = _boom
     before = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
     with caplog.at_level(logging.ERROR, logger="fas.trace"), pytest.raises(RuntimeError, match="metric failed"):
-        await analyses._execute_ratios("job", _ratio_target(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", ["dscr"], {}, Actor())
+        await analyses.execute_ratios("job", _ratio_target(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", ["dscr"], {}, Actor())
     after = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
     assert after == before
     assert not [record for record in caplog.records if record.levelname == "ERROR"]
@@ -1229,7 +1229,7 @@ async def test_byte_limit_keeps_the_analysis(tmp_path, monkeypatch, caplog):
     analyses, _payload = _ratio_analyses(store, pointer, retention="analysis")
     before = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
     with caplog.at_level(logging.ERROR, logger="fas.trace"):
-        envelope = await analyses._execute_ratios(
+        envelope = await analyses.execute_ratios(
             "job", _ratio_target(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", ["dscr"], {}, Actor()
         )
     assert envelope["status"] == "succeeded"
