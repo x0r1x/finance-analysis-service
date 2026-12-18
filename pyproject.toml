@@ -161,6 +161,34 @@ forbidden_modules = [
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
+name = "Analyses internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.application.analyses.citations",
+  "finance_analysis.application.analyses.definitions",
+  "finance_analysis.application.analyses.evidence",
+  "finance_analysis.application.analyses.execution",
+  "finance_analysis.application.analyses.findings",
+  "finance_analysis.application.analyses.history",
+  "finance_analysis.application.analyses.publication",
+  "finance_analysis.application.analyses.target",
+  "finance_analysis.application.analyses.traces",
+]
+allowed_importers = [
+  "finance_analysis.application.analyses",
+]
+
+[[tool.importlinter.contracts]]
+name = "Analyses package layers"
+type = "layers"
+containers = ["finance_analysis.application.analyses"]
+layers = [
+  "execution | publication | findings | traces | history",
+  "target | citations | definitions | evidence",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
 name = "Operations do not import the facade"
 type = "forbidden"
 source_modules = [
