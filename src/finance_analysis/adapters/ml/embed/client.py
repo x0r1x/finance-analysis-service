@@ -37,7 +37,7 @@ class HttpEmbed:
         self.endpoint = endpoint
         self.model = model
 
-    def breaker_state(self) -> str:
+    async def breaker_state(self) -> str:
         return self.endpoint.breaker.state()
 
     async def embed(self, texts: list[str], *, deadline: Deadline) -> list[list[float]]:

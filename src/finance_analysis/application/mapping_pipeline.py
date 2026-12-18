@@ -316,7 +316,7 @@ class MappingPipeline:
             key = row["binding_key"]
             found = evidence[key]
             report = getattr(self.models.clm, "breaker_state", None)
-            if report is not None and report() == "open":
+            if report is not None and await report() == "open":
                 evidence[key] = replace(found, degraded=(*found.degraded, {"stage": "clm", "reason": "circuit_open"}))
                 return
             if deadline.budget(self.settings.clm_timeout_sec) is None:

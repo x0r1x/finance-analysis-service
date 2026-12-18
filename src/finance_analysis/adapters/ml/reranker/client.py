@@ -15,7 +15,7 @@ class HttpRerank:
         self.model = model
         self.dialect = dialect
 
-    def breaker_state(self) -> str:
+    async def breaker_state(self) -> str:
         return self.endpoint.breaker.state()
 
     async def rerank(self, query: str, documents: list[str], *, deadline: Deadline, top_n: int) -> list[tuple[int, float]]:

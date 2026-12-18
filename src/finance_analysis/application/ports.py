@@ -133,7 +133,7 @@ class OperationPort(Protocol):
 class EmbedPort(Protocol):
     model: str
 
-    def breaker_state(self) -> str: ...
+    async def breaker_state(self) -> str: ...
 
     async def embed(self, texts: list[str], *, deadline: Deadline) -> list[list[float]]: ...
 
@@ -141,7 +141,7 @@ class EmbedPort(Protocol):
 class RerankPort(Protocol):
     model: str
 
-    def breaker_state(self) -> str: ...
+    async def breaker_state(self) -> str: ...
 
     async def rerank(self, query: str, documents: list[str], *, deadline: Deadline, top_n: int) -> list[tuple[int, float]]: ...
 
@@ -149,7 +149,7 @@ class RerankPort(Protocol):
 class ChoiceModelPort(Protocol):
     model: str
 
-    def breaker_state(self) -> str: ...
+    async def breaker_state(self) -> str: ...
 
     async def choose(self, state: str, questions: dict, *, deadline: Deadline) -> dict[str, dict]: ...
 
@@ -157,7 +157,7 @@ class ChoiceModelPort(Protocol):
 class LlmPort(Protocol):
     model: str
 
-    def breaker_state(self) -> str: ...
+    async def breaker_state(self) -> str: ...
 
     async def complete(self, messages: list[dict], *, deadline: Deadline, max_tokens: int = 800) -> str: ...
 
@@ -187,9 +187,9 @@ class Models:
     clm: ChoiceModelPort | None = None
     llm: LlmPort | None = None
 
-    def breaker_states(self) -> dict[str, str]:
+    async def breaker_states(self) -> dict[str, str]:
         out = {}
         for name in ("embed", "rerank", "clm", "llm"):
             client = getattr(self, name)
-            out[name] = "absent" if client is None else client.breaker_state()
+            out[name] = "absent" if client is None else await client.breaker_state()
         return out

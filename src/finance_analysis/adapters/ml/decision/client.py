@@ -11,7 +11,7 @@ class HttpClm:
         self.endpoint = endpoint
         self.model = model
 
-    def breaker_state(self) -> str:
+    async def breaker_state(self) -> str:
         return self.endpoint.breaker.state()
 
     async def choose(self, state: str, questions: dict, *, deadline: Deadline) -> dict[str, dict]:

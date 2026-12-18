@@ -69,7 +69,7 @@ async def test_adjudicate_does_not_spend_budget_when_the_breaker_is_open_or_the_
     budget = _Budget()
 
     class Open:
-        def breaker_state(self) -> str:
+        async def breaker_state(self) -> str:
             return "open"
 
         async def choose(self, state, questions, *, deadline):

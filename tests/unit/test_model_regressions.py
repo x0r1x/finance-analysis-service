@@ -379,7 +379,7 @@ def test_model_settings_reject_non_positive_limits_and_keep_defaults():
             Settings(_env_file=None, **{field: value})
 
 
-def test_breaker_state_is_on_the_port_and_absent_without_a_client():
+async def test_breaker_state_is_on_the_port_and_absent_without_a_client():
     endpoint = Endpoint(
         "embed",
         "http://model",
@@ -391,9 +391,9 @@ def test_breaker_state_is_on_the_port_and_absent_without_a_client():
         client=httpx.AsyncClient(),
     )
     embed = HttpEmbed(endpoint, "e")
-    assert embed.breaker_state() == "closed"
+    assert await embed.breaker_state() == "closed"
     endpoint.breaker.failure()
     endpoint.breaker._open_until = endpoint.breaker._clock() + 30
-    assert embed.breaker_state() == "open"
+    assert await embed.breaker_state() == "open"
     models = Models(embed=embed)
-    assert models.breaker_states() == {"embed": "open", "rerank": "absent", "clm": "absent", "llm": "absent"}
+    assert await models.breaker_states() == {"embed": "open", "rerank": "absent", "clm": "absent", "llm": "absent"}

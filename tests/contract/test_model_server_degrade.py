@@ -57,7 +57,7 @@ async def test_slow_embed_and_failing_rerank_still_load(settings, redis_runtime,
     bindings = await service.books.dataset_rows(RVI, head, "bindings")
     degraded = {item["stage"] for row in bindings for item in json.loads(row["evidence_json"]).get("degraded") or []}
     assert {"embed", "rerank"} <= degraded
-    assert service.model_states() == {"embed": "open", "rerank": "open", "clm": "absent", "llm": "absent"}
+    assert await service.model_states() == {"embed": "open", "rerank": "open", "clm": "absent", "llm": "absent"}
     assert calls["embed"] <= 2 and calls["rerank"] <= 4
     assert elapsed < 30
     ready = await service.ready()
