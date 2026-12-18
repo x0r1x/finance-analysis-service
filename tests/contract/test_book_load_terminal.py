@@ -887,18 +887,27 @@ async def test_cold_analysis_shares_load_but_applies_its_own_floor(
         original_enqueue = local_service.begin_analysis_stage
         enqueued = asyncio.Event()
         release_enqueue = asyncio.Event()
+        joined = asyncio.Event()
+        original_cache_get = local_service.support.cache_get
 
         async def hold_enqueue(*args, **kwargs):
             enqueued.set()
             await release_enqueue.wait()
             return await original_enqueue(*args, **kwargs)
 
+        async def cache_get(key):
+            # fas:sf:res: читает только ожидающий участник singleflight, не владелец замка.
+            if str(key).startswith("fas:sf:res:"):
+                joined.set()
+            return await original_cache_get(key)
+
+        monkeypatch.setattr(local_service.support, "cache_get", cache_get)
         monkeypatch.setattr(local_service, "begin_analysis_stage", hold_enqueue)
         first = asyncio.create_task(submit("cold-floor-0", 0))
         try:
             await asyncio.wait_for(enqueued.wait(), 5)
             second = asyncio.create_task(submit("warm-same-floor", 0))
-            await asyncio.sleep(0.1)
+            await asyncio.wait_for(joined.wait(), 5)
         finally:
             release_enqueue.set()
         pinned, shared = await asyncio.gather(first, second)
