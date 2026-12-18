@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from finance_analysis.application.ports import Models
+from finance_analysis.application.prompts import load as prompt_load
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.domain.mapping import (
     Calibrator,
@@ -330,6 +331,9 @@ class MappingPipeline:
                 try:
                     if deadline.budget(CLM_RESERVE_SEC) is None:
                         raise ModelDegraded("clm", "deadline")
+                    report = getattr(self.models.clm, "breaker_state", None)
+                    if report is not None and await report() == "open":
+                        raise ModelDegraded("clm", "circuit_open")
                     if quota.exhausted:
                         raise ModelDegraded("clm", "budget")
                     await one(index, key, found, ranked[:CLM_MAX_CRITERIA])
@@ -339,9 +343,10 @@ class MappingPipeline:
                         await _breathe()
 
         async def one(index, key, found, ranked) -> None:
+            prompt = prompt_load("mapping_pipeline")
             criteria = {item.concept: concept_document(package, item.concept) for item in ranked}
-            criteria["none"] = "Ни одно из перечисленных"
-            question = {"concept": {"type": "choice", "instructions": "Какому понятию соответствует строка?", "criteria": criteria}}
+            criteria["none"] = prompt["none"]
+            question = {"concept": {"type": "choice", "instructions": prompt["instructions"], "criteria": criteria}}
             state = few_shot_state(texts[index], shot_hits.get(key) or [], self.settings.knn_k)
             answers = await self.models.clm.choose_for_mapping(state, question, deadline=deadline, reserve=quota.reserve)
             answer = answers["concept"]
@@ -382,4 +387,5 @@ def few_shot_state(text: str, hits: list, k: int = 5) -> str:
             break
     if not lines:
         return text
-    return f"{text}\nПримеры:\n" + "\n".join(lines)
+    heading = prompt_load("mapping_pipeline")["examples_heading"]
+    return f"{text}\n{heading}\n" + "\n".join(lines)

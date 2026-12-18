@@ -84,7 +84,7 @@ async def _requeue(entry_id: str | None) -> None:
 
 
 async def _close_service(service, support) -> None:
-    from finance_analysis.adapters.ml.http import close_models
+    from finance_analysis.adapters.ml import close_models
 
     errors: list[Exception] = []
 

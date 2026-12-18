@@ -8,19 +8,12 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from finance_analysis.adapters.ml.http import (
-    HttpClm,
-    HttpEmbed,
-    HttpRerank,
-    build_models,
-    close_models,
-)
-from finance_analysis.adapters.ml.resilience import (
-    MODEL_CALLS,
-    CircuitBreaker,
-    Endpoint,
-    RetryBudget,
-)
+from finance_analysis.adapters.ml import build_models, close_models
+from finance_analysis.adapters.ml.decision.client import HttpClm
+from finance_analysis.adapters.ml.embed.client import HttpEmbed
+from finance_analysis.adapters.ml.reranker.client import HttpRerank
+from finance_analysis.adapters.ml.transport import CircuitBreaker, Endpoint, RetryBudget
+from finance_analysis.adapters.ml.transport.metrics import MODEL_CALLS
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.settings import Settings
 

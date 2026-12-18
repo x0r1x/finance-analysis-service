@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 
+from finance_analysis.application.prompts import load as prompt_load
+
 _DIGIT = re.compile(r"\d")
 _PLACE = re.compile(r"\{([^{}]*)\}")
 
@@ -67,11 +69,7 @@ async def narrate(llm, items: list[dict], deadline) -> dict[str, str]:
         {"id": item["id"], "code": item["code"], "params": sorted(scalars(item.get("params")))}
         for item in items
     ]
-    prompt = (
-        "Напиши по одной короткой фразе на id. Верни JSON-объект {id: фраза}. "
-        "В фразе нет цифр. Числа обозначай плейсхолдерами {имя} из списка params. "
-        f"Вход: {json.dumps(brief, ensure_ascii=False)}"
-    )
+    prompt = prompt_load("narrate")["user"] + json.dumps(brief, ensure_ascii=False)
     try:
         text = await llm.complete(
             [{"role": "user", "content": prompt}],

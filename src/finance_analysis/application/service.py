@@ -3395,14 +3395,10 @@ class FasService:
             ),
         }
 
-    def model_states(self) -> dict[str, str]:
+    async def model_states(self) -> dict[str, str]:
         """Состояние circuit breaker каждого сервера модели (информационно, на готовность не влияет)."""
 
-        out = {}
-        for name in ("embed", "rerank", "clm", "llm"):
-            endpoint = getattr(getattr(self.models, name), "endpoint", None)
-            out[name] = "absent" if endpoint is None else endpoint.breaker.state()
-        return out
+        return await self.models.breaker_states()
 
     async def ready(self) -> dict:
         redis_ok = await self.support.ping()
@@ -3418,7 +3414,7 @@ class FasService:
             },
             "redis": "ok" if redis_ok else "down",
             "builder": await self.builder.breaker_state(),
-            "models": self.model_states(),
+            "models": await self.model_states(),
             "calibrator": self.calibrators.version,
             "glossary": (await self.glossary.peek() or {}).get("active") or "none",
             "draining": self.draining,

@@ -23,7 +23,12 @@ from finance_analysis.application.examples import (
     pack_vector,
     unpack_vector,
 )
-from finance_analysis.application.mapping_pipeline import _breathe, few_shot_state
+from finance_analysis.application.mapping_pipeline import (
+    EMBED_BATCH,
+    _breathe,
+    few_shot_state,
+)
+from finance_analysis.application.prompts import load as prompt_load
 from finance_analysis.domain.kernel import (
     Deadline,
     GlossaryRegression,
@@ -244,8 +249,12 @@ class Learning:
     async def _embed_or_none(self, texts: list[str]) -> list[list[float] | None]:
         if self.models.embed is None or not any(texts):
             return [None for _ in texts]
+        filled = [text or "-" for text in texts]
+        deadline = Deadline.after_ms(self.settings.embed_timeout_sec * 1000 * 2)
+        vectors: list[list[float]] = []
         try:
-            vectors = await self.models.embed.embed([text or "-" for text in texts], deadline=Deadline.after_ms(self.settings.embed_timeout_sec * 1000 * 2))
+            for start in range(0, len(filled), EMBED_BATCH):
+                vectors.extend(await self.models.embed.embed(filled[start : start + EMBED_BATCH], deadline=deadline))
         except ModelDegraded:
             return [None for _ in texts]
         return [vector if text else None for vector, text in zip(vectors, texts, strict=True)]
@@ -420,15 +429,13 @@ class Learning:
 
         if self.models.llm is None:
             return None
-        prompt = (
-            "Метки строк финансовых моделей одного кластера: "
-            + "; ".join(text for text, _count in texts.most_common(10))
-            + (f". Ближайшее понятие таксономии: {concept}." if concept else ".")
-            + ' Ответь JSON: {"pref": {"ru": "", "en": ""}, "definition": "", "broader": "", "unit": "", "expected_sign": ""}.'
-        )
+        spec = prompt_load("draft")
+        labels = "; ".join(text for text, _count in texts.most_common(10))
+        nearest = spec["nearest"].format(concept=concept) if concept else spec["no_nearest"]
+        prompt = f"{spec['labels']}{labels}{nearest}{spec['suffix']}"
         try:
             text = await self.models.llm.complete(
-                [{"role": "system", "content": "Ты методолог финансовых моделей. Пиши кратко."}, {"role": "user", "content": prompt}],
+                [{"role": "system", "content": spec["system"]}, {"role": "user", "content": prompt}],
                 deadline=Deadline.after_ms(self.settings.llm_timeout_sec * 1000),
             )
         except ModelDegraded as exc:
@@ -449,16 +456,17 @@ class Learning:
         default = {"type": "synonym_of" if concept else "new_concept_under", "concept": concept, "broader": broader}
         if self.models.clm is None:
             return default
+        spec = prompt_load("choose_type")
         criteria = {
-            "not_a_concept": "Служебная строка, флаг или проверка, а не финансовое понятие",
-            "book_local": "Понятие только этой модели",
+            "not_a_concept": spec["not_a_concept"],
+            "book_local": spec["book_local"],
         }
         if concept:
-            criteria[f"synonym_of:{concept}"] = f"Синоним понятия {concept}"
+            criteria[f"synonym_of:{concept}"] = spec["synonym_of"].format(concept=concept)
         if broader:
-            criteria[f"new_concept_under:{broader}"] = f"Новое понятие внутри {broader}"
-        question = {"type": {"type": "choice", "instructions": "Что это за метка?", "criteria": criteria}}
-        state = f"Метки кластера: {'; '.join(text for text, _c in texts.most_common(8))}"
+            criteria[f"new_concept_under:{broader}"] = spec["new_concept_under"].format(broader=broader)
+        question = {"type": {"type": "choice", "instructions": spec["instructions"], "criteria": criteria}}
+        state = f"{spec['state_prefix']}{'; '.join(text for text, _c in texts.most_common(8))}"
         state = await self._with_shots(label, state)
         try:
             answer = (await self.models.clm.choose(state, question, deadline=Deadline.after_ms(self.settings.clm_timeout_sec * 1000)))["type"]
@@ -568,7 +576,7 @@ class Learning:
         if embed is None:
             return state
         try:
-            vectors = await embed.embed([label], deadline=Deadline.after_ms(self.settings.clm_timeout_sec * 1000))
+            vectors = await embed.embed([label], deadline=Deadline.after_ms(self.settings.embed_timeout_sec * 1000))
             found = await self.examples.search(vectors, self.settings.knn_k)
         except ModelDegraded:
             return state

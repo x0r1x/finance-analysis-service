@@ -7,8 +7,8 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 
-from finance_analysis.adapters.ml.http import HttpClm
-from finance_analysis.adapters.ml.resilience import CircuitBreaker, Endpoint
+from finance_analysis.adapters.ml.decision.client import HttpClm
+from finance_analysis.adapters.ml.transport import CircuitBreaker, Endpoint
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.mapping_pipeline import MappingPipeline, _BookBudget
 from finance_analysis.application.ports import Models
