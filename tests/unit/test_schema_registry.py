@@ -428,7 +428,10 @@ def discover_api_schemas() -> tuple[str, ...]:
 
 def embedded_names() -> tuple[str, ...]:
     names: list[str] = []
-    analyses = (_REPO / "src/finance_analysis/application/analyses.py").read_text(encoding="utf-8")
+    package = _REPO / "src/finance_analysis/application/analyses"
+    analyses = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted(package.glob("*.py"))
+    )
     if "formula_origin" in analyses:
         names.append("formula_origin")
     problems = (_REPO / "src/finance_analysis/adapters/api/problems.py").read_text(encoding="utf-8")

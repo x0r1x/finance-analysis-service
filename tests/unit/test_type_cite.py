@@ -7,7 +7,11 @@ from pathlib import Path
 
 import openpyxl
 
-from finance_analysis.application.analyses import RATIO_METRICS, attach_book_rows
+from finance_analysis.application.analyses import (
+    RATIO_METRICS,
+    Analyses,
+    attach_book_rows,
+)
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION
@@ -1040,7 +1044,7 @@ def test_two_primaries_are_ambiguous_and_human_type_skips_inferred_rows():
 
 
 def test_book_rows_are_attached_on_ratios_and_full():
-    text = Path(attach_book_rows.__code__.co_filename).read_text(encoding="utf-8")
+    text = Path(Analyses.execute_ratios.__code__.co_filename).read_text(encoding="utf-8")
     assert text.count("attach_book_rows(envelope, got)") == 2
 
 

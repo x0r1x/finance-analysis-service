@@ -2,7 +2,7 @@
 
 Список — данные этого теста, не продакшен-тип. Правило
 ``num_default = last`` действует только когда ``aggregations is None`` и metric
-в ``_EBITDA_STOCK``. На обычном пути ``analyses.py`` карта строится из
+в ``_EBITDA_STOCK``. На обычном пути пакета analyses карта строится из
 ``effective_aggregation`` понятий, и ``stock → last`` приходит через неё.
 ``_EBITDA_STOCK`` не единственный механизм ``last`` для этих показателей.
 
@@ -71,11 +71,11 @@ AGGREGATION_INVENTORY = (
     ),
     (
         "default_taken_into_calculator",
-        "src/finance_analysis/application/analyses.py",
+        "src/finance_analysis/application/analyses/execution.py",
         "item.effective_aggregation",
     ),
     # last только при aggregations is None и metric в _EBITDA_STOCK.
-    # Обычный путь analyses.py берёт effective_aggregation: stock → last оттуда.
+    # Обычный путь пакета analyses берёт effective_aggregation: stock → last оттуда.
     (
         "substitute_ebitda_stock_numerator",
         "src/finance_analysis/domain/calculation/composed_ratio/core.py",

@@ -19,7 +19,7 @@ _PREFIX = "finance_analysis.domain"
 _ALLOWED_OUTSIDE = frozenset(
     {
         (
-            "src/finance_analysis/application/analyses.py",
+            "src/finance_analysis/application/analyses/evidence.py",
             "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_primaries",),
         ),
