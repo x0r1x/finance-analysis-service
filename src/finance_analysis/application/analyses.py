@@ -32,9 +32,6 @@ from finance_analysis.application.rule_engine import (
 )
 from finance_analysis.application.sheet_roles import load_sheet_roles
 from finance_analysis.domain.audit import (
-    AuditInput,
-    Finding,
-    Location,
     actuals_end_from_journal,
     promote_needs_findings,
 )
@@ -61,6 +58,11 @@ from finance_analysis.domain.calculation import (
     variant_ids,
 )
 from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+    Location,
+)
 from finance_analysis.domain.kernel import (
     AlreadyExists,
     DependencyUnavailable,

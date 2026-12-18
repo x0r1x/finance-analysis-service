@@ -21,7 +21,10 @@ from finance_analysis.application.analyses import Analyses, Target
 from finance_analysis.application.compare import Comparisons
 from finance_analysis.application.journal import Journal
 from finance_analysis.application.rule_engine import execute_rules
-from finance_analysis.domain.audit import AuditInput, Rule, RuleRunResult
+from finance_analysis.domain.audit import (
+    Rule,
+    RuleRunResult,
+)
 from finance_analysis.domain.book import Actor, Head
 from finance_analysis.domain.calculation import (
     HUMAN_SOURCES,
@@ -29,6 +32,7 @@ from finance_analysis.domain.calculation import (
     classify_actor,
 )
 from finance_analysis.domain.calculation.plan.semantic_input import _visible
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.mapping.matching.mapping import _HUMAN, _decisions, _one
 from finance_analysis.plugins.rules.coverage import (
     PERIOD_GRAIN_MISMATCH,

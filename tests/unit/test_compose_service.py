@@ -177,6 +177,9 @@ class _Support:
         del key, value, ttl
         self.sets += 1
 
+    async def close(self) -> None:
+        return None
+
 
 class _Jobs:
     def __init__(self) -> None:
@@ -184,6 +187,9 @@ class _Jobs:
 
     async def startup(self) -> None:
         self.started += 1
+
+    async def shutdown(self) -> None:
+        return None
 
 
 async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(

@@ -198,13 +198,16 @@ name = "Domain layers"
 type = "layers"
 containers = ["finance_analysis.domain"]
 layers = [
+  "audit",
+  "identities",
   "calculation",
+  "findings",
   "mapping",
   "catalog | periods",
   "model_types | book",
   "kernel",
 ]
-exhaustive = false
+exhaustive = true
 
 [[tool.importlinter.contracts]]
 name = "Covenant layers"
@@ -213,6 +216,16 @@ layers = [
   "finance_analysis.domain.calculation.coverage.covenant.selection",
   "finance_analysis.domain.calculation.coverage.covenant.reported | finance_analysis.domain.calculation.coverage.covenant.cash | finance_analysis.domain.calculation.coverage.covenant.bank",
   "finance_analysis.domain.calculation.coverage.covenant.profile",
+]
+
+[[tool.importlinter.contracts]]
+name = "Redis adapter internals"
+type = "layers"
+containers = ["finance_analysis.adapters.redis"]
+layers = [
+  "runtime",
+  "locks | pubsub | limits | idempotency | cache",
+  "client",
 ]
 
 [[tool.importlinter.contracts]]

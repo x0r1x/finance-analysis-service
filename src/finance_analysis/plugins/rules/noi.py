@@ -4,8 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from finance_analysis.domain.audit import ROWS_LINKS, AuditInput, Finding, Rule
-from finance_analysis.domain.noi_identity import reconcile
+from finance_analysis.domain.audit import (
+    ROWS_LINKS,
+    Rule,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+)
+from finance_analysis.domain.identities import reconcile
 
 _METHOD = frozenset({"double_land", "double_reserve", "forbidden"})
 _COVERAGE = frozenset({"period_unchecked", "optional_omitted"})

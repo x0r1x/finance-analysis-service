@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import signal
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
@@ -34,41 +36,100 @@ def build_scheduler(settings: Settings) -> TaskiqScheduler:
     return TaskiqScheduler(broker, sources=[LabelScheduleSource(broker), schedule])
 
 
-async def serve(settings: Settings, *, update_interval: float, loop_interval: float, ready_path: str | None) -> None:
-    locks = RedisRuntime.connect(settings)
-    version = await locks.server_version()
-    if not version_at_least(version):
-        raise SystemExit(f"нужен Redis 8.6.5 или новее, сейчас {version}")
-    scheduler = build_scheduler(settings)
-    await scheduler.startup()
-    if ready_path:
-        Path(ready_path).write_text("1")
-    loop = SchedulerLoop(scheduler)
-    stop = asyncio.Event()
-    current = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        try:
-            current.add_signal_handler(sig, stop.set)
-        except NotImplementedError:
-            pass
+class _SchedulerTasks:
+    """Taskiq 0.13 создаёт отправки и обновления через event_loop.create_task.
 
-    runner = asyncio.create_task(
-        loop.run(
-            update_interval=timedelta(seconds=update_interval),
-            loop_interval=timedelta(seconds=loop_interval),
-            skip_first_run=False,
-        )
-    )
-    stopper = asyncio.create_task(stop.wait())
+    Отмена SchedulerLoop.run не ждёт их. Закроем их до пулов Redis.
+    """
+
+    def __init__(self) -> None:
+        self.pending: set[asyncio.Task] = set()
+
+    def create_task(self, coro, **kwargs) -> asyncio.Task:
+        task = asyncio.create_task(coro, **kwargs)
+        self.pending.add(task)
+        task.add_done_callback(self.pending.discard)
+        return task
+
+    async def close(self) -> None:
+        if self.pending:
+            # Даём уже начатым отправкам закончить post_send.
+            _, pending = await asyncio.wait(self.pending, timeout=1)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+
+
+@asynccontextmanager
+async def _resources():
+    stack = AsyncExitStack()
     try:
-        await asyncio.wait({runner, stopper}, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        runner.cancel()
-        stopper.cancel()
-        await scheduler.shutdown()
+        yield stack
+    except BaseException:
+        # Закрываем всё, но не подменяем причину отказа ошибкой очистки.
+        try:
+            await stack.aclose()
+        except (Exception, asyncio.CancelledError):
+            logging.getLogger(__name__).exception("Ошибка остановки планировщика")
+        raise
+    else:
+        await stack.aclose()
+
+
+async def serve(settings: Settings, *, update_interval: float, loop_interval: float, ready_path: str | None) -> None:
+    ready = Path(ready_path) if ready_path else None
+    if ready:
+        ready.unlink(missing_ok=True)
+    async with _resources() as stack:
+        locks = RedisRuntime.connect(settings)
+        try:
+            version = await locks.server_version()
+        finally:
+            await locks.close()
+        if not version_at_least(version):
+            raise SystemExit(f"нужен Redis 8.6.5 или новее, сейчас {version}")
+
+        scheduler = build_scheduler(settings)
+        scheduler.broker.is_scheduler_process = True
+        # Как в CLI Taskiq, источники запускаются до брокера.
         for source in scheduler.sources:
-            await source.shutdown()
-        await locks.close()
+            await source.startup()
+            stack.push_async_callback(source.shutdown)
+        # Брокер может открыть соединение до ошибки создания группы.
+        stack.push_async_callback(scheduler.shutdown)
+        await scheduler.startup()
+
+        tasks = _SchedulerTasks()
+        stack.push_async_callback(tasks.close)
+        loop = SchedulerLoop(scheduler, event_loop=tasks)
+        stop = asyncio.Event()
+        current = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                current.add_signal_handler(sig, stop.set)
+            except NotImplementedError:
+                continue
+            stack.callback(current.remove_signal_handler, sig)
+        if ready:
+            stack.callback(ready.unlink, missing_ok=True)
+            ready.write_text("1")
+
+        runner = asyncio.create_task(
+            loop.run(
+                update_interval=timedelta(seconds=update_interval),
+                loop_interval=timedelta(seconds=loop_interval),
+                skip_first_run=False,
+            )
+        )
+        stopper = asyncio.create_task(stop.wait())
+        try:
+            done, _ = await asyncio.wait({runner, stopper}, return_when=asyncio.FIRST_COMPLETED)
+            if runner in done:
+                await runner
+        finally:
+            runner.cancel()
+            stopper.cancel()
+            await asyncio.gather(runner, stopper, return_exceptions=True)
 
 
 def main(argv: list[str] | None = None) -> None:

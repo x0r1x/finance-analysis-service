@@ -14,10 +14,9 @@ from dataclasses import dataclass
 
 from finance_analysis.domain.audit import (
     ROWS_LINKS,
-    AuditInput,
-    Finding,
     Rule,
     RuleRunResult,
+    debt_rollforward_checks,
 )
 from finance_analysis.domain.calculation import (
     EvidenceBook,
@@ -25,7 +24,12 @@ from finance_analysis.domain.calculation import (
     PeriodResult,
     TransformationStep,
 )
-from finance_analysis.domain.debt_rollforward_identity import TOLERANCE, DebtCheck
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+)
+from finance_analysis.domain.identities import DebtCheck
+from finance_analysis.domain.identities.debt_rollforward_identity import TOLERANCE
 from finance_analysis.plugins.rules.structure import ROLLFORWARD_BREAK
 
 
@@ -45,7 +49,7 @@ class DebtRollforwardIdentity(Rule):
         )
         findings = []
         checked: dict[tuple[str, str], list[DebtCheck]] = defaultdict(list)
-        for item in data.debt_rollforward_checks:
+        for item in debt_rollforward_checks(data):
             if self.mode == "unchecked":
                 if item.issues:
                     findings.append(_finding(self, data, item))

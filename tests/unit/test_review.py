@@ -407,30 +407,34 @@ async def test_old_idempotency_owner_cannot_abort_or_overwrite_replacement(redis
 
 
 async def test_user_slot_logs_loss_and_keeps_renewing_after_transient_error(redis_runtime, monkeypatch, caplog):
+    import hashlib
+
     from redis.exceptions import ConnectionError as RedisConnectionError
 
-    from finance_analysis.adapters.redis import runtime
+    from finance_analysis.adapters.redis import limits
+    from finance_analysis.adapters.redis.client import _lua
 
     actor = Actor("alex", "desk")
     key = "fas:conc:user:alex"
-    monkeypatch.setattr(runtime, "_USER_INFLIGHT_STALE_SEC", 1)
-    actual_eval = redis_runtime.redis.eval
+    monkeypatch.setattr(limits, "_USER_INFLIGHT_STALE_SEC", 1)
+    renew_sha = hashlib.sha1(_lua("renew_user_slot").encode()).hexdigest()
+    actual = redis_runtime.redis.evalsha
     renewed = asyncio.Event()
     lost = asyncio.Event()
     renewals = 0
 
-    async def controlled_eval(script, *args):
+    async def controlled_evalsha(sha, numkeys, *args):
         nonlocal renewals
-        if script != runtime._RENEW_USER_SLOT:
-            return await actual_eval(script, *args)
+        if sha != renew_sha:
+            return await actual(sha, numkeys, *args)
         renewals += 1
         if renewals == 1:
             raise RedisConnectionError("test transient renewal failure")
-        result = await actual_eval(script, *args)
+        result = await actual(sha, numkeys, *args)
         (renewed if result else lost).set()
         return result
 
-    monkeypatch.setattr(redis_runtime.redis, "eval", controlled_eval)
+    monkeypatch.setattr(redis_runtime.redis, "evalsha", controlled_evalsha)
     async with redis_runtime.user_inflight(actor):
         await asyncio.wait_for(renewed.wait(), 4)
         assert renewals >= 2

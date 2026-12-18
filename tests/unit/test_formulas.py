@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.audit import AuditInput, fingerprint
+from finance_analysis.domain.findings import AuditInput, fingerprint
 from tests.unit.rule_inputs import PERIODS, check, fact, golden, golden_count, link, row
 
 

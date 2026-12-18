@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.findings import AuditInput
 
 _YEAR = re.compile(r"(?:19|20)\d{2}")
 # Слева — граница токена. Иначе Revenue2025 даёт адрес e2025. MS-XLSX: name и A1-cell — разные продукции.

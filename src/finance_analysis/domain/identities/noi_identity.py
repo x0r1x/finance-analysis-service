@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from finance_analysis.domain.audit import AuditInput
+from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.kernel import InvalidArgument, concept_id, configs_root
 from finance_analysis.domain.mapping import declared_concept
 

@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from finance_analysis.domain.audit import ROWS, ROWS_LINKS, AuditInput, Finding, Rule
-from finance_analysis.domain.cash_rollforward import CashNote, check_cash, statement_tie
+from finance_analysis.domain.audit import (
+    ROWS,
+    ROWS_LINKS,
+    Rule,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+)
+from finance_analysis.domain.identities import CashNote, check_cash, statement_tie
 
 
 def _notes(rule: Rule, data: AuditInput, notes: list[CashNote]) -> list[Finding]:

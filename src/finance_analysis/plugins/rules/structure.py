@@ -19,9 +19,6 @@ from finance_analysis.domain.audit import (
     ROWS,
     ROWS_LINKS,
     ROWS_SEMANTICS,
-    AuditInput,
-    Finding,
-    Location,
     Rule,
     group_cells,
     grouped_finding,
@@ -32,6 +29,11 @@ from finance_analysis.domain.calculation import (
     analyze,
     concrete_unit,
     dependency_measure,
+)
+from finance_analysis.domain.findings import (
+    AuditInput,
+    Finding,
+    Location,
 )
 from finance_analysis.domain.mapping import declared_concept
 

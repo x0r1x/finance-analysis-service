@@ -17,8 +17,8 @@ from finance_analysis.application.rule_engine import (
     load_rules,
     select_rules,
 )
-from finance_analysis.domain.audit import AuditInput, Finding
 from finance_analysis.domain.book import with_links
+from finance_analysis.domain.findings import AuditInput, Finding
 from tests.books import BUILDER_ROOT, job_id
 
 PERIODS = [

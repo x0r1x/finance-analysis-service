@@ -326,7 +326,7 @@ def _function_source(path: Path, name: str) -> str:
 
 _ROUTE_INIT = _API / "route" / "__init__.py"
 _HTTP = _API / "http.py"
-_RUNTIME = _REPO / "src/finance_analysis/adapters/redis/runtime.py"
+_RUNTIME = _REPO / "src/finance_analysis/adapters/redis/idempotency.py"
 _IDS = _REPO / "src/finance_analysis/domain/kernel/ids.py"
 _HELPERS = {
     name: _function_source(_ROUTE_INIT, name)
