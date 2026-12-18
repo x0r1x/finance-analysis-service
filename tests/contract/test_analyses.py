@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pyarrow.parquet as pq
 import pytest
@@ -1213,6 +1214,47 @@ async def test_analyses_ignore_balance_adjectives_under_a_real_statement(
         row = await _posted_debt(client, book, axis_id)
     assert (row["status"], row["value"]) == ("computed", "19")
     assert set(row["cell_ids"]) == {"План!C2", "План!C3", "План!C4"}
+
+
+@pytest.mark.parametrize("child", [
+    "Бухгалтерский баланс — отдельный в тыс. руб.",
+    "Бухгалтерский баланс — отдельный\nПриложение № 1",
+], ids=["units", "appendix-line"])
+@pytest.mark.parametrize(("lease_heading", "compatible"), [
+    ("Отдельная финансовая отчётность", True),
+    ("Консолидированная финансовая отчётность", False),
+], ids=["same-scope", "different-scope"])
+@pytest.mark.parametrize("reversed_order", [False, True])
+async def test_analyses_keep_the_child_report_scope_before_a_note(
+    builder, tmp_path, app, task_workers, child, lease_heading, compatible, reversed_order,
+):
+    path = ["Консолидированная финансовая отчётность", child, "Примечание 7"]
+    specs = [
+        ("Долгосрочные займы", "1410", "10", path),
+        ("Краткосрочные займы", "1510", "5", path),
+        ("Остаток долга по финансовому лизингу", None, "4", [lease_heading]),
+    ]
+    if reversed_order:
+        specs.reverse()
+    book, axis_id = _timeline_book(builder, tmp_path, specs)
+    async with _client(app) as client:
+        loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
+        assert loaded.status_code == 200, loaded.text
+        row = await _posted_debt(client, book, axis_id)
+    if not compatible:
+        assert (row["status"], row["reason"], row["value"]) == ("not_computed", "ambiguous_composition", None)
+        assert row["components"] == row["cell_ids"] == []
+        return
+    assert (row["status"], row["reason"], row["value"]) == ("computed", None, "19")
+    cells = ["План!C2", "План!C3", "План!C4"]
+    assert sorted(row["cell_ids"]) == cells
+    if reversed_order:
+        cells.reverse()
+    assert [(c["role"], Decimal(c["value"]), c["cells"]) for c in row["components"]] == [
+        ("borrowings_lt", 10, [cells[0]]),
+        ("borrowings_st", 5, [cells[1]]),
+        ("lease_liability", 4, [cells[2]]),
+    ]
 
 
 @pytest.mark.parametrize("current", [None, "10"])
