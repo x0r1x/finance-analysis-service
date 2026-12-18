@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.application.analyses import _composed_definitions
+from finance_analysis.application.analyses.definitions import composed_definitions
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.calculation import (
@@ -107,7 +107,7 @@ def _run(
     period_id="balance-4",
 ):
     models = load_model_types()
-    definition = _composed_definitions(
+    definition = composed_definitions(
         models, load_financial_catalog(), outflows=frozenset({"cogs"}),
     )[metric]
     plan = resolve_metric_plan(metric, bindings, models.metric_expressions, definition=definition)

@@ -314,9 +314,11 @@ def _service_attributes(tree: ast.AST) -> list[int]:
 
 
 def test_analyses_and_compare_do_not_import_or_touch_service():
-    for name in ("analyses.py", "compare.py"):
-        tree = ast.parse((_SRC / name).read_text())
-        assert _imports_service(tree) == []
-        assert _service_attributes(tree) == [], name
+    paths = sorted((_SRC / "analyses").glob("*.py"))
+    paths.append(_SRC / "compare.py")
+    for path in paths:
+        tree = ast.parse(path.read_text())
+        assert _imports_service(tree) == [], path.name
+        assert _service_attributes(tree) == [], path.name
     tree = ast.parse((_SRC / "book_reader.py").read_text())
     assert _imports_service(tree) == []

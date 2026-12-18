@@ -929,7 +929,7 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
 
     import anyio
 
-    import finance_analysis.application.analyses as analyses_mod
+    import finance_analysis.application.analyses.execution as analyses_mod
     from finance_analysis.application.analyses import Analyses, Target
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
@@ -1089,12 +1089,12 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
     async def _noop(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr(analyses, "_input", _input)
+    monkeypatch.setattr(analyses, "input", _input)
     monkeypatch.setattr(analyses, "_annotate", _noop)
     monkeypatch.setattr(analyses, "_save_tables", _noop)
     head = Head(build_key="build", state_seq=1, derive_key="derive", versions={})
     target = Target(head=head, build="build", manifest={}, fresh=True)
-    await analyses._execute_full(
+    await analyses.execute_full(
         "job", target, "analysis", ["icr"], None, {"rules": []}, Actor(), ""
     )
     assert calls == [("icr",)]

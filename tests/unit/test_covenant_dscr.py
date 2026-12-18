@@ -887,7 +887,7 @@ def test_icr_uses_accrued_interest_before_paid_interest():
 
 
 def test_corporate_dscr_names_each_missing_input():
-    from finance_analysis.application.analyses import _absent_params
+    from finance_analysis.application.analyses.definitions import absent_params
     from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
@@ -898,10 +898,10 @@ def test_corporate_dscr_names_each_missing_input():
         bindings=[_bind("ebitda", "e"), _bind("interest", "i"), _bind("principal", "p")],
         periods=[_year()],
     )
-    params = _absent_params("dscr", got)
+    params = absent_params("dscr", got)
     assert params["inputs"] == ["cash_taxes", "capex"]
     assert params["message"] == "Для расчёта DSCR не хватает понятий: cash_taxes, capex."
-    quiet = _absent_params("llcr", {"needs_input": [{"subject": "cfads"}]})
+    quiet = absent_params("llcr", {"needs_input": [{"subject": "cfads"}]})
     assert quiet == {"metric": "llcr"}
 
 
@@ -924,9 +924,9 @@ def test_pf_dscr_without_debt_service_names_the_missing_input():
     )
     assert no_cfads["status"] == "missing_input"
     assert no_cfads["needs_input"][0]["subject"] == "cfads"
-    from finance_analysis.application.analyses import _absent_params
+    from finance_analysis.application.analyses.definitions import absent_params
 
-    assert _absent_params("dscr", no_cfads)["message"] == "Для расчёта DSCR не хватает понятий: cfads."
+    assert absent_params("dscr", no_cfads)["message"] == "Для расчёта DSCR не хватает понятий: cfads."
     no_principal = coverage_ratio(
         metric="dscr",
         facts=[_fact("c", "Y1", "40"), _fact("i", "Y1", "-10"), _fact("d", "Y1", "100")],
@@ -1424,15 +1424,15 @@ def test_four_quarters_make_one_cash_year_and_three_do_not():
 
 
 def test_profile_names_cash_covenant_and_leaves_the_type_default():
-    from finance_analysis.application.analyses import _dscr_variant
+    from finance_analysis.application.analyses.definitions import dscr_variant
     from finance_analysis.domain.model_types import Effective
 
     catalog = _catalog()
     corporate = Effective(("corporate",), "corporate", "confirmed", None, 1, None, 1.0, {}, ())
     project = Effective(("project_finance",), "project_finance", "confirmed", None, 1, None, 1.0, {}, ())
-    assert _dscr_variant(catalog, corporate) == "corporate_covenant"
-    assert _dscr_variant(catalog, project) == "pf"
-    assert _dscr_variant(catalog, corporate, {"dscr_variant": "cash_covenant"}) == "cash_covenant"
+    assert dscr_variant(catalog, corporate) == "corporate_covenant"
+    assert dscr_variant(catalog, project) == "pf"
+    assert dscr_variant(catalog, corporate, {"dscr_variant": "cash_covenant"}) == "cash_covenant"
 
 
 def test_select_ratio_uses_named_profile_variant_for_any_book():
@@ -1724,7 +1724,7 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
     assert averaged_final["value"] is None
     from dataclasses import replace
 
-    import finance_analysis.application.analyses as analyses_mod
+    import finance_analysis.application.analyses.execution as analyses_mod
     from finance_analysis.application.analyses import Analyses, Target
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types

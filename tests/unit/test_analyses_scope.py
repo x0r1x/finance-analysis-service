@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from finance_analysis.application.analyses import _in_scope, _scope
+from finance_analysis.application.analyses import scope
+from finance_analysis.application.analyses.target import in_scope
 from finance_analysis.application.rule_engine import load_rules, select_rules
 from finance_analysis.domain.audit import promote_needs_findings
 from finance_analysis.domain.findings import AuditInput
@@ -25,9 +26,9 @@ def test_scope_periods_and_markers():
     planned = rule.finding(data, locations=[data.placed("S!E70")], row_key=key, axis_id="S!r2", period_id="2026@план")
     book = rule.finding(data)
 
-    def kept(scope: dict) -> list:
-        parsed = _scope({"scope": scope})
-        return [item for item in (early, planned, book) if _in_scope(item, parsed, data, set())]
+    def kept(fields: dict) -> list:
+        parsed = scope({"scope": fields})
+        return [item for item in (early, planned, book) if in_scope(item, parsed, data, set())]
 
     assert kept({"period_from": "2025"}) == [planned, book]
     assert kept({"period_to": "2025"}) == [early, book]
@@ -35,7 +36,7 @@ def test_scope_periods_and_markers():
     assert kept({"markers": ["план"]}) == kept({"markers": ["plan"]}) == [planned, book]
     assert kept({"period_from": "1999"}) == [book]
     with pytest.raises(InvalidArgument):
-        _scope({"scope": {"markers": "план"}})
+        scope({"scope": {"markers": "план"}})
 
 
 def test_promoted_needs_respect_concept_scope():
@@ -52,18 +53,18 @@ def test_promoted_needs_respect_concept_scope():
     assert {item.params["subject"] for item in promoted} == {"cfads", "debt_service"}
     assert promoted[0].binding_key == "bk-cfads"
 
-    concepts = _scope({"scope": {"concepts": ["cfads"]}})
+    concepts = scope({"scope": {"concepts": ["cfads"]}})
     bound = {"bk-cfads"}
-    kept = [item for item in [book, *promoted] if _in_scope(item, concepts, data, bound)]
+    kept = [item for item in [book, *promoted] if in_scope(item, concepts, data, bound)]
     assert [item.code for item in kept] == ["no_master_check", "insufficient_input"]
     assert kept[1].params["subject"] == "cfads"
 
-    empty = _scope({"scope": {}})
-    assert len([item for item in promoted if _in_scope(item, empty, data, set())]) == 2
+    empty = scope({"scope": {}})
+    assert len([item for item in promoted if in_scope(item, empty, data, set())]) == 2
 
     # Sheet-only scope: promoted без locations остаются book-level (не sheet-scoped).
-    sheets = _scope({"scope": {"sheets": ["Other"]}})
-    assert [item.params["subject"] for item in promoted if _in_scope(item, sheets, data, set())] == [
+    sheets = scope({"scope": {"sheets": ["Other"]}})
+    assert [item.params["subject"] for item in promoted if in_scope(item, sheets, data, set())] == [
         "cfads",
         "debt_service",
     ]
@@ -91,11 +92,11 @@ def test_unlocated_cycle_survives_concept_scope():
         [{"kind": "concept", "reason": "concept_unknown", "subject": "cfads"}]
     )[0]
 
-    concepts = _scope({"scope": {"concepts": ["cfads"]}})
-    kept = [item for item in (cycle, debt, cfads) if _in_scope(item, concepts, data, set())]
+    concepts = scope({"scope": {"concepts": ["cfads"]}})
+    kept = [item for item in (cycle, debt, cfads) if in_scope(item, concepts, data, set())]
     assert [item.code for item in kept] == ["unexpected_cycle", "insufficient_input"]
     assert kept[1].params["subject"] == "cfads"
 
-    debt_scope = _scope({"scope": {"concepts": ["debt_service"]}})
-    assert _in_scope(debt, debt_scope, data, set()) is True
-    assert _in_scope(cfads, debt_scope, data, set()) is False
+    debt_scope = scope({"scope": {"concepts": ["debt_service"]}})
+    assert in_scope(debt, debt_scope, data, set()) is True
+    assert in_scope(cfads, debt_scope, data, set()) is False

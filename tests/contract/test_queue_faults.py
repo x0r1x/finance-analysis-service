@@ -25,7 +25,8 @@ from finance_analysis.adapters.queue.tasks import (
     run_operation,
 )
 from finance_analysis.application import keys
-from finance_analysis.application.analyses import Analyses, _stamp
+from finance_analysis.application.analyses import Analyses
+from finance_analysis.application.analyses.target import stamp
 from finance_analysis.application.operations import create_op
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor, sha256_bytes
@@ -294,18 +295,18 @@ async def test_crash_during_worker_keeps_one_analysis(local_service, settings, r
         await _load(local_service)
         operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
         analysis_id = operation["payload"]["analysis_id"]
-        real = Analyses._execute_ratios
+        real = Analyses.execute_ratios
 
         async def _die(self, *args, **kwargs):
-            Analyses._execute_ratios = real
+            Analyses.execute_ratios = real
             raise _WorkerDied()
 
-        Analyses._execute_ratios = _die
+        Analyses.execute_ratios = _die
         try:
             with pytest.raises(_WorkerDied):
                 await run_operation(_task(operation))
         finally:
-            Analyses._execute_ratios = real
+            Analyses.execute_ratios = real
         assert (await local_service.ops.get_op(operation["id"]))["status"] == "running"
         with pytest.raises(NotFound):
             await local_service.analyses.result(RVI, analysis_id)
@@ -553,7 +554,7 @@ async def test_retry_after_partial_parquet_keeps_one_execution(
 async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings, redis_runtime, monkeypatch):
     """Обрыв после run.parquet: повтор берёт время и описание файла из сохранённых байтов."""
 
-    import finance_analysis.application.analyses as analyses_mod
+    from finance_analysis.application.analyses import execution, history, publication
 
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
@@ -566,7 +567,9 @@ async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings,
         def _frozen():
             return clock["at"]
 
-        monkeypatch.setattr(analyses_mod, "_now", _frozen)
+        monkeypatch.setattr(execution, "_now", _frozen)
+        monkeypatch.setattr(publication, "_now", _frozen)
+        monkeypatch.setattr(history, "_now", _frozen)
         run_key = keys.result_key(RVI, head.build_key, analysis_id, "run.parquet")
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         index_key = keys.report_index_key(RVI, analysis_id)
@@ -595,10 +598,10 @@ async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings,
         run_row = (await local_service.parquet.read(run_blob))[0]
         marker = json.loads(await local_service.store.get(marker_key))
         index = json.loads(await local_service.store.get(index_key))
-        created = _stamp(run_row["created_at_utc"])
-        finished = _stamp(run_row["finished_at_utc"])
-        assert created == _stamp(first)
-        assert finished == _stamp(first)
+        created = stamp(run_row["created_at_utc"])
+        finished = stamp(run_row["finished_at_utc"])
+        assert created == stamp(first)
+        assert finished == stamp(first)
         assert marker["created_at_utc"] == created
         assert marker["finished_at_utc"] == finished
         assert index["created_at_utc"] == created

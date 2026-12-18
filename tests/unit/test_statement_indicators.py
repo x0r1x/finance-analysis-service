@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.application.analyses import _composed_definitions
+from finance_analysis.application.analyses.definitions import composed_definitions
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
@@ -460,7 +460,7 @@ def test_first_forecast_turnover_borrows_the_opening_stock(metric, flow, stock):
     facts.append(_fact("forecast-stock", "F4", "50") | {"axis_id": "forecast"})
     facts.append(_fact("history-stock", "H0", "30") | {"axis_id": "history"})
     models = load_model_types()
-    definition = _composed_definitions(models, load_financial_catalog())[metric]
+    definition = composed_definitions(models, load_financial_catalog())[metric]
     plan = resolve_metric_plan(metric, bindings, models.metric_expressions, definition=definition)
     evidence = []
     result = composed_ratio(
@@ -607,7 +607,7 @@ def test_inventory_turnover_uses_a_coherent_earlier_reporting_axis(mode, expecte
     plan = definition = slots = None
     evidence = []
     if mode == "planned":
-        definition = _composed_definitions(models, load_financial_catalog())["inventory_turnover"]
+        definition = composed_definitions(models, load_financial_catalog())["inventory_turnover"]
         plan = resolve_metric_plan("inventory_turnover", bindings, models.metric_expressions, definition=definition)
         assert plan is not None and plan.status == "resolved"
         assert {item.row_key for item in plan.execution_control} == {"historical", "other_scenario"}
@@ -706,7 +706,7 @@ def test_forecast_turnover_opening_is_comparable_and_for_first_window_only(
         bindings.reverse()
         periods.reverse()
     models = load_model_types()
-    definition = _composed_definitions(models, load_financial_catalog())[metric]
+    definition = composed_definitions(models, load_financial_catalog())[metric]
     plan = resolve_metric_plan(metric, bindings, models.metric_expressions, definition=definition)
     result = composed_ratio(
         metric, models.composed[metric], facts=facts, bindings=bindings, periods=periods,

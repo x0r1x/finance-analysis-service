@@ -12,12 +12,13 @@ from finance_analysis.application import keys
 from finance_analysis.application.analyses import (
     Analyses,
     Target,
-    _index_counts,
-    _report_index,
-    findings_complete,
-    restoration_from_operation,
     restore_findings_source,
 )
+from finance_analysis.application.analyses.findings import (
+    findings_complete,
+    restoration_from_operation,
+)
+from finance_analysis.application.analyses.publication import index_counts, report_index
 from finance_analysis.domain.book import Actor, Head
 from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.kernel import AlreadyExists, NoAudit, NotFound
@@ -260,8 +261,8 @@ async def test_finding_card_uses_the_same_report():
     store = _Store()
     await _seed(store, AUDIT, "audit", findings=[_finding(PRINT)])
     analyses = _analyses(store)
-    analyses._target = _accept_target
-    analyses._input = _empty_input
+    analyses.target = _accept_target
+    analyses.input = _empty_input
     analyses._trace = _trace
     with pytest.raises(NotFound) as caught:
         await analyses.finding(JOB, MISSING, Actor(), {}, wait_sec=0)
@@ -279,7 +280,7 @@ async def test_impact_uses_the_same_report():
     store = _Store()
     await _seed(store, FULL, "full", findings=[_finding(PRINT)], findings_complete=True)
     analyses = _analyses(store)
-    analyses._input = _cell_input
+    analyses.input = _cell_input
     analyses._trace = _trace
     view, _warnings = await analyses._impact_of(JOB, _target(), {"cell_id": "S!A1"}, {})
     assert view["findings"] == [PRINT]
@@ -328,11 +329,11 @@ def test_publication_and_restoration_build_the_same_index():
     assert patch == {"findings_complete": True, "findings_request": {"rules": None, "scope": {}}}
     actor = Actor("alex", "desk")
     published = {**marker, **patch}
-    count, rules = _index_counts(published)
-    built = _report_index(published, actor, finding_count=count, rules=rules)
+    count, rules = index_counts(published)
+    built = report_index(published, actor, finding_count=count, rules=rules)
     restored = {**marker, **patch}
-    again_count, again_rules = _index_counts(restored)
-    again = _report_index(restored, actor, finding_count=again_count, rules=again_rules)
+    again_count, again_rules = index_counts(restored)
+    again = report_index(restored, actor, finding_count=again_count, rules=again_rules)
     assert again == built
     assert built["finding_count"] == 0
     assert built["findings_complete"] is True
@@ -488,7 +489,7 @@ async def test_findings_lists_the_selected_full():
         findings_complete=True,
     )
     analyses = _analyses(store)
-    analyses._target = _accept_target
+    analyses.target = _accept_target
     page = await analyses.findings(JOB, Actor(), {"rule": "hardcoded_formula", "page_size": 1}, wait_sec=0)
     assert page["analysis_id"] == FULL
     assert page["build_key"] == BUILD
@@ -580,12 +581,12 @@ async def test_full_impact_uses_findings_from_the_same_execution():
     async def _quiet(*_args, **_kwargs):
         return None
 
-    analyses._input = _input
+    analyses.input = _input
     analyses._trace = _trace
     analyses.compute_metrics = _metrics
     analyses._annotate = _quiet
     body = {"type": "full", "rules": ["hardcoded_formula"], "target": {"cell_id": "S!A1"}}
-    await analyses._execute_full(JOB, _target(), FULL, ["dscr"], {"cell_id": "S!A1"}, body, Actor(), "")
+    await analyses.execute_full(JOB, _target(), FULL, ["dscr"], {"cell_id": "S!A1"}, body, Actor(), "")
     saved = json.loads(await store.get(keys.result_key(JOB, BUILD, FULL, "result.json")))
     found = saved["result"]["result_data"]["findings"]
     assert found

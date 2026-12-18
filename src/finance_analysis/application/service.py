@@ -20,7 +20,7 @@ from finance_analysis.application import keys
 from finance_analysis.application.analyses import (
     RATIO_METRICS,
     Analyses,
-    _error_from_operation,
+    error_from_operation,
 )
 from finance_analysis.application.book_reader import BookReader
 from finance_analysis.application.builds import (
@@ -1125,7 +1125,7 @@ class FasService:
 
         current = await self.ops.wait_op(active["id"], int(sync_wait(wait_sec) * 1000))
         if current["status"] == "failed":
-            raise _error_from_operation(current.get("error") or {})
+            raise error_from_operation(current.get("error") or {})
         if current["status"] == "succeeded":
             head, _ = await self.books.read_head(job_id)
             if head is not None:
@@ -2657,17 +2657,17 @@ class FasService:
                 user_id=str(info.get("user_id") or "system"),
                 client_id=str(info.get("client_id") or "worker"),
             )
-        target = await self.analyses._target_pinned(
+        target = await self.analyses.target_pinned(
             job_id,
             build_key=build_key,
             state_seq=int(state_seq),
             derive_key=derive_key,
             analysis_semantic_model=analysis_semantic_model,
         )
-        from finance_analysis.application.analyses import _impact_target
+        from finance_analysis.application.analyses import impact_target
 
-        spec = _impact_target(body.get("target")) if body.get("target") else None
-        return await self.analyses._execute_full(
+        spec = impact_target(body.get("target")) if body.get("target") else None
+        return await self.analyses.execute_full(
             job_id,
             target,
             analysis_id,
@@ -2831,10 +2831,10 @@ class FasService:
                 user_id=str(info.get("user_id") or "system"),
                 client_id=str(info.get("client_id") or "worker"),
             )
-        repaired = await self.analyses._repair_published(job_id, build_key, analysis_id, actor)
+        repaired = await self.analyses.repair_published(job_id, build_key, analysis_id, actor)
         if repaired is not None:
             return repaired
-        target = await self.analyses._target_pinned(
+        target = await self.analyses.target_pinned(
             job_id,
             build_key=build_key,
             state_seq=int(state_seq),
@@ -2842,21 +2842,21 @@ class FasService:
             analysis_semantic_model=analysis_semantic_model,
         )
         if kind == "audit":
-            from finance_analysis.application.analyses import _scope
+            from finance_analysis.application.analyses import scope
             from finance_analysis.application.rule_engine import select_rules
 
-            value = await self.analyses._execute(
+            value = await self.analyses.execute(
                 job_id,
                 target,
                 analysis_id,
                 select_rules(self.analyses.rules, body.get("rules")),
-                _scope(body),
+                scope(body),
                 [],
                 actor,
                 op_id=op_id,
             )
         elif kind == "ratios":
-            value = await self.analyses._execute_ratios(
+            value = await self.analyses.execute_ratios(
                 job_id,
                 target,
                 analysis_id,
@@ -2866,13 +2866,13 @@ class FasService:
                 op_id=op_id,
             )
         else:
-            from finance_analysis.application.analyses import _impact_target
+            from finance_analysis.application.analyses import impact_target
 
-            value = await self.analyses._execute_impact(
+            value = await self.analyses.execute_impact(
                 job_id,
                 target,
                 analysis_id,
-                _impact_target(body.get("target")),
+                impact_target(body.get("target")),
                 body,
                 actor,
                 op_id=op_id,

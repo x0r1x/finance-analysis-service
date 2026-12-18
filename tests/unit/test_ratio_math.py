@@ -338,7 +338,7 @@ def test_actuals_end_from_profile_is_explicit():
 
 
 def test_structural_cut_reconciles_when_formula_and_statement_agree():
-    from finance_analysis.application.analyses import _citations
+    from finance_analysis.application.analyses.citations import citations
 
     rows, bindings = _statement_pair()
     data = AuditInput(
@@ -358,7 +358,7 @@ def test_structural_cut_reconciles_when_formula_and_statement_agree():
     assert [item.locations[0].period_id for item in found] == ["q2"]
     assert found[0].params["actuals_source"] == "structural"
     assert found[0].params["actuals_end"] == "q2"
-    cited = _citations(data, found)
+    cited = citations(data, found)
     assert cited
     assert {item["actuals_source"] for item in cited} == {"structural"}
     assert {item["actuals_end"] for item in cited} == {"q2"}
@@ -837,7 +837,7 @@ def test_form_inherits_scale_from_the_source_row_when_facts_have_none():
 def test_formula_row_traces_the_input_switch_and_ignores_a_nonzero_forecast():
     """Граница формульной строки — последняя введённая ячейка прецедента, не ненулевой прогноз."""
 
-    from finance_analysis.application.analyses import _citations
+    from finance_analysis.application.analyses.citations import citations
 
     rows, bindings = _statement_pair()
     rows = rows + [{"row_key": "rsbu", "binding_key": "rsbu"}]
@@ -887,7 +887,7 @@ def test_formula_row_traces_the_input_switch_and_ignores_a_nonzero_forecast():
     assert found[0].params["actuals_source"] == "structural_traced"
     assert found[0].params["actuals_end"] == "2016Q3"
     assert found[0].params["traced_cells"] == ["Фин отчетность РСБУ!N25"]
-    cited = _citations(data, found)
+    cited = citations(data, found)
     assert cited
     assert {tuple(item["traced_cells"]) for item in cited} == {("Фин отчетность РСБУ!N25",)}
     facts.append({**_fact("other", "80", "n2"), "axis_id": "other", "cell_id": "Прочее!B2"})

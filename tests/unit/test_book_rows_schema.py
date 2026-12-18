@@ -53,7 +53,7 @@ def _fact(row_key: str, value, **fields) -> dict:
 
 
 def test_schema_accepts_cited_absent_ambiguous_list(validator):
-    """Валидирует голый список, как result_data.book_rows после _attach_book_rows."""
+    """Валидирует голый список, как result_data.book_rows после attach_book_rows."""
 
     rows = cite_type_book_rows(
         source="inferred",

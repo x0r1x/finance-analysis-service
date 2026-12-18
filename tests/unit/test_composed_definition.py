@@ -317,7 +317,7 @@ def test_an_unexecutable_formula_is_not_computed(metric: str):
 def test_profile_overlay_changes_the_formula_only_when_compile_receives_it():
     """Профиль ковенанта не подменяет составной коэффициент в ``compute_metrics``.
 
-    ``dscr_definition`` принадлежит DSCR. ``_composed_definitions`` его не читает.
+    ``dscr_definition`` принадлежит DSCR. ``composed_definitions`` его не читает.
     Подмена ниже — только явный аргумент ``compile_definition``.
     """
     metric = "net_debt_ebitda"
@@ -678,11 +678,11 @@ def test_executor_versions_land_in_provenance_without_an_invented_implementation
 
 
 def test_shipped_composed_definitions_do_not_invent_a_version():
-    from finance_analysis.application.analyses import _composed_definitions
+    from finance_analysis.application.analyses.definitions import composed_definitions
     from finance_analysis.application.financial_catalog import load_financial_catalog
     from finance_analysis.application.model_types import load_model_types
 
-    found = _composed_definitions(load_model_types(), load_financial_catalog())
+    found = composed_definitions(load_model_types(), load_financial_catalog())
     for metric in _SPECS:
         record = found[metric]
         assert record.definition_version is None
@@ -1178,7 +1178,7 @@ async def test_statement_ratio_without_trace_support_keeps_the_stub():
 async def test_compute_metrics_keeps_the_catalog_composition_beside_a_dscr_profile():
     """``dscr_definition`` не становится формулой net_debt_ebitda."""
 
-    from finance_analysis.application.analyses import _composed_definitions
+    from finance_analysis.application.analyses.definitions import composed_definitions
     from finance_analysis.application.financial_catalog import load_financial_catalog
     from finance_analysis.application.model_types import load_model_types
 
@@ -1197,7 +1197,7 @@ async def test_compute_metrics_keeps_the_catalog_composition_beside_a_dscr_profi
     )
     row = next(item for item in got["rows"] if item["metric"] == "net_debt_ebitda")
     assert row["value"] == Decimal("3.0000000000")
-    catalog = _composed_definitions(load_model_types(), load_financial_catalog())["net_debt_ebitda"]
+    catalog = composed_definitions(load_model_types(), load_financial_catalog())["net_debt_ebitda"]
     assert got["plans"]["net_debt_ebitda"].definition_hash == catalog.definition_hash
     entry = next(item for item in got["applicability"] if item["metric"] == "net_debt_ebitda")
     assert "definition_source" not in entry
@@ -1207,7 +1207,7 @@ async def test_compute_metrics_keeps_the_catalog_composition_beside_a_dscr_profi
 
 
 async def _metrics(metrics, *, facts, bindings, periods, profile=None):
-    import finance_analysis.application.analyses as analyses_mod
+    import finance_analysis.application.analyses.execution as analyses_mod
     from finance_analysis.application.analyses import Analyses, Target
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types

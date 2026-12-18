@@ -396,16 +396,17 @@ async def test_optional_identity_without_a_variant_is_not_a_completed_check():
 
 
 async def test_another_not_computed_identity_stays_a_completed_check(monkeypatch):
-    from finance_analysis.application import analyses as analyses_mod
+    from finance_analysis.application.analyses import definitions, execution
 
-    original = analyses_mod.confirmed_variants
+    original = execution.confirmed_variants
 
     def named(catalog, verdict):
         found = dict(original(catalog, verdict))
         found["fcf_identity"] = "vk477"
         return found
 
-    monkeypatch.setattr(analyses_mod, "confirmed_variants", named)
+    monkeypatch.setattr(execution, "confirmed_variants", named)
+    monkeypatch.setattr(definitions, "confirmed_variants", named)
     got = await _ratios(
         ["fcf_identity"],
         bindings=[

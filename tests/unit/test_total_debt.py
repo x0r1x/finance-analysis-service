@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.application.analyses import _ratio_rows
+from finance_analysis.application.analyses.citations import ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.report import render_markdown
@@ -104,7 +104,7 @@ def _debt(bindings, facts, periods, profile=None):
 
 
 def _publish(row, bindings, facts, periods):
-    rows, citations = _ratio_rows({**_common(bindings, facts, periods), "rows": [row]})
+    rows, citations = ratio_rows({**_common(bindings, facts, periods), "rows": [row]})
     return rows[0], [item["cell_id"] for item in citations]
 
 

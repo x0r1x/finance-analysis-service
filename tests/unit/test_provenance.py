@@ -840,11 +840,8 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
     from finance_analysis.adapters.api.app import create_app
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.adapters.storage.trace_pointer import DuckDBTracePointer
-    from finance_analysis.application.analyses import (
-        Analyses,
-        Target,
-        _coverage_catalog,
-    )
+    from finance_analysis.application.analyses import Analyses, Target
+    from finance_analysis.application.analyses.definitions import coverage_catalog
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.keys import report_index_key
     from finance_analysis.application.model_types import load_model_types
@@ -954,7 +951,7 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
     parents = [parent for item in saved for parent in item.get("parent_evidence_ids") or []]
     assert parents
     assert set(parents) <= by_id
-    catalog = _coverage_catalog(service.model_types, None)
+    catalog = coverage_catalog(service.model_types, None)
 
     def _hash(key: str, executor_id: str, executor_version: str) -> str:
         record = catalog[key]
