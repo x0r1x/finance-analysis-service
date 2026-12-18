@@ -10,7 +10,7 @@ from finance_analysis.adapters.ml.resilience import (
     Endpoint,
     RetryBudget,
 )
-from finance_analysis.application.ports import Models
+from finance_analysis.application.ports import BeforeSend, Models
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.settings import Settings
 
@@ -86,6 +86,18 @@ class HttpClm:
 
     async def choose(self, state: str, questions: dict, *, deadline: Deadline) -> dict[str, dict]:
         body = await self.endpoint.post("", {"model": self.model, "state": state, "questions": questions}, deadline=deadline)
+        return self._answers(body, questions)
+
+    async def choose_for_mapping(
+        self, state: str, questions: dict, *, deadline: Deadline, reserve: BeforeSend,
+    ) -> dict[str, dict]:
+        body = await self.endpoint.post_admitted(
+            "", {"model": self.model, "state": state, "questions": questions}, deadline=deadline, reserve=reserve,
+        )
+        return self._answers(body, questions)
+
+    @staticmethod
+    def _answers(body: dict, questions: dict) -> dict[str, dict]:
         answers = body.get("questions") or body.get("answers") if isinstance(body, dict) else None
         if not isinstance(answers, dict):
             raise ModelDegraded("clm", "schema")

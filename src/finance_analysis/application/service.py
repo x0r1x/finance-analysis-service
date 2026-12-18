@@ -426,7 +426,7 @@ class FasService:
             store, parquet, vector_index, model=settings.embed_model if self.models.embed else "", refresh_sec=settings.examples_refresh_sec
         )
         self.calibrators = CalibratorStore(store)
-        self.pipeline = MappingPipeline(self.models, self.examples, support, settings=settings)
+        self.pipeline = MappingPipeline(self.models, self.examples, settings=settings)
         self.learning = Learning(store, parquet, self.glossary, self.examples, self.models, cluster, settings, cpu=self._cpu)
         self.identities = load_identities()
         self.evaluator = Evaluator(self)

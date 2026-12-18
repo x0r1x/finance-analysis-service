@@ -62,7 +62,7 @@ def canonical_json(payload: dict) -> str:
 
 
 # поднять, если правка кода меняет производные таблицы
-DERIVE_SCHEMA = "1"
+DERIVE_SCHEMA = "2"
 
 
 def derive_key_for(

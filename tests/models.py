@@ -66,6 +66,10 @@ class FakeClm:
         self.fail = fail
         self.calls = 0
 
+    async def choose_for_mapping(self, state, questions, *, deadline, reserve):
+        await reserve()
+        return await self.choose(state, questions, deadline=deadline)
+
     async def choose(self, state, questions, *, deadline):
         self.calls += 1
         if self.fail:
@@ -85,11 +89,3 @@ class FakeLlm:
     async def complete(self, messages, *, deadline, max_tokens=800):
         return '{"pref": {"ru": "Комиссия агента", "en": "Agency fee"}, "definition": "", "broader": "debt_service", "unit": "money", "expected_sign": "outflow"}'
 
-
-class FakeBudget:
-    def __init__(self) -> None:
-        self.used: dict[str, int] = {}
-
-    async def take(self, key, limit, ttl):
-        self.used[key] = self.used.get(key, 0) + 1
-        return self.used[key] <= limit

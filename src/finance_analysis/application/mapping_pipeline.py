@@ -37,7 +37,22 @@ async def _breathe() -> None:
     await future
 CLM_GAP = 0.1
 CLM_MAX_CRITERIA = 8
-CLM_BUDGET_TTL = 86_400
+CLM_RESERVE_SEC = 1.0  # Не начинать вызов, если до дедлайна книги осталось меньше этой паузы.
+
+
+@dataclass
+class _BookBudget:
+    """Потолок вызовов CLM на один прогон привязки. Следующий прогон начинает с нуля."""
+
+    limit: int
+    used: int = 0
+    exhausted: bool = False
+
+    async def reserve(self) -> None:
+        if self.used >= self.limit:
+            self.exhausted = True
+            raise ModelDegraded("clm", "budget")
+        self.used += 1
 
 
 @dataclass
@@ -110,10 +125,9 @@ def _cosines(rows: np.ndarray, concepts: np.ndarray) -> np.ndarray:
 
 
 class MappingPipeline:
-    def __init__(self, models: Models, examples=None, budget=None, *, settings) -> None:
+    def __init__(self, models: Models, examples=None, *, settings) -> None:
         self.models = models
         self.examples = examples
-        self.budget = budget
         self.settings = settings
         self._concept_vectors: dict[tuple[str, str], tuple[list[str], np.ndarray]] = {}
 
@@ -294,7 +308,7 @@ class MappingPipeline:
         return ranked
 
     async def _adjudicate(self, job_id, run_id, targets, texts, evidence, package, deadline, result, calibrator, shot_hits) -> None:
-        """Стадия 8: только неоднозначные строки, бюджет CLM_MAX_CALLS_PER_BOOK атомарно в Redis."""
+        """Стадия 8: только неоднозначные строки, потолок CLM_MAX_CALLS_PER_BOOK на этот прогон."""
 
         if self.models.clm is None or self.settings.clm_max_calls_per_book <= 0:
             return
@@ -303,34 +317,34 @@ class MappingPipeline:
         def prob(candidate: Candidate) -> float:
             return calibrator.probability(candidate) if calibrator else heuristic_probability(candidate)
 
-        jobs = []
-        for index, row in enumerate(targets):
-            found = evidence[row["binding_key"]]
-            ranked = sorted(found.candidates, key=lambda c: -prob(c))
-            if len(ranked) < 2 or prob(ranked[0]) - prob(ranked[1]) >= CLM_GAP:
-                continue
-            jobs.append((index, row, ranked[:CLM_MAX_CRITERIA]))
+        quota = _BookBudget(self.settings.clm_max_calls_per_book)
+        rows = enumerate(targets)
 
-        async def one(index, row, ranked) -> None:
-            key = row["binding_key"]
-            found = evidence[key]
-            if self.budget is not None:
-                # Бюджет на книгу, а не на прогон: пересборки и ремапы его не обнуляют (TTL 24 ч).
-                allowed = await self.budget.take(f"fas:clm:{job_id}", self.settings.clm_max_calls_per_book, CLM_BUDGET_TTL)
-                if not allowed:
-                    error = {"stage": "clm", "reason": "budget"}
-                    evidence[key] = replace(found, degraded=(*found.degraded, error))
-                    return
+        async def drain() -> None:
+            for index, row in rows:
+                key = row["binding_key"]
+                found = evidence[key]
+                ranked = sorted(found.candidates, key=lambda c: -prob(c))
+                if len(ranked) < 2 or prob(ranked[0]) - prob(ranked[1]) >= CLM_GAP:
+                    continue
+                try:
+                    if deadline.budget(CLM_RESERVE_SEC) is None:
+                        raise ModelDegraded("clm", "deadline")
+                    if quota.exhausted:
+                        raise ModelDegraded("clm", "budget")
+                    await one(index, key, found, ranked[:CLM_MAX_CRITERIA])
+                except ModelDegraded as exc:
+                    evidence[key] = replace(found, degraded=(*found.degraded, exc.as_dict()))
+                    if index % 100 == 99:
+                        await _breathe()
+
+        async def one(index, key, found, ranked) -> None:
             criteria = {item.concept: concept_document(package, item.concept) for item in ranked}
             criteria["none"] = "Ни одно из перечисленных"
             question = {"concept": {"type": "choice", "instructions": "Какому понятию соответствует строка?", "criteria": criteria}}
-            try:
-                shots = shot_hits.get(row["binding_key"]) or []
-                state = few_shot_state(texts[index], shots, self.settings.knn_k)
-                answer = (await self.models.clm.choose(state, question, deadline=deadline))["concept"]
-            except ModelDegraded as exc:
-                evidence[key] = replace(found, degraded=(*found.degraded, exc.as_dict()))
-                return
+            state = few_shot_state(texts[index], shot_hits.get(key) or [], self.settings.knn_k)
+            answers = await self.models.clm.choose_for_mapping(state, question, deadline=deadline, reserve=quota.reserve)
+            answer = answers["concept"]
             result.clm_calls += 1
             probabilities = apply_temperature(answer["probabilities"], temperature)
             candidates = tuple(
@@ -346,7 +360,10 @@ class MappingPipeline:
                 clm_none_prob=probabilities.get("none"),
             )
 
-        await asyncio.gather(*(one(*job) for job in jobs))
+        # Общий итератор, без ожидания последней строки в пачке и без задачи на каждую строку.
+        async with asyncio.TaskGroup() as group:
+            for _ in range(min(len(targets), self.settings.clm_max_concurrency)):
+                group.create_task(drain())
 
 
 def few_shot_state(text: str, hits: list, k: int = 5) -> str:
