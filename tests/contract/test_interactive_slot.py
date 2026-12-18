@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from contextlib import asynccontextmanager
+from importlib.resources import files
 
 import pytest
 import redis.asyncio as redis_async
@@ -243,17 +245,18 @@ async def test_submit_and_release_do_not_drop_the_new_slot(settings, redis_runti
         await redis.set(count_key, 2)
         admitted = asyncio.Event()
         released = asyncio.Event()
-        real_eval = redis.eval
+        admit = files("finance_analysis.adapters.queue").joinpath("lua", "admit.lua").read_text(encoding="utf-8")
+        admit_sha = hashlib.sha1(admit.encode()).hexdigest()
+        real_evalsha = redis.evalsha
 
-        async def eval_and_pause(script, numkeys, *args):
-            result = await real_eval(script, numkeys, *args)
-            text = script.decode() if isinstance(script, bytes) else str(script)
-            if "INCR" in text and "LPOP" not in text:
+        async def evalsha_and_pause(script_sha, numkeys, *args):
+            result = await real_evalsha(script_sha, numkeys, *args)
+            if script_sha == admit_sha:
                 admitted.set()
                 await released.wait()
             return result
 
-        redis.eval = eval_and_pause
+        redis.evalsha = evalsha_and_pause
 
         async def release():
             await admitted.wait()
@@ -269,7 +272,7 @@ async def test_submit_and_release_do_not_drop_the_new_slot(settings, redis_runti
             ),
             release(),
         )
-        redis.eval = real_eval
+        redis.evalsha = real_evalsha
         streamed = _op_ids(await redis.xrange(INTERACTIVE))
         waiting = _wait_ids(await redis.lrange(wait_key, 0, -1))
         assert streamed.count(operation["id"]) + waiting.count(operation["id"]) == 1

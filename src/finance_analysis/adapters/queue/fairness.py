@@ -29,6 +29,10 @@ _PARK = _lua("park")
 _RELEASE_CLAIM = _lua("release_claim")
 
 
+async def _eval(redis, source: str, keys: list, args: list):
+    return await redis.register_script(source)(keys=keys, args=args)
+
+
 def fair_keys(queue: str, user_id: str) -> tuple[str, str]:
     return f"fas:fair:n:{queue}:{user_id}", f"fas:fair:wait:{queue}:{user_id}"
 
@@ -61,14 +65,11 @@ def _object(raw) -> dict | None:
 async def admit(redis, queue: str, user_id: str, limit: int, op_id: str | None = None) -> int:
     count_key, _wait, open_key, _held = _book(queue, user_id)
     try:
-        admitted = await redis.eval(
+        admitted = await _eval(
+            redis,
             _ADMIT,
-            3,
-            count_key,
-            open_key,
-            _open_ops_key(queue, user_id),
-            str(limit),
-            op_id or "",
+            [count_key, open_key, _open_ops_key(queue, user_id)],
+            [str(limit), op_id or ""],
         )
     except redis_async.RedisError as exc:
         raise DependencyUnavailable("Redis недоступен") from exc
@@ -88,27 +89,25 @@ async def push_waiting(redis, queue: str, user_id: str, payload: dict) -> None:
 
 async def rollback(redis, queue: str, user_id: str, op_id: str | None = None) -> None:
     count_key, _wait, open_key, _held = _book(queue, user_id)
-    await redis.eval(_ROLLBACK, 3, count_key, open_key, _open_ops_key(queue, user_id), op_id or "")
+    await _eval(redis, _ROLLBACK, [count_key, open_key, _open_ops_key(queue, user_id)], [op_id or ""])
 
 
 async def settle_open(redis, queue: str, user_id: str, op_id: str | None = None) -> None:
     """Допуск уже в ожидании или в потоке и больше не защищает слот."""
 
     _count, _wait, open_key, _held = _book(queue, user_id)
-    await redis.eval(_SETTLE, 2, open_key, _open_ops_key(queue, user_id), op_id or "")
+    await _eval(redis, _SETTLE, [open_key, _open_ops_key(queue, user_id)], [op_id or ""])
 
 
 async def claim_delivery(redis, queue: str, user_id: str, op_id: str) -> bool:
     """Право поставить op_id в поток есть только у одного процесса."""
 
     _count, _wait, _open, held_key = _book(queue, user_id)
-    won = await redis.eval(
+    won = await _eval(
+        redis,
         _CLAIM,
-        3,
-        _own_key(queue, user_id),
-        _kick_key(queue, user_id),
-        held_key,
-        op_id,
+        [_own_key(queue, user_id), _kick_key(queue, user_id), held_key],
+        [op_id],
     )
     return bool(int(won or 0))
 
@@ -117,14 +116,11 @@ async def release_claim(redis, queue: str, user_id: str, op_id: str, *, delivere
     """Отпускает право на kick. Доставленную операцию снимает и с held, сбойный kick — нет."""
 
     _count, _wait, _open, held_key = _book(queue, user_id)
-    await redis.eval(
+    await _eval(
+        redis,
         _RELEASE_CLAIM,
-        3,
-        _own_key(queue, user_id),
-        _kick_key(queue, user_id),
-        held_key,
-        op_id,
-        "1" if delivered else "0",
+        [_own_key(queue, user_id), _kick_key(queue, user_id), held_key],
+        [op_id, "1" if delivered else "0"],
     )
 
 
@@ -157,25 +153,22 @@ async def park_once(redis, queue: str, user_id: str, payload: dict) -> None:
     """Кладёт payload в wait, если этой операции там ещё нет."""
 
     _count, wait_key = fair_keys(queue, user_id)
-    await redis.eval(
+    await _eval(
+        redis,
         _PARK,
-        2,
-        wait_key,
-        _kick_key(queue, user_id),
-        json.dumps(payload, ensure_ascii=False),
+        [wait_key, _kick_key(queue, user_id)],
+        [json.dumps(payload, ensure_ascii=False)],
     )
 
 
 async def complete(redis, queue: str, user_id: str) -> dict | None:
     count_key, wait_key, _open, held_key = _book(queue, user_id)
     return _object(
-        await redis.eval(
+        await _eval(
+            redis,
             _COMPLETE,
-            4,
-            count_key,
-            wait_key,
-            held_key,
-            _kick_key(queue, user_id),
+            [count_key, wait_key, held_key, _kick_key(queue, user_id)],
+            [],
         )
     )
 
@@ -397,21 +390,25 @@ async def release_if_holder_gone(
     in_stream = await holders_in_stream(redis, queue, user_id)
     covered_ids = sorted(covered or ())
     resolving_ids = sorted(resolving or ())
-    nxt = await redis.eval(
+    nxt = await _eval(
+        redis,
         _RELEASE,
-        7,
-        count_key,
-        wait_key,
-        open_key,
-        held_key,
-        _kick_key(queue, user_id),
-        _open_ops_key(queue, user_id),
-        _own_key(queue, user_id),
-        str(in_stream),
-        str(keep),
-        str(len(covered_ids)),
-        *covered_ids,
-        str(len(resolving_ids)),
-        *resolving_ids,
+        [
+            count_key,
+            wait_key,
+            open_key,
+            held_key,
+            _kick_key(queue, user_id),
+            _open_ops_key(queue, user_id),
+            _own_key(queue, user_id),
+        ],
+        [
+            str(in_stream),
+            str(keep),
+            str(len(covered_ids)),
+            *covered_ids,
+            str(len(resolving_ids)),
+            *resolving_ids,
+        ],
     )
     return _object(nxt)

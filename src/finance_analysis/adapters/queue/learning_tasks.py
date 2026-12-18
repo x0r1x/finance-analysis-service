@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from contextlib import AsyncExitStack
+
 import anyio
 
 from finance_analysis.adapters.ml.cluster import HdbscanCluster
@@ -87,6 +89,41 @@ async def cluster_unmapped() -> dict:
     learning, glossary, _cal = _learning()
     package, _document = await _active(glossary)
     return await learning.cluster_unmapped(package)
+
+
+async def shutdown_cached() -> None:
+    """Останавливает сервис воркера до закрытия замков Redis."""
+
+    rt = runtime_mod.RUNTIME
+    key = id(rt) if rt is not None else None
+    service = _SERVICE.pop(key, None) if key is not None else None
+    cached = _CACHE.pop(key, None) if key is not None else None
+    if key is not None:
+        _CPU.pop(key, None)
+    from finance_analysis.adapters.ml.http import close_models
+
+    learning = cached[0] if isinstance(cached, tuple) and cached else None
+    learning_models = getattr(learning, "models", None)
+
+    async def close_service_models() -> None:
+        if service is not None:
+            await close_models(service.models)
+
+    async def close_learning_models() -> None:
+        if learning_models is not None:
+            await close_models(learning_models)
+
+    async def close_builder() -> None:
+        if service is not None:
+            await service.builder.aclose()
+
+    async with AsyncExitStack() as stack:
+        stack.push_async_callback(close_builder)
+        stack.push_async_callback(close_learning_models)
+        stack.push_async_callback(close_service_models)
+        if service is not None:
+            service.draining = True
+            await service.settle()
 
 
 async def _mine_service() -> FasService:

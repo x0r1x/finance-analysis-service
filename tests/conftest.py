@@ -149,6 +149,13 @@ def settings(tmp_path, redis86_url) -> Settings:
     )
 
 
+async def _teardown_redis(runtime) -> None:
+    try:
+        await runtime.redis.flushdb()
+    finally:
+        await runtime.close()
+
+
 @pytest.fixture
 async def redis_runtime(settings, redis86_url):
     del redis86_url
@@ -158,9 +165,10 @@ async def redis_runtime(settings, redis86_url):
         await runtime.close()
         pytest.fail(f"контрактные тесты требуют Redis 8.6.x, сейчас {version}")
     await runtime.redis.flushdb()
-    yield runtime
-    await runtime.redis.flushdb()
-    await runtime.close()
+    try:
+        yield runtime
+    finally:
+        await _teardown_redis(runtime)
 
 
 @pytest.fixture

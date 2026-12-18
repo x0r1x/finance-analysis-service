@@ -1000,11 +1000,11 @@ async def test_duplicate_decision_reports_the_original_question(http, loaded, lo
 @pytest.mark.parametrize("fails", [False, True])
 async def test_background_decision_holds_user_slot(http, loaded, local_service, settings, monkeypatch, fails):
     from finance_analysis.adapters.builder.fixture import FixtureBuilder
-    from finance_analysis.adapters.redis import runtime
+    from finance_analysis.adapters.redis import limits
     from tests.conftest import BUILDER_ROOT
 
     settings.user_max_inflight = 1
-    monkeypatch.setattr(runtime, "_USER_INFLIGHT_STALE_SEC", 1)
+    monkeypatch.setattr(limits, "_USER_INFLIGHT_STALE_SEC", 1)
     _, target = loaded
     other_job = "a" * 64
     fixture_dir = FixtureBuilder._dir
@@ -1219,25 +1219,38 @@ async def test_recovery_publishes_durable_seq_while_original_fold_is_blocked(
 async def test_transient_redis_error_does_not_lose_decision_response(
     http, loaded, local_service, redis_runtime, monkeypatch, expected, after_save,
 ):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    import hashlib
 
-    from finance_analysis.adapters.redis.runtime import _FINISH_PENDING
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from redis.exceptions import NoScriptError
+
+    from finance_analysis.adapters.redis.client import _lua
 
     _before, target = loaded
-    eval_script = redis_runtime.redis.eval
+    finish_sha = hashlib.sha1(_lua("finish_pending").encode()).hexdigest()
+    evalsha = redis_runtime.redis.evalsha
     saves = 0
     release = asyncio.Event()
     fold = local_service._fold_coalesced
 
-    async def transient_eval(script, *args):
+    async def transient_eval(sha, numkeys, *args):
         nonlocal saves
-        if script == _FINISH_PENDING:
-            saves += 1
-            if saves == 1:
-                if after_save:
-                    await eval_script(script, *args)
-                raise RedisConnectionError("test first finalization unavailable")
-        return await eval_script(script, *args)
+        if sha != finish_sha:
+            return await evalsha(sha, numkeys, *args)
+        saves += 1
+        if saves == 1:
+            if after_save:
+                try:
+                    await evalsha(sha, numkeys, *args)
+                except NoScriptError:
+                    saves -= 1
+                    raise
+            raise RedisConnectionError("test first finalization unavailable")
+        try:
+            return await evalsha(sha, numkeys, *args)
+        except NoScriptError:
+            saves -= 1
+            raise
 
     async def slow_fold(job):
         await release.wait()
@@ -1251,7 +1264,7 @@ async def test_transient_redis_error_does_not_lose_decision_response(
             raise DependencyUnavailable("test operation storage unavailable")
         return await put(key, raw)
 
-    monkeypatch.setattr(redis_runtime.redis, "eval", transient_eval)
+    monkeypatch.setattr(redis_runtime.redis, "evalsha", transient_eval)
     if expected == 202:
         monkeypatch.setattr(local_service, "_fold_coalesced", slow_fold)
     if expected == 503:

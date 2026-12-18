@@ -82,10 +82,10 @@ async def serve(settings: Settings, *, update_interval: float, loop_interval: fl
         ready.unlink(missing_ok=True)
     async with _resources() as stack:
         locks = RedisRuntime.connect(settings)
-        # RedisRuntime передаёт клиенту внешний пул. aclose клиента его не закрывает.
-        stack.push_async_callback(locks.redis.connection_pool.disconnect)
-        stack.push_async_callback(locks.close)
-        version = await locks.server_version()
+        try:
+            version = await locks.server_version()
+        finally:
+            await locks.close()
         if not version_at_least(version):
             raise SystemExit(f"нужен Redis 8.6.5 или новее, сейчас {version}")
 
