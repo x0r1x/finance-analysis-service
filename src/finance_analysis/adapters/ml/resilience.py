@@ -185,7 +185,11 @@ class Endpoint:
         """Очередь привязок живёт до дедлайна книги, HTTP-таймаут начинается в _attempts."""
         wait = deadline.budget(deadline.remaining())
         if wait is None:
+            MODEL_CALLS.labels(self.stage, "deadline").inc()
             raise ModelDegraded(self.stage, "deadline")
+        if self.breaker.state() == "open":
+            MODEL_CALLS.labels(self.stage, "circuit_open").inc()
+            raise ModelDegraded(self.stage, "circuit_open")
         try:
             await asyncio.wait_for(self._semaphore.acquire(), timeout=wait)
         except TimeoutError:

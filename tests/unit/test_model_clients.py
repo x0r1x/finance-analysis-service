@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from finance_analysis.adapters.ml.http import (
     close_models,
 )
 from finance_analysis.adapters.ml.resilience import (
+    MODEL_CALLS,
     CircuitBreaker,
     Endpoint,
     RetryBudget,
@@ -205,3 +207,28 @@ async def test_deadline_skips_stage_and_bulkhead_bounds_wait():
     assert caught.value.reason in {"bulkhead", "deadline"}
     release.set()
     assert await first == {}
+
+
+async def _hold(_path, _payload, *, deadline):
+    return None
+
+
+async def test_open_breaker_does_not_wait_for_an_admitted_slot():
+    endpoint = _endpoint(lambda _request: httpx.Response(200, json={}), concurrency=1, failures=1)
+    await endpoint._semaphore.acquire()
+    endpoint.breaker.failure()
+    started = time.monotonic()
+    with pytest.raises(ModelDegraded) as caught:
+        await endpoint.post_admitted("/x", {}, deadline=Deadline.after_ms(5000), reserve=_hold)
+    assert caught.value.reason == "circuit_open"
+    assert time.monotonic() - started < 0.2
+    assert endpoint.breaker._probe is None
+
+
+async def test_expired_admission_deadline_is_counted():
+    endpoint = _endpoint(lambda _request: httpx.Response(200, json={}))
+    before = MODEL_CALLS.labels("m", "deadline")._value.get()
+    with pytest.raises(ModelDegraded) as caught:
+        await endpoint.post_admitted("/x", {}, deadline=Deadline(time.monotonic()), reserve=_hold)
+    assert caught.value.reason == "deadline"
+    assert MODEL_CALLS.labels("m", "deadline")._value.get() == before + 1

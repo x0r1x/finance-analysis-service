@@ -47,7 +47,10 @@ CLM_RESERVE_SEC = 1.0  # Не держать слот дольше таймау�
 
 @dataclass
 class _BookBudget:
-    """Одна свёртка; ключ и срок окна общие для всех свёрток книги."""
+    """Одна свёртка; ключ и срок окна общие для всех свёрток книги.
+
+    Без порта бюджета квота не проверяется и CLM не вызывается: строка получает budget_unavailable.
+    """
 
     budget: BudgetPort | None
     key: str
@@ -359,7 +362,7 @@ class MappingPipeline:
                 except ModelDegraded as exc:
                     evidence[key] = replace(found, degraded=(*found.degraded, exc.as_dict()))
                     if index % 100 == 99:
-                        await asyncio.sleep(0)  # Не задерживать таймеры на длинном хвосте отказов.
+                        await _breathe()
 
         async def one(index, key, found, ranked) -> None:
             criteria = {item.concept: concept_document(package, item.concept) for item in ranked}
