@@ -248,7 +248,10 @@ def _nested_actor(trace: dict) -> list[str]:
 
 async def test_audit_writes_execution_source_and_not_a_plan(tmp_path, monkeypatch):
     analyses, _store, pointer = _analyses(tmp_path)
-    monkeypatch.setattr("finance_analysis.application.analyses.plans_for", lambda *args, **kwargs: {"dscr": object()})
+    monkeypatch.setattr(
+        "finance_analysis.application.analyses.execution.plans_for",
+        lambda *args, **kwargs: {"dscr": object()},
+    )
 
     async def _input(job_id, target, needed):
         return AuditInput(bindings=[{"binding_key": "row", "source": "confirmed", "effective_concept": "cfads"}])
@@ -343,7 +346,7 @@ async def test_full_keeps_two_dscr_runs_apart(tmp_path, monkeypatch):
     analyses._annotate = _quiet
     analyses._save_tables = _quiet
     monkeypatch.setattr(
-        "finance_analysis.application.analyses.select_rules",
+        "finance_analysis.application.analyses.execution.select_rules",
         lambda registry, codes: [calc_rule],
     )
     await analyses.execute_full(

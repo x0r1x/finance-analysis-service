@@ -1724,7 +1724,7 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
     assert averaged_final["value"] is None
     from dataclasses import replace
 
-    import finance_analysis.application.analyses as analyses_mod
+    import finance_analysis.application.analyses.execution as analyses_mod
     from finance_analysis.application.analyses import Analyses, Target
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types

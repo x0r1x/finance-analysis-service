@@ -1207,7 +1207,7 @@ async def test_compute_metrics_keeps_the_catalog_composition_beside_a_dscr_profi
 
 
 async def _metrics(metrics, *, facts, bindings, periods, profile=None):
-    import finance_analysis.application.analyses as analyses_mod
+    import finance_analysis.application.analyses.execution as analyses_mod
     from finance_analysis.application.analyses import Analyses, Target
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types

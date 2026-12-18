@@ -553,7 +553,7 @@ async def test_retry_after_partial_parquet_keeps_one_execution(
 async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings, redis_runtime, monkeypatch):
     """Обрыв после run.parquet: повтор берёт время и описание файла из сохранённых байтов."""
 
-    import finance_analysis.application.analyses as analyses_mod
+    from finance_analysis.application.analyses import execution, history, publication
 
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
@@ -566,7 +566,9 @@ async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings,
         def _frozen():
             return clock["at"]
 
-        monkeypatch.setattr(analyses_mod, "_now", _frozen)
+        monkeypatch.setattr(execution, "_now", _frozen)
+        monkeypatch.setattr(publication, "_now", _frozen)
+        monkeypatch.setattr(history, "_now", _frozen)
         run_key = keys.result_key(RVI, head.build_key, analysis_id, "run.parquet")
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         index_key = keys.report_index_key(RVI, analysis_id)

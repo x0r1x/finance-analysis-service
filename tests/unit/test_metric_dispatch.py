@@ -2412,7 +2412,7 @@ async def test_compute_metrics_shows_a_plan_integrity_error(monkeypatch, reason)
             None,
         )
 
-    monkeypatch.setattr("finance_analysis.application.analyses.run_calculation", refuse)
+    monkeypatch.setattr("finance_analysis.application.analyses.execution.run_calculation", refuse)
 
     class _Guard:
         async def read_all(self, _job_id):

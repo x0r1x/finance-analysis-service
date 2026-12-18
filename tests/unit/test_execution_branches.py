@@ -540,7 +540,7 @@ async def test_compute_metrics_keeps_the_branch_trace_off_the_public_row(monkeyp
             kept,
         )
 
-    monkeypatch.setattr("finance_analysis.application.analyses.run_calculation", fake)
+    monkeypatch.setattr("finance_analysis.application.analyses.execution.run_calculation", fake)
 
     class _Guard:
         async def read_all(self, _job_id):

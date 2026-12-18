@@ -1134,7 +1134,10 @@ async def test_trace_write_failure_keeps_the_analysis(tmp_path, caplog, stage, m
     from finance_analysis.application.trace_tail import reconcile_traces
     from finance_analysis.domain.book import Actor
 
-    monkeypatch.setattr("finance_analysis.application.analyses.ratio_cells", lambda *args, **kwargs: [])
+    import importlib
+
+    citations_mod = importlib.import_module("finance_analysis.application.analyses.citations")
+    monkeypatch.setattr(citations_mod, "ratio_cells", lambda *args, **kwargs: [])
     retainer = _Boom() if stage == "retention" else None
     store = _PutFails(tmp_path / "objects") if stage == "put" else LocalStore(tmp_path / "objects")
     pointer = DuckDBTracePointer(tmp_path / "pointers.duckdb")
