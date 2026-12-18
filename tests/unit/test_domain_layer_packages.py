@@ -183,6 +183,8 @@ assert load_published_contract()["contract_version"]
 assert _trace_validator() is not None
 cash = files("finance_analysis.domain.catalog.contracts").joinpath("cash_balance_profile.json")
 json.loads(cash.read_text(encoding="utf-8"))
+narrate = files("finance_analysis.application.prompts").joinpath("narrate.json")
+assert "user" in json.loads(narrate.read_text(encoding="utf-8"))
 """
         env = os.environ.copy()
         env["PYTHONPATH"] = str(target)
@@ -205,6 +207,8 @@ json.loads(cash.read_text(encoding="utf-8"))
         assert "finance_analysis/domain/catalog/contracts/financial_model_catalog.json" in packaged
         assert "finance_analysis/domain/catalog/contracts/published_parquet.json" in packaged
         assert "finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json" in packaged
+        for name in ("mapping_pipeline", "choose_type", "draft", "narrate"):
+            assert f"finance_analysis/application/prompts/{name}.json" in packaged
     finally:
         _drop_build_junk()
 

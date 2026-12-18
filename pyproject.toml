@@ -60,6 +60,7 @@ finance_analysis = [
   "adapters/redis/lua/*.lua",
   "domain/catalog/contracts/*.json",
   "domain/calculation/cashflow/contracts/*.json",
+  "application/prompts/*.json",
 ]
 
 [tool.pytest.ini_options]

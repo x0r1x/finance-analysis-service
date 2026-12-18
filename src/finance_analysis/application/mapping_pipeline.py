@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from finance_analysis.application.ports import Models
+from finance_analysis.application.prompts import load as prompt_load
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.domain.mapping import (
     Calibrator,
@@ -321,9 +322,10 @@ class MappingPipeline:
                     error = {"stage": "clm", "reason": "budget"}
                     evidence[key] = replace(found, degraded=(*found.degraded, error))
                     return
+            prompt = prompt_load("mapping_pipeline")
             criteria = {item.concept: concept_document(package, item.concept) for item in ranked}
-            criteria["none"] = "Ни одно из перечисленных"
-            question = {"concept": {"type": "choice", "instructions": "Какому понятию соответствует строка?", "criteria": criteria}}
+            criteria["none"] = prompt["none"]
+            question = {"concept": {"type": "choice", "instructions": prompt["instructions"], "criteria": criteria}}
             try:
                 shots = shot_hits.get(row["binding_key"]) or []
                 state = few_shot_state(texts[index], shots, self.settings.knn_k)
@@ -365,4 +367,5 @@ def few_shot_state(text: str, hits: list, k: int = 5) -> str:
             break
     if not lines:
         return text
-    return f"{text}\nПримеры:\n" + "\n".join(lines)
+    heading = prompt_load("mapping_pipeline")["examples_heading"]
+    return f"{text}\n{heading}\n" + "\n".join(lines)
