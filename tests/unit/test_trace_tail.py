@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import os
@@ -1133,8 +1134,6 @@ async def test_trace_write_failure_keeps_the_analysis(tmp_path, caplog, stage, m
 
     from finance_analysis.application.trace_tail import reconcile_traces
     from finance_analysis.domain.book import Actor
-
-    import importlib
 
     citations_mod = importlib.import_module("finance_analysis.application.analyses.citations")
     monkeypatch.setattr(citations_mod, "ratio_cells", lambda *args, **kwargs: [])

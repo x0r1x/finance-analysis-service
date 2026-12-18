@@ -108,7 +108,12 @@ def test_promoted_methods_stay_on_analyses():
 
 
 def test_analyses_keeps_the_host_constructor():
-    assert list(inspect.signature(Analyses.__init__).parameters) == ["self", "books", "host", "ops"]
+    assert list(inspect.signature(Analyses.__init__).parameters) == [
+        "self",
+        "books",
+        "host",
+        "ops",
+    ]
 
 
 def test_callers_import_the_facade_not_an_internal_module():

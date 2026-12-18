@@ -12,9 +12,9 @@ from finance_analysis.application import keys
 from finance_analysis.application.analyses import (
     Analyses,
     Target,
+    findings_complete,
     index_counts,
     report_index,
-    findings_complete,
     restoration_from_operation,
     restore_findings_source,
 )
