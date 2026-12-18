@@ -146,6 +146,22 @@ async def test_attempt_and_diagnostic_counters_keep_ttl(redis_runtime, monkeypat
     assert await redis_runtime.redis.ttl(f"fas:exec:{op}") > 0
 
 
+async def test_marker_and_start_keys_expire_and_do_not_refresh(redis_runtime):
+    rt = type("Rt", (), {"redis": redis_runtime.redis, "settings": redis_runtime.settings, "store": object()})()
+    op = "01MARK"
+    payload = {"op_id": op, "stage": "marker", "stage_args": {"seconds": 0}}
+    await tasks._stage(rt, payload, 1)
+    marker = f"fas:marker:{op}"
+    start = f"fas:start:{op}"
+    first_marker = await redis_runtime.redis.ttl(marker)
+    first_start = await redis_runtime.redis.ttl(start)
+    await asyncio.sleep(1.1)
+    await tasks._stage(rt, payload, 1)
+    assert 0 < await redis_runtime.redis.ttl(marker) < first_marker
+    assert 0 < await redis_runtime.redis.ttl(start) < first_start
+    assert await redis_runtime.redis.llen(start) == 2
+
+
 async def test_idem_begin_stops_after_five_lost_races(redis_runtime, monkeypatch):
     sets = 0
 

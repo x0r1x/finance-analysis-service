@@ -266,7 +266,11 @@ async def _stage(rt, payload: dict, attempt: int) -> dict:
         commits = await _incr_expiring(rt.redis, f"fas:commit:{op_id}")
         return {"ok": True, "status": "succeeded", "commits": commits}
     if name == "marker":
-        await rt.redis.set(f"fas:marker:{op_id}", "1", nx=True)
+        marker = f"fas:marker:{op_id}"
+        async with rt.redis.pipeline(transaction=True) as pipe:
+            pipe.set(marker, "1", nx=True)
+            pipe.expire(marker, _DIAGNOSTIC_TTL_SEC, nx=True)
+            await pipe.execute()
         await _sleep(rt, op_id, attempt, float(args.get("seconds") or 0))
         return {"ok": True, "status": "succeeded"}
     if name in STAGE_CALLS:
@@ -308,7 +312,11 @@ async def _service_stage(name: str, args: dict, op_id: str) -> dict:
 
 async def _sleep(rt, op_id: str, attempt: int, seconds: float) -> dict:
     await _incr_expiring(rt.redis, f"fas:exec:{op_id}")
-    await rt.redis.rpush(f"fas:start:{op_id}", str(time.time()))
+    started = f"fas:start:{op_id}"
+    async with rt.redis.pipeline(transaction=True) as pipe:
+        pipe.rpush(started, str(time.time()))
+        pipe.expire(started, _DIAGNOSTIC_TTL_SEC, nx=True)
+        await pipe.execute()
     flagged = False
     loop = asyncio.get_running_loop()
     deadline = loop.time() + seconds

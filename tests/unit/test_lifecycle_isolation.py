@@ -203,6 +203,59 @@ async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path)
     assert order.index("listen") < order.index("cached")
 
 
+@pytest.mark.parametrize("fails", ["startup", "ready"])
+async def test_worker_clears_runtime_when_startup_or_ready_file_fails(monkeypatch, tmp_path, fails):
+    import finance_analysis.adapters.queue.worker as worker_mod
+
+    order: list[str] = []
+    locks = SimpleNamespace(
+        redis=object(),
+        server_version=_async_value("8.6.7"),
+        close=_record(order, "locks"),
+    )
+
+    class Broker:
+        consumer_name = "worker-1"
+
+        async def startup(self):
+            order.append("broker-up")
+            assert runtime_mod.RUNTIME is not None
+            if fails == "startup":
+                raise RuntimeError("startup")
+
+        async def shutdown(self):
+            order.append("broker")
+
+    class Schedule:
+        async def shutdown(self):
+            order.append("schedule")
+
+    async def shutdown_cached():
+        order.append("cached")
+        assert runtime_mod.RUNTIME is not None
+
+    monkeypatch.setattr(worker_mod.RedisRuntime, "connect", lambda _settings: locks)
+    monkeypatch.setattr(worker_mod, "open_schedule", lambda _url: Schedule())
+    monkeypatch.setattr(worker_mod, "open_storage", _async_value(object()))
+    monkeypatch.setattr(worker_mod, "build_broker", lambda *_args, **_kwargs: Broker())
+    monkeypatch.setattr(worker_mod, "shutdown_cached", shutdown_cached)
+    runtime_mod.RUNTIME = object()
+    ready = tmp_path if fails == "ready" else tmp_path / "ready"
+    try:
+        with pytest.raises(RuntimeError if fails == "startup" else OSError):
+            await worker_mod.serve(
+                _settings(),
+                queue=INTERACTIVE,
+                max_async_tasks=1,
+                ready_path=str(ready),
+            )
+        assert runtime_mod.RUNTIME is None
+    finally:
+        runtime_mod.RUNTIME = None
+    assert order[:2] == ["broker-up", "cached"]
+    assert order.index("cached") < order.index("locks")
+
+
 async def test_shutdown_cached_stops_owner_models_and_builder():
     from finance_analysis.adapters.queue import learning_tasks
 
@@ -238,6 +291,71 @@ async def test_shutdown_cached_stops_owner_models_and_builder():
     assert service.draining is True
     assert closed == ["settle", "models", "builder"]
     assert id(runtime) not in learning_tasks._SERVICE
+
+
+async def test_shutdown_cached_closes_learning_models_when_settle_fails():
+    from finance_analysis.adapters.ml import http
+    from finance_analysis.adapters.queue import learning_tasks
+
+    closed: list[str] = []
+    service = SimpleNamespace(
+        draining=False,
+        models="service-models",
+        builder=SimpleNamespace(aclose=_record(closed, "builder")),
+    )
+
+    async def settle():
+        closed.append("settle")
+        raise RuntimeError("settle")
+
+    service.settle = settle
+    learning = SimpleNamespace(models="learning-models")
+    runtime = object()
+    previous = runtime_mod.RUNTIME
+    runtime_mod.RUNTIME = runtime
+    learning_tasks._SERVICE[id(runtime)] = service
+    learning_tasks._CACHE[id(runtime)] = (learning, None, None)
+
+    async def close_models(models):
+        closed.append(models)
+
+    original = http.close_models
+    http.close_models = close_models
+    try:
+        with pytest.raises(RuntimeError, match="settle"):
+            await learning_tasks.shutdown_cached()
+    finally:
+        http.close_models = original
+        runtime_mod.RUNTIME = previous
+        learning_tasks._SERVICE.pop(id(runtime), None)
+        learning_tasks._CACHE.pop(id(runtime), None)
+    assert service.draining is True
+    assert closed == ["settle", "service-models", "learning-models", "builder"]
+
+
+async def test_shutdown_cached_closes_learning_models_without_a_service():
+    from finance_analysis.adapters.ml import http
+    from finance_analysis.adapters.queue import learning_tasks
+
+    closed: list[str] = []
+    learning = SimpleNamespace(models="learning-models")
+    runtime = object()
+    previous = runtime_mod.RUNTIME
+    runtime_mod.RUNTIME = runtime
+    learning_tasks._CACHE[id(runtime)] = (learning, None, None)
+
+    async def close_models(models):
+        closed.append(models)
+
+    original = http.close_models
+    http.close_models = close_models
+    try:
+        await learning_tasks.shutdown_cached()
+    finally:
+        http.close_models = original
+        runtime_mod.RUNTIME = previous
+        learning_tasks._CACHE.pop(id(runtime), None)
+    assert closed == ["learning-models"]
 
 
 async def test_jobs_shutdown_continues_after_a_broker_error():

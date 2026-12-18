@@ -66,6 +66,12 @@ async def serve(
             broker=broker,
             locks=locks,
         )
+
+        async def clear_runtime() -> None:
+            runtime_mod.RUNTIME = None
+
+        stack.push_async_callback(clear_runtime)
+        stack.push_async_callback(shutdown_cached)
         await broker.startup()
         if ready_path:
             Path(ready_path).write_text(broker.consumer_name)
@@ -83,13 +89,7 @@ async def serve(
                 loop.add_signal_handler(sig, stop.set)
             except NotImplementedError:
                 pass
-        try:
-            await receiver.listen(stop)
-        finally:
-            try:
-                await shutdown_cached()
-            finally:
-                runtime_mod.RUNTIME = None
+        await receiver.listen(stop)
 
 
 def main(argv: list[str] | None = None) -> None:
