@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from finance_analysis.application.acceptance import Accepted, Freshness
 from finance_analysis.domain.audit import actuals_end_from_journal
@@ -13,6 +14,9 @@ from finance_analysis.domain.findings import AuditInput, Finding, Location
 from finance_analysis.domain.kernel import InvalidArgument, NotFound
 from finance_analysis.domain.kernel import build_key as check_build
 from finance_analysis.domain.mapping import absent_in_journal, declared_concept
+
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import TargetContract
 
 # `scope` из §3.2: списки и одиночные значения.
 SCOPE_LISTS = ("sheets", "row_keys", "markers", "concepts")
@@ -293,7 +297,13 @@ def prepare_analysis_body(body: dict) -> dict:
     return prepared
 
 
-class TargetMixin:
+if TYPE_CHECKING:
+    _TargetBase = TargetContract
+else:
+    _TargetBase = object
+
+
+class TargetMixin(_TargetBase):
     async def target(
         self,
         job_id: str,

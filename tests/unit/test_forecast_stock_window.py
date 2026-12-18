@@ -8,7 +8,7 @@
 from datetime import date
 from decimal import Decimal
 
-from finance_analysis.application.analyses import composed_definitions
+from finance_analysis.application.analyses.definitions import composed_definitions
 from finance_analysis.application.financial_catalog import load_financial_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.calculation import resolve_metric_plan, slots_for

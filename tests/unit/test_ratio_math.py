@@ -338,7 +338,7 @@ def test_actuals_end_from_profile_is_explicit():
 
 
 def test_structural_cut_reconciles_when_formula_and_statement_agree():
-    from finance_analysis.application.analyses import citations
+    from finance_analysis.application.analyses.citations import citations
 
     rows, bindings = _statement_pair()
     data = AuditInput(
@@ -837,7 +837,7 @@ def test_form_inherits_scale_from_the_source_row_when_facts_have_none():
 def test_formula_row_traces_the_input_switch_and_ignores_a_nonzero_forecast():
     """Граница формульной строки — последняя введённая ячейка прецедента, не ненулевой прогноз."""
 
-    from finance_analysis.application.analyses import citations
+    from finance_analysis.application.analyses.citations import citations
 
     rows, bindings = _statement_pair()
     rows = rows + [{"row_key": "rsbu", "binding_key": "rsbu"}]

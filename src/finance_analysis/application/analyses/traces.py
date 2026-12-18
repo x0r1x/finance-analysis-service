@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from finance_analysis.application import keys
 from finance_analysis.application.analyses.citations import _citation
@@ -16,6 +17,9 @@ from finance_analysis.domain.kernel import (
     NotFound,
 )
 from finance_analysis.domain.kernel import ulid as check_ulid
+
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import TracesContract
 
 
 def _execution_id(source: str, metric: str, index: int) -> str:
@@ -83,7 +87,13 @@ def _chain(data: AuditInput, location: Location) -> dict:
     }
 
 
-class TracesMixin:
+if TYPE_CHECKING:
+    _TracesBase = TracesContract
+else:
+    _TracesBase = object
+
+
+class TracesMixin(_TracesBase):
     def _trace_plans(self, data, metrics: list[str]) -> None:
         """След читает тот же объект плана, что расчёт и аудит. metricTrace не публикуется."""
 

@@ -971,7 +971,8 @@ async def test_object_byte_limit_strips_observation_values(tmp_path, monkeypatch
 
 
 def test_every_catalog_metric_names_its_evidence():
-    from finance_analysis.application.analyses import RATIO_METRICS, evidence_matrix
+    from finance_analysis.application.analyses import RATIO_METRICS
+    from finance_analysis.application.analyses.evidence import evidence_matrix
 
     rows = evidence_matrix()
     assert {row[0] for row in rows} == set(RATIO_METRICS)

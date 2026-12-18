@@ -421,7 +421,7 @@ def _definitions(
     catalog=None,
     variants=None,
 ):
-    from finance_analysis.application.analyses import coverage_definitions
+    from finance_analysis.application.analyses.definitions import coverage_definitions
 
     kwargs = {}
     if variants is not None:
@@ -555,7 +555,7 @@ def test_base_metric_is_compiled_from_the_catalog_record():
         formula_id="icr",
         definition_version="icr@1",
     )
-    from finance_analysis.application.analyses import coverage_definitions
+    from finance_analysis.application.analyses.definitions import coverage_definitions
 
     found, _accepted = coverage_definitions(
         ["icr"],

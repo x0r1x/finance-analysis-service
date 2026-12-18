@@ -164,6 +164,7 @@ allow_indirect_imports = false
 name = "Analyses internals stay behind the facade"
 type = "protected"
 protected_modules = [
+  "finance_analysis.application.analyses._contracts",
   "finance_analysis.application.analyses.citations",
   "finance_analysis.application.analyses.definitions",
   "finance_analysis.application.analyses.evidence",
@@ -185,6 +186,7 @@ containers = ["finance_analysis.application.analyses"]
 layers = [
   "execution | publication | findings | traces | history",
   "target | citations | definitions | evidence",
+  "_contracts",
 ]
 exhaustive = true
 

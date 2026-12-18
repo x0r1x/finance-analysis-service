@@ -7,11 +7,8 @@ from pathlib import Path
 
 import openpyxl
 
-from finance_analysis.application.analyses import (
-    RATIO_METRICS,
-    Analyses,
-    attach_book_rows,
-)
+from finance_analysis.application.analyses import RATIO_METRICS, Analyses
+from finance_analysis.application.analyses.citations import attach_book_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION

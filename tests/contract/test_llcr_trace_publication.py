@@ -21,7 +21,8 @@ from httpx import ASGITransport, AsyncClient
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.adapters.storage.trace_pointer import DuckDBTracePointer
-from finance_analysis.application.analyses import Analyses, Target, evidence_matrix
+from finance_analysis.application.analyses import Analyses, Target
+from finance_analysis.application.analyses.evidence import evidence_matrix
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.keys import report_index_key
 from finance_analysis.application.model_types import load_model_types

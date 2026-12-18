@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from finance_analysis.application.analyses import in_scope, scope
+from finance_analysis.application.analyses import scope
+from finance_analysis.application.analyses.target import in_scope
 from finance_analysis.application.rule_engine import load_rules, select_rules
 from finance_analysis.domain.audit import promote_needs_findings
 from finance_analysis.domain.findings import AuditInput

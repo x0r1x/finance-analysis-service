@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from finance_analysis.application import keys
 from finance_analysis.application.analyses.citations import _finding_row
@@ -17,8 +18,15 @@ from finance_analysis.domain.book import FAS_VERSION, Head
 from finance_analysis.domain.kernel import NotFound
 from finance_analysis.domain.kernel import ulid as check_ulid
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import HistoryContract
 
-class HistoryMixin:
+    _HistoryBase = HistoryContract
+else:
+    _HistoryBase = object
+
+
+class HistoryMixin(_HistoryBase):
     async def _save(
         self,
         job_id,

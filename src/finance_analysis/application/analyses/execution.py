@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from typing import TYPE_CHECKING
 
 import anyio
 from ulid import ULID
@@ -93,6 +94,9 @@ from finance_analysis.plugins.rules.coverage import (
     PERIOD_GRAIN_MISMATCH,
 )
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import ExecutionContract
+
 ANALYSIS_TYPES = ("audit", "ratios", "impact", "full")
 
 _INTERACTIVE = "fas:interactive"
@@ -161,7 +165,13 @@ def _ratio_stored(
     return stored
 
 
-class ExecutionMixin:
+if TYPE_CHECKING:
+    _ExecutionBase = ExecutionContract
+else:
+    _ExecutionBase = object
+
+
+class ExecutionMixin(_ExecutionBase):
     async def input(
         self, job_id: str, target: Target, needed: frozenset[str]
     ) -> AuditInput:

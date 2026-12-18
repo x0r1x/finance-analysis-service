@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.application.analyses import ratio_rows
+from finance_analysis.application.analyses.citations import ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.report import render_markdown

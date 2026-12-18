@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from finance_analysis.application import keys
 from finance_analysis.application.acceptance import Accepted
@@ -26,6 +27,9 @@ from finance_analysis.domain.book import Actor
 from finance_analysis.domain.findings import Location
 from finance_analysis.domain.kernel import InvalidArgument, NoAudit, NotFound
 from finance_analysis.domain.kernel import fingerprint as check_fingerprint
+
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import FindingsContract
 
 
 def findings_complete(body: dict) -> bool:
@@ -157,7 +161,13 @@ def _is_findings_source(report: dict) -> bool:
     )
 
 
-class FindingsMixin:
+if TYPE_CHECKING:
+    _FindingsBase = FindingsContract
+else:
+    _FindingsBase = object
+
+
+class FindingsMixin(_FindingsBase):
     async def _last_findings_report(self, job_id: str, target: Target) -> dict:
         for report in await self._reports(job_id):
             if not _is_findings_source(report) or not _same_build_state(

@@ -2,12 +2,9 @@
 
 import pytest
 
-from finance_analysis.application.analyses import (
-    Analyses,
-    Target,
-    full_metrics,
-    prepare_analysis_body,
-)
+from finance_analysis.application.analyses import Analyses, Target
+from finance_analysis.application.analyses.evidence import full_metrics
+from finance_analysis.application.analyses.target import prepare_analysis_body
 from finance_analysis.application.compare import Comparisons
 from finance_analysis.domain.book import Actor, Head
 from finance_analysis.domain.kernel import InvalidArgument

@@ -25,7 +25,8 @@ from finance_analysis.adapters.queue.tasks import (
     run_operation,
 )
 from finance_analysis.application import keys
-from finance_analysis.application.analyses import Analyses, stamp
+from finance_analysis.application.analyses import Analyses
+from finance_analysis.application.analyses.target import stamp
 from finance_analysis.application.operations import create_op
 from finance_analysis.application.service import Accepted
 from finance_analysis.domain.book import Actor, sha256_bytes

@@ -12,12 +12,13 @@ from finance_analysis.application import keys
 from finance_analysis.application.analyses import (
     Analyses,
     Target,
-    findings_complete,
-    index_counts,
-    report_index,
-    restoration_from_operation,
     restore_findings_source,
 )
+from finance_analysis.application.analyses.findings import (
+    findings_complete,
+    restoration_from_operation,
+)
+from finance_analysis.application.analyses.publication import index_counts, report_index
 from finance_analysis.domain.book import Actor, Head
 from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.kernel import AlreadyExists, NoAudit, NotFound

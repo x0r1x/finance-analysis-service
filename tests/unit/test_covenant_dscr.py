@@ -887,7 +887,7 @@ def test_icr_uses_accrued_interest_before_paid_interest():
 
 
 def test_corporate_dscr_names_each_missing_input():
-    from finance_analysis.application.analyses import absent_params
+    from finance_analysis.application.analyses.definitions import absent_params
     from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
@@ -924,7 +924,7 @@ def test_pf_dscr_without_debt_service_names_the_missing_input():
     )
     assert no_cfads["status"] == "missing_input"
     assert no_cfads["needs_input"][0]["subject"] == "cfads"
-    from finance_analysis.application.analyses import absent_params
+    from finance_analysis.application.analyses.definitions import absent_params
 
     assert absent_params("dscr", no_cfads)["message"] == "Для расчёта DSCR не хватает понятий: cfads."
     no_principal = coverage_ratio(
@@ -1424,7 +1424,7 @@ def test_four_quarters_make_one_cash_year_and_three_do_not():
 
 
 def test_profile_names_cash_covenant_and_leaves_the_type_default():
-    from finance_analysis.application.analyses import dscr_variant
+    from finance_analysis.application.analyses.definitions import dscr_variant
     from finance_analysis.domain.model_types import Effective
 
     catalog = _catalog()

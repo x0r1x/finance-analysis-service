@@ -1,10 +1,17 @@
 """Публичный фасад application.analyses: явные имена, без обхода import-linter."""
 
+import ast
 import inspect
 from pathlib import Path
 
 from finance_analysis.application import analyses
 from finance_analysis.application.analyses import Analyses
+from finance_analysis.application.analyses.execution import ExecutionMixin
+from finance_analysis.application.analyses.findings import FindingsMixin
+from finance_analysis.application.analyses.history import HistoryMixin
+from finance_analysis.application.analyses.publication import PublicationMixin
+from finance_analysis.application.analyses.target import TargetMixin
+from finance_analysis.application.analyses.traces import TracesMixin
 
 PUBLIC = (
     "ANALYSIS_TYPES",
@@ -14,31 +21,21 @@ PUBLIC = (
     "SCOPE_TEXT",
     "Analyses",
     "Target",
-    "absent_params",
-    "attach_book_rows",
-    "citations",
-    "composed_definitions",
-    "coverage_catalog",
-    "coverage_definitions",
     "decimal_text",
-    "dscr_variant",
     "error_from_operation",
-    "evidence_matrix",
-    "findings_complete",
-    "findings_request",
-    "full_metrics",
     "impact_target",
-    "in_scope",
-    "index_counts",
-    "origins",
     "pinned",
-    "prepare_analysis_body",
-    "ratio_rows",
-    "report_index",
-    "restoration_from_operation",
     "restore_findings_source",
     "scope",
-    "stamp",
+)
+
+MIXINS = (
+    ExecutionMixin,
+    PublicationMixin,
+    FindingsMixin,
+    TracesMixin,
+    HistoryMixin,
+    TargetMixin,
 )
 
 PROMOTED_METHODS = (
@@ -121,3 +118,120 @@ def test_callers_import_the_facade_not_an_internal_module():
     for relative in CALLERS:
         text = (root / relative).read_text(encoding="utf-8")
         assert "finance_analysis.application.analyses." not in text, relative
+
+
+def test_analyses_mro_orders_the_six_mixins():
+    assert Analyses.__mro__ == (Analyses, *MIXINS, object)
+
+
+def _class_def(path: Path, class_name: str) -> ast.ClassDef:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == class_name
+    )
+
+
+def _defined_members(cls: ast.ClassDef) -> set[str]:
+    names: set[str] = set()
+    for item in cls.body:
+        if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+            name = item.name
+        elif (
+            isinstance(item, ast.Assign)
+            and len(item.targets) == 1
+            and isinstance(item.targets[0], ast.Name)
+        ):
+            name = item.targets[0].id
+        elif isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+            name = item.target.id
+        else:
+            continue
+        if name.startswith("__") and name.endswith("__"):
+            continue
+        names.add(name)
+    return names
+
+
+def test_mixin_methods_do_not_overlap():
+    root = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "finance_analysis"
+        / "application"
+        / "analyses"
+    )
+    classes = {
+        "ExecutionMixin": root / "execution.py",
+        "PublicationMixin": root / "publication.py",
+        "FindingsMixin": root / "findings.py",
+        "TracesMixin": root / "traces.py",
+        "HistoryMixin": root / "history.py",
+        "TargetMixin": root / "target.py",
+        "Analyses": root / "__init__.py",
+    }
+    owners: dict[str, str] = {}
+    for class_name, path in classes.items():
+        for name in _defined_members(_class_def(path, class_name)):
+            assert name not in owners, (name, owners[name], class_name)
+            owners[name] = class_name
+
+
+def test_mixin_self_attributes_exist_on_analyses():
+    root = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "finance_analysis"
+        / "application"
+        / "analyses"
+    )
+    files = {
+        "ExecutionMixin": root / "execution.py",
+        "PublicationMixin": root / "publication.py",
+        "FindingsMixin": root / "findings.py",
+        "TracesMixin": root / "traces.py",
+        "HistoryMixin": root / "history.py",
+        "TargetMixin": root / "target.py",
+    }
+    defined = set()
+    for cls in Analyses.__mro__:
+        defined.update(cls.__dict__)
+    init = next(
+        node
+        for node in ast.parse((root / "__init__.py").read_text(encoding="utf-8")).body
+        if isinstance(node, ast.ClassDef) and node.name == "Analyses"
+    )
+    init_body = next(
+        node
+        for node in init.body
+        if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+    )
+    for node in ast.walk(init_body):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "self"
+            and isinstance(node.ctx, ast.Store)
+        ):
+            defined.add(node.attr)
+    missing = []
+    for mixin, path in files.items():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        cls = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == mixin
+        )
+        for item in cls.body:
+            if not isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            for node in ast.walk(item):
+                if (
+                    isinstance(node, ast.Attribute)
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id == "self"
+                    and node.attr not in defined
+                ):
+                    missing.append(f"{mixin}.{node.attr}")
+    assert missing == []

@@ -54,7 +54,8 @@ def test_llcr_evidence_is_kept_when_the_analysis_is_unpacked():
 
     import asyncio
 
-    from finance_analysis.application.analyses import Analyses, Target, evidence_matrix
+    from finance_analysis.application.analyses import Analyses, Target
+    from finance_analysis.application.analyses.evidence import evidence_matrix
     from finance_analysis.application.catalog import load_catalog
     from finance_analysis.application.model_types import load_model_types
     from finance_analysis.domain.book import Head

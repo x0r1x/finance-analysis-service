@@ -678,7 +678,7 @@ def test_executor_versions_land_in_provenance_without_an_invented_implementation
 
 
 def test_shipped_composed_definitions_do_not_invent_a_version():
-    from finance_analysis.application.analyses import composed_definitions
+    from finance_analysis.application.analyses.definitions import composed_definitions
     from finance_analysis.application.financial_catalog import load_financial_catalog
     from finance_analysis.application.model_types import load_model_types
 
@@ -1178,7 +1178,7 @@ async def test_statement_ratio_without_trace_support_keeps_the_stub():
 async def test_compute_metrics_keeps_the_catalog_composition_beside_a_dscr_profile():
     """``dscr_definition`` не становится формулой net_debt_ebitda."""
 
-    from finance_analysis.application.analyses import composed_definitions
+    from finance_analysis.application.analyses.definitions import composed_definitions
     from finance_analysis.application.financial_catalog import load_financial_catalog
     from finance_analysis.application.model_types import load_model_types
 

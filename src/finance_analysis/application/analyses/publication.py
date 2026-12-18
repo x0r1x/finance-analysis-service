@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from ulid import ULID
 
@@ -17,6 +18,9 @@ from finance_analysis.application.analyses.target import (
 )
 from finance_analysis.domain.book import FAS_VERSION, Actor, sha256_bytes
 from finance_analysis.domain.kernel import AlreadyExists, NotFound
+
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import PublicationContract
 
 
 def index_counts(marker: dict) -> tuple[int, list]:
@@ -50,7 +54,13 @@ def report_index(
     return index
 
 
-class PublicationMixin:
+if TYPE_CHECKING:
+    _PublicationBase = PublicationContract
+else:
+    _PublicationBase = object
+
+
+class PublicationMixin(_PublicationBase):
     async def _save_tables(
         self,
         job_id,

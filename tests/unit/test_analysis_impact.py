@@ -2,7 +2,7 @@
 
 import pytest
 
-from finance_analysis.application.analyses import origins
+from finance_analysis.application.analyses.evidence import origins
 from finance_analysis.application.impact import impact_view
 from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.kernel import NotFound
