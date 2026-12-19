@@ -51,6 +51,195 @@ class _AttachedFindings(list):
         self.publications = list(publications)
 
 
+def _metric_inputs(metric, common, bindings, dim_rows):
+    """Ряды одной метрики. Единицы, иерархия долга и валюта остатка добавляются здесь."""
+
+    if metric in {"gross_margin", "net_margin", "operating_margin"}:
+        units = {
+            row["row_key"]: {
+                "unit": row.get("unit"),
+                "currency": row.get("currency"),
+            }
+            for row in dim_rows
+            if row.get("row_key")
+        }
+        return {
+            **common,
+            "bindings": [
+                {**row, **units.get(row.get("row_key"), {})} for row in bindings
+            ],
+        }
+    if metric == "total_debt":
+        # Bindings не хранят иерархию и меры строки проекции. Передаём
+        # их отдельно: единицы расчёта уже учтены в фактах.
+        debt_rows = {
+            row["row_key"]: row for row in dim_rows if row.get("row_key")
+        }
+        return {
+            **common,
+            "bindings": [
+                {**row, "debt_row_metadata": debt_rows.get(row.get("row_key"))}
+                for row in bindings
+            ],
+        }
+    if metric in AVERAGE_STOCK_METRICS:
+        currencies = {
+            row["row_key"]: row["currency"]
+            for row in dim_rows
+            if row.get("row_key") and row.get("currency")
+        }
+        return {
+            **common,
+            "bindings": [
+                {
+                    **row,
+                    "currency": row.get("currency")
+                    or currencies.get(row.get("row_key")),
+                }
+                for row in bindings
+            ],
+        }
+    return common
+
+
+def _accept_metric(
+    *,
+    metric,
+    use,
+    outcome,
+    before,
+    evidences,
+    branch_traces,
+    warnings,
+    needs,
+    computed,
+    uses,
+    cover_catalog,
+    named_dscr,
+    variant_of,
+    common,
+) -> None:
+    """След, предупреждения и опубликованные строки одной метрики."""
+
+    result = outcome.result
+    if outcome.trace is not None:
+        # Улика остаётся рядом со следом. В список публикации она не входит:
+        # для LLCR там по-прежнему заглушка evidence_not_supported.
+        entry = {"metric": metric, "trace": outcome.trace}
+        if outcome.evidence is not None:
+            entry["evidence"] = outcome.evidence
+        branch_traces.append(entry)
+        apply_trace(evidences, outcome.trace, before, metric)
+    bind_definition_hash(
+        evidences,
+        before,
+        metric,
+        cover_catalog,
+        named_dscr if metric == "dscr" else variant_of.get(metric),
+        named_dscr,
+    )
+    if result.get("reason") in {
+        "missing_executor",
+        "incompatible_executor",
+        "definition_mismatch",
+        "metric_mismatch",
+        "variant_mismatch",
+    }:
+        warnings.append(
+            {"code": result["reason"], "params": {"metric": metric}}
+        )
+    if use == "optional" and result["status"] in {
+        "needs_input",
+        "missing_input",
+    }:
+        uses.append(
+            {
+                "metric": metric,
+                "applicability": "optional",
+                "skipped": "input_absent",
+            }
+        )
+        warnings.append(
+            {"code": "input_absent", "params": absent_params(metric, result)}
+        )
+        return
+    if use == "optional" and identity_variant_absent(result):
+        uses.append(
+            {
+                "metric": metric,
+                "applicability": "optional",
+                "skipped": "variant_absent",
+            }
+        )
+        warnings.extend(result["warnings"])
+        return
+    needs.extend(result["needs_input"])
+    warnings.extend(result["warnings"])
+    published = [{**row, "metric": metric} for row in result["rows"]]
+    computed.extend(published)
+    if published and not has_published_evidence(evidences[before:], metric):
+        evidences.append(unsupported(metric, common["sign_convention"]))
+        if outcome.trace is not None:
+            apply_trace(evidences, outcome.trace, len(evidences) - 1, metric)
+        bind_definition_hash(
+            evidences,
+            len(evidences) - 1,
+            metric,
+            cover_catalog,
+            named_dscr if metric == "dscr" else variant_of.get(metric),
+            named_dscr,
+        )
+    entry = {"metric": metric, "applicability": use}
+    if result.get("definition_source"):
+        entry["definition_source"] = result["definition_source"]
+    if result.get("definition_ref"):
+        entry["definition_ref"] = result["definition_ref"]
+    uses.append(entry)
+
+
+def _metric_catalog(svc, metrics, body, verdict, named_dscr, variant_of, profile_ref, warnings, semantic_model_version):
+    """Каталог покрытия, определения и карты понятий для одного прогона."""
+
+    money = frozenset(
+        name for name, item in svc.catalog.concepts.items() if item.unit == "money"
+    )
+    aggregations = {
+        name: item.effective_aggregation
+        for name, item in svc.catalog.concepts.items()
+    }
+    outflows = frozenset(
+        name
+        for name, item in svc.catalog.concepts.items()
+        if item.expected_sign == "outflow"
+    )
+    cover_catalog = coverage_catalog(
+        svc.model_types, getattr(svc, "financial_catalog", None)
+    )
+    definitions, profile_expression = coverage_definitions(
+        metrics,
+        svc.model_types.metric_expressions,
+        dscr_variant=named_dscr,
+        variant_of=variant_of,
+        profile=body,
+        profile_ref=profile_ref if isinstance(profile_ref, str) else None,
+        concepts=svc.catalog.ids,
+        money=money,
+        warnings=warnings,
+        catalog=cover_catalog,
+        variants=variant_ids(svc.model_types.composed),
+        semantic_model_version=semantic_model_version,
+    )
+    definitions.update(
+        composed_definitions(
+            svc.model_types,
+            getattr(svc, "financial_catalog", None),
+            outflows=outflows,
+            semantic_model_version=semantic_model_version,
+        )
+    )
+    return money, aggregations, outflows, cover_catalog, definitions, profile_expression
+
+
 class MetricsMixin:
     """Расчёт строк метрик."""
 
@@ -108,45 +297,11 @@ class MetricsMixin:
         uses = []
         evidences: list = []
         branch_traces: list[dict] = []
-        money = frozenset(
-            name for name, item in svc.catalog.concepts.items() if item.unit == "money"
-        )
-        aggregations = {
-            name: item.effective_aggregation
-            for name, item in svc.catalog.concepts.items()
-        }
-        outflows = frozenset(
-            name
-            for name, item in svc.catalog.concepts.items()
-            if item.expected_sign == "outflow"
-        )
         profile_ref = target.head.versions.get("profile")
         variant_of = execution_mod.confirmed_variants(svc.model_types, verdict)
         named_dscr = dscr_variant(svc.model_types, verdict, body)
-        cover_catalog = coverage_catalog(
-            svc.model_types, getattr(svc, "financial_catalog", None)
-        )
-        definitions, profile_expression = coverage_definitions(
-            metrics,
-            svc.model_types.metric_expressions,
-            dscr_variant=named_dscr,
-            variant_of=variant_of,
-            profile=body,
-            profile_ref=profile_ref if isinstance(profile_ref, str) else None,
-            concepts=svc.catalog.ids,
-            money=money,
-            warnings=warnings,
-            catalog=cover_catalog,
-            variants=variant_ids(svc.model_types.composed),
-            semantic_model_version=target.semantic_model,
-        )
-        definitions.update(
-            composed_definitions(
-                svc.model_types,
-                getattr(svc, "financial_catalog", None),
-                outflows=outflows,
-                semantic_model_version=target.semantic_model,
-            )
+        money, aggregations, outflows, cover_catalog, definitions, profile_expression = _metric_catalog(
+            svc, metrics, body, verdict, named_dscr, variant_of, profile_ref, warnings, target.semantic_model
         )
         plans = execution_mod.plans_for(
             metrics,
@@ -195,52 +350,7 @@ class MetricsMixin:
                 if route in {"reduced", "adscr"}
                 else plans.get(metric)
             )
-            metric_inputs = common
-            if metric in {"gross_margin", "net_margin", "operating_margin"}:
-                units = {
-                    row["row_key"]: {
-                        "unit": row.get("unit"),
-                        "currency": row.get("currency"),
-                    }
-                    for row in dim_rows
-                    if row.get("row_key")
-                }
-                metric_inputs = {
-                    **common,
-                    "bindings": [
-                        {**row, **units.get(row.get("row_key"), {})} for row in bindings
-                    ],
-                }
-            elif metric == "total_debt":
-                # Bindings не хранят иерархию и меры строки проекции. Передаём
-                # их отдельно: единицы расчёта уже учтены в фактах.
-                debt_rows = {
-                    row["row_key"]: row for row in dim_rows if row.get("row_key")
-                }
-                metric_inputs = {
-                    **common,
-                    "bindings": [
-                        {**row, "debt_row_metadata": debt_rows.get(row.get("row_key"))}
-                        for row in bindings
-                    ],
-                }
-            if metric in AVERAGE_STOCK_METRICS:
-                currencies = {
-                    row["row_key"]: row["currency"]
-                    for row in dim_rows
-                    if row.get("row_key") and row.get("currency")
-                }
-                metric_inputs = {
-                    **common,
-                    "bindings": [
-                        {
-                            **row,
-                            "currency": row.get("currency")
-                            or currencies.get(row.get("row_key")),
-                        }
-                        for row in bindings
-                    ],
-                }
+            metric_inputs = _metric_inputs(metric, common, bindings, dim_rows)
             outcome = execution_mod.run_calculation(
                 route,
                 CalculationRequest(
@@ -270,80 +380,22 @@ class MetricsMixin:
                     calculation_origin="calculated",
                 ),
             )
-            result = outcome.result
-            if outcome.trace is not None:
-                # Улика остаётся рядом со следом. В список публикации она не входит:
-                # для LLCR там по-прежнему заглушка evidence_not_supported.
-                entry = {"metric": metric, "trace": outcome.trace}
-                if outcome.evidence is not None:
-                    entry["evidence"] = outcome.evidence
-                branch_traces.append(entry)
-                apply_trace(evidences, outcome.trace, before, metric)
-            bind_definition_hash(
-                evidences,
-                before,
-                metric,
-                cover_catalog,
-                named_dscr if metric == "dscr" else variant_of.get(metric),
-                named_dscr,
+            _accept_metric(
+                metric=metric,
+                use=use,
+                outcome=outcome,
+                before=before,
+                evidences=evidences,
+                branch_traces=branch_traces,
+                warnings=warnings,
+                needs=needs,
+                computed=computed,
+                uses=uses,
+                cover_catalog=cover_catalog,
+                named_dscr=named_dscr,
+                variant_of=variant_of,
+                common=common,
             )
-            if result.get("reason") in {
-                "missing_executor",
-                "incompatible_executor",
-                "definition_mismatch",
-                "metric_mismatch",
-                "variant_mismatch",
-            }:
-                warnings.append(
-                    {"code": result["reason"], "params": {"metric": metric}}
-                )
-            if use == "optional" and result["status"] in {
-                "needs_input",
-                "missing_input",
-            }:
-                uses.append(
-                    {
-                        "metric": metric,
-                        "applicability": "optional",
-                        "skipped": "input_absent",
-                    }
-                )
-                warnings.append(
-                    {"code": "input_absent", "params": absent_params(metric, result)}
-                )
-                continue
-            if use == "optional" and identity_variant_absent(result):
-                uses.append(
-                    {
-                        "metric": metric,
-                        "applicability": "optional",
-                        "skipped": "variant_absent",
-                    }
-                )
-                warnings.extend(result["warnings"])
-                continue
-            needs.extend(result["needs_input"])
-            warnings.extend(result["warnings"])
-            published = [{**row, "metric": metric} for row in result["rows"]]
-            computed.extend(published)
-            if published and not has_published_evidence(evidences[before:], metric):
-                evidences.append(unsupported(metric, common["sign_convention"]))
-                if outcome.trace is not None:
-                    apply_trace(evidences, outcome.trace, len(evidences) - 1, metric)
-                bind_definition_hash(
-                    evidences,
-                    len(evidences) - 1,
-                    metric,
-                    cover_catalog,
-                    named_dscr if metric == "dscr" else variant_of.get(metric),
-                    named_dscr,
-                )
-            entry = {"metric": metric, "applicability": use}
-            if result.get("definition_source"):
-                entry["definition_source"] = result["definition_source"]
-            if result.get("definition_ref"):
-                entry["definition_ref"] = result["definition_ref"]
-            uses.append(entry)
         if verdict.source == "unresolved":
             warnings.append(
                 {

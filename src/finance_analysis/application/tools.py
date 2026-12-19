@@ -72,9 +72,19 @@ def _where(parameters: dict, place: str) -> dict:
     return {name: place for name in parameters["properties"]}
 
 
-def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], dims: tuple[str, ...], ops: tuple[str, ...]) -> list[dict]:
-    """Шестнадцать tools §3.4. Enum берутся из констант кода, не из скопированных строк."""
+def _shared_fields() -> dict:
+    return {
+        "metrics": _strings("Метрики покрытия.", enum=RATIO_METRICS, min_items=1),
+        "rules": {
+            "type": ["array", "null"],
+            "items": {"type": "string"},
+            "description": "Коды правил. null — все, пустой список — ни одного.",
+        },
+        "flag": {"type": "boolean", "description": "true — ответить 202 и считать в операции."},
+    }
 
+
+def _book_schemas(*, measures: tuple[str, ...], dims: tuple[str, ...], ops: tuple[str, ...]) -> dict:
     scope_fields = {
         "sheets": {**_strings("Листы."), "type": ["array", "null"]},
         "row_keys": {**_strings("Строки."), "type": ["array", "null"]},
@@ -97,9 +107,10 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
         },
         description="Ровно одно поле непустое для impact.",
     )
-    metrics = _strings("Метрики покрытия.", enum=RATIO_METRICS, min_items=1)
-    rules = {"type": ["array", "null"], "items": {"type": "string"}, "description": "Коды правил. null — все, пустой список — ни одного."}
-    flag = {"type": "boolean", "description": "true — ответить 202 и считать в операции."}
+    shared = _shared_fields()
+    metrics = shared["metrics"]
+    rules = shared["rules"]
+    flag = shared["flag"]
     binding = _closed(
         {
             "row_key": _text_or_null("Строка."),
@@ -157,6 +168,19 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
             },
         }
     )
+    return {
+        "scope": scope,
+        "target": target,
+        "metrics": metrics,
+        "rules": rules,
+        "flag": flag,
+        "series": series,
+        "sliced": sliced,
+        "expression": expression,
+    }
+
+
+def _analysis_schemas(book: dict) -> dict:
     analysis = _closed(
         {
             "type": {"type": "string", "enum": list(ANALYSIS_TYPES), "description": "Вид анализа."},
@@ -166,11 +190,11 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
                 **_int_or_null("Минимальная опубликованная версия решений. null — без явной границы."),
                 "minimum": 0,
             },
-            "async": flag,
-            "rules": rules,
-            "scope": scope,
-            "metrics": metrics,
-            "target": target,
+            "async": book["flag"],
+            "rules": book["rules"],
+            "scope": book["scope"],
+            "metrics": book["metrics"],
+            "target": book["target"],
             "direction": _enum_or_null(("precedents", "dependents"), "Направление графа для impact."),
             "depth": _int_or_null("Глубина графа. null — глубина по умолчанию."),
         }
@@ -207,11 +231,15 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
         {
             "base": base,
             "other": other,
-            "metrics": metrics,
-            "rules": rules,
-            "async": flag,
+            "metrics": book["metrics"],
+            "rules": book["rules"],
+            "async": book["flag"],
         }
     )
+    return {"analysis": analysis, "findings": findings, "compared": compared}
+
+
+def _decision_schema(decision_kinds: tuple[str, ...]) -> dict:
     decision = _closed(
         {
             "kind": {"type": "string", "enum": list(decision_kinds), "description": "Вид решения."},
@@ -240,9 +268,12 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
             },
         }
     )
-    decisions = _closed(
+    return _closed(
         {"decisions": {"type": "array", "minItems": 1, "items": decision, "description": "Пакет решений."}}
     )
+
+
+def _tail_schemas() -> dict:
     report = _closed(
         {
             "analysis_id": _text("Идентификатор анализа."),
@@ -273,6 +304,36 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
             "q": _text_or_null("Подстрока пути метки."),
         }
     )
+    explain = _closed(
+        {
+            "fingerprint": _text("Отпечаток находки."),
+            "build_key": _text_or_null("Сборка. null — текущая голова."),
+            "direction": _enum_or_null(("precedents", "dependents"), "Направление графа."),
+            "depth": _int_or_null("Глубина графа. null — глубина по умолчанию."),
+        }
+    )
+    return {
+        "report": report,
+        "operation": operation,
+        "concept": concept,
+        "periods": periods,
+        "mapping": mapping,
+        "explain": explain,
+    }
+
+
+def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], dims: tuple[str, ...], ops: tuple[str, ...]) -> list[dict]:
+    """Шестнадцать tools §3.4. Enum берутся из констант кода, не из скопированных строк."""
+
+    book = _book_schemas(measures=measures, dims=dims, ops=ops)
+    analysis = _analysis_schemas(book)
+    tail = _tail_schemas()
+    decisions = _decision_schema(decision_kinds)
+    mapping = tail["mapping"]
+    periods = tail["periods"]
+    series = book["series"]
+    sliced = book["sliced"]
+    expression = book["expression"]
     return [
         _tool("get_book", "Голова книги и предупреждения загрузки.", "GET", _BOOK, _EMPTY, {}),
         _tool("get_coverage", "Покрытие книги понятиями.", "GET", f"{_BOOK}/coverage", _EMPTY, {}),
@@ -290,26 +351,19 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
             _where(expression, "body"),
             strict=False,
         ),
-        _tool("run_analysis", "Аудит, коэффициенты, влияние или полный прогон.", "POST", f"{_BOOK}/analyses", analysis, _where(analysis, "body")),
-        _tool("list_findings", "Находки последнего аудита.", "GET", f"{_BOOK}/findings", findings, _where(findings, "query")),
+        _tool("run_analysis", "Аудит, коэффициенты, влияние или полный прогон.", "POST", f"{_BOOK}/analyses", analysis["analysis"], _where(analysis["analysis"], "body")),
+        _tool("list_findings", "Находки последнего аудита.", "GET", f"{_BOOK}/findings", analysis["findings"], _where(analysis["findings"], "query")),
         _tool(
             "explain_finding",
             "Пояснение одной находки.",
             "GET",
             f"{_BOOK}/findings/{{fingerprint}}",
-            _closed(
-                {
-                    "fingerprint": _text("Отпечаток находки."),
-                    "build_key": _text_or_null("Сборка. null — текущая голова."),
-                    "direction": _enum_or_null(("precedents", "dependents"), "Направление графа."),
-                    "depth": _int_or_null("Глубина графа. null — глубина по умолчанию."),
-                }
-            ),
+            tail["explain"],
             {"fingerprint": "path", "build_key": "query", "direction": "query", "depth": "query"},
         ),
-        _tool("compare", "Сравнение сборок, сценариев или двух книг.", "POST", f"{_BOOK}:compare", compared, _where(compared, "body")),
+        _tool("compare", "Сравнение сборок, сценариев или двух книг.", "POST", f"{_BOOK}:compare", analysis["compared"], _where(analysis["compared"], "body")),
         _tool("submit_decisions", "Пакет решений по книге.", "POST", f"{_BOOK}/decisions", decisions, _where(decisions, "body")),
-        _tool("get_report", "Отчёт анализа.", "GET", f"{_BOOK}/analyses/{{analysis_id}}/report", report, {"analysis_id": "path", "format": "query"}),
-        _tool("get_operation", "Состояние операции.", "GET", "/v1/operations/{op_id}", operation, {"op_id": "path", "wait_ms": "query"}),
-        _tool("resolve_concept", "Понятие по метке или пути. Ничего не записывает.", "POST", "/v1/glossary:resolve", concept, _where(concept, "body")),
+        _tool("get_report", "Отчёт анализа.", "GET", f"{_BOOK}/analyses/{{analysis_id}}/report", tail["report"], {"analysis_id": "path", "format": "query"}),
+        _tool("get_operation", "Состояние операции.", "GET", "/v1/operations/{op_id}", tail["operation"], {"op_id": "path", "wait_ms": "query"}),
+        _tool("resolve_concept", "Понятие по метке или пути. Ничего не записывает.", "POST", "/v1/glossary:resolve", tail["concept"], _where(tail["concept"], "body")),
     ]
