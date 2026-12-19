@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import os
 import shutil
 import subprocess
@@ -111,10 +112,8 @@ def _outside_barrel_names() -> dict[str, set[str]]:
 def test_layer_all_matches_names_imported_from_outside():
     imported = _outside_barrel_names()
     for layer, names in imported.items():
-        namespace: dict[str, object] = {}
-        init = _SRC / "finance_analysis" / "domain" / layer / "__init__.py"
-        exec(compile(init.read_text(encoding="utf-8"), str(init), "exec"), namespace)  # noqa: S102
-        assert set(namespace["__all__"]) == names, layer
+        module = importlib.import_module(f"finance_analysis.domain.{layer}")
+        assert set(module.__all__) == names, layer
 
 
 def _command(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:

@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 import yaml
 
+import finance_analysis.domain.book.keys as book_keys
 import finance_analysis.domain.periods.periods as periods  # noqa: PLR0402
 from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.project import project
-from finance_analysis.domain import book
 from finance_analysis.domain.book import FAS_PROJECTION_VERSION
 from finance_analysis.domain.kernel import configs_root
 from finance_analysis.domain.periods import (
@@ -191,13 +191,13 @@ def test_missing_marker_class_raises():
 def test_projection_version_includes_the_dictionary_file(tmp_path: Path):
     generation, separator, digest = FAS_PROJECTION_VERSION.partition(":")
     assert (generation, separator) == ("8", ":")
-    assert digest == book._dictionaries_stamp()
+    assert digest == book_keys._dictionaries_stamp()
 
     original = tmp_path / "dictionaries.yaml"
     original.write_bytes(b"markers:\n  actual: [fact]\n")
     changed = tmp_path / "dictionaries-changed.yaml"
     changed.write_bytes(b"markers:\n  actual: [fact, extra]\n")
-    assert book._dictionaries_stamp(original) != book._dictionaries_stamp(changed)
+    assert book_keys._dictionaries_stamp(original) != book_keys._dictionaries_stamp(changed)
 
 
 def test_period_keys_classify_through_project_path():

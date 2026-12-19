@@ -141,6 +141,7 @@ protected_modules = [
   "finance_analysis.application.analyses.findings",
   "finance_analysis.application.analyses.history",
   "finance_analysis.application.analyses.publication",
+  "finance_analysis.application.analyses.service",
   "finance_analysis.application.analyses.target",
   "finance_analysis.application.analyses.traces",
 ]
@@ -153,6 +154,7 @@ name = "Analyses package layers"
 type = "layers"
 containers = ["finance_analysis.application.analyses"]
 layers = [
+  "service",
   "execution | publication | findings | traces | history",
   "target | citations | definitions | evidence",
   "_contracts",
@@ -268,6 +270,44 @@ forbidden_modules = [
   "finance_analysis.cli",
 ]
 allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Audit internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.domain.audit.rule",
+  "finance_analysis.domain.audit.grouping",
+  "finance_analysis.domain.audit.actuals",
+  "finance_analysis.domain.audit.checks",
+]
+allowed_importers = [
+  "finance_analysis.domain.audit",
+]
+
+[[tool.importlinter.contracts]]
+name = "Book internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.domain.book.keys",
+  "finance_analysis.domain.book.state",
+  "finance_analysis.domain.book.snapshot",
+]
+allowed_importers = [
+  "finance_analysis.domain.book",
+]
+
+[[tool.importlinter.contracts]]
+name = "Findings internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.domain.findings.kinds",
+  "finance_analysis.domain.findings.model",
+  "finance_analysis.domain.findings.fingerprint",
+  "finance_analysis.domain.findings.graph",
+]
+allowed_importers = [
+  "finance_analysis.domain.findings",
+]
 
 [[tool.importlinter.contracts]]
 name = "Domain layers"

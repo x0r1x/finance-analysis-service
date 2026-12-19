@@ -324,7 +324,7 @@ def _function_source(path: Path, name: str) -> str:
     return ""
 
 
-_ROUTE_INIT = _API / "route" / "__init__.py"
+_ROUTE_INIT = _API / "route" / "registry.py"
 _HTTP = _API / "http.py"
 _RUNTIME = _REPO / "src/finance_analysis/adapters/redis/idempotency.py"
 _IDS = _REPO / "src/finance_analysis/domain/kernel/ids.py"
