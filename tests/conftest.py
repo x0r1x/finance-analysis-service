@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import random
 import socket
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import urlparse, urlunparse
 
 import pytest
 
@@ -23,17 +25,36 @@ JOB = ALIASES["packt"]
 REDIS_SERVER = os.environ.get(
     "FAS_REDIS_SERVER", "/tmp/redis-src/redis-8.6.8/src/redis-server"
 )
-REDIS_PORT = int(os.environ.get("FAS_TEST_REDIS_PORT", "6381"))
 _STARTED_URL: str | None = None
+_REDIS_PORT_MIN = 20000
+_REDIS_PORT_MAX = 45000
+
+
+def worker_token() -> str:
+    return os.environ.get("PYTEST_XDIST_WORKER") or "master"
+
+
+def redis_url_for_worker(url: str, worker: str) -> str:
+    if worker == "master":
+        return url
+    if not worker.startswith("gw") or not worker[2:].isdigit():
+        raise ValueError(f"неизвестный pytest worker {worker}")
+    index = int(worker[2:])
+    if index > 15:
+        raise RuntimeError(
+            "общий Redis даёт только DB 0..15; нужен свой процесс на worker"
+        )
+    parsed = urlparse(url)
+    return urlunparse(parsed._replace(path=f"/{index}"))
 
 
 def redis_url() -> str:
     explicit = os.environ.get("FAS_TEST_REDIS")
     if explicit:
-        return explicit
+        return redis_url_for_worker(explicit, worker_token())
     if _STARTED_URL:
         return _STARTED_URL
-    return f"redis://127.0.0.1:{REDIS_PORT}/15"
+    raise RuntimeError("Redis ещё не запущен фикстурой redis86_url")
 
 
 def _redis_86(version: str | None) -> bool:
@@ -52,32 +73,43 @@ def _port_open(port: int) -> bool:
         return False
 
 
-class _ContractRedis:
-    """Redis 8.6.x для контрактных тестов. Порт 6379 (часто 7.0.15) не используется."""
+class EphemeralRedis:
+    """Redis на порту, который bind делает сам redis-server. Каталог свой."""
 
-    def __init__(self) -> None:
-        self.port = REDIS_PORT
-        self.directory = Path("/tmp/fas-redis-contract")
-        self.url = f"redis://127.0.0.1:{self.port}/15"
+    def __init__(
+        self,
+        server: str,
+        directory: Path,
+        *,
+        db: int = 15,
+        appendonly: bool = False,
+    ) -> None:
+        self.server = server
+        self.directory = directory
+        self.db = db
+        self.appendonly = appendonly
+        self.port = 0
+        self.url = ""
         self.proc: subprocess.Popen | None = None
-        self.log_path = self.directory / "redis.log"
+        self.log_path = directory / "redis.log"
+        self._log = None
 
     def start(self) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
-        if _port_open(self.port):
-            raise RuntimeError(f"порт {self.port} уже занят")
-        log = open(self.log_path, "a", encoding="utf-8")  # noqa: SIM115 — живёт вместе с redis
-        self.proc = subprocess.Popen(
-            [
-                REDIS_SERVER,
+        last_error = "redis 8.6 не открыл порт"
+        for _ in range(32):
+            port = random.randint(_REDIS_PORT_MIN, _REDIS_PORT_MAX)
+            self._log = open(self.log_path, "a", encoding="utf-8")  # noqa: SIM115
+            command = [
+                self.server,
                 "--port",
-                str(self.port),
+                str(port),
                 "--bind",
                 "127.0.0.1",
                 "--dir",
                 str(self.directory),
                 "--appendonly",
-                "no",
+                "yes" if self.appendonly else "no",
                 "--save",
                 "",
                 "--protected-mode",
@@ -86,45 +118,67 @@ class _ContractRedis:
                 "no",
                 "--logfile",
                 str(self.log_path),
-            ],
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
-        deadline = time.time() + 15
-        while time.time() < deadline:
-            if _port_open(self.port):
-                return
-            if self.proc.poll() is not None:
-                raise RuntimeError(self.log_path.read_text(encoding="utf-8")[-2000:])
-            time.sleep(0.05)
-        raise RuntimeError("redis 8.6 не открыл порт")
+            ]
+            if self.appendonly:
+                command.extend(
+                    ["--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+                )
+            self.proc = subprocess.Popen(
+                command,
+                stdout=self._log,
+                stderr=subprocess.STDOUT,
+            )
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                if _port_open(port) and self.proc.poll() is None:
+                    self.port = port
+                    self.url = f"redis://127.0.0.1:{port}/{self.db}"
+                    return
+                if self.proc.poll() is not None:
+                    last_error = self.log_path.read_text(encoding="utf-8")[-2000:]
+                    break
+                time.sleep(0.05)
+            else:
+                last_error = self.log_path.read_text(encoding="utf-8")[-2000:]
+            self.kill()
+        raise RuntimeError(last_error or "redis 8.6 не открыл порт")
 
     def kill(self) -> None:
         proc = self.proc
-        if proc is None or proc.poll() is not None:
-            self.proc = None
-            return
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5)
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
         self.proc = None
+        if self._log is not None:
+            self._log.close()
+            self._log = None
+
+
+def start_ephemeral_redis(
+    server: str, directory: Path, *, db: int = 15, appendonly: bool = False
+) -> EphemeralRedis:
+    redis = EphemeralRedis(server, directory, db=db, appendonly=appendonly)
+    redis.start()
+    return redis
 
 
 @pytest.fixture(scope="session")
-def redis86_url():
+def redis86_url(tmp_path_factory, worker_id):
     global _STARTED_URL
     explicit = os.environ.get("FAS_TEST_REDIS")
     if explicit:
-        _STARTED_URL = explicit
-        yield explicit
+        url = redis_url_for_worker(explicit, worker_id)
+        _STARTED_URL = url
+        yield url
         return
     if not Path(REDIS_SERVER).is_file():
         pytest.skip("нет бинарника Redis 8.6.8 (FAS_REDIS_SERVER)")
-    server = _ContractRedis()
-    server.start()
+    directory = tmp_path_factory.mktemp(f"redis-{worker_id}")
+    server = start_ephemeral_redis(REDIS_SERVER, directory, db=15)
     _STARTED_URL = server.url
     try:
         yield server.url
@@ -258,59 +312,67 @@ def s3_settings(tmp_path, endpoint: str, bucket: str = "fas") -> Settings:
     )
 
 
+def _start_minio(binary: Path, data: Path) -> tuple[subprocess.Popen, int]:
+    last_error = "MinIO не открыл порт"
+    for _ in range(32):
+        port = random.randint(_REDIS_PORT_MIN, _REDIS_PORT_MAX)
+        console = random.randint(_REDIS_PORT_MIN, _REDIS_PORT_MAX)
+        if console == port:
+            continue
+        proc = subprocess.Popen(
+            [
+                str(binary),
+                "server",
+                str(data),
+                "--address",
+                f"127.0.0.1:{port}",
+                "--console-address",
+                f"127.0.0.1:{console}",
+            ],
+            env={
+                **os.environ,
+                "MINIO_ROOT_USER": "minioadmin",
+                "MINIO_ROOT_PASSWORD": "minioadmin",
+                "MINIO_REGION": "ap-northeast-1",
+                "MINIO_SITE_REGION": "ap-northeast-1",
+            },
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if _port_open(port):
+                return proc, port
+            if proc.poll() is not None:
+                last_error = "MinIO завершился"
+                break
+            time.sleep(0.2)
+        else:
+            proc.kill()
+            last_error = "MinIO не открыл порт"
+        if proc.poll() is None:
+            proc.kill()
+    pytest.skip(last_error)
+
+
 @pytest.fixture(scope="session")
-def minio_endpoint():
+def minio_endpoint(tmp_path_factory, worker_id, redis86_url):
+    del redis86_url
     explicit = os.environ.get("FAS_TEST_MINIO")
     if explicit:
         yield explicit.rstrip("/")
         return
-    if _port_open(9000):
-        pytest.skip("порт 9000 занят, задайте FAS_TEST_MINIO")
     binary = Path("/tmp/minio")
     if not binary.is_file():
         pytest.skip("бинарник MinIO не найден")
-    data = Path("/tmp/fas-minio-data")
-    data.mkdir(parents=True, exist_ok=True)
-    env = os.environ.copy()
-    env.update(
-        {
-            "MINIO_ROOT_USER": "minioadmin",
-            "MINIO_ROOT_PASSWORD": "minioadmin",
-            "MINIO_REGION": "ap-northeast-1",
-            "MINIO_SITE_REGION": "ap-northeast-1",
-        }
-    )
-    proc = subprocess.Popen(
-        [
-            str(binary),
-            "server",
-            str(data),
-            "--address",
-            "127.0.0.1:9000",
-            "--console-address",
-            "127.0.0.1:9001",
-        ],
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    deadline = time.time() + 20
-    while time.time() < deadline:
-        try:
-            with socket.create_connection(("127.0.0.1", 9000), timeout=0.2):
-                break
-        except OSError:
-            if proc.poll() is not None:
-                pytest.skip("MinIO завершился")
-            time.sleep(0.2)
-    else:
-        proc.kill()
-        pytest.skip("MinIO не открыл порт")
+    data = tmp_path_factory.mktemp(f"minio-{worker_id}")
+    proc, port = _start_minio(binary, data)
+    endpoint = f"http://127.0.0.1:{port}"
     import boto3
 
     client = boto3.client(
         "s3",
-        endpoint_url="http://127.0.0.1:9000",
+        endpoint_url=endpoint,
         aws_access_key_id="minioadmin",
         aws_secret_access_key="minioadmin",
         region_name="ap-northeast-1",
@@ -321,7 +383,7 @@ def minio_endpoint():
             Bucket="fas",
             CreateBucketConfiguration={"LocationConstraint": "ap-northeast-1"},
         )
-    yield "http://127.0.0.1:9000"
+    yield endpoint
     proc.terminate()
     try:
         proc.wait(timeout=5)

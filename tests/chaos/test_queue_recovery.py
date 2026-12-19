@@ -49,9 +49,10 @@ def record(name: str, payload: dict) -> None:
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _dump_results():
+def _dump_results(tmp_path_factory):
     yield
-    Path("/tmp/fas-chaos-results.json").write_text(
+    path = tmp_path_factory.mktemp("chaos-results") / "results.json"
+    path.write_text(
         json.dumps(RESULTS, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
