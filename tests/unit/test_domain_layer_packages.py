@@ -122,6 +122,37 @@ def test_layer_all_matches_names_imported_from_outside():
         assert set(module.__all__) == names, layer
 
 
+_MAPPING_TEST_ONLY = frozenset(
+    {
+        "ABSTAIN",
+        "ACCEPTED",
+        "Assignment",
+        "CITED_BY_TYPE",
+        "NIL",
+        "PREFERRED_LABEL",
+        "assess",
+        "expected_calibration_error",
+        "fit_isotonic",
+        "fit_platt",
+        "fit_temperature",
+        "formula_reference",
+        "group_folds",
+        "pair_status",
+        "referenced_row",
+        "risk_coverage_threshold",
+        "summed_row_refs",
+        "validate_model_types",
+        "values_match",
+    }
+)
+
+
+def test_mapping_barrel_omits_test_only_names():
+    module = importlib.import_module("finance_analysis.domain.mapping")
+    assert _MAPPING_TEST_ONLY.isdisjoint(module.__all__)
+    assert len(module.__all__) == 77
+
+
 def _command(
     cmd: list[str], *, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:

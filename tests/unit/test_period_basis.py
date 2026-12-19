@@ -1908,8 +1908,7 @@ def _running_links(*, reset: bool) -> list[dict]:
 
 def test_mapping_indexes_period_graph_once_for_each_snapshot(monkeypatch):
     import finance_analysis.domain.periods.period_basis as period_basis  # noqa: PLR0402
-    from finance_analysis.domain.mapping import Assignment
-    from finance_analysis.domain.mapping.matching.mapping import _mark_basis
+    from finance_analysis.domain.mapping.matching.mapping import Assignment, _mark_basis
 
     periods = ["2024Q1", "2024Q2", "2024Q3", "2024Q4", "2025Q1", "2025Q2"]
     calendar = _quarter_calendar(periods)
@@ -1987,8 +1986,7 @@ class _CountedRows(list):
 
 
 def _graph_visits(size, label):
-    from finance_analysis.domain.mapping import Assignment
-    from finance_analysis.domain.mapping.matching.mapping import _mark_basis
+    from finance_analysis.domain.mapping.matching.mapping import Assignment, _mark_basis
 
     keys = [f"r{i}" for i in range(size)]
     calendar = _quarter_calendar(["2024Q1", "2024Q2"])

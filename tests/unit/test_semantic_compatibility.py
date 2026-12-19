@@ -9,10 +9,10 @@ from finance_analysis.domain.calculation.plan.metric_use import metric_use
 from finance_analysis.domain.mapping import (
     Candidate,
     RowEvidence,
-    assess,
     assign_rows,
     decide,
 )
+from finance_analysis.domain.mapping.matching.semantic_compatibility import assess
 
 CATALOG = load_catalog()
 

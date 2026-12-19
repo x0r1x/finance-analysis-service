@@ -11,7 +11,7 @@ import yaml
 
 from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.catalog import load_catalog
-from finance_analysis.domain.mapping import CITED_BY_TYPE
+from finance_analysis.domain.mapping.rows.book_cite import CITED_BY_TYPE
 from finance_analysis.domain.model_types import (
     Expectation,
     applicability,

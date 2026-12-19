@@ -1,6 +1,10 @@
 """Метрики score_book / NIL recall & precision (§5.10.6)."""
 
-from finance_analysis.domain.mapping import NIL, score_book, summarize
+from finance_analysis.domain.mapping import (
+    score_book,
+    summarize,
+)
+from finance_analysis.domain.mapping.matching.evaluation import NIL
 
 FOCUS = frozenset({"cfads", "debt_service", "interest"})
 METRICS = frozenset({"cfads", "debt_service", "interest"})

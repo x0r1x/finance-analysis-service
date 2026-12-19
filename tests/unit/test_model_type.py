@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from finance_analysis.domain.findings import AuditInput
-from finance_analysis.domain.mapping import ModelTypeInvalid, validate_model_types
+from finance_analysis.domain.mapping import ModelTypeInvalid
+from finance_analysis.domain.mapping.validation.model_types import validate_model_types
 from finance_analysis.domain.model_types import (
     applicability,
     contradicts_signals,

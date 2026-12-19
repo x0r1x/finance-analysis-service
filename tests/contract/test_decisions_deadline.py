@@ -628,14 +628,9 @@ async def test_deferred_if_match_is_checked_under_the_lock(
     records = await journal(http)
     async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
         # Замок держится до ответа, поэтому запись всё равно уходит в 202.
-        # 1500 мс оставляют меньше запаса, чем socket_timeout Redis 1 с плюс повтор.
         response = await http.post(
             URL,
-            headers={
-                **HEADERS,
-                "X-FAS-Deadline-Ms": "4000",
-                "If-Match": f'"s-{before.state_seq}"',
-            },
+            headers={**SHORT, "If-Match": f'"s-{before.state_seq}"'},
             json=decision(target, value="inflow"),
         )
         assert response.status_code == 202, (

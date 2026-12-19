@@ -3,13 +3,15 @@
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.domain.calculation.coverage.engine.metrics import coverage_ratio
 from finance_analysis.domain.mapping import (
-    ABSTAIN,
-    ACCEPTED,
     Candidate,
     RowEvidence,
     assign_rows,
     check_derived,
     decide,
+)
+from finance_analysis.domain.mapping.matching.evaluation import (
+    ABSTAIN,
+    ACCEPTED,
 )
 
 _STATUSES = frozenset(

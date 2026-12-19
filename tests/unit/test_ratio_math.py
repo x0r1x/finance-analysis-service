@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from finance_analysis.domain.calculation.coverage.engine.metrics import coverage_ratio
 from finance_analysis.domain.findings import AuditInput
-from finance_analysis.domain.mapping import pair_status
+from finance_analysis.domain.mapping.matching.rematch import pair_status
 from finance_analysis.plugins.rules.coverage import (
     PERIOD_GRAIN_MISMATCH,
     SCULPTING_DEVIATION,
