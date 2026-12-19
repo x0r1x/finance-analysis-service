@@ -7,27 +7,23 @@ from contextlib import ExitStack
 
 import pytest
 
-from finance_analysis.adapters.queue.broker.fairness import (
+from finance_analysis.adapters.queue import (
+    CONSUMER_GROUP,
+    INTERACTIVE,
+    MAINTENANCE,
+    TaskiqJobs,
+    _awaiting_delivery,
+    _interactive_leases,
     complete,
     fair_keys,
     holder_op_ids,
     push_waiting,
+    reconcile_operations,
     release_claim,
 )
-from finance_analysis.adapters.queue.execution import runner as run_tasks
-from finance_analysis.adapters.queue.interactive import delivery as slot_tasks
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.names import (
-    CONSUMER_GROUP,
-    INTERACTIVE,
-    MAINTENANCE,
-)
-from finance_analysis.adapters.queue.reconcile import operations as reconcile_tasks
-from finance_analysis.adapters.queue.reconcile.operations import (
-    _awaiting_delivery,
-    _interactive_leases,
-    reconcile_operations,
-)
+from finance_analysis.adapters.queue import delivery as slot_tasks
+from finance_analysis.adapters.queue import operations as reconcile_tasks
+from finance_analysis.adapters.queue import runner as run_tasks
 from finance_analysis.application.operations import (
     append_event,
     create_op,

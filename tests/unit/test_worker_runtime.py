@@ -6,12 +6,12 @@ from typing import get_type_hints
 
 import pytest
 
-from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.runtime import (
+from finance_analysis.adapters.queue import (
     ServiceFactory,
     WorkerRuntime,
     configure,
 )
+from finance_analysis.adapters.queue import runtime as runtime_mod
 
 
 def _unused_factory(*_args, **_kwargs):

@@ -1670,8 +1670,7 @@ async def test_governance_hold_is_readable(minio_endpoint):
 
 
 def test_sweep_task_is_on_the_scheduler():
-    from finance_analysis.adapters.queue.jobs import register_tasks
-    from finance_analysis.adapters.queue.names import SWEEP_TRACES_TASK
+    from finance_analysis.adapters.queue import SWEEP_TRACES_TASK, register_tasks
 
     class _Broker:
         def __init__(self) -> None:
@@ -1690,9 +1689,8 @@ def test_sweep_task_is_on_the_scheduler():
 async def test_sweep_task_removes_an_expired_trace(tmp_path):
     from prometheus_client import REGISTRY
 
+    from finance_analysis.adapters.queue import WorkerRuntime, sweep_traces
     from finance_analysis.adapters.queue import runtime as runtime_mod
-    from finance_analysis.adapters.queue.maintenance.housekeeping import sweep_traces
-    from finance_analysis.adapters.queue.runtime import WorkerRuntime
 
     class _Locks:
         def try_lock(self, name: str, ttl_ms: int):

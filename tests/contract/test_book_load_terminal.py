@@ -595,12 +595,12 @@ async def test_reconcile_published_load_after_failures(
     failure,
     failure_count,
 ):
-    from finance_analysis.adapters.queue import runtime as runtime_mod
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
-    from finance_analysis.adapters.queue.reconcile.operations import (
+    from finance_analysis.adapters.queue import (
+        TaskiqJobs,
+        WorkerRuntime,
         reconcile_operations,
     )
-    from finance_analysis.adapters.queue.runtime import WorkerRuntime
+    from finance_analysis.adapters.queue import runtime as runtime_mod
 
     state = {
         "calls": 0,
@@ -672,11 +672,11 @@ async def test_reconcile_published_load_after_failures(
 async def test_legacy_cancel_seal_without_event_recovers(
     http, local_service, redis_runtime, monkeypatch, watch
 ):
-    from finance_analysis.adapters.queue import runtime as runtime_mod
-    from finance_analysis.adapters.queue.reconcile.operations import (
+    from finance_analysis.adapters.queue import (
+        WorkerRuntime,
         reconcile_operations,
     )
-    from finance_analysis.adapters.queue.runtime import WorkerRuntime
+    from finance_analysis.adapters.queue import runtime as runtime_mod
 
     owner = "old-api"
     op = await create_op(
@@ -836,11 +836,11 @@ async def test_incomplete_load_record_is_not_terminal_evidence(
     record,
     raw,
 ):
-    from finance_analysis.adapters.queue import runtime as runtime_mod
-    from finance_analysis.adapters.queue.reconcile.operations import (
+    from finance_analysis.adapters.queue import (
+        WorkerRuntime,
         reconcile_operations,
     )
-    from finance_analysis.adapters.queue.runtime import WorkerRuntime
+    from finance_analysis.adapters.queue import runtime as runtime_mod
 
     async def orphan() -> str:
         op = await create_op(
@@ -1156,7 +1156,7 @@ async def test_cold_analysis_shares_load_but_applies_its_own_floor(
     monkeypatch,
     settings,
 ):
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue import TaskiqJobs
 
     count = 0
     release = asyncio.Event()

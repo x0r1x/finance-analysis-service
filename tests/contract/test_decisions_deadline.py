@@ -733,7 +733,7 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
     settings,
     monkeypatch,
 ):
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue import TaskiqJobs
 
     before, target = loaded
     applied = asyncio.Event()
@@ -1023,7 +1023,7 @@ async def test_analysis_flights_do_not_share_a_snapshot_across_publication(
     settings,
     monkeypatch,
 ):
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue import TaskiqJobs
 
     before, target = loaded
     prior = asyncio.Event()
@@ -1359,7 +1359,7 @@ async def test_pending_builder_refresh_does_not_pin_analysis_to_old_build(
 ):
     import shutil
 
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue import TaskiqJobs
 
     before, target = loaded
     posted = await http.post(URL, headers=HEADERS, json=decision(target))
@@ -1734,10 +1734,8 @@ async def test_decision_terminal_result_survives_transient_storage_failure(
 
 @pytest.fixture
 async def reconciler(settings, local_service, redis_runtime, monkeypatch):
-    from finance_analysis.adapters.queue import runtime
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
-    from finance_analysis.adapters.queue.names import MAINTENANCE
-    from finance_analysis.adapters.queue.reconcile import operations as tasks
+    from finance_analysis.adapters.queue import MAINTENANCE, TaskiqJobs, runtime
+    from finance_analysis.adapters.queue import operations as tasks
 
     jobs = await TaskiqJobs.open(settings)
     await jobs.startup()

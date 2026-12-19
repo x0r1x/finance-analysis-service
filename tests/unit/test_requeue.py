@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import json
 
-from finance_analysis.adapters.queue.names import DLQ
-from finance_analysis.adapters.queue.processes.requeue import requeue_dlq
+from finance_analysis.adapters.queue import DLQ, requeue_dlq
 from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.application.operations import append_event, create_op, read_op
 from finance_analysis.domain.book import Actor

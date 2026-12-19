@@ -6,9 +6,8 @@ from types import SimpleNamespace
 import pytest
 import redis.asyncio as redis_async
 
+from finance_analysis.adapters.queue import INTERACTIVE, TaskiqJobs
 from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.names import INTERACTIVE
 from finance_analysis.cli import _requeue, _with_service
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import DependencyUnavailable
@@ -147,7 +146,7 @@ async def test_lifespan_shutdown_continues_when_pubsub_fails(monkeypatch):
 
 
 async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path):
-    import finance_analysis.adapters.queue.processes.worker as worker_mod
+    from finance_analysis.adapters.queue import worker as worker_mod
 
     order: list[str] = []
     locks = SimpleNamespace(
@@ -215,7 +214,7 @@ async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path)
 async def test_worker_clears_runtime_when_startup_or_ready_file_fails(
     monkeypatch, tmp_path, fails
 ):
-    import finance_analysis.adapters.queue.processes.worker as worker_mod
+    from finance_analysis.adapters.queue import worker as worker_mod
 
     order: list[str] = []
     locks = SimpleNamespace(
@@ -267,7 +266,7 @@ async def test_worker_clears_runtime_when_startup_or_ready_file_fails(
 
 
 async def test_shutdown_cached_stops_owner_models_and_builder():
-    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
+    from finance_analysis.adapters.queue import learning as learning_tasks
 
     closed: list[str] = []
     service = SimpleNamespace(
@@ -308,7 +307,7 @@ async def test_shutdown_cached_stops_owner_models_and_builder():
 
 async def test_shutdown_cached_closes_learning_models_when_settle_fails():
     from finance_analysis.adapters import ml
-    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
+    from finance_analysis.adapters.queue import learning as learning_tasks
 
     closed: list[str] = []
     service = SimpleNamespace(
@@ -351,7 +350,7 @@ async def test_shutdown_cached_closes_learning_models_when_settle_fails():
 
 async def test_shutdown_cached_closes_learning_models_without_a_service():
     from finance_analysis.adapters import ml
-    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
+    from finance_analysis.adapters.queue import learning as learning_tasks
 
     closed: list[str] = []
     learning = SimpleNamespace(models="learning-models")
@@ -402,7 +401,7 @@ async def test_jobs_shutdown_continues_after_a_broker_error():
 
 
 async def test_submit_settles_the_open_slot_when_publish_fails(monkeypatch):
-    import finance_analysis.adapters.queue.jobs as jobs_mod
+    from finance_analysis.adapters.queue import jobs as jobs_mod
 
     settled: list[str] = []
 

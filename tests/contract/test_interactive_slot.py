@@ -16,20 +16,21 @@ import pytest
 import redis.asyncio as redis_async
 from redis.exceptions import ResponseError
 
-from finance_analysis.adapters.queue import jobs as jobs_mod
-from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.broker.fairness import (
+from finance_analysis.adapters.queue import (
+    CONSUMER_GROUP,
+    INTERACTIVE,
+    TaskiqJobs,
+    WorkerRuntime,
     complete,
     fair_keys,
     holders_in_stream,
+    reconcile_operations,
     release_if_holder_gone,
     settle_open,
 )
-from finance_analysis.adapters.queue.interactive import delivery as tasks_mod
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.names import CONSUMER_GROUP, INTERACTIVE
-from finance_analysis.adapters.queue.reconcile.operations import reconcile_operations
-from finance_analysis.adapters.queue.runtime import WorkerRuntime
+from finance_analysis.adapters.queue import delivery as tasks_mod
+from finance_analysis.adapters.queue import jobs as jobs_mod
+from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.application import keys
 from finance_analysis.application.operations import create_op, read_op
 from finance_analysis.domain.book import Actor

@@ -2,8 +2,7 @@
 
 from types import SimpleNamespace
 
-from finance_analysis.adapters.queue.jobs import register_tasks
-from finance_analysis.adapters.queue.names import (
+from finance_analysis.adapters.queue import (
     CLUSTER_TASK,
     COMPACT_TASK,
     GC_TASK,
@@ -12,6 +11,7 @@ from finance_analysis.adapters.queue.names import (
     RECONCILE_TASK,
     RUN_TASK,
     SWEEP_TRACES_TASK,
+    register_tasks,
 )
 
 _EIGHT = (

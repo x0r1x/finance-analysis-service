@@ -5,8 +5,8 @@ import asyncio
 import pytest
 import redis.asyncio as redis_async
 
-from finance_analysis.adapters.queue.execution import runner as tasks
-from finance_analysis.adapters.queue.interactive import delivery as delivery_tasks
+from finance_analysis.adapters.queue import delivery as delivery_tasks
+from finance_analysis.adapters.queue import runner as tasks
 from finance_analysis.adapters.redis import locks as redis_locks
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import DependencyUnavailable, RequestInProgress

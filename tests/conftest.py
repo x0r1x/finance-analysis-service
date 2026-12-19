@@ -211,8 +211,7 @@ async def task_workers(settings, local_service, tmp_path):
     а соединение очереди закрывается.
     """
 
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
-    from finance_analysis.adapters.queue.names import GLOSSARY, INTERACTIVE
+    from finance_analysis.adapters.queue import GLOSSARY, INTERACTIVE, TaskiqJobs
     from tests.chaos.harness import WorkerProc
 
     jobs = await TaskiqJobs.open(settings)

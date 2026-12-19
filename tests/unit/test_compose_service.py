@@ -11,8 +11,8 @@ import pytest
 from finance_analysis.adapters.builder.fixture import FixtureBuilder
 from finance_analysis.adapters.builder.http import HttpBuilder
 from finance_analysis.adapters.ml.cluster import HdbscanCluster
+from finance_analysis.adapters.queue import WorkerRuntime
 from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.runtime import WorkerRuntime
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
 from finance_analysis.adapters.storage.trace_pointer import DuckDBTracePointer
 from finance_analysis.adapters.storage.trace_retention import S3GovernanceRetainer
@@ -196,7 +196,7 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     tmp_path, monkeypatch
 ) -> None:
     import finance_analysis.main as main_mod
-    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
+    from finance_analysis.adapters.queue import learning as learning_tasks
     from finance_analysis.application.service import FasService
     from finance_analysis.bootstrap import compose_service
     from finance_analysis.main import assemble

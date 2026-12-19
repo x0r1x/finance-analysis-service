@@ -1,6 +1,6 @@
 """Полный jitter повтора задачи."""
 
-from finance_analysis.adapters.queue.retry import full_jitter
+from finance_analysis.adapters.queue import full_jitter
 
 
 def test_retry_delay_is_full_jitter():

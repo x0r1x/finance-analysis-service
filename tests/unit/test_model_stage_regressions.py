@@ -8,12 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.maintenance.learning import shutdown_cached
-from finance_analysis.adapters.queue.runtime import (
+from finance_analysis.adapters.queue import (
     WorkerRuntime,
     current_worker_service,
+    shutdown_cached,
 )
+from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.mapping_pipeline import (
     MappingPipeline,
@@ -189,7 +189,7 @@ async def test_embed_batches_are_64_and_shots_use_the_embed_timeout():
 
 async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monkeypatch):
     from finance_analysis.adapters.builder.http import HttpBuilder
-    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
+    from finance_analysis.adapters.queue import learning as learning_tasks
     from finance_analysis.application.service import FasService
 
     built = {"n": 0}

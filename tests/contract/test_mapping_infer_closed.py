@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.execution.runner import (
+from finance_analysis.adapters.queue import (
+    WorkerRuntime,
     _run_locked,
     _service_stage,
 )
-from finance_analysis.adapters.queue.runtime import WorkerRuntime
+from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.domain.book import Actor
 from tests.conftest import JOB
 
