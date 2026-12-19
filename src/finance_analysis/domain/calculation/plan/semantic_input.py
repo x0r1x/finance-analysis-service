@@ -25,6 +25,15 @@ from finance_analysis.domain.calculation.coverage.engine.metrics import (
     dscr_denominator_plan,
     interest_choice,
 )
+from finance_analysis.domain.calculation.plan.formula_choice import (
+    active as _active,
+)
+from finance_analysis.domain.calculation.plan.formula_choice import (
+    interest_slot as _interest_slot,
+)
+from finance_analysis.domain.calculation.plan.formula_choice import (
+    with_profile_dscr,
+)
 from finance_analysis.domain.calculation.plan.resolved_plan import (
     RESOLUTION_ENGINE_VERSION,
     AppliedFallback,
@@ -40,6 +49,7 @@ from finance_analysis.domain.calculation.plan.resolved_plan import (
     recover_row,
     seal,
 )
+from finance_analysis.domain.calculation.plan.slots import ExecutionContractError
 from finance_analysis.domain.mapping import HUMAN_SOURCES, declared_concept
 from finance_analysis.domain.mapping import binding_evidence as _binding_evidence
 from finance_analysis.domain.mapping import primaries as _primaries
@@ -832,10 +842,6 @@ def _definition_expressions(
 
     if getattr(definition, "metric_id", None) != metric or getattr(definition, "variant", None) != variant:
         return expressions
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ExecutionContractError,
-    )
-
     normalized = getattr(definition, "normalized_expression", None)
     source = getattr(definition, "variant_source", None)
     if normalized is None or not isinstance(source, str):
@@ -898,10 +904,6 @@ def _bound_definition(definition: object | None, metric: str, variant: str | Non
 
     if definition is None:
         return None
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ExecutionContractError,
-    )
-
     if getattr(definition, "metric_id", None) != metric:
         raise ExecutionContractError("metric_mismatch")
     if getattr(definition, "variant", None) != variant or getattr(definition, "variant_source", None) != variant_source:
@@ -910,21 +912,6 @@ def _bound_definition(definition: object | None, metric: str, variant: str | Non
     if not isinstance(digest, str) or not digest:
         raise ExecutionContractError("definition_mismatch")
     return digest
-
-
-def with_profile_dscr(
-    metric: str,
-    expressions: Mapping[str, MetricExpression] | None,
-    variant: str | None,
-    dscr_expression: MetricExpression | None,
-) -> Mapping[str, MetricExpression] | None:
-    """Та же замена, что у ``plans_for``: неименованный состав профиля вместо каталога."""
-
-    if metric == "dscr" and dscr_expression is not None:
-        active = dict(expressions or {})
-        active[f"dscr.{variant}" if variant else "dscr"] = dscr_expression
-        return active
-    return expressions
 
 
 def _implied_variant(metric: str, dscr_variant: str | None) -> str | None:
@@ -937,28 +924,8 @@ def _implied_variant(metric: str, dscr_variant: str | None) -> str | None:
     return None
 
 
-def _active(
-    metric: str,
-    variant: str | None,
-    expressions: Mapping[str, MetricExpression],
-) -> tuple[MetricExpression, str, str] | None:
-    """Выражение, источник варианта и ключ записи, из которой выражение взято."""
-
-    if variant:
-        key = f"{metric}.{variant}"
-        chosen = expressions.get(key)
-        if chosen is not None and not chosen.base:
-            return chosen, f"variant:{variant}", key
-    expr = expressions.get(metric)
-    if expr is None:
-        return None
-    if expr.base:
-        base = expressions.get(expr.base)
-        if base is not None:
-            return base, f"base:{expr.base}", expr.base
-    return expr, "formula", metric
-
 active = _active
+interest_slot = _interest_slot
 
 
 def _listed(
@@ -1089,16 +1056,6 @@ def _dscr_plan(
         (name, *previous[name]) if name in previous else (name, "fallback", "all_of")
         for name in names
     ]
-
-
-def _interest_slot(metric: str, variant: str | None) -> str | None:
-    if metric in {"icr", "icr_ebit"}:
-        return metric
-    if metric == "dscr" and variant in {None, "pf", "corporate_covenant", "ocf_covenant"}:
-        return "pf" if variant in {None, "pf"} else variant
-    return None
-
-interest_slot = _interest_slot
 
 
 def _interest_pick(
