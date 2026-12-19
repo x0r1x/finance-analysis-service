@@ -6,10 +6,12 @@ import finance_analysis.application.runtime_matrix as runtime
 from finance_analysis.application.model_types import load_coverage_document
 from finance_analysis.domain.calculation import (
     REGISTRY,
+    load_implementations,
+)
+from finance_analysis.domain.calculation.plan.metric_contract import (
     Implementation,
     Mode,
     composition_concepts,
-    load_implementations,
 )
 from finance_analysis.domain.model_types import MetricExpression
 

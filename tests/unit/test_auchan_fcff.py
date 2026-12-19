@@ -13,7 +13,10 @@ import pytest
 from finance_analysis.application.analyses import Analyses
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.sheet_roles import load_sheet_roles
-from finance_analysis.domain.calculation import confirm_paid_interest, select_ratio
+from finance_analysis.domain.calculation.coverage.covenant.selection import select_ratio
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    confirm_paid_interest,
+)
 from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.mapping import assign_rows
 from tests.unit.rule_inputs import check, fact, link, row

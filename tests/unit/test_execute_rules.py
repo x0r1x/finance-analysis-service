@@ -27,10 +27,10 @@ from finance_analysis.domain.audit import (
 )
 from finance_analysis.domain.book import Actor, Head
 from finance_analysis.domain.calculation import (
-    HUMAN_SOURCES,
     EvidenceBook,
     classify_actor,
 )
+from finance_analysis.domain.calculation.coverage.engine.metrics import HUMAN_SOURCES
 from finance_analysis.domain.calculation.plan.semantic_input import _visible
 from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.mapping.matching.mapping import _HUMAN, _decisions, _one
@@ -648,7 +648,7 @@ def test_confirmation_uses_the_inputs_of_this_calculation():
 def test_a_fact_without_a_key_is_recovered_when_the_binding_is_unique():
     """Ключ одного факта не прячет второй, если его привязка одна."""
 
-    from finance_analysis.domain.calculation import confirmation_of
+    from finance_analysis.domain.calculation.evidence.actor import confirmation_of
 
     evidence = _evidence_of(_use("cfads", "row_2", "CFS!N"), _use("debt_service", None, "Debt!A"))
     bindings = [
@@ -665,7 +665,7 @@ def test_a_fact_without_a_key_is_recovered_when_the_binding_is_unique():
 def test_a_fact_without_a_unique_binding_stays_unresolved():
     """Неоднозначная или отсутствующая привязка остаётся в следе как неразрешённый вход."""
 
-    from finance_analysis.domain.calculation import confirmation_of
+    from finance_analysis.domain.calculation.evidence.actor import confirmation_of
 
     evidence = _evidence_of(
         _use("ebitda", "row_e", "PL!E"),
@@ -821,7 +821,7 @@ def test_packt_and_rvi_quantitative_inputs_match_the_bindings_used():
     from finance_analysis.application.project import derive_rows, project
     from finance_analysis.application.rule_engine import load_rules, select_rules
     from finance_analysis.domain.book import with_links
-    from finance_analysis.domain.calculation import confirmation_of
+    from finance_analysis.domain.calculation.evidence.actor import confirmation_of
     from tests.books import BUILDER_ROOT, job_id
     from tests.unit.rule_inputs import golden_count
 

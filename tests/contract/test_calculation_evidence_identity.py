@@ -13,13 +13,15 @@ from dataclasses import fields
 from decimal import Decimal
 
 from finance_analysis.domain.calculation import (
-    BasisSide,
     CalculationEvidence,
-    FactObservation,
     FactUse,
     PeriodResult,
     TransformationStep,
     seal,
+)
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    BasisSide,
+    FactObservation,
 )
 
 # Сторона по фактическому _identity. basis_sides входит в хеш, хотя бриф его не назвал.

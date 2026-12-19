@@ -30,20 +30,22 @@ from finance_analysis.application.trace_tail import (
     sweep_expired_traces,
 )
 from finance_analysis.domain.calculation import (
-    BasisSide,
     CalculationEvidence,
     EvidenceBook,
-    FactObservation,
     FactUse,
     PeriodResult,
     TraceLimitError,
     TransformationStep,
-    guard_traces,
     limit_trace,
     retention_policy,
     view_from_evidence,
 )
 from finance_analysis.domain.calculation.coverage.engine.metrics import _sums
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    BasisSide,
+    FactObservation,
+)
+from finance_analysis.domain.calculation.evidence.trace_limit import guard_traces
 from finance_analysis.settings import Settings
 from tests.books import BUILDER_ROOT, job_id
 

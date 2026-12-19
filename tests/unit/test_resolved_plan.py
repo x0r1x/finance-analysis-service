@@ -5,12 +5,14 @@ from decimal import Decimal
 import pytest
 
 from finance_analysis.domain.calculation import (
-    coverage_ratio,
-    free_cash_flow,
     origin_view,
     resolve_metric_plan,
-    resolve_semantic_inputs,
     trace_metric,
+)
+from finance_analysis.domain.calculation.cashflow.free_cash_flow import free_cash_flow
+from finance_analysis.domain.calculation.coverage.engine.metrics import coverage_ratio
+from finance_analysis.domain.calculation.plan.semantic_input import (
+    resolve_semantic_inputs,
 )
 from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.model_types import MetricExpression
@@ -83,8 +85,11 @@ def test_hash_uses_engine_version_semantic_model_version_and_ignores_array_order
 def test_missing_input_source_and_role_change_plan_identity():
     """Строка без row_key живёт только в lineage. Её source и role меняют хеш."""
 
-    from finance_analysis.domain.calculation import LineageRow, NeedsInput
-    from finance_analysis.domain.calculation.plan.resolved_plan import seal
+    from finance_analysis.domain.calculation.plan.resolved_plan import (
+        LineageRow,
+        NeedsInput,
+        seal,
+    )
 
     common = {
         "metric_id": "dscr",
@@ -128,7 +133,7 @@ def test_missing_input_source_and_role_change_plan_identity():
 
 
 def test_engine_version_changes_the_digest():
-    from finance_analysis.domain.calculation import content_digest
+    from finance_analysis.domain.calculation.plan.resolved_plan import content_digest
 
     body = {"resolution_engine_version": "1", "metric_id": "dscr", "inputs": []}
     assert content_digest(body) != content_digest({**body, "resolution_engine_version": "2"})
@@ -137,7 +142,10 @@ def test_engine_version_changes_the_digest():
 def test_semantic_model_version_is_in_the_hash():
     """Семантическая версия входит в хеш. Исходник модуля разрешения — нет."""
 
-    from finance_analysis.domain.calculation import content_digest, hashed_body
+    from finance_analysis.domain.calculation.plan.resolved_plan import (
+        content_digest,
+        hashed_body,
+    )
 
     bindings = [_bind("cfads", 1), _bind("debt_service", 2)]
     left = resolve_metric_plan("dscr", bindings, EXPRESSIONS, semantic_model_version="smv-a")
@@ -341,7 +349,9 @@ def test_covenant_reads_the_plan_and_ratios_primary_does_not_select(monkeypatch)
         load_metric_catalog,
         load_model_types,
     )
-    from finance_analysis.domain.calculation import covenant_dscr
+    from finance_analysis.domain.calculation.coverage.covenant.reported import (
+        covenant_dscr,
+    )
     from finance_analysis.plugins.rules.ratios import _primary
 
     catalog = load_model_types()
@@ -420,7 +430,9 @@ def _corporate():
 
 
 def _covenant(catalog, composed, **extra):
-    from finance_analysis.domain.calculation import covenant_dscr
+    from finance_analysis.domain.calculation.coverage.covenant.reported import (
+        covenant_dscr,
+    )
 
     body = {
         "facts": extra.pop("facts"),
@@ -763,7 +775,7 @@ def test_ambiguous_row_without_binding_key_is_not_calculated():
 def test_plan_uses_row_key_when_binding_key_is_absent():
     """План без binding_key находит строку по row_key и считает её."""
 
-    from finance_analysis.domain.calculation import bound_rows
+    from finance_analysis.domain.calculation.plan.resolved_plan import bound_rows
 
     cfads = _bind("cfads", 1, binding_key="", row_key="row-cfads")
     debt = _bind("debt_service", 2, row_key="row-debt")
@@ -798,10 +810,10 @@ def test_plan_uses_row_key_when_binding_key_is_absent():
 def test_missing_confirmed_binding_is_not_replaced_by_the_same_row_key():
     """План подтвердил A/R. Привязки A нет, B с тем же row_key расчёт не берёт."""
 
-    from finance_analysis.domain.calculation import (
+    from finance_analysis.domain.calculation import recover_row
+    from finance_analysis.domain.calculation.plan.resolved_plan import (
         bindings_for_plan,
         bound_rows,
-        recover_row,
     )
     from finance_analysis.plugins.rules.ratios import _primary
 

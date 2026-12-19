@@ -10,21 +10,25 @@ from decimal import Decimal
 
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.calculation import (
-    BasisSide,
     CalculationEvidence,
     CatalogMetricRecord,
     EvidenceBook,
-    FactObservation,
     FactUse,
     MetricExecutionContext,
     PeriodResult,
-    adscr,
     calculate_coverage,
     compile_definition,
-    dscr_reductions,
     resolve_metric_plan,
-    select_ratio,
     view_from_evidence,
+)
+from finance_analysis.domain.calculation.coverage.covenant.selection import select_ratio
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    adscr,
+    dscr_reductions,
+)
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    BasisSide,
+    FactObservation,
 )
 from finance_analysis.domain.model_types import MetricExpression
 from tests.unit.test_cover_provenance import _common, _quarters
@@ -1117,12 +1121,12 @@ def test_expected_sign_change_moves_the_semantic_version_and_refuses_a_stale_pla
 
     import hashlib
 
-    from finance_analysis.domain.calculation import (
-        CalculationEvidence,
+    from finance_analysis.domain.calculation import CalculationEvidence
+    from finance_analysis.domain.calculation import seal as seal_evidence
+    from finance_analysis.domain.calculation.plan.execution_contract import (
         ExecutionContractError,
         execute_bound,
     )
-    from finance_analysis.domain.calculation import seal as seal_evidence
     from finance_analysis.domain.calculation.plan.resolved_plan import seal
     from finance_analysis.domain.catalog import semantic_model_version_for
 

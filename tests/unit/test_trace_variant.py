@@ -8,10 +8,8 @@ from finance_analysis.application.financial_catalog import load_financial_catalo
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.service import FasService
 from finance_analysis.domain.book import Actor, Head
-from finance_analysis.domain.calculation import (
-    MISSING_NO_PRIMARY,
-    check_metric_physical_trace,
-)
+from finance_analysis.domain.calculation import check_metric_physical_trace
+from finance_analysis.domain.calculation.cashflow.graphs import MISSING_NO_PRIMARY
 from finance_analysis.domain.kernel import NotFound
 from finance_analysis.domain.model_types import Effective, resolve_trace_variant
 

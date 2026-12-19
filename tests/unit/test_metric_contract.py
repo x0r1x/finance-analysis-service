@@ -9,17 +9,19 @@ import pytest
 from finance_analysis.application.model_types import load_coverage_document
 from finance_analysis.domain.calculation import (
     REGISTRY,
-    BoundInputs,
-    DuplicateImplementation,
     ImplementationContractError,
-    UndeclaredInput,
     check_registry,
-    dynamic_names,
     formula_id_of,
-    implements,
     load_implementations,
     profile_definition_problems,
     profile_formula_definitions,
+)
+from finance_analysis.domain.calculation.plan.metric_contract import (
+    BoundInputs,
+    DuplicateImplementation,
+    UndeclaredInput,
+    dynamic_names,
+    implements,
 )
 
 # Ключ → модуль, функция, inputs. inputs пуст, если набор читаемых понятий не фиксирован.
@@ -611,14 +613,18 @@ def _housing_profile() -> dict:
 
 
 def _read_housing(found: set[str]) -> None:
-    from finance_analysis.domain.calculation import housing_dscr
+    from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
+        housing_dscr,
+    )
 
     housing_dscr(facts=[], bindings=[_probe(found)], periods=[_PERIOD], profile=_housing_profile())
 
 
 def _read_family(metric: str):
     def read(found: set[str]) -> None:
-        from finance_analysis.domain.calculation import housing_cover
+        from finance_analysis.domain.calculation.coverage.engine.housing_cover import (
+            housing_cover,
+        )
 
         housing_cover(
             metric,
@@ -634,9 +640,9 @@ def _read_family(metric: str):
 def _read_llcr(variant: str):
     def read(found: set[str]) -> None:
         import finance_analysis.domain.calculation.coverage.engine.housing_cover as cover
-        from finance_analysis.domain.calculation import housing_cover
         from finance_analysis.domain.calculation.coverage.engine.housing_cover import (
             _LLCR_FLOWS,
+            housing_cover,
         )
 
         housing_cover("llcr", facts=[], bindings=[_probe(found)], periods=[_PERIOD], variant=variant)
@@ -661,7 +667,9 @@ def _read_llcr(variant: str):
 
 
 def _read_escrow(found: set[str]) -> None:
-    from finance_analysis.domain.calculation import housing_cover
+    from finance_analysis.domain.calculation.coverage.engine.housing_cover import (
+        housing_cover,
+    )
 
     housing_cover(
         "escrow_blended_rate",
@@ -673,7 +681,7 @@ def _read_escrow(found: set[str]) -> None:
 
 
 def _read_total_debt(found: set[str]) -> None:
-    from finance_analysis.domain.calculation import total_debt_result
+    from finance_analysis.domain.calculation.debt.total_debt import total_debt_result
 
     total_debt_result(facts=[], bindings=[_probe(found)], periods=[_PERIOD])
     total_debt_result(
@@ -691,7 +699,9 @@ def _read_total_debt(found: set[str]) -> None:
 
 
 def _read_off_balance(found: set[str]) -> None:
-    from finance_analysis.domain.calculation import debt_incl_off_balance
+    from finance_analysis.domain.calculation.debt.debt_incl_off_balance import (
+        debt_incl_off_balance,
+    )
 
     arguments = REGISTRY[("debt_incl_off_balance", "debt_incl_off_balance")].dynamic_inputs.arguments
     debt_incl_off_balance(
@@ -703,13 +713,13 @@ def _read_off_balance(found: set[str]) -> None:
 
 
 def _read_fcf(found: set[str]) -> None:
-    from finance_analysis.domain.calculation import fcf_identity
+    from finance_analysis.domain.calculation.returns import fcf_identity
 
     fcf_identity(None, facts=[], bindings=[_probe(found)], periods=[_PERIOD])
 
 
 def _read_bank(found: set[str]) -> None:
-    from finance_analysis.domain.calculation import bank_icr
+    from finance_analysis.domain.calculation.coverage.covenant.bank import bank_icr
 
     opened = [
         _probe(found),
@@ -740,7 +750,9 @@ def _read_bank(found: set[str]) -> None:
 
 
 def _read_corporate(found: set[str]) -> None:
-    from finance_analysis.domain.calculation import covenant_dscr
+    from finance_analysis.domain.calculation.coverage.covenant.reported import (
+        covenant_dscr,
+    )
     from finance_analysis.domain.model_types import Composed, Side
 
     covenant_dscr(
@@ -851,7 +863,9 @@ def test_implementation_version_format():
 
 
 def test_coverage_ratio_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.calculation import coverage_ratio
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        coverage_ratio,
+    )
 
     seen: list[str] = []
     real = BoundInputs.__contains__
@@ -906,7 +920,7 @@ def test_bound_inputs_rejects_an_undeclared_name():
 
 
 def test_dscr_pf_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.calculation import dscr_pf
+    from finance_analysis.domain.calculation.coverage.engine.metrics import dscr_pf
 
     seen: list[str] = []
     real = BoundInputs.__contains__
@@ -930,7 +944,9 @@ def test_dscr_pf_reads_through_bound_inputs(monkeypatch):
 
 
 def test_icr_lease_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.calculation import lease_interest_coverage
+    from finance_analysis.domain.calculation.coverage.engine.icr_lease import (
+        lease_interest_coverage,
+    )
 
     seen: list[str] = []
     real = BoundInputs.__contains__
@@ -947,7 +963,9 @@ def test_icr_lease_reads_through_bound_inputs(monkeypatch):
 
 
 def test_loan_life_ratio_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.calculation import loan_life_ratio
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+        loan_life_ratio,
+    )
 
     seen: list[str] = []
     real = BoundInputs.__getitem__
@@ -1021,7 +1039,9 @@ def test_adscr_and_dscr_reductions_read_through_bound_inputs(monkeypatch):
 
 
 def test_cash_covenant_reads_through_bound_inputs(monkeypatch):
-    from finance_analysis.domain.calculation import cash_covenant_dscr
+    from finance_analysis.domain.calculation.coverage.covenant.cash import (
+        cash_covenant_dscr,
+    )
 
     seen: list[str] = []
     real = BoundInputs.__getitem__
@@ -1183,7 +1203,9 @@ def test_profile_store_does_not_keep_an_unnamed_list():
 
 
 def test_profile_calculation_keeps_the_contract_ratio():
-    from finance_analysis.domain.calculation import covenant_dscr
+    from finance_analysis.domain.calculation.coverage.covenant.reported import (
+        covenant_dscr,
+    )
     from tests.unit.test_covenant_dscr import (
         _CONCEPTS,
         _MONEY,
