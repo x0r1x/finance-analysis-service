@@ -63,7 +63,7 @@ class LabelingInput:
         for period in series:
             if period in self.order:
                 by_axis[period[0]].append((self.order[period], period))
-        pairs = []
+        pairs: list[object] = []
         for items in by_axis.values():
             items.sort()
             pairs.extend((items[i - 1][1], items[i][1]) for i in range(1, len(items)))

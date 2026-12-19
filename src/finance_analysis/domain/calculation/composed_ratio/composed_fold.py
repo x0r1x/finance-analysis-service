@@ -71,8 +71,8 @@ def fold_period_row(
     first_forecast,
     selected_facts,
 ) -> dict:
-    num_terms = [] if book is not None else None
-    den_terms = [] if book is not None else None
+    num_terms: list[object] | None = [] if book is not None else None
+    den_terms: list[object] | None = [] if book is not None else None
     numerator, num_fold, num_used = _fold_side(
         keys,
         numerator_series,

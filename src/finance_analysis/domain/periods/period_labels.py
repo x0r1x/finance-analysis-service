@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 
 from finance_analysis.domain.periods.glossary import (
     label_features,
@@ -183,7 +184,7 @@ def _column_headers(series: dict | None, calendar: dict | None) -> list[str]:
     return headers
 
 
-def _columns_agree(headers: list[str], phrase) -> bool:
+def _columns_agree(headers: list[str], phrase: Callable[[str], bool]) -> bool:
     """Способ показа колонки ставится строке, только если все числовые колонки совпали."""
 
     if not headers or any(not text for text in headers):

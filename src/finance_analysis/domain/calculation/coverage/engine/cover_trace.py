@@ -165,7 +165,7 @@ def _keep_reduction(
             if period.status == "computed" and period.axis_id == axis
         ]
         refs = tuple(f"period:{period.axis_id}:{period.period_id}" for period in cited)
-        steps = []
+        steps: list[object] = []
         for row in rows:
             if row.get("status") != "computed" or row.get("axis_id") != axis:
                 continue

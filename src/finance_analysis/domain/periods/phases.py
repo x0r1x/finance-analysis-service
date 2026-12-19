@@ -22,7 +22,7 @@ def split_phase_target(target: str) -> tuple[str, str] | None:
     return axis_id, base
 
 
-def check_phase_value(value) -> Verdict:
+def check_phase_value(value: object) -> Verdict:
     if not isinstance(value, str) or value not in PHASES:
         return Verdict(False, "schema_invalid", "фаза вне словаря")
     return Verdict(True)

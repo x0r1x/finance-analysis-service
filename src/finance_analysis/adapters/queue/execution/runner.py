@@ -401,7 +401,7 @@ async def _reschedule(rt, payload: dict) -> None:
         rt.settings.task_retry_base_sec, rt.settings.task_retry_max_delay_sec, 1
     )
     when = datetime.now(UTC) + timedelta(seconds=delay)
-    kicker = AsyncKicker(RUN_TASK, rt.broker, {}).with_labels(
+    kicker: AsyncKicker = AsyncKicker(RUN_TASK, rt.broker, {}).with_labels(
         queue_name=payload.get("queue") or INTERACTIVE
     )
     await kicker.schedule_by_time(rt.schedule, when, payload)

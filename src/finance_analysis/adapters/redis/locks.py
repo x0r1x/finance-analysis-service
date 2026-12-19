@@ -6,6 +6,7 @@ import asyncio
 import time
 import uuid
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 import redis.asyncio as redis_async
 
@@ -15,6 +16,8 @@ from finance_analysis.domain.kernel import DependencyUnavailable
 
 class RedisLocks:
     redis: redis_async.Redis
+
+    def _script(self, name: str) -> Any: ...
 
     def lock(self, name: str, ttl_ms: int):
         runtime = self

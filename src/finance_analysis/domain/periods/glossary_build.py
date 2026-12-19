@@ -200,7 +200,7 @@ def _xref(glossary: dict, name: str) -> tuple[str | None, str | None]:
     return one("ifrs"), one("gaap")
 
 
-def _pref(raw, name: str) -> dict[str, str]:
+def _pref(raw: object, name: str) -> dict[str, str]:
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -215,7 +215,7 @@ def _pref(raw, name: str) -> dict[str, str]:
     return out
 
 
-def _bucket(raw, name: str) -> dict[str, list[tuple[str, bool]]]:
+def _bucket(raw: object, name: str) -> dict[str, list[tuple[str, bool]]]:
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -228,7 +228,7 @@ def _bucket(raw, name: str) -> dict[str, list[tuple[str, bool]]]:
     return out
 
 
-def _labels(raw, name: str) -> list[tuple[str, bool]]:
+def _labels(raw: object, name: str) -> list[tuple[str, bool]]:
     """Строка — обычная метка. Объект `{text, ambiguous: true}` делится между понятиями."""
 
     if raw is None:
@@ -417,7 +417,7 @@ def _unique_hits(group: list[tuple[LabelHit, bool]]) -> list[LabelHit]:
     return kept
 
 
-def _strings(raw, name: str) -> list[str]:
+def _strings(raw: object, name: str) -> list[str]:
     if raw is None:
         return []
     if isinstance(raw, str):
@@ -431,7 +431,7 @@ def _strings(raw, name: str) -> list[str]:
     return list(raw)
 
 
-def _string_map(raw, name: str) -> dict[str, str]:
+def _string_map(raw: object, name: str) -> dict[str, str]:
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -459,7 +459,7 @@ def _relations(body: dict, name: str, known: set[str]) -> tuple[ConceptRelation,
     return _collect_relations(raw, name)
 
 
-def _relation_source(body: dict, name: str, known: set[str]):
+def _relation_source(body: dict, name: str, known: set[str]) -> object:
     legacy = [key for key in ("composition", "related") if key in body]
     if legacy and "relations" in body:
         raise GlossaryInvalid([name, "legacy:relations"])
@@ -489,7 +489,7 @@ def _collect_relations(raw: dict, name: str) -> tuple[ConceptRelation, ...]:
     return tuple(found)
 
 
-def _check_relation_kind(name: str, label: str, targets) -> None:
+def _check_relation_kind(name: str, label: str, targets: object) -> None:
     if label not in RELATION_TYPES:
         raise GlossaryInvalid(
             [
@@ -513,7 +513,7 @@ def _check_relation_kind(name: str, label: str, targets) -> None:
 
 
 def _one_relation(
-    name: str, label: str, item, seen: set[tuple[str, str]]
+    name: str, label: str, item: object, seen: set[tuple[str, str]]
 ) -> ConceptRelation:
     if not isinstance(item, str):
         raise GlossaryInvalid([name, label])
@@ -645,7 +645,7 @@ def _unique(items: list[str]) -> list[str]:
     return out
 
 
-def _optional_str(raw, name: str) -> str | None:
+def _optional_str(raw: object, name: str) -> str | None:
     if raw is None:
         return None
     if not isinstance(raw, str) or not raw:
@@ -653,7 +653,7 @@ def _optional_str(raw, name: str) -> str | None:
     return raw
 
 
-def _range(raw, name: str) -> tuple[str, str] | None:
+def _range(raw: object, name: str) -> tuple[str, str] | None:
     if raw is None:
         return None
     if (

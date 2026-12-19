@@ -8,6 +8,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 import redis.asyncio as redis_async
 
@@ -17,6 +18,7 @@ from finance_analysis.domain.kernel import (
     IdempotencyReused,
     RequestInProgress,
 )
+from finance_analysis.settings import Settings
 
 LOG = logging.getLogger(__name__)
 
@@ -30,6 +32,9 @@ def _pending_idem(digest: str, owner: str | None) -> str:
 
 class RedisIdempotency:
     redis: redis_async.Redis
+    settings: Settings
+
+    def _script(self, name: str) -> Any: ...
 
     def _idem_pending_ttl(self) -> int:
         return max(

@@ -196,7 +196,8 @@ class SignConventionMixed(Rule):
     """Оттоки книги записаны и с минусом, и с плюсом (FAST 3.04-04). Места — меньшая группа."""
 
     def check(self, data: AuditInput) -> list[Finding]:
-        negative, positive = [], []
+        negative: list[object] = []
+        positive: list[object] = []
         for row_key, (sign, signs) in sorted(_signed(data).items()):
             if sign != "outflow" or len(signs) != 1:
                 continue

@@ -36,7 +36,7 @@ class _Parser:
         self.text = text
         self.i = 0
 
-    def parse(self):
+    def parse(self) -> Num | Name | Unary | Bin:
         node = self._expr()
         self._skip()
         if self.i != len(self.text):
@@ -47,7 +47,7 @@ class _Parser:
         while self.i < len(self.text) and self.text[self.i].isspace():
             self.i += 1
 
-    def _expr(self):
+    def _expr(self) -> Num | Name | Unary | Bin:
         node = self._term()
         while True:
             self._skip()
@@ -59,7 +59,7 @@ class _Parser:
                 break
         return node
 
-    def _term(self):
+    def _term(self) -> Num | Name | Unary | Bin:
         node = self._factor()
         while True:
             self._skip()
@@ -71,7 +71,7 @@ class _Parser:
                 break
         return node
 
-    def _factor(self):
+    def _factor(self) -> Num | Name | Unary | Bin:
         self._skip()
         if self.i >= len(self.text):
             raise InvalidArgument("неожиданный конец выражения")
@@ -103,16 +103,16 @@ class _Parser:
         raise InvalidArgument(f"недопустимый символ {ch!r}")
 
 
-def parse_expression(text: str):
+def parse_expression(text: str) -> Num | Name | Unary | Bin:
     if not isinstance(text, str) or not text.strip():
         raise InvalidArgument("пустое выражение")
     return _Parser(text).parse()
 
 
-def names_of(node) -> list[str]:
+def names_of(node: object) -> list[str]:
     found: list[str] = []
 
-    def walk(item) -> None:
+    def walk(item: object) -> None:
         if isinstance(item, Name):
             found.append(item.ident)
         elif isinstance(item, Unary):
@@ -125,10 +125,10 @@ def names_of(node) -> list[str]:
     return found
 
 
-def literals_of(node) -> list[str]:
+def literals_of(node: object) -> list[str]:
     found: list[str] = []
 
-    def walk(item) -> None:
+    def walk(item: object) -> None:
         if isinstance(item, Num):
             found.append(str(item.value))
         elif isinstance(item, Unary):
@@ -141,7 +141,7 @@ def literals_of(node) -> list[str]:
     return found
 
 
-def evaluate(node, bindings: dict[str, Decimal]) -> Decimal:
+def evaluate(node: object, bindings: dict[str, Decimal]) -> Decimal:
     if isinstance(node, Num):
         return node.value
     if isinstance(node, Name):

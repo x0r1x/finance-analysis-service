@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from finance_analysis.application.analyses.evidence import origins, trace_depth
 from finance_analysis.application.analyses.target import Target
 from finance_analysis.application.impact import impact_view
@@ -9,8 +11,15 @@ from finance_analysis.domain.book import FAS_VERSION, Actor
 from finance_analysis.domain.findings import Location
 from finance_analysis.domain.kernel import InvalidArgument, NoAudit
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import (
+        AnalysesSelf as _ImpactBase,
+    )
+else:
+    _ImpactBase = object
 
-class ImpactMixin:
+
+class ImpactMixin(_ImpactBase):
     """Влияние ячейки, строки или понятия."""
 
     async def execute_impact(
@@ -31,7 +40,7 @@ class ImpactMixin:
         started = execution_mod.now()
         view, warnings = await self._impact_of(job_id, target, spec, body)
         head = target.head
-        envelope = {
+        envelope: dict[str, object] = {
             "analysis_id": analysis_id,
             "status": "succeeded",
             "builder_ref": target.manifest.get("builder_ref"),

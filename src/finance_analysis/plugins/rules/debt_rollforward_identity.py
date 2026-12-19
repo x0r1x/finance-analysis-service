@@ -41,7 +41,7 @@ class DebtRollforwardIdentity(Rule):
         return list(self.run(data).findings)
 
     def run(self, data: AuditInput) -> RuleRunResult:
-        selected = getattr(data, "selected_rule_codes", frozenset())
+        selected: object = getattr(data, "selected_rule_codes", frozenset())
         covered = (
             _linked_value_breaks(data)
             if self.mode == "carry" and "rollforward_break" in selected

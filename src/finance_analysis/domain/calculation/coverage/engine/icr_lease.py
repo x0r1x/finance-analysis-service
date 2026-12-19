@@ -566,7 +566,7 @@ def _lease_annual_rows(
     for _year, items in sorted(
         grouped.items(), key=lambda item: (item[0] is None, item[0] or 0)
     ):
-        spans = []
+        spans: list[object] = []
         for period, _key, _addend in items:
             span = GRAIN_MONTHS.get(str(period.get("grain") or ""))
             if span is None:

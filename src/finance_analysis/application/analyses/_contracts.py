@@ -59,13 +59,13 @@ class ExecutionContract(AnalysesHost, Protocol):
         self,
         analysis_id: str,
         evidences: list,
-        metrics: list | None,
+        metrics: list | None = None,
         *,
-        execution_source: str,
-        actor: Actor | None,
-        state_seq: int | None,
-        bindings: Any,
-        branch_traces: Any,
+        execution_source: str = "ratios",
+        actor: Actor | None = None,
+        state_seq: int | None = None,
+        bindings: Any = None,
+        branch_traces: Any = None,
     ) -> list: ...
 
     async def _save(
@@ -78,7 +78,7 @@ class ExecutionContract(AnalysesHost, Protocol):
         envelope: Any,
         actor: Any,
         started: Any,
-        op_id: str | None,
+        op_id: str | None = None,
     ) -> bool: ...
 
     async def _save_tables(
@@ -91,8 +91,8 @@ class ExecutionContract(AnalysesHost, Protocol):
         envelope: Any,
         actor: Any,
         started: Any,
-        op_id: str | None,
-        body: dict | None,
+        op_id: str | None = None,
+        body: dict | None = None,
     ) -> bool: ...
 
     async def _seal_before_publish(self, op_id: str | None) -> bool: ...
@@ -107,8 +107,6 @@ class ExecutionContract(AnalysesHost, Protocol):
         direction: str,
         depth: int,
     ) -> dict: ...
-
-    def _trace_plans(self, data: Any, metrics: list[str]) -> None: ...
 
     async def result(self, job_id: str, analysis_id: str) -> dict: ...
 
@@ -133,13 +131,13 @@ class PublicationContract(AnalysesHost, Protocol):
         self,
         analysis_id: str,
         evidences: list,
-        metrics: list | None,
+        metrics: list | None = None,
         *,
-        execution_source: str,
-        actor: Actor | None,
-        state_seq: int | None,
-        bindings: Any,
-        branch_traces: Any,
+        execution_source: str = "ratios",
+        actor: Actor | None = None,
+        state_seq: int | None = None,
+        bindings: Any = None,
+        branch_traces: Any = None,
     ) -> list: ...
 
     def _recorded_findings(self, body: dict) -> tuple[bool, dict]: ...
@@ -215,3 +213,34 @@ class TracesContract(AnalysesHost, Protocol):
 
 class TargetContract(AnalysesHost, Protocol):
     """TargetMixin читает у Analyses только поля хоста."""
+
+
+class AnalysesSelf(
+    ExecutionContract,
+    PublicationContract,
+    FindingsContract,
+    HistoryContract,
+    TracesContract,
+    TargetContract,
+    Protocol,
+):
+    """Собранный Analyses: mixin-ы после разреза читают методы соседних mixin-ов."""
+
+    async def compute_metrics(
+        self, job_id: str, target: Any, metrics: list[str]
+    ) -> dict: ...
+
+    async def _metric_findings(self, *args: Any, **kwargs: Any) -> Any: ...
+
+    async def _annotate(self, envelope: dict) -> None: ...
+
+    async def _impact_of(
+        self,
+        job_id: str,
+        target: Any,
+        spec: dict,
+        body: dict,
+        findings: list[dict] | None = None,
+    ) -> tuple[dict, list[dict]]: ...
+
+    def _formula_origin(self, data: Any, findings: Any) -> dict: ...

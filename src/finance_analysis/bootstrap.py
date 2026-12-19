@@ -20,6 +20,7 @@ def compose_service(
     settings: Settings, store, support, *, cpu, models=None
 ) -> FasService:
     fixture = os.environ.get("FAS_FIXTURE_DIR")
+    builder: FixtureBuilder | HttpBuilder
     if fixture:
         builder = FixtureBuilder(Path(fixture))
     else:

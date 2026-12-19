@@ -24,7 +24,7 @@ _LOGGER = logging.getLogger("finance_analysis.queue")
 _registry_lock = threading.Lock()
 _PR_SET_PDEATHSIG = 1
 
-_SLOTS = (
+_SLOTS: tuple[tuple[str, str, list[str]], ...] = (
     (
         "interactive",
         "fas-worker",

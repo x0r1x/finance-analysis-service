@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 import redis.asyncio as redis_async
 
@@ -17,6 +18,7 @@ from finance_analysis.domain.kernel import (
     RateLimited,
     TooManyInflight,
 )
+from finance_analysis.settings import Settings
 
 LOG = logging.getLogger(__name__)
 _USER_INFLIGHT_STALE_SEC = 120
@@ -24,6 +26,9 @@ _USER_INFLIGHT_STALE_SEC = 120
 
 class RedisLimits:
     redis: redis_async.Redis
+    settings: Settings
+
+    def _script(self, name: str) -> Any: ...
 
     async def rate_limit(self, actor: Actor) -> None:
         now_ms = int(time.time() * 1000)

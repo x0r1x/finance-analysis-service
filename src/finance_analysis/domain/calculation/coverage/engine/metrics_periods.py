@@ -55,7 +55,7 @@ def coverage_period_rows(
         # shortcut: период без числителя или знаменателя пропускается, ноль вместо факта не подставляется
         if key not in denominator or key not in numerator:
             if excluded is not None:
-                steps = []
+                steps: list[object] = []
                 _skipped_restatement(steps, book, excluded, aligned)
                 concept = excluded.get("concept")
                 operand = "numerator" if concept == numerator_name else "denominator"

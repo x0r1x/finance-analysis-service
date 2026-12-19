@@ -142,7 +142,7 @@ class TracesMixin(_TracesBase):
         Книга LLCR пишется рядом и в список evidences не входит: там остаётся заглушка.
         """
 
-        records = []
+        records: list[object] = []
         if not evidences:
             return records
         pointer = getattr(self.host, "trace_pointer", None)

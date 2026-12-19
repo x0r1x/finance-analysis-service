@@ -73,8 +73,8 @@ def condition_only_refs(
         return set()
     sheet = source.rsplit("!", 1)[0]
     addresses = {cell: _address(cell, sheet) for cell in targets}
-    condition = set()
-    value = set()
+    condition: set[object] = set()
+    value: set[object] = set()
     nesting = 0
     for token, delta in zip(tokens, boundaries[:-1], strict=True):
         nesting += delta
@@ -149,7 +149,7 @@ def _signed(
     if not parts or any(operator not in {"+", "-"} for operator, _ in parts):
         return None
     if len(parts) > 1:
-        result = []
+        result: list[object] = []
         for operator, part in parts:
             signed = _signed(tokens[part], hits[part], complete=complete, sheet=sheet)
             if signed is None:
@@ -193,7 +193,7 @@ def _function(
     sheet: str,
 ) -> tuple[tuple[str, int], ...] | None:
     if name == "SUM":
-        terms = []
+        terms: list[object] = []
         for tokens, hits in args:
             if len(tokens) == 1 and _REF.fullmatch(tokens[0]):
                 if complete and _range_size(tokens[0], sheet) != len(hits[0]):

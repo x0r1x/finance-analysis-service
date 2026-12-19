@@ -124,7 +124,7 @@ def _row(
         "top2_score": None if top2 is None else top2.score,
         "gap": opened,
         "meets_accept": top1 is not None and top1.score >= accept,
-        "meets_gap": top2 is None or opened >= gap,
+        "meets_gap": top2 is None or (opened is not None and opened >= gap),
         "scores": dict(sorted(inference.scores.items())),
         "primary_hit": primary_hit,
         "question_hit": question_hit,

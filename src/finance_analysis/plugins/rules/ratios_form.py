@@ -16,7 +16,7 @@ _STATEMENT_CONCEPTS = ("revenue", "operating_profit", "net_income")
 
 
 def _refs_of(data: AuditInput, cell: str) -> list[str]:
-    found = []
+    found: list[object] = []
     link = data.link_cells.get(cell)
     if link is not None:
         found.extend(link.refs)

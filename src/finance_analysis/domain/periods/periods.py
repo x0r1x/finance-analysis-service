@@ -23,7 +23,7 @@ _DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _ANCHOR = re.compile(r"^([YQMP])(\d+)$", re.IGNORECASE)
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> frozenset[str]:
     """MARKER_* — тонкие обёртки над dictionaries.yaml (через catalog loader)."""
 
     klass = _MARKER_ATTRS.get(name)

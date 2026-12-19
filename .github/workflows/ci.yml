@@ -49,6 +49,12 @@ jobs:
       - name: ruff
         run: ruff check src tests scripts
 
+      - name: ruff format
+        run: ruff format --check src tests scripts
+
+      - name: mypy
+        run: mypy src/finance_analysis
+
       - name: import-linter
         run: lint-imports
 

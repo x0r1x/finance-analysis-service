@@ -68,7 +68,7 @@ def project(
                     calendar_year=period.calendar_year,
                     start_date=period.start_date,
                     end_date=period.end_date,
-                    previous_end=previous_end.get(axis.id),  # type: ignore[arg-type]
+                    previous_end=previous_end.get(axis.id),  # type: ignore[arg-type]  # dict хранит object, resolve_period_dates ждёт date | None
                 )
             if end is not None:
                 previous_end[axis.id] = end

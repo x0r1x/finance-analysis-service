@@ -103,7 +103,7 @@ def _year_of(period: dict) -> int | None:
 year_of = _year_of
 
 
-def _as_date(value) -> date | None:
+def _as_date(value: object) -> date | None:
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):

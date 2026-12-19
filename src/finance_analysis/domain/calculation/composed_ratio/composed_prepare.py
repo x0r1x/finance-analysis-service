@@ -123,7 +123,7 @@ def prepare_composed(
     )
     shared = frozenset(formula.numerator.plus) & frozenset(formula.denominator.plus)
     payment_terms = formula.payment_terms
-    rows = []
+    rows: list[object] = []
     scale_assumed = False
     home_axes = _axes_of(facts, primaries[home_name])
     earlier = None

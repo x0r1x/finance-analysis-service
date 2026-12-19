@@ -403,7 +403,7 @@ def applicability(
 
 
 def assignment_error(
-    value, *, known: frozenset[str], max_labels: int
+    value: object, *, known: frozenset[str], max_labels: int
 ) -> tuple[str, str] | None:
     """Ошибка схемы model_type. None — значение можно записать."""
 
@@ -431,7 +431,7 @@ def assignment_error(
     return None
 
 
-def _number(value) -> bool:
+def _number(value: object) -> bool:
     if isinstance(value, bool):
         return False
     if isinstance(value, (int, float)):

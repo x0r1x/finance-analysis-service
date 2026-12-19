@@ -352,7 +352,7 @@ def _compatible_lanes(
             if declared_concept(row) not in active
             or (_scenario(row), _basis(row)) == (scenario, basis)
         ]
-        counts = []
+        counts: list[object] = []
         result = _evaluate_compositions(
             period,
             periods,

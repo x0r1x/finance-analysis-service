@@ -181,7 +181,7 @@ def _icr_inputs(data: AuditInput):
 
 
 def _icr_computed(data: AuditInput, interest):
-    computed = {}
+    computed: dict[object, object] = {}
     evidence = ()
     if interest is None:
         return computed, evidence

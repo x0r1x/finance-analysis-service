@@ -325,7 +325,7 @@ def _select_cogs_window(
     stock = primaries[stock_name]
     if len(window_periods) != len(keys):
         return None, None
-    located = {}
+    located: dict[object, object] = {}
     for item in ordered:
         located.setdefault(item["period_id"], item)
     covers = []

@@ -332,7 +332,7 @@ def _groups(lines: list[_Line]) -> list[list[_Line]]:
     grouped: dict[tuple[tuple[str, str, str], str], list[_Line]] = {}
     for line in lines:
         grouped.setdefault((_schedule_key(line.row), _scenario(line)), []).append(line)
-    found = []
+    found: list[object] = []
     for bundle in grouped.values():
         found.extend(run for run in _runs(bundle) if _active(run))
     return found

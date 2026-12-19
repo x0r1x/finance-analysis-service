@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from .period_dates import as_date as _as_date
 from .period_dates import sums_formula as _sums_formula
@@ -22,7 +23,7 @@ _QUARTER_STATEMENT = re.compile(
 
 def _ltm_formula(
     row: dict,
-    formulas,
+    formulas: Any,
     calendar: dict | None,
     series: dict | None,
 ) -> bool:
@@ -67,7 +68,7 @@ def _ltm_formula(
 
 def _ytd_formula(
     row: dict,
-    formulas,
+    formulas: Any,
     calendar: dict | None,
     series: dict | None,
 ) -> bool:
@@ -97,7 +98,7 @@ def _ytd_formula(
 
 
 def _running_add(
-    by_period, row_key: str, located: dict, calendar: dict, keys: set[tuple]
+    by_period: dict, row_key: str, located: dict, calendar: dict, keys: set[tuple]
 ) -> bool:
     """Каждый период после первого в году прибавляет предыдущую ячейку этой строки."""
 
@@ -118,7 +119,7 @@ def _running_add(
             for index, period_id in enumerate(order)
             if index
         }
-        years: dict[object, list[str]] = {}
+        years: dict[int, list[str]] = {}
         for _index, period_id, meta in items:
             year = _year_of(meta)
             if year is None:
@@ -157,7 +158,7 @@ def _prefix_sum(
     qualified = False
     for axis, period_ids in by_axis.items():
         order = _axis_order(calendar, axis)
-        years: dict[object, list[str]] = {}
+        years: dict[int, list[str]] = {}
         for period_id in period_ids:
             meta = next((meta for _index, pid, meta in order if pid == period_id), None)
             year = _year_of(meta) if meta else None

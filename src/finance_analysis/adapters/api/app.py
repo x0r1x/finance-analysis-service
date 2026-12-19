@@ -117,7 +117,7 @@ async def _guard(request: Request, call_next):
     limit_ms = settings.sync_deadline_ms
     raw_deadline = request.headers.get("x-fas-deadline-ms")
     explicit = bool(raw_deadline and raw_deadline.strip().isdigit())
-    if explicit:
+    if explicit and raw_deadline is not None:
         limit_ms = max(1, min(int(raw_deadline.strip()), limit_ms))
     # Дедлайн передаётся стадиям моделей (§4.13.4); у асинхронных маршрутов — только явный.
     bound = bind_request_deadline(
@@ -184,7 +184,7 @@ def _register_health(app: FastAPI) -> None:
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
+def create_app(settings: Settings, *, service=None, support=None) -> CancelOnDisconnect:
     _lifespan = _lifespan_for(settings, service, support)
 
     app = FastAPI(
@@ -262,7 +262,9 @@ async def _watch_disconnect(handler: asyncio.Task, disconnected: asyncio.Event) 
 class CancelOnDisconnect:
     """Отменяет обработчик, когда ASGI присылает http.disconnect."""
 
-    def __init__(self, app) -> None:
+    fastapi: FastAPI
+
+    def __init__(self, app: FastAPI) -> None:
         self.app = app
 
     async def __call__(self, scope, receive, send):

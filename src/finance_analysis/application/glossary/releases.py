@@ -261,7 +261,7 @@ async def _publish_git(self, etag: str | None) -> dict:
     document = load_git_document()
     digest = sha256_bytes(canonical_json(document).encode())
     version = version_for(1, document)
-    release = {
+    release: dict[str, object] = {
         "version": version,
         "parent_version": None,
         "base_git_sha": digest,

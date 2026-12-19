@@ -229,7 +229,7 @@ def _direct_inputs(steps, start: int, uses, source: tuple[str, ...]) -> tuple[st
 
 
 def _scale_index(steps) -> dict[str, str]:
-    found = {}
+    found: dict[object, object] = {}
     for item in steps:
         if item.operation != "scale_normalization" or not item.input_refs:
             continue

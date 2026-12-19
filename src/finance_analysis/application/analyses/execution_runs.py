@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from ulid import ULID
 
@@ -23,8 +24,15 @@ from finance_analysis.domain.kernel import (
 
 _INTERACTIVE = "fas:interactive"
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import (
+        AnalysesSelf as _RunsBase,
+    )
+else:
+    _RunsBase = object
 
-class RunsMixin:
+
+class RunsMixin(_RunsBase):
     """Запуск анализа."""
 
     async def run(

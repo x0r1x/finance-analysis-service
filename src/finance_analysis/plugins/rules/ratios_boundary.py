@@ -91,7 +91,9 @@ def _resolve_actuals(data: AuditInput) -> tuple | None:
     return (*resolved, cells, rest[0] if rest else [])
 
 
-def _structural_boundary(data: AuditInput) -> tuple[str, str, list[str]] | None:
+def _structural_boundary(
+    data: AuditInput,
+) -> tuple[str, str, list[str]] | tuple[str, str, list[str], list[str]] | None:
     """Срез по своей строке или по прослеженному вводу, если строка целиком из формул.
 
     Ненулевое значение прогноза фактом не считается. Строка целиком из ввода даёт

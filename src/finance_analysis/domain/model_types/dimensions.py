@@ -15,18 +15,6 @@ from typing import Literal
 from finance_analysis.domain.model_types.model_type import MetricExpression
 
 # «unnamed» — у карты степеней нет имени. combine(...) is None — «incompatible», не «unnamed».
-UNKNOWN = "unknown"
-INCOMPATIBLE = "incompatible"
-UNNAMED = "unnamed"
-EMPTY = "empty"
-BASE = "base"
-ONE_OF = "one_of"
-RESULT = "result"
-RATE = "rate"
-ADD_BACK = "add_back"
-COMPARE_WITH = "compare_with"
-TERMINAL = "terminal"
-UNREAD_ONE_OF = "unread:one_of"
 DimensionReason = Literal[
     "unknown",
     "incompatible",
@@ -41,6 +29,18 @@ DimensionReason = Literal[
     "terminal",
     "unread:one_of",
 ]
+UNKNOWN: DimensionReason = "unknown"
+INCOMPATIBLE: DimensionReason = "incompatible"
+UNNAMED: DimensionReason = "unnamed"
+EMPTY: DimensionReason = "empty"
+BASE: DimensionReason = "base"
+ONE_OF: DimensionReason = "one_of"
+RESULT: DimensionReason = "result"
+RATE: DimensionReason = "rate"
+ADD_BACK: DimensionReason = "add_back"
+COMPARE_WITH: DimensionReason = "compare_with"
+TERMINAL: DimensionReason = "terminal"
+UNREAD_ONE_OF: DimensionReason = "unread:one_of"
 
 ROLES = frozenset({"measure", "assumption", "parameter"})
 TEMPORAL = frozenset({"stock", "flow", "rate", "point_in_time"})
@@ -112,7 +112,7 @@ class DimensionCatalog:
 
     def same(self, left: str, right: str) -> bool:
         one, other = self.exponents.get(left), self.exponents.get(right)
-        return one is not None and dict(one) == dict(other)
+        return one is not None and other is not None and dict(one) == dict(other)
 
     def combine(self, op: str, left: str, right: str) -> Mapping[str, int] | None:
         """Сложение требует равные показатели. Частное и произведение их вычитают или складывают."""
@@ -135,7 +135,14 @@ class DimensionCatalog:
         return current is not None and dict(current) == dict(exponents)
 
 
-def _group_dimension(expression, concept_dimensions, catalog, group, num, den):
+def _group_dimension(
+    expression: MetricExpression,
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+    group: tuple[str, ...],
+    num: tuple[str, Mapping[str, int]],
+    den: tuple[str, Mapping[str, int]] | None,
+) -> Mapping[str, int] | DimensionRefusal:
     if den is None:
         if not _known_result(expression, group):
             checked = _operands(expression, concept_dimensions, catalog, None, num[1])
@@ -375,7 +382,15 @@ def parse_catalog(document: dict) -> DimensionCatalog:
 
 
 def _ingest_dimension(
-    key, body, exponents, units, pricing, pending, compounds, bases, calendars
+    key: object,
+    body: object,
+    exponents: dict[str, dict[str, int]],
+    units: dict[str, str],
+    pricing: dict[str, str],
+    pending: list[tuple[str, str, str | None, str | None, Decimal | None]],
+    compounds: list[tuple[str, dict]],
+    bases: dict[str, str],
+    calendars: set[str],
 ) -> None:
     name = str(key)
     if not _NAME.fullmatch(name) or not isinstance(body, dict):
@@ -406,7 +421,9 @@ def _ingest_dimension(
     compounds.append((name, body))
 
 
-def _resolve_compounds(compounds, exponents) -> None:
+def _resolve_compounds(
+    compounds: list[tuple[str, dict]], exponents: dict[str, dict[str, int]]
+) -> None:
     for name, body in compounds:
         powers = body.get("exponents")
         if not isinstance(powers, dict) or not powers:
@@ -421,7 +438,13 @@ def _resolve_compounds(compounds, exponents) -> None:
         exponents[name] = cleaned
 
 
-def _unit_specs(pending, exponents, calendars, currencies, billing):
+def _unit_specs(
+    pending: list[tuple[str, str, str | None, str | None, Decimal | None]],
+    exponents: dict[str, dict[str, int]],
+    calendars: set[str],
+    currencies: dict[str, str],
+    billing: dict[str, str],
+) -> dict[str, UnitSpec]:
     specs: dict[str, UnitSpec] = {}
     for unit, name, currency, period, scale in pending:
         if name in calendars and scale is not None:
@@ -442,7 +465,7 @@ def _unit_specs(pending, exponents, calendars, currencies, billing):
     return specs
 
 
-def _check_base_units(bases, specs) -> None:
+def _check_base_units(bases: dict[str, str], specs: dict[str, UnitSpec]) -> None:
     for name, base_unit in bases.items():
         spec = specs.get(base_unit)
         if spec is None or spec.dimension != name or spec.scale != Decimal(1):
@@ -568,7 +591,9 @@ def resolve_axes(body: dict) -> dict[str, str | None]:
     }
 
 
-def _legacy_role_dimension(role, dimension, kind, unit):
+def _legacy_role_dimension(
+    role: object, dimension: object, kind: object, unit: object
+) -> tuple[str, str]:
     if role is None and isinstance(kind, str):
         role = _KIND_ROLE.get(kind)
     if dimension is None and isinstance(unit, str):
@@ -580,7 +605,7 @@ def _legacy_role_dimension(role, dimension, kind, unit):
     return role, dimension
 
 
-def _check_kind_unit(kind, unit, role, dimension) -> None:
+def _check_kind_unit(kind: object, unit: object, role: str, dimension: str) -> None:
     if isinstance(kind, str):
         mapped = _KIND_ROLE.get(kind)
         if mapped is None or (
@@ -595,7 +620,9 @@ def _check_kind_unit(kind, unit, role, dimension) -> None:
             raise ValueError("unit")
 
 
-def _temporal_sign(role, dimension, temporal, sign):
+def _temporal_sign(
+    role: str, dimension: str, temporal: object, sign: object
+) -> tuple[str, str | None]:
     if sign == "stock":
         if temporal is None:
             temporal = "stock"
@@ -613,7 +640,9 @@ def _temporal_sign(role, dimension, temporal, sign):
     return temporal, sign
 
 
-def _pricing_axes(body):
+def _pricing_axes(
+    body: Mapping[str, object],
+) -> tuple[object, object, object, object]:
     pricing = body.get("pricing_basis")
     billing = body.get("billing_period")
     across = body.get("object_aggregation")

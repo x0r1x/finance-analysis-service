@@ -68,7 +68,7 @@ def origin_view(
         for code, counts in sorted(by_code.items())
     }
     metrics = []
-    chain = []
+    chain: list[object] = []
     catalog = {name for name in expressions if "." not in name}
     wanted = data.applicable_metrics if data.applicable_metrics is not None else catalog
     edges = _inputs_of(data)

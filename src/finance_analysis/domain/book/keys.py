@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from finance_analysis.domain.kernel import configs_root
@@ -127,9 +128,7 @@ def cell_id(sheet: str, col: int, row: int) -> str:
     return f"{sheet}!{excel_col(col)}{row}"
 
 
-def parse_decimal_text(raw: str | None):
-    from decimal import Decimal, InvalidOperation
-
+def parse_decimal_text(raw: str | None) -> Decimal | None:
     if raw is None:
         return None
     text = str(raw).strip()

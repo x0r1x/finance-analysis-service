@@ -10,6 +10,7 @@ from finance_analysis.domain.book import canonical_json
 from finance_analysis.domain.kernel import InvalidArgument
 from finance_analysis.domain.periods.glossary import (
     GlossaryInvalid,
+    GlossaryPackage,
     build_package,
     label_phrase,
 )
@@ -20,7 +21,7 @@ def version_for(seq: int, document: dict) -> str:
     return f"g-{seq:04d}:{digest}"
 
 
-def package_of(document: dict):
+def package_of(document: dict) -> GlossaryPackage:
     try:
         return build_package(
             {"taxonomy": document["taxonomy"], "concepts": document["concepts"]},
@@ -35,7 +36,10 @@ def package_of(document: dict):
 
 def _add_label(glossary: dict, op: dict) -> None:
     lang, text = _lang_text(op)
-    bucket = _label_bucket(glossary, op.get("kind"), op.get("scope"))
+    kind = op.get("kind")
+    if not isinstance(kind, str):
+        raise InvalidArgument("kind метки должен быть pref, alt или hidden")
+    bucket = _label_bucket(glossary, kind, op.get("scope"))
     values = bucket.setdefault(lang, [])
     if isinstance(values, str):
         raise InvalidArgument("pref меняется через set_pref")
@@ -45,7 +49,10 @@ def _add_label(glossary: dict, op: dict) -> None:
 
 def _remove_label(glossary: dict, op: dict) -> None:
     lang, text = _lang_text(op)
-    bucket = _label_bucket(glossary, op.get("kind"), op.get("scope"))
+    kind = op.get("kind")
+    if not isinstance(kind, str):
+        raise InvalidArgument("kind метки должен быть pref, alt или hidden")
+    bucket = _label_bucket(glossary, kind, op.get("scope"))
     values = bucket.get(lang)
     if isinstance(values, list):
         kept = [item for item in values if label_phrase(item) != text]
@@ -79,14 +86,14 @@ def apply_ops(document: dict, ops: list[dict]) -> dict:
         elif kind == "remove_label":
             _remove_label(glossary, op)
         elif kind == "add_negative":
-            text = op.get("text")
-            if not isinstance(text, str) or not text:
+            negative = op.get("text")
+            if not isinstance(negative, str) or not negative:
                 raise InvalidArgument("у отрицательной метки нужен text")
             values = glossary.get("negative") or []
             if isinstance(values, str):
                 values = [values]
-            if text not in values:
-                values.append(text)
+            if negative not in values:
+                values.append(negative)
             glossary["negative"] = values
         else:
             raise InvalidArgument(f"неизвестный op {kind}")
@@ -122,7 +129,9 @@ def _change(key: tuple, change: str) -> dict:
 def _flat(document: dict) -> set[tuple[str, str, str, str, str]]:
     found: set[tuple[str, str, str, str, str]] = set()
 
-    def add(concept, kind, lang, text, scope: str = "") -> None:
+    def add(
+        concept: object, kind: str, lang: object, text: object, scope: str = ""
+    ) -> None:
         phrase = label_phrase(text)
         if phrase is None:
             return
@@ -153,7 +162,7 @@ def _flat(document: dict) -> set[tuple[str, str, str, str, str]]:
     return found
 
 
-def _label_bucket(glossary: dict, kind: str, scope) -> dict:
+def _label_bucket(glossary: dict, kind: str, scope: object) -> dict:
     if not scope:
         return _bucket(glossary, kind)
     if kind not in {"alt", "hidden"}:
@@ -182,8 +191,8 @@ def glossary_for_job(head: dict, job_id: str) -> str:
     if canary and 0 < share <= 100:
         bucket = int(hashlib.sha256(job_id.encode()).hexdigest(), 16) % 100
         if bucket < share:
-            return canary
-    return head["active"]
+            return str(canary)
+    return str(head["active"])
 
 
 def canary_verdict(

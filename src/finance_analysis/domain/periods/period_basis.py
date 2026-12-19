@@ -190,7 +190,7 @@ def accumulated_quarter_sources(
 def _quarter_numbers(
     facts: list[dict], starts: dict
 ) -> dict[tuple[str, date], Decimal]:
-    values = {}
+    values: dict[tuple[str, date], Decimal] = {}
     for fact in facts:
         start = starts.get((fact.get("axis_id"), fact.get("period_id")))
         raw = fact.get("normalized_value")
@@ -260,21 +260,21 @@ def restate_series(
             span is not None and start is not None and end is not None and start <= end
         )
         slots.append((key, axis, span, year, start, valid))
-        if valid:
+        if valid and end is not None:
             ends.setdefault((axis, span, year, end.toordinal()), set()).add(key)
 
     known = origins or {}
     for key, axis, span, year, start, valid in slots:
         if key not in totals or span == 12:
             continue
-        if valid and (start.month, start.day) == (1, 1):
+        if valid and start is not None and (start.month, start.day) == (1, 1):
             continue
         previous_key = None
-        if valid:
+        if valid and start is not None:
             candidates = ends.get((axis, span, year, start.toordinal() - 1), ())
             if len(candidates) == 1:
                 (previous_key,) = candidates
-        previous = totals.get(previous_key)
+        previous = totals.get(previous_key) if previous_key is not None else None
         current = totals[key]
         if previous is None:
             result.pop(key, None)
@@ -316,7 +316,15 @@ def _ytd_bounds(period: dict, span: int | None) -> tuple[date | None, date | Non
 ytd_bounds = _ytd_bounds
 
 
-def _ytd_note(origins, key, previous_key, current, previous, year, reason):
+def _ytd_note(
+    origins: dict,
+    key: tuple,
+    previous_key: tuple | None,
+    current: Decimal,
+    previous: Decimal | None,
+    year: int | None,
+    reason: str | None,
+) -> dict:
     current_origin = origins.get(key) or {}
     previous_origin = origins.get(previous_key) or {}
     return {
@@ -328,7 +336,7 @@ def _ytd_note(origins, key, previous_key, current, previous, year, reason):
         "previous_raw": previous_origin.get("raw", previous),
         "current_effective": current,
         "previous_effective": previous,
-        "difference": None if reason else current - previous,
+        "difference": None if previous is None else current - previous,
         "year": year,
         "reset_rule": "subtract_only_within_year",
         "reason": reason,

@@ -222,7 +222,7 @@ def _lease(
     rows = _bound(bindings, "lease_liability")
     if not rows:
         if _confirmed_zero(bindings):
-            part = {
+            part: dict[str, object] = {
                 "role": "lease_liability",
                 "value": "0",
                 "source": "confirmed_zero",

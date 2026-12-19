@@ -76,7 +76,9 @@ def build_service(
         settings=settings,
     )
     queries = Queries(books, query)
-    analyses = Analyses(books, service, ops)
+    analyses = Analyses(  # type: ignore[abstract]  # mixin-ы несут Protocol-базы только для mypy
+        books, service, ops
+    )
     compare = Comparisons(analyses)
     models_obj = models or Models()
     examples = ExampleStore(

@@ -377,7 +377,7 @@ def _coverage_open_choice(
     if guarded:
         primaries = BoundInputs(guarded, primaries)
     order = interest_order or {}
-    warnings = []
+    warnings: list[object] = []
     needed, denominator_name, fallback_parts, stopped = _coverage_open_denominator(
         metric, primaries, order, row_fallbacks, warnings
     )

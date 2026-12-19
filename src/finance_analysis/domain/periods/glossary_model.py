@@ -221,7 +221,14 @@ class GlossaryPackage:
         found = self.resolve_match(text)
         return found[0] if found else None
 
-    def _extend_hits(self, found, keys, body, text, strength) -> None:
+    def _extend_hits(
+        self,
+        found: list[tuple[LabelHit, str]],
+        keys: tuple[str, ...] | list[str],
+        body: str,
+        text: str,
+        strength: str,
+    ) -> None:
         for raw in keys:
             key = _fold(raw)
             if not key or key == body:

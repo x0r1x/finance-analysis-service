@@ -546,7 +546,7 @@ def _ltm_period(
         ctx.rounding = "ROUND_HALF_EVEN"
         raw_ratio = numerator[key] / total
         value = quantize_ratio(raw_ratio)
-    steps = []
+    steps: list[object] = []
     if book is not None:
         terminals: list[str] = []
         for binding, dkey, raw, signed in signed_parts:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import anyio
 
 from finance_analysis.application.analyses.citations import (
@@ -15,8 +17,15 @@ from finance_analysis.application.rule_engine import requirements
 from finance_analysis.domain.audit import promote_needs_findings
 from finance_analysis.domain.book import FAS_VERSION, Actor
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import (
+        AnalysesSelf as _FullBase,
+    )
+else:
+    _FullBase = object
 
-class FullMixin:
+
+class FullMixin(_FullBase):
     """Полный анализ книги."""
 
     async def execute_full(

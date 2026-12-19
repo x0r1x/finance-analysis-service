@@ -85,7 +85,7 @@ class ProfitCheck:
 
 def check_gross_profit(data: AuditInput) -> list[ProfitCheck]:
     lines = _lines(data)
-    checks = []
+    checks: list[object] = []
     for profit in lines:
         if profit.role != _PROFIT:
             continue

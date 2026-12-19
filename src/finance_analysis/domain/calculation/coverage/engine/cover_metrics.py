@@ -929,7 +929,7 @@ def ratio_cells(
         return []
     components = row.get("components")
     if isinstance(components, list):
-        wanted = set()
+        wanted: set[object] = set()
         for component in components:
             if (
                 not isinstance(component, dict)

@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import uuid
+from typing import Any
 
 import redis.asyncio as redis_async
 
@@ -48,7 +49,9 @@ def _flight_value(raw: bytes | str):
 class RedisCache:
     redis: redis_async.Redis
 
-    async def cache_get(self, key: str) -> bytes | None:
+    def _script(self, name: str) -> Any: ...
+
+    async def cache_get(self, key: str) -> bytes | str | None:
         try:
             value = await self.redis.get(key)
         except redis_async.RedisError:

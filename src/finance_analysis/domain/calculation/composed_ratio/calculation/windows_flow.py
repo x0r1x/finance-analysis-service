@@ -66,7 +66,7 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
         for fact in facts
         if fact.get("row_key") == row.get("row_key")
     }
-    by_token = {}
+    by_token: dict[object, object] = {}
     missing = ("\uffff", "\uffff", "\uffff")
     for period in periods:
         own = (period.get("axis_id"), period.get("period_id"))

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from finance_analysis.application.analyses.definitions import (
     absent_params,
     composed_definitions,
@@ -245,7 +247,15 @@ def _metric_catalog(
     return money, aggregations, outflows, cover_catalog, definitions, profile_expression
 
 
-class MetricsMixin:
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import (
+        AnalysesSelf as _MetricsBase,
+    )
+else:
+    _MetricsBase = object
+
+
+class MetricsMixin(_MetricsBase):
     """Расчёт строк метрик."""
 
     async def compute_metrics(
@@ -296,9 +306,9 @@ class MetricsMixin:
         statement_sheets = frozenset(load_sheet_roles().statement)
         verdict = await svc.resolve_model_type(job_id, target.head)
         labels = decision_labels(verdict)
-        computed = []
-        needs = []
-        warnings = []
+        computed: list[object] = []
+        needs: list[object] = []
+        warnings: list[object] = []
         uses = []
         evidences: list = []
         branch_traces: list[dict] = []

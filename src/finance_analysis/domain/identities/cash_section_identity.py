@@ -427,7 +427,7 @@ def _select_fx(
     }
     section_graph = dict(targets)
     published_graph = {**targets, **dict.fromkeys(sections, ())}
-    applications = []
+    applications: list[object] = []
     for role, (row, fact) in selected.items():
         source = fact["cell_id"]
         graph = published_graph if role == _TOTAL else section_graph

@@ -110,7 +110,7 @@ def _at(facts, bindings, period, aligned, concept, convention, absent):
 
 def _sum_plain(rows, facts, key, aligned):
     total = Decimal(0)
-    cells = []
+    cells: list[object] = []
     for row in rows:
         amount, found, hole = _amount(facts, row, key, aligned)
         if hole or amount is None:

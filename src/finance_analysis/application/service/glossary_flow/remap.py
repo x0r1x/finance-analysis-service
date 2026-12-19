@@ -32,7 +32,7 @@ async def remap_glossary(
     jobs = await self.glossary.jobs()
     if cursor:
         jobs = [job for job in jobs if job > cursor]
-    changed = []
+    changed: list[object] = []
     remaining = []
     for job_id in jobs:
         if limit is not None and len(changed) >= limit:

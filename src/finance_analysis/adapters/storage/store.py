@@ -107,6 +107,15 @@ class _StoreBase:
         await self.put_if_match(token_key, b"d", first.etag)
         await self.delete_prefix(token_key)
 
+    async def put_if_absent(self, key: str, data: bytes) -> ObjMeta:
+        raise NotImplementedError
+
+    async def put_if_match(self, key: str, data: bytes, token: str) -> ObjMeta:
+        raise NotImplementedError
+
+    async def delete_prefix(self, prefix: str) -> int:
+        raise NotImplementedError
+
 
 class LocalStore(_StoreBase):
     backend = "local"

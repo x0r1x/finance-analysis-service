@@ -95,7 +95,7 @@ async def after_derive(
 
     votes = await anyio.to_thread.run_sync(_votes, limiter=self._cpu)
     rows = {row["binding_key"]: row for row in prepared}
-    signals = []
+    signals: list[object] = []
     for vote in votes:
         source = rows.get(vote.binding_key)
         if source is None:
