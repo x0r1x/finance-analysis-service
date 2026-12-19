@@ -6,12 +6,14 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
-from finance_analysis.domain.calculation import (
+from finance_analysis.domain.calculation.coverage.covenant.selection import select_ratio
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
     coverage_ratio,
+    quantize_ratio,
+)
+from finance_analysis.domain.calculation.returns import (
     fcf_identity,
     project_return,
-    quantize_ratio,
-    select_ratio,
 )
 from finance_analysis.domain.model_types import applicability, infer
 

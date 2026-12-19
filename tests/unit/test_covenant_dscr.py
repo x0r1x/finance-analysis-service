@@ -6,12 +6,14 @@ from datetime import date
 from decimal import Decimal
 
 from finance_analysis.domain.calculation import (
-    DEFAULT_DEFINITION_TEXT,
-    covenant_dscr,
     dscr_definition_error,
     ratio_cells,
-    select_ratio,
 )
+from finance_analysis.domain.calculation.coverage.covenant.profile import (
+    DEFAULT_DEFINITION_TEXT,
+)
+from finance_analysis.domain.calculation.coverage.covenant.reported import covenant_dscr
+from finance_analysis.domain.calculation.coverage.covenant.selection import select_ratio
 from finance_analysis.domain.model_types import (
     Effective,
     applicability,
@@ -850,7 +852,7 @@ def test_interest_order_is_read_from_coverage_config():
 
 
 def test_icr_uses_accrued_interest_before_paid_interest():
-    from finance_analysis.domain.calculation import (
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
         INTEREST_BASIS_FALLBACK,
         coverage_ratio,
     )
@@ -906,7 +908,9 @@ def test_corporate_dscr_names_each_missing_input():
 
 
 def test_pf_dscr_without_debt_service_names_the_missing_input():
-    from finance_analysis.domain.calculation import coverage_ratio
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        coverage_ratio,
+    )
 
     catalog = _catalog()
     common = {
@@ -945,7 +949,9 @@ def test_pf_dscr_without_debt_service_names_the_missing_input():
 
 
 def test_interest_and_principal_of_opposite_signs_are_paid_apart():
-    from finance_analysis.domain.calculation import coverage_ratio
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        coverage_ratio,
+    )
 
     catalog = _catalog()
     got = coverage_ratio(
@@ -963,7 +969,9 @@ def test_interest_and_principal_of_opposite_signs_are_paid_apart():
 
 
 def test_debt_service_still_beats_the_interest_fallback():
-    from finance_analysis.domain.calculation import coverage_ratio
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        coverage_ratio,
+    )
 
     catalog = _catalog()
     got = coverage_ratio(
@@ -986,7 +994,9 @@ def test_debt_service_still_beats_the_interest_fallback():
 
 
 def test_corporate_dscr_falls_back_to_paid_interest():
-    from finance_analysis.domain.calculation import INTEREST_BASIS_FALLBACK
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        INTEREST_BASIS_FALLBACK,
+    )
 
     catalog = _catalog()
     got = covenant_dscr(
@@ -1106,7 +1116,7 @@ def test_ocf_label_does_not_bind_a_tax_row():
 
 def test_total_debt_ebitda_uses_the_ending_stock_not_the_sum_of_quarters():
     from finance_analysis.application.model_types import load_metric_inputs
-    from finance_analysis.domain.calculation import metric_formula_edges
+    from finance_analysis.domain.calculation.cashflow.graphs import metric_formula_edges
     from finance_analysis.domain.calculation.composed_ratio import composed_ratio
 
     catalog = _catalog()
@@ -1278,7 +1288,9 @@ def _cash_facts(
 
 
 def _cash_ratio(facts, bindings, periods, *, absent=frozenset(), profile=None):
-    from finance_analysis.domain.calculation import quantize_ratio
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        quantize_ratio,
+    )
 
     catalog = _catalog()
     got = select_ratio(
@@ -1481,8 +1493,11 @@ def test_select_ratio_uses_named_profile_variant_for_any_book():
 def test_ocf_covenant_uses_the_catalog_formula_without_a_profile(monkeypatch):
     """OCF не равен CFADS: без профиля считается состав каталога, не coverage_ratio."""
 
-    from finance_analysis.domain.calculation import coverage_ratio, quantize_ratio
     from finance_analysis.domain.calculation.coverage.covenant import selection
+    from finance_analysis.domain.calculation.coverage.engine.metrics import (
+        coverage_ratio,
+        quantize_ratio,
+    )
 
     called: list[str] = []
 

@@ -10,7 +10,8 @@ import pytest
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
-from finance_analysis.domain.calculation import quantize_ratio, select_ratio
+from finance_analysis.domain.calculation.coverage.covenant.selection import select_ratio
+from finance_analysis.domain.calculation.coverage.engine.metrics import quantize_ratio
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
 
 

@@ -7,17 +7,20 @@
 from decimal import Decimal
 
 from finance_analysis.domain.calculation import (
-    CalculationOutcome,
     CalculationRequest,
     CatalogMetricRecord,
-    ExecutionContractError,
     MetricExecutionContext,
-    ResolvedInput,
     compile_definition,
-    execute_bound,
     run_calculation,
 )
-from finance_analysis.domain.calculation.plan.resolved_plan import seal
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    CalculationOutcome,
+)
+from finance_analysis.domain.calculation.plan.execution_contract import (
+    ExecutionContractError,
+    execute_bound,
+)
+from finance_analysis.domain.calculation.plan.resolved_plan import ResolvedInput, seal
 from finance_analysis.domain.model_types import MetricExpression
 
 _EIGHT = Decimal("8.0000000000")
@@ -304,10 +307,10 @@ def test_unbound_legacy_path_is_explicit(monkeypatch):
     https://www.w3.org/TR/prov-dm/#term-Usage
     """
 
-    from finance_analysis.domain.calculation import (
+    from finance_analysis.domain.calculation import resolve_metric_plan
+    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
         adscr,
         dscr_reductions,
-        resolve_metric_plan,
     )
     from finance_analysis.domain.calculation.plan import metric_dispatch
 

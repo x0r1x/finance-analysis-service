@@ -10,14 +10,13 @@ from finance_analysis.domain.calculation import (
     CalculationRequest,
     CatalogMetricRecord,
     MetricExecutionContext,
-    ResolvedInput,
-    UndeclaredInput,
     compile_definition,
     run_calculation,
-    select_ratio,
 )
 from finance_analysis.domain.calculation.composed_ratio import composed_ratio
-from finance_analysis.domain.calculation.plan.resolved_plan import seal
+from finance_analysis.domain.calculation.coverage.covenant.selection import select_ratio
+from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
+from finance_analysis.domain.calculation.plan.resolved_plan import ResolvedInput, seal
 from finance_analysis.domain.model_types import Composed, MetricExpression, Side
 
 _EXECUTOR_ID = "composed_ratio"

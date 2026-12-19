@@ -6,6 +6,11 @@ import pytest
 
 from finance_analysis.application.keys import PROJECTION
 from finance_analysis.domain.calculation import (
+    assemble_metric_trace_response,
+    check_metric_physical_trace,
+    trace_metric,
+)
+from finance_analysis.domain.calculation.cashflow.graphs import (
     MISSING_FACT_UNAVAILABLE,
     MISSING_METRIC_UNKNOWN,
     MISSING_NO_CELL,
@@ -14,15 +19,12 @@ from finance_analysis.domain.calculation import (
     GraphTraceError,
     MetricTrace,
     TraceStep,
-    assemble_metric_trace_response,
     assert_graphs_not_collapsed,
-    check_metric_physical_trace,
     metric_formula_edges,
     metric_input_edge_id,
     physical_edge_id,
     semantic_binding_edge_id,
     semantic_relation_edge_id,
-    trace_metric,
     validate_metric_trace_document,
     validate_metric_traces,
 )

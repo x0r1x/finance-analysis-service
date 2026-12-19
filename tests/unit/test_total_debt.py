@@ -10,10 +10,10 @@ from finance_analysis.application.analyses.citations import ratio_rows
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.application.report import render_markdown
-from finance_analysis.domain.calculation import (
+from finance_analysis.domain.calculation import ratio_cells
+from finance_analysis.domain.calculation.coverage.covenant.selection import select_ratio
+from finance_analysis.domain.calculation.debt.debt_incl_off_balance import (
     debt_incl_off_balance,
-    ratio_cells,
-    select_ratio,
 )
 from finance_analysis.domain.mapping import assign_rows, marked_line_code
 

@@ -13,8 +13,11 @@ import pytest
 
 from finance_analysis.adapters.storage.trace_pointer import DuckDBTracePointer
 from finance_analysis.application.trace_tail import publish_trace, read_trace_archive
-from finance_analysis.domain.calculation import EvidenceBook, quantize_ratio
-from finance_analysis.domain.calculation.coverage.engine.metrics import _sums
+from finance_analysis.domain.calculation import EvidenceBook
+from finance_analysis.domain.calculation.coverage.engine.metrics import (
+    _sums,
+    quantize_ratio,
+)
 from finance_analysis.domain.kernel import NotFound
 from tests.unit.test_calculation_outcome import _binding, _call, _fact, _period
 from tests.unit.test_trace_tail import NOW, _labeled_facts

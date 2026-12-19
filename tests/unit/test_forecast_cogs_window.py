@@ -15,9 +15,9 @@ from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.calculation import (
     ratio_cells,
     resolve_metric_plan,
-    slots_for,
 )
 from finance_analysis.domain.calculation.composed_ratio import composed_ratio
+from finance_analysis.domain.calculation.plan.execution_contract import slots_for
 
 BALANCE = "balance"
 CASH = "cash"

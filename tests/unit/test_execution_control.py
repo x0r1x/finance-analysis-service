@@ -4,11 +4,13 @@ from datetime import date
 from decimal import Decimal
 
 from finance_analysis.domain.calculation import (
-    loan_life_ratio,
-    quantize_ratio,
     resolve_metric_plan,
     trace_metric,
 )
+from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
+    loan_life_ratio,
+)
+from finance_analysis.domain.calculation.coverage.engine.metrics import quantize_ratio
 from finance_analysis.domain.model_types import MetricExpression
 
 _LOAN = {
@@ -297,8 +299,10 @@ def _execute(
 ):
     from finance_analysis.domain.calculation import (
         CalculationRequest,
-        LoanLifeExecutor,
         MetricExecutionContext,
+    )
+    from finance_analysis.domain.calculation.plan.metric_dispatch import (
+        LoanLifeExecutor,
     )
 
     request = CalculationRequest(
