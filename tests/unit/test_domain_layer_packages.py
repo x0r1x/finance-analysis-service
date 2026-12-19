@@ -49,7 +49,13 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
     env["PYTHONPATH"] = str(_SRC)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return subprocess.run(
-        [sys.executable, "-W", "error::DeprecationWarning:finance_analysis", "-c", code],
+        [
+            sys.executable,
+            "-W",
+            "error::DeprecationWarning:finance_analysis",
+            "-c",
+            code,
+        ],
         check=False,
         capture_output=True,
         text=True,
@@ -116,12 +122,18 @@ def test_layer_all_matches_names_imported_from_outside():
         assert set(module.__all__) == names, layer
 
 
-def _command(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _command(
+    cmd: list[str], *, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)
 
 
 def _drop_build_junk() -> None:
-    junk = [_ROOT / "build", *_ROOT.glob("*.egg-info"), *(_ROOT / "src").glob("*.egg-info")]
+    junk = [
+        _ROOT / "build",
+        *_ROOT.glob("*.egg-info"),
+        *(_ROOT / "src").glob("*.egg-info"),
+    ]
     for path in junk:
         if path.is_dir():
             shutil.rmtree(path)
@@ -203,9 +215,18 @@ assert "user" in json.loads(narrate.read_text(encoding="utf-8"))
             if path.is_file()
         }
         assert not any(name.endswith((".yaml", ".yml")) for name in packaged)
-        assert "finance_analysis/domain/catalog/contracts/financial_model_catalog.json" in packaged
-        assert "finance_analysis/domain/catalog/contracts/published_parquet.json" in packaged
-        assert "finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json" in packaged
+        assert (
+            "finance_analysis/domain/catalog/contracts/financial_model_catalog.json"
+            in packaged
+        )
+        assert (
+            "finance_analysis/domain/catalog/contracts/published_parquet.json"
+            in packaged
+        )
+        assert (
+            "finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json"
+            in packaged
+        )
         for name in ("mapping_pipeline", "choose_type", "draft", "narrate"):
             assert f"finance_analysis/application/prompts/{name}.json" in packaged
     finally:

@@ -73,7 +73,10 @@ def _definition_ltm(
             _remember(book, period, "skipped", "marker_mismatch", ())
             continue
         window = None
-        if period.get("period_start") is not None and period.get("period_end") is not None:
+        if (
+            period.get("period_start") is not None
+            and period.get("period_end") is not None
+        ):
             window = _window(ordered, period, "lookback")
         if window is None:
             rows.append(_row(metric, period, None, "not_computed", "partial_window"))
@@ -83,7 +86,10 @@ def _definition_ltm(
         total_den = Decimal(0)
         complete = True
         for item in window:
-            key = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
+            key = aligned.get(
+                (item["axis_id"], item["period_id"]),
+                (item["axis_id"], item["period_id"]),
+            )
             if key not in numerator or key not in denominator:
                 complete = False
                 break
@@ -91,17 +97,28 @@ def _definition_ltm(
             total_den += _payment(denominator[key], sign_convention)
         phase = period_phase.get((period.get("axis_id"), period.get("period_id")))
         if phase is None:
-            phase = period_phase.get((period.get("axis_id"), period.get("period_key_base") or period.get("period_id")))
-        if complete and metric == "dscr" and not is_coverage_test_period(
-            debt_service_nonzero=total_den != 0,
-            phase=phase,
-            explicit_phases=explicit_phases,
+            phase = period_phase.get(
+                (
+                    period.get("axis_id"),
+                    period.get("period_key_base") or period.get("period_id"),
+                )
+            )
+        if (
+            complete
+            and metric == "dscr"
+            and not is_coverage_test_period(
+                debt_service_nonzero=total_den != 0,
+                phase=phase,
+                explicit_phases=explicit_phases,
+            )
         ):
             _remember(book, period, "skipped", "not_coverage_test_period", ())
             continue
         if not complete or total_den == 0:
             reason = "zero_denominator" if complete else "partial_window"
-            status = "no_debt_service" if metric == "dscr" and complete else "not_computed"
+            status = (
+                "no_debt_service" if metric == "dscr" and complete else "not_computed"
+            )
             rows.append(_row(metric, period, None, status, reason))
             _remember(book, period, status, reason, ())
             continue
@@ -116,9 +133,14 @@ def _definition_ltm(
             den_refs: list[str] = []
             keys = set()
             for item in window:
-                key = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
+                key = aligned.get(
+                    (item["axis_id"], item["period_id"]),
+                    (item["axis_id"], item["period_id"]),
+                )
                 keys.add(key)
-                num_refs.extend(_part_terminal(steps, book, numerator_name, key, aligned))
+                num_refs.extend(
+                    _part_terminal(steps, book, numerator_name, key, aligned)
+                )
                 parts = (book.fallback or {}).get(key)
                 if parts is None:
                     raw_den = denominator[key]
@@ -195,9 +217,17 @@ def _definition_ltm(
             denominator=total_den,
             window_periods=tuple(item["period_id"] for item in window),
         )
-    return {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": "succeeded"}
+    return {
+        "metric": metric,
+        "rows": rows,
+        "needs_input": [],
+        "warnings": warnings,
+        "status": "succeeded",
+    }
+
 
 definition_ltm = _definition_ltm
+
 
 def _ltm_numerator(
     metric: str,
@@ -231,7 +261,9 @@ def _ltm_numerator(
     )
 
     aligned = aligned_keys(periods)
-    numerator_concept = _bound_name(numerator_binding, numerator_name or ("cfads" if metric == "dscr" else "ebitda"))
+    numerator_concept = _bound_name(
+        numerator_binding, numerator_name or ("cfads" if metric == "dscr" else "ebitda")
+    )
     numerator = _sums(
         facts,
         numerator_binding,
@@ -246,20 +278,38 @@ def _ltm_numerator(
     denominators = []
     concepts: dict[int, str] = {}
     for binding in denominator_bindings:
-        default = denominator_name if binding is denominator_binding and denominator_name else (
-            "debt_service" if metric == "dscr" else "interest"
+        default = (
+            denominator_name
+            if binding is denominator_binding and denominator_name
+            else ("debt_service" if metric == "dscr" else "interest")
         )
         name = _bound_name(binding, default)
         concepts[id(binding)] = name
         denominators.append(
-            (binding, _sums(facts, binding, aligned, periods, sheet=sheet, book=book, concept=name, scale_policy=scale_policy))
+            (
+                binding,
+                _sums(
+                    facts,
+                    binding,
+                    aligned,
+                    periods,
+                    sheet=sheet,
+                    book=book,
+                    concept=name,
+                    scale_policy=scale_policy,
+                ),
+            )
         )
     numerator_axes = _axes_of(facts, numerator_binding)
     denominator_axes = _axes_of(facts, denominator_binding)
-    ordered = _dated_periods([period for period in periods if period["axis_id"] in denominator_axes])
+    ordered = _dated_periods(
+        [period for period in periods if period["axis_id"] in denominator_axes]
+    )
     rows = []
     computed = False
-    for period in _dated_periods([period for period in periods if period["axis_id"] in numerator_axes]):
+    for period in _dated_periods(
+        [period for period in periods if period["axis_id"] in numerator_axes]
+    ):
         row, did = _ltm_period(
             metric,
             period,
@@ -282,12 +332,21 @@ def _ltm_numerator(
             rows.append(row)
         computed = computed or did
     if not rows:
-        return _explained(metric, periods, "partial_window", PARTIAL_DENOMINATOR, warnings)
+        return _explained(
+            metric, periods, "partial_window", PARTIAL_DENOMINATOR, warnings
+        )
     status = "succeeded" if computed else "partial_window"
-    result = {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": status}
+    result = {
+        "metric": metric,
+        "rows": rows,
+        "needs_input": [],
+        "warnings": warnings,
+        "status": status,
+    }
     if not computed:
         result["message"] = PARTIAL_DENOMINATOR
     return result
+
 
 ltm_numerator = _ltm_numerator
 
@@ -317,12 +376,17 @@ def _ltm_period(
     if marker_class and marker and marker != marker_class:
         _remember(book, period, "skipped", "marker_mismatch", ())
         return None, False
-    key = aligned.get((period["axis_id"], period["period_id"]), (period["axis_id"], period["period_id"]))
+    key = aligned.get(
+        (period["axis_id"], period["period_id"]),
+        (period["axis_id"], period["period_id"]),
+    )
     if key not in numerator:
         _remember(book, period, "skipped", "missing_side", ())
         return None, False
     window = _window(ordered, period, "lookback")
-    denominator_names = tuple(concepts[id(binding)] for binding, _series in denominators)
+    denominator_names = tuple(
+        concepts[id(binding)] for binding, _series in denominators
+    )
     if window is None:
         found, missing = _window_gap(ordered, period)
         _remember(
@@ -340,7 +404,9 @@ def _ltm_period(
     complete = True
     signed_parts = []
     for item in window:
-        dkey = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
+        dkey = aligned.get(
+            (item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"])
+        )
         for binding, series in denominators:
             if dkey not in series:
                 complete = False
@@ -356,8 +422,15 @@ def _ltm_period(
         missing_ids = []
         named_gaps = []
         for item in window:
-            dkey = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
-            absent = tuple(concepts[id(binding)] for binding, series in denominators if dkey not in series)
+            dkey = aligned.get(
+                (item["axis_id"], item["period_id"]),
+                (item["axis_id"], item["period_id"]),
+            )
+            absent = tuple(
+                concepts[id(binding)]
+                for binding, series in denominators
+                if dkey not in series
+            )
             if absent:
                 missing_ids.append(item["period_id"])
                 named_gaps.append((item["period_id"], absent))
@@ -373,7 +446,12 @@ def _ltm_period(
         )
         return _noted(metric, period, "partial_window", PARTIAL_DENOMINATOR), False
     phase = period_phase.get((period["axis_id"], period["period_id"]))
-    den_keys = {aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"])) for item in window}
+    den_keys = {
+        aligned.get(
+            (item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"])
+        )
+        for item in window
+    }
     if metric == "dscr" and not is_coverage_test_period(
         debt_service_nonzero=total != 0,
         phase=phase,
@@ -452,7 +530,13 @@ def _ltm_period(
             name = concepts[id(binding)]
             slots.append(("denominator", name, den_keys))
             roles[name] = "denominator"
-        _adopt(book, period, aligned, tuple(slots), _cell_roles(book, roles, den_keys | {key}))
+        _adopt(
+            book,
+            period,
+            aligned,
+            tuple(slots),
+            _cell_roles(book, roles, den_keys | {key}),
+        )
     _remember(
         book,
         period,
@@ -466,8 +550,12 @@ def _ltm_period(
     )
     row = _row(metric, period, value, "computed", None)
     row["window"] = [item["period_id"] for item in window]
-    numerator_name = _bound_name(numerator_binding, "cfads" if metric == "dscr" else "ebitda")
-    row["components"] = {numerator_name: _component_cells(facts, numerator_binding, [period])}
+    numerator_name = _bound_name(
+        numerator_binding, "cfads" if metric == "dscr" else "ebitda"
+    )
+    row["components"] = {
+        numerator_name: _component_cells(facts, numerator_binding, [period])
+    }
     row["scale_factor"] = {numerator_name: _stored_scale(facts, numerator_binding)}
     for binding, _series in denominators:
         name = _bound_name(binding, "debt_service" if metric == "dscr" else "interest")
@@ -475,12 +563,15 @@ def _ltm_period(
         row["scale_factor"][name] = _stored_scale(facts, binding)
     return row, True
 
+
 def _noted(metric: str, period: dict, status: str, message: str) -> dict:
     row = _row(metric, period, None, status, status)
     row["message"] = message
     return row
 
+
 noted = _noted
+
 
 def _explained(
     metric: str,
@@ -519,11 +610,22 @@ def _explained(
         row["components"] = components
     if scales is not None:
         row["scale_factor"] = scales
-    return {"metric": metric, "rows": [row], "needs_input": [], "warnings": warnings, "status": status, "message": message}
+    return {
+        "metric": metric,
+        "rows": [row],
+        "needs_input": [],
+        "warnings": warnings,
+        "status": status,
+        "message": message,
+    }
+
 
 explained = _explained
 
-def _basis_message(numerator_name: str, numerator: dict, denominator: dict) -> str | None:
+
+def _basis_message(
+    numerator_name: str, numerator: dict, denominator: dict
+) -> str | None:
     """Сообщение, если способ показа числителя нельзя делить на проценты за период."""
 
     left = _flow_basis(numerator)
@@ -536,21 +638,33 @@ def _basis_message(numerator_name: str, numerator: dict, denominator: dict) -> s
         "ICR по этим строкам не рассчитан."
     )
 
+
 basis_message = _basis_message
 
-def _numerator_misses_axis(numerator: dict, denominator: dict, periods: list[dict], aligned: dict, home: set[str]) -> bool:
+
+def _numerator_misses_axis(
+    numerator: dict,
+    denominator: dict,
+    periods: list[dict],
+    aligned: dict,
+    home: set[str],
+) -> bool:
     """У процентов есть значения, но ни один период не содержит обе стороны."""
 
     seen_denominator = False
     for period in periods:
         if period["axis_id"] not in home:
             continue
-        key = aligned.get((period["axis_id"], period["period_id"]), (period["axis_id"], period["period_id"]))
+        key = aligned.get(
+            (period["axis_id"], period["period_id"]),
+            (period["axis_id"], period["period_id"]),
+        )
         if key not in denominator:
             continue
         seen_denominator = True
         if key in numerator:
             return False
     return seen_denominator
+
 
 numerator_misses_axis = _numerator_misses_axis

@@ -24,10 +24,18 @@ _registry_lock = threading.Lock()
 _PR_SET_PDEATHSIG = 1
 
 _SLOTS = (
-    ("interactive", "fas-worker", ["--queue", "fas:interactive", "--max-async-tasks", "8"]),
+    (
+        "interactive",
+        "fas-worker",
+        ["--queue", "fas:interactive", "--max-async-tasks", "8"],
+    ),
     ("glossary", "fas-worker", ["--queue", "fas:glossary", "--max-async-tasks", "4"]),
     ("batch", "fas-worker", ["--queue", "fas:batch", "--max-async-tasks", "2"]),
-    ("maintenance", "fas-worker", ["--queue", "fas:maintenance", "--max-async-tasks", "1"]),
+    (
+        "maintenance",
+        "fas-worker",
+        ["--queue", "fas:maintenance", "--max-async-tasks", "1"],
+    ),
     ("scheduler", "fas-scheduler", []),
 )
 
@@ -79,7 +87,9 @@ class EmbeddedWorkers:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._argv = dict(child_commands())
-        self._slots: dict[str, subprocess.Popen[bytes] | None] = {name: None for name in self._argv}
+        self._slots: dict[str, subprocess.Popen[bytes] | None] = {
+            name: None for name in self._argv
+        }
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
@@ -87,13 +97,18 @@ class EmbeddedWorkers:
 
         for name in self._argv:
             self._spawn(name)
-        self._thread = threading.Thread(target=self._supervise, name="embedded-workers", daemon=True)
+        self._thread = threading.Thread(
+            target=self._supervise, name="embedded-workers", daemon=True
+        )
         self._thread.start()
 
     def ready(self) -> dict[str, str]:
         with self._lock:
             slots = dict(self._slots)
-        return {name: "up" if proc is not None and proc.poll() is None else "down" for name, proc in slots.items()}
+        return {
+            name: "up" if proc is not None and proc.poll() is None else "down"
+            for name, proc in slots.items()
+        }
 
     def pids(self) -> dict[str, int | None]:
         with self._lock:
@@ -111,7 +126,9 @@ class EmbeddedWorkers:
             slots = dict(self._slots)
             for name in self._slots:
                 self._slots[name] = None
-        live = [proc for proc in slots.values() if proc is not None and proc.poll() is None]
+        live = [
+            proc for proc in slots.values() if proc is not None and proc.poll() is None
+        ]
         for proc in live:
             _signal_group(proc, signal.SIGTERM)
         deadline = time.monotonic() + self.settings.shutdown_grace_sec
@@ -127,10 +144,16 @@ class EmbeddedWorkers:
                 try:
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
-                    _LOGGER.error("embedded child pid=%s did not exit after SIGKILL", proc.pid)
+                    _LOGGER.error(
+                        "embedded child pid=%s did not exit after SIGKILL", proc.pid
+                    )
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=self.settings.shutdown_grace_sec + self.settings.fas_embedded_restart_backoff_sec + 5)
+            thread.join(
+                timeout=self.settings.shutdown_grace_sec
+                + self.settings.fas_embedded_restart_backoff_sec
+                + 5
+            )
 
     def _supervise(self) -> None:
         while not self._stop.is_set():

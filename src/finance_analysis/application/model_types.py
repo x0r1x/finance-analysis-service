@@ -43,7 +43,9 @@ def metrics_file() -> Path:
     return catalog_file().parent.parent / "metrics" / "coverage.yaml"
 
 
-_BASE_EXCLUSIVE = frozenset({"numerator", "denominator", "rate", "terminal", "add_back", "compare_with"})
+_BASE_EXCLUSIVE = frozenset(
+    {"numerator", "denominator", "rate", "terminal", "add_back", "compare_with"}
+)
 _ADD_BACK_KEYS = frozenset({"concept", "tax_complement"})
 
 
@@ -100,7 +102,9 @@ def _term_names(value: object, owner: str, field: str) -> tuple[set[str], set[st
     if isinstance(value, dict):
         names = _names(value, f"{owner}.{field}")
         if not names:
-            raise ModelTypeInvalid(f"{owner}: {field} пустой (нужен хотя бы один plus/minus)")
+            raise ModelTypeInvalid(
+                f"{owner}: {field} пустой (нужен хотя бы один plus/minus)"
+            )
         return names, set()
     if isinstance(value, str):
         if not value:
@@ -113,7 +117,9 @@ def _term_names(value: object, owner: str, field: str) -> tuple[set[str], set[st
         if len(names) > 1 and field == "numerator":
             return set(), set(names)
         return set(names), set()
-    raise ModelTypeInvalid(f"{owner}: {field} — строка, список строк или объект plus/minus")
+    raise ModelTypeInvalid(
+        f"{owner}: {field} — строка, список строк или объект plus/minus"
+    )
 
 
 def _names(side: dict, name: str) -> set[str]:
@@ -121,10 +127,14 @@ def _names(side: dict, name: str) -> set[str]:
         raise ModelTypeInvalid(f"{name}: у слагаемых только plus и minus")
     plus = side.get("plus") if "plus" in side else []
     minus = side.get("minus") if "minus" in side else []
-    if "plus" in side and (not isinstance(plus, list) or any(not isinstance(item, str) or not item for item in plus)):
+    if "plus" in side and (
+        not isinstance(plus, list)
+        or any(not isinstance(item, str) or not item for item in plus)
+    ):
         raise ModelTypeInvalid(f"{name}.plus: список строк")
     if "minus" in side and (
-        not isinstance(minus, list) or any(not isinstance(item, str) or not item for item in minus)
+        not isinstance(minus, list)
+        or any(not isinstance(item, str) or not item for item in minus)
     ):
         raise ModelTypeInvalid(f"{name}.minus: список строк")
     if not isinstance(plus, list):
@@ -135,7 +145,10 @@ def _names(side: dict, name: str) -> set[str]:
 
 
 def _side(raw: dict) -> Side:
-    return Side(tuple(str(item) for item in raw.get("plus") or []), tuple(str(item) for item in raw.get("minus") or []))
+    return Side(
+        tuple(str(item) for item in raw.get("plus") or []),
+        tuple(str(item) for item in raw.get("minus") or []),
+    )
 
 
 def _aggregate_value(body: dict, name: str) -> str | None:
@@ -151,16 +164,28 @@ def _composed(body: dict, name: str) -> Composed | None:
     if body.get("aggregate") == "sum":
         numerator = body.get("numerator")
         window = body.get("window")
-        if not isinstance(numerator, dict) or window not in {"period", "LTM"} or "denominator" in body:
-            raise ModelTypeInvalid(f"{name}: сумма — числитель, окно period или LTM, без знаменателя")
+        if (
+            not isinstance(numerator, dict)
+            or window not in {"period", "LTM"}
+            or "denominator" in body
+        ):
+            raise ModelTypeInvalid(
+                f"{name}: сумма — числитель, окно period или LTM, без знаменателя"
+            )
         side = _side(numerator)
         if not side.plus and not side.minus:
             raise ModelTypeInvalid(f"{name}: сумма пуста")
         return Composed(side, Side((), ()), str(window))
     if body.get("aggregation") == "stock":
         numerator = body.get("numerator")
-        if not isinstance(numerator, dict) or body.get("window") != "period" or "denominator" in body:
-            raise ModelTypeInvalid(f"{name}: сумма запаса — числитель, окно period, без знаменателя")
+        if (
+            not isinstance(numerator, dict)
+            or body.get("window") != "period"
+            or "denominator" in body
+        ):
+            raise ModelTypeInvalid(
+                f"{name}: сумма запаса — числитель, окно period, без знаменателя"
+            )
         side = _side(numerator)
         if not side.plus and not side.minus:
             raise ModelTypeInvalid(f"{name}: сумма пуста")
@@ -200,9 +225,13 @@ def _expression(body: dict, name: str) -> MetricExpression:
     den_plus: tuple[str, ...] = ()
     den_minus: tuple[str, ...] = ()
     if "numerator" in body:
-        num_plus, num_minus, one_of = _expression_side(body.get("numerator"), name, "numerator")
+        num_plus, num_minus, one_of = _expression_side(
+            body.get("numerator"), name, "numerator"
+        )
     if "denominator" in body:
-        den_plus, den_minus, den_one = _expression_side(body.get("denominator"), name, "denominator")
+        den_plus, den_minus, den_one = _expression_side(
+            body.get("denominator"), name, "denominator"
+        )
         if den_one:
             # Альтернативы допустимы только у числителя (ICR); знаменатель — all_of.
             den_plus = tuple(sorted(den_one))
@@ -226,7 +255,11 @@ def _expression(body: dict, name: str) -> MetricExpression:
 def _rate_names(value: object, name: str) -> tuple[str, ...]:
     if isinstance(value, str) and value:
         return (value,)
-    if isinstance(value, list) and value and all(isinstance(item, str) and item for item in value):
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(item, str) and item for item in value)
+    ):
         names = tuple(str(item) for item in value)
         if len(set(names)) != len(names):
             raise ModelTypeInvalid(f"{name}: rate повторяет понятие")
@@ -260,7 +293,9 @@ def _expression_side(
     if isinstance(value, dict):
         names = _names(value, f"{owner}.{field}")
         if not names:
-            raise ModelTypeInvalid(f"{owner}: {field} пустой (нужен хотя бы один plus/minus)")
+            raise ModelTypeInvalid(
+                f"{owner}: {field} пустой (нужен хотя бы один plus/minus)"
+            )
         plus = tuple(str(item) for item in (value.get("plus") or []))
         minus = tuple(str(item) for item in (value.get("minus") or []))
         return plus, minus, ()
@@ -275,11 +310,15 @@ def _expression_side(
         if len(names) > 1 and field == "numerator":
             return (), (), names
         return names, (), ()
-    raise ModelTypeInvalid(f"{owner}: {field} — строка, список строк или объект plus/minus")
+    raise ModelTypeInvalid(
+        f"{owner}: {field} — строка, список строк или объект plus/minus"
+    )
 
 
 def load_metric_inputs(path: Path | None = None) -> dict[str, MetricInputs]:
-    inputs, _variants, _composed_formulas, _bases, _rates, _expressions = load_metric_catalog(path)
+    inputs, _variants, _composed_formulas, _bases, _rates, _expressions = (
+        load_metric_catalog(path)
+    )
     return inputs
 
 
@@ -330,7 +369,9 @@ def load_metric_catalog(
             if not isinstance(spec, dict):
                 raise ModelTypeInvalid(f"{metric}.{variant}: вариант не объект")
             if "variants" in spec:
-                raise ModelTypeInvalid(f"{metric}.{variant}: вложенные variants не поддерживаются")
+                raise ModelTypeInvalid(
+                    f"{metric}.{variant}: вложенные variants не поддерживаются"
+                )
             key = f"{metric}.{variant}"
             found[str(variant)] = _inputs(spec, inputs, key)
             expressions[key] = _expression(spec, key)
@@ -352,7 +393,9 @@ def load_metric_catalog(
 
 def _signal(type_id: str, raw: dict) -> Signal:
     concepts = tuple(str(item) for item in raw.get("concepts") or [])
-    groups = tuple(tuple(str(name) for name in group) for group in raw.get("groups") or [])
+    groups = tuple(
+        tuple(str(name) for name in group) for group in raw.get("groups") or []
+    )
     absent = tuple(str(item) for item in raw.get("absent") or [])
     return Signal(str(raw["kind"]), float(raw["weight"]), concepts, groups, absent)
 
@@ -380,7 +423,10 @@ def load_coverage_document(path: Path | None = None) -> dict:
     if path is not None:
         return _read_metrics_yaml(path)
     folder = metrics_file().parent
-    files = sorted(folder.glob("*.yaml"), key=lambda item: (item.name != "coverage.yaml", item.name))
+    files = sorted(
+        folder.glob("*.yaml"),
+        key=lambda item: (item.name != "coverage.yaml", item.name),
+    )
     if not files:
         raise ModelTypeInvalid("configs/metrics: нет документа")
     merged: dict = {}
@@ -390,10 +436,14 @@ def load_coverage_document(path: Path | None = None) -> dict:
         for key, value in document.items():
             if key == "metrics":
                 if not isinstance(value, dict):
-                    raise ModelTypeInvalid("configs/metrics: metrics должен быть объектом")
+                    raise ModelTypeInvalid(
+                        "configs/metrics: metrics должен быть объектом"
+                    )
                 overlap = sorted(set(metrics) & set(value))
                 if overlap:
-                    raise ModelTypeInvalid("configs/metrics: повтор метрики " + ", ".join(overlap))
+                    raise ModelTypeInvalid(
+                        "configs/metrics: повтор метрики " + ", ".join(overlap)
+                    )
                 metrics.update(value)
                 continue
             if key in merged:
@@ -423,7 +473,9 @@ def load_row_fallbacks(path: Path | None = None) -> dict[str, RowFallback]:
             raise ModelTypeInvalid(f"row_fallbacks.{name}: объект")
         matching = body.get("matching") or {}
         if not isinstance(matching, dict):
-            raise ModelTypeInvalid(f"row_fallbacks.{name}: matching должен быть объектом")
+            raise ModelTypeInvalid(
+                f"row_fallbacks.{name}: matching должен быть объектом"
+            )
         canonical = body.get("canonical")
         binding_key = body.get("binding_key")
         rule = matching.get("rule")
@@ -460,7 +512,11 @@ def load_interest_order(
         allowed = names
     order: dict[str, tuple[str, ...]] = {}
     for key, names_raw in raw.items():
-        if not isinstance(names_raw, list) or not names_raw or any(not isinstance(item, str) for item in names_raw):
+        if (
+            not isinstance(names_raw, list)
+            or not names_raw
+            or any(not isinstance(item, str) for item in names_raw)
+        ):
             raise ModelTypeInvalid(f"interest_order.{key}: список имён")
         cleaned = tuple(str(item) for item in names_raw)
         if allowed is not None:
@@ -505,7 +561,9 @@ def _load_model_type_documents(folder: Path) -> tuple[dict, dict[str, dict]]:
     return common, documents
 
 
-def dump_applicability_matrix(folder: Path | None = None) -> dict[str, dict[str, dict[str, str]]]:
+def dump_applicability_matrix(
+    folder: Path | None = None,
+) -> dict[str, dict[str, dict[str, str]]]:
     """Снимок тип×метрика из YAML в форме validate_applicability_matrix (без сверки matrix.json)."""
 
     root = folder or model_types_dir()
@@ -514,7 +572,9 @@ def dump_applicability_matrix(folder: Path | None = None) -> dict[str, dict[str,
     if default not in {"required", "optional", "not_applicable"}:
         raise ModelTypeInvalid("default_use: required, optional или not_applicable")
     metric_inputs, *_rest = load_metric_catalog()
-    return build_applicability_matrix(documents, metric_inputs, default_use=str(default))
+    return build_applicability_matrix(
+        documents, metric_inputs, default_use=str(default)
+    )
 
 
 def write_applicability_matrix(
@@ -534,7 +594,9 @@ def write_applicability_matrix(
     return target
 
 
-def load_model_types(path: Path | None = None, *, concepts: frozenset[str] | None = None) -> ModelTypeCatalog:
+def load_model_types(
+    path: Path | None = None, *, concepts: frozenset[str] | None = None
+) -> ModelTypeCatalog:
     folder = path or model_types_dir()
     common, documents = _load_model_type_documents(folder)
     package = None
@@ -543,7 +605,9 @@ def load_model_types(path: Path | None = None, *, concepts: frozenset[str] | Non
 
         package = load_catalog()
         concepts = package.ids
-    metric_inputs, variant_inputs, composed, metric_bases, metric_rates, expressions = load_metric_catalog()
+    metric_inputs, variant_inputs, composed, metric_bases, metric_rates, expressions = (
+        load_metric_catalog()
+    )
     row_fallbacks = load_row_fallbacks()
     interest_order = load_interest_order(concepts=concepts, fallbacks=row_fallbacks)
     _check_signal_concepts(documents, concepts)
@@ -560,7 +624,9 @@ def load_model_types(path: Path | None = None, *, concepts: frozenset[str] | Non
     try:
         validate_catalog_integrity(
             concepts=concepts,
-            concept_dimensions={name: item.dimension for name, item in package.concepts.items()},
+            concept_dimensions={
+                name: item.dimension for name, item in package.concepts.items()
+            },
             dimensions=load_dimensions(),
             model_documents=documents,
             metric_inputs=metric_inputs,
@@ -583,7 +649,9 @@ def load_model_types(path: Path | None = None, *, concepts: frozenset[str] | Non
     compatible = _compatible(common.get("compatible"), documents)
     types = {type_id: _spec(type_id, body) for type_id, body in documents.items()}
     outflows = frozenset(
-        name for name, item in package.concepts.items() if item.expected_sign == "outflow"
+        name
+        for name, item in package.concepts.items()
+        if item.expected_sign == "outflow"
     )
     composed = {
         metric_id: replace(
@@ -617,13 +685,21 @@ def load_model_types(path: Path | None = None, *, concepts: frozenset[str] | Non
     )
 
 
-def _check_signal_concepts(documents: dict[str, dict], concepts: frozenset[str]) -> None:
+def _check_signal_concepts(
+    documents: dict[str, dict], concepts: frozenset[str]
+) -> None:
     for type_id, body in documents.items():
         for signal in body.get("signals") or []:
             named = [*(signal.get("concepts") or []), *(signal.get("absent") or [])]
-            unknown = [check_concept_id(str(name)) for name in named if str(name) not in concepts]
+            unknown = [
+                check_concept_id(str(name))
+                for name in named
+                if str(name) not in concepts
+            ]
             if unknown:
-                raise ModelTypeInvalid(f"{type_id}: понятие признака вне каталога: {', '.join(unknown)}")
+                raise ModelTypeInvalid(
+                    f"{type_id}: понятие признака вне каталога: {', '.join(unknown)}"
+                )
 
 
 def _compatible(raw, documents: dict[str, dict]) -> frozenset[frozenset[str]]:
@@ -633,7 +709,11 @@ def _compatible(raw, documents: dict[str, dict]) -> frozenset[frozenset[str]]:
         raise ModelTypeInvalid("compatible должен быть списком пар")
     found: set[frozenset[str]] = set()
     for pair in raw:
-        if not isinstance(pair, list) or len(pair) != 2 or any(item not in documents for item in pair):
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or any(item not in documents for item in pair)
+        ):
             raise ModelTypeInvalid("compatible: обе стороны пары должны быть типами")
         found.add(frozenset(str(item) for item in pair))
     return frozenset(found)

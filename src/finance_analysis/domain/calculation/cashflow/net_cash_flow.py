@@ -94,9 +94,7 @@ def net_cash_flow(
             book,
         )
     aligned = aligned_keys(periods)
-    series = {
-        name: _flow(facts, row, aligned, periods) for name, row in chosen.items()
-    }
+    series = {name: _flow(facts, row, aligned, periods) for name, row in chosen.items()}
     warnings: list[dict] = []
     seen: set[str] = set()
     rows = []
@@ -353,7 +351,9 @@ def _ambiguous(bindings: list[dict], absent: frozenset[str]) -> str | None:
     return None
 
 
-def _interval_unit(facts: list[dict], bindings: list[dict], row: dict | None) -> Decimal:
+def _interval_unit(
+    facts: list[dict], bindings: list[dict], row: dict | None
+) -> Decimal:
     """Одна единица этого интервала. Чужой множитель допуск не расширяет."""
 
     if not isinstance(row, dict):
@@ -417,7 +417,9 @@ def _book_mismatch(rows, facts, bindings, book: list[dict]) -> list[dict]:
             continue
         cited = _cited_row(rows, item)
         fas = cited["value"] if cited is not None else None
-        if fas is not None and abs(fas - book_value) <= _interval_unit(facts, bindings, cited):
+        if fas is not None and abs(fas - book_value) <= _interval_unit(
+            facts, bindings, cited
+        ):
             continue
         cell = item.get("cell_id") or item.get("cell")
         notes.append(
@@ -482,7 +484,9 @@ def _missing(subject: str) -> dict:
     return {
         "metric": "ncf",
         "rows": [],
-        "needs_input": [{"kind": "concept", "reason": "concept_unknown", "subject": subject}],
+        "needs_input": [
+            {"kind": "concept", "reason": "concept_unknown", "subject": subject}
+        ],
         "warnings": [],
         "status": "missing_input",
     }

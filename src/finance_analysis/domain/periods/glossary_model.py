@@ -137,14 +137,18 @@ class Concept:
         return self.temporal_nature == "stock" and row_sign in {"inflow", "outflow"}
 
 
-def _incoming_index(concepts: Mapping[str, Concept]) -> Mapping[tuple[str, str], tuple[str, ...]]:
+def _incoming_index(
+    concepts: Mapping[str, Concept],
+) -> Mapping[tuple[str, str], tuple[str, ...]]:
     """Источники рёбер, указывающих на понятие. Порядок id фиксируется здесь."""
 
     buckets: dict[tuple[str, str], list[str]] = {}
     for source, concept in concepts.items():
         for relation in concept.relations:
             buckets.setdefault((relation.target, relation.type), []).append(source)
-    return MappingProxyType({key: tuple(sorted(sources)) for key, sources in buckets.items()})
+    return MappingProxyType(
+        {key: tuple(sorted(sources)) for key, sources in buckets.items()}
+    )
 
 
 @dataclass(frozen=True)
@@ -160,7 +164,9 @@ class GlossaryPackage:
     # Несколько исходных текстов одного ключа. Хвост в скобках ключ не меняет.
     _surfaces: Mapping[str, tuple[LabelHit, ...]] = field(default_factory=dict)
     # (цель, тип ребра) → источники. Собирается один раз, обратные рёбра не хранит.
-    _incoming: Mapping[tuple[str, str], tuple[str, ...]] = field(init=False, repr=False, compare=False)
+    _incoming: Mapping[tuple[str, str], tuple[str, ...]] = field(
+        init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "_incoming", _incoming_index(self.concepts))
@@ -228,7 +234,11 @@ class GlossaryPackage:
         peeled = _peel(text)
         body = _fold(peeled.body)
         direct = self._by_norm.get(surface)
-        if direct is not None and label_surface(direct.text) == surface and surface != body:
+        if (
+            direct is not None
+            and label_surface(direct.text) == surface
+            and surface != body
+        ):
             return direct, "exact"
         if body and body in self._ambiguous:
             return None
@@ -243,7 +253,9 @@ class GlossaryPackage:
             if not key or key == body:
                 continue
             hit = self._select(key, text)
-            if hit is None or any(item.concept == hit.concept for item, _strength in found):
+            if hit is None or any(
+                item.concept == hit.concept for item, _strength in found
+            ):
                 continue
             found.append((hit, "abbrev"))
         for code in peeled.codes:
@@ -251,7 +263,9 @@ class GlossaryPackage:
             if not key or key == body:
                 continue
             hit = self._select(key, text)
-            if hit is None or any(item.concept == hit.concept for item, _strength in found):
+            if hit is None or any(
+                item.concept == hit.concept for item, _strength in found
+            ):
                 continue
             found.append((hit, "exact"))
         if len({hit.concept for hit, _strength in found}) == 1:
@@ -309,7 +323,11 @@ class GlossaryPackage:
         match = leading or trailing
         if match is None:
             return False, None
-        digits, rest = (match.group(1), match.group(2)) if leading else (match.group(2), match.group(1))
+        digits, rest = (
+            (match.group(1), match.group(2))
+            if leading
+            else (match.group(2), match.group(1))
+        )
         rest = rest.strip(" .")
         if not rest or rest == raw:
             return False, None
@@ -317,7 +335,11 @@ class GlossaryPackage:
         if len(owners) != 1:
             return False, None
         code_hit = self.resolve(digits)
-        if code_hit is None or code_hit.concept != owners[0] or code_hit.kind != "hidden":
+        if (
+            code_hit is None
+            or code_hit.concept != owners[0]
+            or code_hit.kind != "hidden"
+        ):
             return True, None
         if _fold(rest) in _LINE_FILLER:
             return True, code_hit
@@ -371,7 +393,12 @@ class GlossaryPackage:
                 if concept in seen:
                     continue
                 seen.add(concept)
-                found.append(next((item for item in hits if label_surface(item.text) == wanted), hits[0]))
+                found.append(
+                    next(
+                        (item for item in hits if label_surface(item.text) == wanted),
+                        hits[0],
+                    )
+                )
         return tuple(found)
 
     def concepts_for_code(self, digits: str) -> tuple[str, ...]:

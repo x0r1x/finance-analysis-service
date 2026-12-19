@@ -121,7 +121,9 @@ class FormulaChain:
         return body
 
 
-def lineage_completeness(*, graph_links_available: bool, truncated_links: int) -> LineageCompleteness:
+def lineage_completeness(
+    *, graph_links_available: bool, truncated_links: int
+) -> LineageCompleteness:
     """Две проверки и их соединение.
 
     ``graph_available`` — файл ``graph_links`` загружен, в том числе пустой.
@@ -165,7 +167,9 @@ def _plan_warning(item: dict) -> PlanWarning:
     return PlanWarning(str(item["code"]), pairs)
 
 
-def _fresh(bindings: Sequence[Mapping[str, Any]], concept: str) -> list[Mapping[str, Any]]:
+def _fresh(
+    bindings: Sequence[Mapping[str, Any]], concept: str
+) -> list[Mapping[str, Any]]:
     return [
         row
         for row in bindings

@@ -150,6 +150,7 @@ async def current_worker_service() -> FasService:
 
     return await _rt().worker_service()
 
+
 CACHE = _CACHE
 CPU = _CPU
 MODELS = _MODELS

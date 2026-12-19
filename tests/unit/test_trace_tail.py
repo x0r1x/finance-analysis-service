@@ -54,7 +54,11 @@ LOG = "fas.trace"
 
 
 def _labeled_facts(alias: str, concept: str) -> list[dict]:
-    labels = json.loads((Path(__file__).resolve().parents[2] / "eval" / "labels" / f"{alias}.json").read_text())
+    labels = json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "eval" / "labels" / f"{alias}.json"
+        ).read_text()
+    )
     paths = {path for path, name in labels["by_path"].items() if name == concept}
     data = json.loads((BUILDER_ROOT / job_id(alias) / "context.json").read_text())
     found = []
@@ -75,7 +79,9 @@ def _labeled_facts(alias: str, concept: str) -> list[dict]:
                             "axis_id": series.get("axis_id"),
                             "period_id": str(index),
                             "value": value,
-                            "normalized_value": norms[index] if index < len(norms) else None,
+                            "normalized_value": norms[index]
+                            if index < len(norms)
+                            else None,
                             "scale_factor": row.get("scale_factor"),
                         }
                     )
@@ -115,8 +121,14 @@ def test_snapshot_sums_stay_under_the_guard_and_are_logged(caplog):
     ]
     guard_traces(views)
     with caplog.at_level(logging.INFO, logger=LOG):
-        log_trace_metrics(cells=packt_cfads + packt_debt, dropped=0, additions=packt_cfads + packt_debt)
-        log_trace_metrics(cells=rvi_cfads + rvi_debt, dropped=0, additions=rvi_cfads + rvi_debt)
+        log_trace_metrics(
+            cells=packt_cfads + packt_debt,
+            dropped=0,
+            additions=packt_cfads + packt_debt,
+        )
+        log_trace_metrics(
+            cells=rvi_cfads + rvi_debt, dropped=0, additions=rvi_cfads + rvi_debt
+        )
     assert "calculation_trace_cells=80" in caplog.text
     assert "calculation_trace_dropped=0" in caplog.text
     assert "sums_additions=80" in caplog.text
@@ -131,8 +143,24 @@ def test_truncation_marks_the_cut_and_keeps_step_links():
     cells = [f"cell:c{index}" for index in range(513)]
     view = limit_trace(
         [
-            {"steps": [{"step_id": 1, "operation": "scale_normalization", "input_refs": cells}]},
-            {"steps": [{"step_id": 2, "operation": "division", "input_refs": ["step:1", "cell:c0"]}]},
+            {
+                "steps": [
+                    {
+                        "step_id": 1,
+                        "operation": "scale_normalization",
+                        "input_refs": cells,
+                    }
+                ]
+            },
+            {
+                "steps": [
+                    {
+                        "step_id": 2,
+                        "operation": "division",
+                        "input_refs": ["step:1", "cell:c0"],
+                    }
+                ]
+            },
         ]
     )
     assert view["status"] == "truncated"
@@ -158,9 +186,27 @@ def test_sums_additions_count_each_added_fact():
         plan_content_sha256=None,
     )
     facts = [
-        {"row_key": "r", "axis_id": "a", "period_id": "1", "value": "2", "normalized_value": "2"},
-        {"row_key": "r", "axis_id": "a", "period_id": "1", "value": "3", "normalized_value": "3"},
-        {"row_key": "other", "axis_id": "a", "period_id": "1", "value": "9", "normalized_value": "9"},
+        {
+            "row_key": "r",
+            "axis_id": "a",
+            "period_id": "1",
+            "value": "2",
+            "normalized_value": "2",
+        },
+        {
+            "row_key": "r",
+            "axis_id": "a",
+            "period_id": "1",
+            "value": "3",
+            "normalized_value": "3",
+        },
+        {
+            "row_key": "other",
+            "axis_id": "a",
+            "period_id": "1",
+            "value": "9",
+            "normalized_value": "9",
+        },
     ]
     totals = _sums(facts, {"row_key": "r"}, book=book, concept="cfads")
     assert len(totals) == 1
@@ -209,7 +255,9 @@ def test_evidence_keeps_roles_window_and_step_links():
                 numerator=None,
                 denominator=None,
                 steps=(
-                    TransformationStep(1, "scale_normalization", ("cell:Debt!D",), None, {}),
+                    TransformationStep(
+                        1, "scale_normalization", ("cell:Debt!D",), None, {}
+                    ),
                     TransformationStep(2, "division", ("step:1",), None, {}),
                 ),
                 window_periods=("2024-01",),
@@ -259,7 +307,18 @@ async def test_tail_object_pointer_and_deletion(caplog, tmp_path):
             pointer,
             analysis_id="analysis-1",
             execution_id="exec-1",
-            periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": cells}, {"step_id": 2, "operation": "division", "input_refs": ["step:1"]}]}],
+            periods=[
+                {
+                    "steps": [
+                        {"step_id": 1, "operation": "sum", "input_refs": cells},
+                        {
+                            "step_id": 2,
+                            "operation": "division",
+                            "input_refs": ["step:1"],
+                        },
+                    ]
+                }
+            ],
             retention="analysis",
             sums_additions=80,
             now=NOW,
@@ -278,19 +337,25 @@ async def test_tail_object_pointer_and_deletion(caplog, tmp_path):
     assert payload["trace"]["evidence_complete"] is False
     assert "cell:c512" not in payload["trace"]["cited_cells"]
     assert payload["trace"]["periods"][0]["steps"][1]["input_refs"] == ["step:1"]
-    read = await read_trace(store, pointer, analysis_id="analysis-1", execution_id="exec-1")
+    read = await read_trace(
+        store, pointer, analysis_id="analysis-1", execution_id="exec-1"
+    )
     assert read["cited_cells"] == stored["cited_cells"]
     assert "cell:c512" not in read["cited_cells"]
 
     await store.delete_prefix(key)
-    broken = await read_trace(store, pointer, analysis_id="analysis-1", execution_id="exec-1")
+    broken = await read_trace(
+        store, pointer, analysis_id="analysis-1", execution_id="exec-1"
+    )
     assert broken["reason"] == "pointer_missing"
     assert broken["evidence_complete"] is False
     assert broken["cited_cells"] == []
     assert "cell:c" not in json.dumps(broken)
 
     await delete_analysis_traces(store, pointer, "analysis-1")
-    missing = await read_trace(store, pointer, analysis_id="analysis-1", execution_id="exec-1")
+    missing = await read_trace(
+        store, pointer, analysis_id="analysis-1", execution_id="exec-1"
+    )
     assert missing["reason"] == "pointer_missing"
     assert pointer.get("analysis-1", "exec-1") is None
 
@@ -305,7 +370,9 @@ async def test_governance_keeps_the_object_when_the_analysis_is_deleted(tmp_path
         pointer,
         analysis_id="analysis-2",
         execution_id="exec-2",
-        periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}],
+        periods=[
+            {"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}
+        ],
         retention="sec_17a4",
         now=NOW,
         retainer=retainer,
@@ -324,7 +391,9 @@ async def test_governance_keeps_the_object_when_the_analysis_is_deleted(tmp_path
         pointer,
         analysis_id="analysis-3",
         execution_id="exec-3",
-        periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:five"]}]}],
+        periods=[
+            {"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:five"]}]}
+        ],
         retention="credit_org_395_1",
         now=NOW,
         retainer=five,
@@ -343,7 +412,13 @@ async def test_the_sixty_fifth_trace_is_refused(tmp_path):
             pointer,
             analysis_id="analysis-many",
             execution_id=f"exec-{index}",
-            periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:one"]}]}],
+            periods=[
+                {
+                    "steps": [
+                        {"step_id": 1, "operation": "sum", "input_refs": ["cell:one"]}
+                    ]
+                }
+            ],
             retention="analysis",
             now=NOW,
         )
@@ -353,7 +428,13 @@ async def test_the_sixty_fifth_trace_is_refused(tmp_path):
             pointer,
             analysis_id="analysis-many",
             execution_id="exec-64",
-            periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:extra"]}]}],
+            periods=[
+                {
+                    "steps": [
+                        {"step_id": 1, "operation": "sum", "input_refs": ["cell:extra"]}
+                    ]
+                }
+            ],
             retention="analysis",
             now=NOW,
         )
@@ -391,10 +472,15 @@ def test_minio_governance_retention_is_six_and_five_years():
         ):
             client.put_object(Bucket="trace-lock", Key=name, Body=b"{}")
             policy = retention_policy(profile, now=NOW)
-            put_object_governance(client, bucket="trace-lock", key=name, until=policy.until)
+            put_object_governance(
+                client, bucket="trace-lock", key=name, until=policy.until
+            )
             assert recorded[-1]["Bucket"] == "trace-lock"
             assert recorded[-1]["Key"] == name
-            assert recorded[-1]["Retention"] == {"Mode": "GOVERNANCE", "RetainUntilDate": expected}
+            assert recorded[-1]["Retention"] == {
+                "Mode": "GOVERNANCE",
+                "RetainUntilDate": expected,
+            }
             retainer.hold_key(name, until=policy.until)
 
 
@@ -472,7 +558,9 @@ def _rich_evidence() -> CalculationEvidence:
                 missing_concepts=(),
             ),
         ),
-        basis_sides=(BasisSide(concept="cfads", period_basis="period", source="header"),),
+        basis_sides=(
+            BasisSide(concept="cfads", period_basis="period", source="header"),
+        ),
     )
 
 
@@ -487,7 +575,9 @@ def test_trace_schema_keeps_identity_stamp_and_fact_provenance():
     assert view["sheet"] is False
     assert view["marker_class"] == "actual"
     assert view["sums_additions"] == 2
-    assert view["basis_sides"] == [{"concept": "cfads", "period_basis": "period", "source": "header"}]
+    assert view["basis_sides"] == [
+        {"concept": "cfads", "period_basis": "period", "source": "header"}
+    ]
     observed = view["fact_observations"][0]
     assert observed["scale_factor"] == "1000"
     assert observed["scale_policy"] == "scale"
@@ -570,8 +660,20 @@ async def test_publication_logs_the_book_additions(caplog, tmp_path):
         plan_content_sha256=None,
     )
     facts = [
-        {"row_key": "r", "axis_id": "a", "period_id": "1", "value": "2", "normalized_value": "2"},
-        {"row_key": "r", "axis_id": "a", "period_id": "2", "value": "3", "normalized_value": "3"},
+        {
+            "row_key": "r",
+            "axis_id": "a",
+            "period_id": "1",
+            "value": "2",
+            "normalized_value": "2",
+        },
+        {
+            "row_key": "r",
+            "axis_id": "a",
+            "period_id": "2",
+            "value": "3",
+            "normalized_value": "3",
+        },
     ]
     _sums(facts, {"row_key": "r"}, book=book, concept="cfads")
     evidence = book.freeze("succeeded", "dscr@1")
@@ -614,8 +716,12 @@ async def test_read_trace_archive_keeps_dropped_cells(tmp_path):
         now=NOW,
     )
     assert pointer.count("analysis-archive") == 1
-    compact = await read_trace(store, pointer, analysis_id="analysis-archive", execution_id="exec-archive")
-    archive = await read_trace_archive(store, pointer, analysis_id="analysis-archive", execution_id="exec-archive")
+    compact = await read_trace(
+        store, pointer, analysis_id="analysis-archive", execution_id="exec-archive"
+    )
+    archive = await read_trace_archive(
+        store, pointer, analysis_id="analysis-archive", execution_id="exec-archive"
+    )
     assert "cell:c512" not in compact["cited_cells"]
     assert "dropped_cells" not in compact
     assert archive["dropped_cells"] == ["cell:c512"]
@@ -636,7 +742,17 @@ def test_parallel_reserve_stops_at_sixty_four(tmp_path):
                 pointer,
                 analysis_id="analysis-race",
                 execution_id=f"exec-{index}",
-                periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:one"]}]}],
+                periods=[
+                    {
+                        "steps": [
+                            {
+                                "step_id": 1,
+                                "operation": "sum",
+                                "input_refs": ["cell:one"],
+                            }
+                        ]
+                    }
+                ],
                 retention="analysis",
                 now=NOW,
             )
@@ -654,7 +770,17 @@ def test_parallel_reserve_stops_at_sixty_four(tmp_path):
                 pointer,
                 analysis_id="analysis-race",
                 execution_id=execution_id,
-                periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:one"]}]}],
+                periods=[
+                    {
+                        "steps": [
+                            {
+                                "step_id": 1,
+                                "operation": "sum",
+                                "input_refs": ["cell:one"],
+                            }
+                        ]
+                    }
+                ],
                 retention="analysis",
                 now=NOW,
             )
@@ -665,7 +791,10 @@ def test_parallel_reserve_stops_at_sixty_four(tmp_path):
         except TraceLimitError:
             outcomes.append("limited")
 
-    threads = [threading.Thread(target=_once, args=(f"exec-extra-{index}",)) for index in range(2)]
+    threads = [
+        threading.Thread(target=_once, args=(f"exec-extra-{index}",))
+        for index in range(2)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -689,7 +818,13 @@ async def test_hold_failure_does_not_leave_a_locked_object_without_a_pointer(tmp
             pointer,
             analysis_id="analysis-hold",
             execution_id="exec-hold",
-            periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}],
+            periods=[
+                {
+                    "steps": [
+                        {"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}
+                    ]
+                }
+            ],
             retention="sec_17a4",
             now=NOW,
             retainer=_Boom(),
@@ -723,7 +858,13 @@ async def test_pointer_commit_failure_stays_pending_until_reconcile(tmp_path):
             pointer,
             analysis_id="analysis-commit",
             execution_id="exec-commit",
-            periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}],
+            periods=[
+                {
+                    "steps": [
+                        {"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}
+                    ]
+                }
+            ],
             retention="analysis",
             now=NOW,
         )
@@ -750,14 +891,18 @@ async def test_expired_retention_is_deleted_and_swept(tmp_path):
         pointer,
         analysis_id="analysis-expire",
         execution_id="exec-expire",
-        periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}],
+        periods=[
+            {"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}
+        ],
         retention="days:10",
         now=NOW,
         retainer=retainer,
     )
     await delete_analysis_traces(store, pointer, "analysis-expire", now=NOW)
     assert pointer.get("analysis-expire", "exec-expire") is not None
-    await delete_analysis_traces(store, pointer, "analysis-expire", now=NOW + timedelta(days=11))
+    await delete_analysis_traces(
+        store, pointer, "analysis-expire", now=NOW + timedelta(days=11)
+    )
     assert pointer.get("analysis-expire", "exec-expire") is None
     assert await store.stat("traces/analysis-expire/exec-expire.json") is None
     await publish_trace(
@@ -765,7 +910,9 @@ async def test_expired_retention_is_deleted_and_swept(tmp_path):
         pointer,
         analysis_id="analysis-sweep",
         execution_id="exec-sweep",
-        periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}],
+        periods=[
+            {"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}
+        ],
         retention="days:10",
         now=NOW,
         retainer=retainer,
@@ -790,7 +937,9 @@ async def test_analysis_publish_writes_the_object_and_the_pointer(tmp_path):
             self.host.trace_retainer = None
             self.host.settings = Settings(_env_file=None)
 
-    await Analyses._publish_traces(_Host(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", [_rich_evidence()])
+    await Analyses._publish_traces(
+        _Host(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", [_rich_evidence()]
+    )
     rows = pointer.list_analysis("01ARZ3NDEKTSV4RRFFQ69G5FAV")
     assert len(rows) == 1
     assert rows[0]["state"] == "committed"
@@ -824,7 +973,13 @@ async def test_failed_hold_and_failed_delete_stays_pending_retention(tmp_path):
             pointer,
             analysis_id="analysis-stuck",
             execution_id="exec-stuck",
-            periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}],
+            periods=[
+                {
+                    "steps": [
+                        {"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}
+                    ]
+                }
+            ],
             retention="sec_17a4",
             now=NOW,
             retainer=_Boom(),
@@ -881,7 +1036,10 @@ def test_two_pointer_instances_share_the_sixty_four_limit(tmp_path):
             except TraceLimitError:
                 errors.append(index)
 
-    threads = [threading.Thread(target=run, args=(0,)), threading.Thread(target=run, args=(40,))]
+    threads = [
+        threading.Thread(target=run, args=(0,)),
+        threading.Thread(target=run, args=(40,)),
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -897,8 +1055,12 @@ def test_two_processes_share_the_sixty_four_limit(tmp_path):
     DuckDBTracePointer(path).count("warm")
     context = multiprocessing.get_context("fork")
     queue = context.Queue()
-    first = context.Process(target=_reserve_many, args=(str(path), "analysis-proc", 0, 40, queue))
-    second = context.Process(target=_reserve_many, args=(str(path), "analysis-proc", 40, 40, queue))
+    first = context.Process(
+        target=_reserve_many, args=(str(path), "analysis-proc", 0, 40, queue)
+    )
+    second = context.Process(
+        target=_reserve_many, args=(str(path), "analysis-proc", 40, 40, queue)
+    )
     first.start()
     second.start()
     first.join(30)
@@ -979,7 +1141,11 @@ def test_every_catalog_metric_names_its_evidence():
     rows = evidence_matrix()
     assert {row[0] for row in rows} == set(RATIO_METRICS)
     assert {row[2] for row in rows} <= {"evidence_available", "evidence_not_supported"}
-    available = {(metric, implementation) for metric, implementation, status in rows if status == "evidence_available"}
+    available = {
+        (metric, implementation)
+        for metric, implementation, status in rows
+        if status == "evidence_available"
+    }
     assert available == {
         ("dscr", "dscr@1"),
         ("dscr", "dscr.pf@1"),
@@ -989,13 +1155,20 @@ def test_every_catalog_metric_names_its_evidence():
         ("dscr_min", "dscr_min@1"),
         ("dscr_avg", "dscr_avg@1"),
     }
-    missing = {(metric, implementation) for metric, implementation, status in rows if status == "evidence_not_supported"}
+    missing = {
+        (metric, implementation)
+        for metric, implementation, status in rows
+        if status == "evidence_not_supported"
+    }
     assert ("llcr", "llcr@1") in missing
     assert ("plcr", "plcr@1") in missing
     assert ("icr", "icr.bank@1") in missing
     assert ("dscr", "dscr.housing@1") in missing
     assert ("llcr", "llcr.domrf@1") in missing
-    assert any(metric == "escrow_coverage" and status == "evidence_not_supported" for metric, _, status in rows)
+    assert any(
+        metric == "escrow_coverage" and status == "evidence_not_supported"
+        for metric, _, status in rows
+    )
 
 
 @pytest.mark.asyncio
@@ -1017,7 +1190,10 @@ async def test_delete_checks_the_parent_analysis(tmp_path):
     host.store = store
     host.trace_pointer = pointer
     analyses = Analyses(host, host)
-    await store.put(keys.report_index_key(job, own), json.dumps({"analysis_id": own, "build_key": build}).encode())
+    await store.put(
+        keys.report_index_key(job, own),
+        json.dumps({"analysis_id": own, "build_key": build}).encode(),
+    )
     await store.put(keys.result_key(job, build, own, "result.json"), b"{}")
     for analysis_id in (own, foreign):
         await publish_trace(
@@ -1025,7 +1201,13 @@ async def test_delete_checks_the_parent_analysis(tmp_path):
             pointer,
             analysis_id=analysis_id,
             execution_id="exec-one",
-            periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}],
+            periods=[
+                {
+                    "steps": [
+                        {"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}
+                    ]
+                }
+            ],
             retention="analysis",
             now=NOW,
         )
@@ -1042,10 +1224,20 @@ async def test_delete_checks_the_parent_analysis(tmp_path):
     assert await store.stat(keys.report_index_key(job, own)) is None
     assert await store.stat(keys.result_key(job, build, own, "result.json")) is None
     text = inspect.getsource(route.register)
-    delete = text.split("async def delete_analysis")[1].split("async def get_analysis")[0]
+    delete = text.split("async def delete_analysis")[1].split("async def get_analysis")[
+        0
+    ]
     read = text.split("async def get_analysis")[1].split("async def get_report")[0]
-    assert "actor(request)" in delete and "limited(request, who)" in delete and "user_inflight" in delete
-    assert "actor(request)" in read and "limited(request, who)" in read and "user_inflight" in read
+    assert (
+        "actor(request)" in delete
+        and "limited(request, who)" in delete
+        and "user_inflight" in delete
+    )
+    assert (
+        "actor(request)" in read
+        and "limited(request, who)" in read
+        and "user_inflight" in read
+    )
 
 
 _SENTINEL = Decimal("2.718281828")
@@ -1095,7 +1287,9 @@ def _ratio_target():
     return Target(head=head, build="build", manifest={}, fresh=True)
 
 
-def _ratio_analyses(store, pointer, *, retention: str, retainer=None, got: dict | None = None):
+def _ratio_analyses(
+    store, pointer, *, retention: str, retainer=None, got: dict | None = None
+):
     from types import SimpleNamespace
 
     from finance_analysis.application.analyses import Analyses
@@ -1120,7 +1314,9 @@ def _ratio_analyses(store, pointer, *, retention: str, retainer=None, got: dict 
     async def _annotate(envelope):
         return None
 
-    async def _save(job_id, target, analysis_id, kind, tables, envelope, actor, started, **_kwargs):
+    async def _save(
+        job_id, target, analysis_id, kind, tables, envelope, actor, started, **_kwargs
+    ):
         analyses.saved = envelope
 
     analyses.compute_metrics = _metrics
@@ -1132,19 +1328,29 @@ def _ratio_analyses(store, pointer, *, retention: str, retainer=None, got: dict 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["put", "retention", "pointer"])
-async def test_trace_write_failure_keeps_the_analysis(tmp_path, caplog, stage, monkeypatch):
+async def test_trace_write_failure_keeps_the_analysis(
+    tmp_path, caplog, stage, monkeypatch
+):
     from prometheus_client import REGISTRY
 
     from finance_analysis.application.trace_tail import reconcile_traces
     from finance_analysis.domain.book import Actor
 
-    citations_mod = importlib.import_module("finance_analysis.application.analyses.citations")
+    citations_mod = importlib.import_module(
+        "finance_analysis.application.analyses.citations"
+    )
     monkeypatch.setattr(citations_mod, "ratio_cells", lambda *args, **kwargs: [])
     retainer = _Boom() if stage == "retention" else None
-    store = _PutFails(tmp_path / "objects") if stage == "put" else LocalStore(tmp_path / "objects")
+    store = (
+        _PutFails(tmp_path / "objects")
+        if stage == "put"
+        else LocalStore(tmp_path / "objects")
+    )
     pointer = DuckDBTracePointer(tmp_path / "pointers.duckdb")
     retention = "sec_17a4" if stage == "retention" else "analysis"
-    analyses, _payload = _ratio_analyses(store, pointer, retention=retention, retainer=retainer)
+    analyses, _payload = _ratio_analyses(
+        store, pointer, retention=retention, retainer=retainer
+    )
     original = pointer.commit
     if stage == "pointer":
 
@@ -1155,14 +1361,22 @@ async def test_trace_write_failure_keeps_the_analysis(tmp_path, caplog, stage, m
     before = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
     analysis_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     with caplog.at_level(logging.ERROR, logger="fas.trace"):
-        envelope = await analyses.execute_ratios("job", _ratio_target(), analysis_id, ["dscr"], {}, Actor())
+        envelope = await analyses.execute_ratios(
+            "job", _ratio_target(), analysis_id, ["dscr"], {}, Actor()
+        )
     if stage == "pointer":
         pointer.commit = original  # type: ignore[method-assign]
     assert envelope["status"] == "succeeded"
     assert envelope["result_data"]["ratios"][0]["value"] == "2.718281828"
     assert analyses.saved["status"] == "succeeded"
-    assert all(item["evidence_complete"] is False for item in envelope["result_data"]["metrics"])
-    assert {item["metric"] for item in envelope["result_data"]["metrics"]} == {"dscr", "icr"}
+    assert all(
+        item["evidence_complete"] is False
+        for item in envelope["result_data"]["metrics"]
+    )
+    assert {item["metric"] for item in envelope["result_data"]["metrics"]} == {
+        "dscr",
+        "icr",
+    }
     after = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
     assert after == before + 1
     errors = [record for record in caplog.records if record.levelname == "ERROR"]
@@ -1214,8 +1428,13 @@ async def test_metric_calculation_failure_still_fails_the_analysis(tmp_path, cap
 
     analyses.compute_metrics = _boom
     before = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
-    with caplog.at_level(logging.ERROR, logger="fas.trace"), pytest.raises(RuntimeError, match="metric failed"):
-        await analyses.execute_ratios("job", _ratio_target(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", ["dscr"], {}, Actor())
+    with (
+        caplog.at_level(logging.ERROR, logger="fas.trace"),
+        pytest.raises(RuntimeError, match="metric failed"),
+    ):
+        await analyses.execute_ratios(
+            "job", _ratio_target(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", ["dscr"], {}, Actor()
+        )
     after = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
     assert after == before
     assert not [record for record in caplog.records if record.levelname == "ERROR"]
@@ -1239,7 +1458,10 @@ async def test_byte_limit_keeps_the_analysis(tmp_path, monkeypatch, caplog):
         )
     assert envelope["status"] == "succeeded"
     assert envelope["result_data"]["ratios"][0]["value"] == "2.718281828"
-    assert all(item["evidence_complete"] is False for item in envelope["result_data"]["metrics"])
+    assert all(
+        item["evidence_complete"] is False
+        for item in envelope["result_data"]["metrics"]
+    )
     assert "stage=limit" in caplog.text
     assert "2.718281828" not in caplog.text
     after = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
@@ -1264,10 +1486,20 @@ def test_fit_object_shrinks_an_empty_observation_list_to_the_limit():
                 ],
             }
         ],
-        "fact_uses": [{"raw_value": "9" * 500, "effective_value": "9" * 500, "scale_factor": "1000"}],
+        "fact_uses": [
+            {
+                "raw_value": "9" * 500,
+                "effective_value": "9" * 500,
+                "scale_factor": "1000",
+            }
+        ],
         "cited_cells": [],
     }
-    envelope = {"analysis_id": "a", "execution_id": "e", "dropped_cells": ["cell:z"] * 80}
+    envelope = {
+        "analysis_id": "a",
+        "execution_id": "e",
+        "dropped_cells": ["cell:z"] * 80,
+    }
     body = fit_object(view, envelope, byte_limit=900)
     assert len(body) <= 900
 
@@ -1290,8 +1522,12 @@ async def test_repeat_unfinished_publish_rejects_a_different_body(tmp_path, stag
 
     store = LocalStore(tmp_path / "objects")
     pointer = DuckDBTracePointer(tmp_path / "pointers.duckdb")
-    periods = [{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}]
-    other = [{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:other"]}]}]
+    periods = [
+        {"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}
+    ]
+    other = [
+        {"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:other"]}]}
+    ]
     kwargs = {
         "analysis_id": "analysis-replay",
         "execution_id": "exec-replay",
@@ -1308,7 +1544,9 @@ async def test_repeat_unfinished_publish_rejects_a_different_body(tmp_path, stag
             await publish_trace(store, pointer, retention="analysis", **kwargs)
     else:
         with pytest.raises(TracePublishError):
-            await publish_trace(store, pointer, retention="sec_17a4", retainer=_Boom(), **kwargs)
+            await publish_trace(
+                store, pointer, retention="sec_17a4", retainer=_Boom(), **kwargs
+            )
     before = pointer.get("analysis-replay", "exec-replay")
     assert before is not None
     assert before["state"] == stage
@@ -1349,7 +1587,9 @@ async def test_missing_object_is_rewritten_before_commit(tmp_path, stage):
 
     store = _Remember(tmp_path / "objects")
     pointer = DuckDBTracePointer(tmp_path / "pointers.duckdb")
-    periods = [{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}]
+    periods = [
+        {"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}
+    ]
     kwargs = {
         "analysis_id": "analysis-missing",
         "execution_id": "exec-missing",
@@ -1475,7 +1715,9 @@ async def test_sweep_task_removes_an_expired_trace(tmp_path):
         pointer,
         analysis_id="analysis-sweep-runtime",
         execution_id="exec-old",
-        periods=[{"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}],
+        periods=[
+            {"steps": [{"step_id": 1, "operation": "sum", "input_refs": ["cell:keep"]}]}
+        ],
         retention="days:10",
         now=NOW,
         retainer=_Retainer(),
@@ -1587,7 +1829,10 @@ async def test_reconcile_holds_the_companion_after_a_crash_before_lock(tmp_path)
     assert row["object_key"] in report["committed"]
     assert saved is not None
     assert saved["evidence_status"] == "evidence_available"
-    assert any(call[0] == book_key and call[1] == "GOVERNANCE" for call in retainer.calls[before:])
+    assert any(
+        call[0] == book_key and call[1] == "GOVERNANCE"
+        for call in retainer.calls[before:]
+    )
 
 
 @pytest.mark.asyncio
@@ -1607,7 +1852,9 @@ async def test_republish_of_the_companion_sets_object_lock(tmp_path):
         now=NOW,
     )
     book_key = llcr_book_key(row["object_key"])
-    assert any(call[0] == book_key and call[1] == "GOVERNANCE" for call in retainer.calls)
+    assert any(
+        call[0] == book_key and call[1] == "GOVERNANCE" for call in retainer.calls
+    )
 
 
 @pytest.mark.asyncio

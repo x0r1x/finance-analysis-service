@@ -18,7 +18,15 @@ from finance_analysis.settings import Settings
 
 @pytest.fixture(autouse=True)
 def isolated_env(monkeypatch):
-    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "TLS_CERT_PATH"):
+    for key in (
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "TLS_CERT_PATH",
+    ):
         monkeypatch.delenv(key, raising=False)
         monkeypatch.delenv(key.lower(), raising=False)
 
@@ -36,24 +44,41 @@ def model_server(tmp_path):
         .not_valid_after(now + timedelta(days=1))
     )
     root = (
-        builder.subject_name(issuer).serial_number(1).public_key(ca.public_key())
+        builder.subject_name(issuer)
+        .serial_number(1)
+        .public_key(ca.public_key())
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca.public_key()), critical=False)
-        .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(ca.public_key()), critical=False
+        )
+        .add_extension(
+            x509.KeyUsage(False, False, False, False, False, True, True, False, False),
+            critical=True,
+        )
         .sign(ca, hashes.SHA256())
     )
     leaf = (
-        builder.subject_name(x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "localhost")]))
-        .serial_number(2).public_key(key.public_key())
-        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key()), critical=False)
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
+        builder.subject_name(
+            x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "localhost")])
+        )
+        .serial_number(2)
+        .public_key(key.public_key())
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key()),
+            critical=False,
+        )
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False
+        )
         .sign(ca, hashes.SHA256())
     )
     pem = serialization.Encoding.PEM
     bundle, cert = tmp_path / "ca.pem", tmp_path / "server.pem"
     bundle.write_bytes(root.public_bytes(pem))
     cert.write_bytes(
-        key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        key.private_bytes(
+            pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
         + leaf.public_bytes(pem)
     )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -64,8 +89,10 @@ def model_server(tmp_path):
             self.rfile.read(int(self.headers["Content-Length"]))
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'{"data":[{"embedding":[1]}],"results":[{"index":0,"relevance_score":1}],'
-                             b'"answers":{"q":{"choice":"a"}},"choices":[{"message":{"content":"ok"}}]}')
+            self.wfile.write(
+                b'{"data":[{"embedding":[1]}],"results":[{"index":0,"relevance_score":1}],'
+                b'"answers":{"q":{"choice":"a"}},"choices":[{"message":{"content":"ok"}}]}'
+            )
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -81,15 +108,28 @@ def model_server(tmp_path):
 async def test_custom_ca_for_all_models_only(monkeypatch, model_server):
     url, bundle = model_server
     monkeypatch.setenv("TLS_CERT_PATH", bundle)
-    models = build_models(Settings(
-        _env_file=None, EMBED_BASE_URL=url, EMBED_MODEL="e", RERANK_BASE_URL=url, RERANK_MODEL="r",
-        CLM_BASE_URL=url, CLM_MODEL="c", LLM_BASE_URL=url, LLM_MODEL="l",
-    ))
+    models = build_models(
+        Settings(
+            _env_file=None,
+            EMBED_BASE_URL=url,
+            EMBED_MODEL="e",
+            RERANK_BASE_URL=url,
+            RERANK_MODEL="r",
+            CLM_BASE_URL=url,
+            CLM_MODEL="c",
+            LLM_BASE_URL=url,
+            LLM_MODEL="l",
+        )
+    )
     try:
         deadline = Deadline.after_ms(5000)
         assert await models.embed.embed(["a"], deadline=deadline) == [[1]]
-        assert await models.rerank.rerank("q", ["a"], deadline=deadline, top_n=1) == [(0, 1)]
-        answers = await models.clm.choose("s", {"q": {"criteria": {"a": "", "b": ""}}}, deadline=deadline)
+        assert await models.rerank.rerank("q", ["a"], deadline=deadline, top_n=1) == [
+            (0, 1)
+        ]
+        answers = await models.clm.choose(
+            "s", {"q": {"criteria": {"a": "", "b": ""}}}, deadline=deadline
+        )
         assert answers["q"]["choice"] == "a"
         assert await models.llm.complete([], deadline=deadline) == "ok"
         async with httpx.AsyncClient() as unrelated:
@@ -103,7 +143,9 @@ async def test_default_trust_and_hostname_are_still_checked(monkeypatch, model_s
     url, bundle = model_server
 
     async def call(base_url):
-        models = build_models(Settings(_env_file=None, LLM_BASE_URL=base_url, LLM_MODEL="test"))
+        models = build_models(
+            Settings(_env_file=None, LLM_BASE_URL=base_url, LLM_MODEL="test")
+        )
         try:
             return await models.llm.complete([], deadline=Deadline.after_ms(5000))
         finally:
@@ -127,4 +169,6 @@ def test_bad_ca_fails_before_sending_requests(tmp_path, monkeypatch, exists):
         path.write_bytes(b"not a certificate")
     monkeypatch.setenv("TLS_CERT_PATH", str(path))
     with pytest.raises(ValueError, match="TLS_CERT_PATH"):
-        build_models(Settings(_env_file=None, LLM_BASE_URL="https://localhost", LLM_MODEL="test"))
+        build_models(
+            Settings(_env_file=None, LLM_BASE_URL="https://localhost", LLM_MODEL="test")
+        )

@@ -22,10 +22,17 @@ def test_sync_rank_puts_manifest_and_head_last():
     assert ordered[0].startswith("examples/")
     assert ordered[1].startswith("profiles/")
     assert ordered[2].startswith("calibrators/")
-    assert ordered[-2].endswith("/_state/log/00000000000000000001.json") or "/_state/log/" in ordered[-2]
+    assert (
+        ordered[-2].endswith("/_state/log/00000000000000000001.json")
+        or "/_state/log/" in ordered[-2]
+    )
     assert ordered[-1].endswith("/_head.json")
-    manifest_at = next(i for i, key in enumerate(ordered) if key.endswith("/manifest.json"))
-    data_at = next(i for i, key in enumerate(ordered) if key.endswith(".parquet") and "/a/" in key)
+    manifest_at = next(
+        i for i, key in enumerate(ordered) if key.endswith("/manifest.json")
+    )
+    data_at = next(
+        i for i, key in enumerate(ordered) if key.endswith(".parquet") and "/a/" in key
+    )
     assert data_at < manifest_at
 
 
@@ -35,16 +42,25 @@ async def test_sync_dry_run_verify_and_conflict(tmp_path):
     await source.put("examples/a", b"a")
     await source.put("books/j/_head.json", b"head")
     manifest = {
-        "files": {"a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet": {"sha256": "abc"}},
+        "files": {
+            "a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet": {
+                "sha256": "abc"
+            }
+        },
     }
     body = b"parquet"
     import hashlib
 
-    manifest["files"]["a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet"]["sha256"] = hashlib.sha256(
-        body
-    ).hexdigest()
-    await source.put("books/j/bbbbbbbbbbbbbbbb/a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet", body)
-    await source.put("books/j/bbbbbbbbbbbbbbbb/manifest.json", json.dumps(manifest).encode())
+    manifest["files"][
+        "a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet"
+    ]["sha256"] = hashlib.sha256(body).hexdigest()
+    await source.put(
+        "books/j/bbbbbbbbbbbbbbbb/a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet",
+        body,
+    )
+    await source.put(
+        "books/j/bbbbbbbbbbbbbbbb/manifest.json", json.dumps(manifest).encode()
+    )
     plan = await sync_stores(source, destination, dry_run=True)
     assert plan["objects"] == 4
     assert plan["bytes"] > 0

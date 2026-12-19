@@ -37,7 +37,9 @@ _ACTUAL_UNKNOWN = "фактические периоды не определен
 _ACTUAL_AMBIGUOUS = "граница факта «{value}» неоднозначна, сверка с отчётностью не выполнена: {candidates}"
 
 
-_TRACED_AMBIGUOUS = "граница фактов неоднозначна, сверка с отчётностью не выполнена: {candidates}"
+_TRACED_AMBIGUOUS = (
+    "граница фактов неоднозначна, сверка с отчётностью не выполнена: {candidates}"
+)
 
 
 _FORECAST_ASSUMPTION = "допущения прогноза, не факт"
@@ -64,7 +66,9 @@ def _resolve_actuals(data: AuditInput) -> tuple | None:
     """
 
     decision = _text(data.actuals_end)
-    marked = [period for period in data.periods if period.get("marker_class") == "actual"]
+    marked = [
+        period for period in data.periods if period.get("marker_class") == "actual"
+    ]
     config = _text((data.profile or {}).get("actuals_end"))
     if decision:
         return _named_window(data, decision, "explicit")
@@ -97,7 +101,11 @@ def _structural_boundary(data: AuditInput) -> tuple[str, str, list[str]] | None:
 
     formula = _agreed(_formula_cuts(data))
     span = _agreed(_span_cuts(data))
-    if formula not in (None, _CONFLICT) and span not in (None, _CONFLICT) and formula == span:
+    if (
+        formula not in (None, _CONFLICT)
+        and span not in (None, _CONFLICT)
+        and formula == span
+    ):
         return "structural", formula, []
     if formula not in (None, _CONFLICT) or span == _CONFLICT:
         return None
@@ -210,12 +218,18 @@ def _one_boundary(data: AuditInput, fact: dict, targets: list[str]) -> str | Non
     periods = []
     seen: set[tuple] = set()
     for axis in dict.fromkeys(targets):
-        item = _map_cut(data, str(fact.get("row_key")), str(fact.get("period_id")), axis)
+        item = _map_cut(
+            data, str(fact.get("row_key")), str(fact.get("period_id")), axis
+        )
         if not item or (axis, item) in seen:
             continue
         seen.add((axis, item))
         period = next(
-            (row for row in data.periods if row.get("axis_id") == axis and str(row.get("period_id")) == str(item)),
+            (
+                row
+                for row in data.periods
+                if row.get("axis_id") == axis and str(row.get("period_id")) == str(item)
+            ),
             None,
         )
         if period is not None:
@@ -245,7 +259,8 @@ def _agree_boundaries(data: AuditInput, values: list[str]) -> str | None:
         found = {
             end
             for period in data.periods
-            if str(period.get("period_id")) == value and (end := _period_end(period)) is not None
+            if str(period.get("period_id")) == value
+            and (end := _period_end(period)) is not None
         }
         if len(found) != 1:
             return None
@@ -258,12 +273,21 @@ def _agree_boundaries(data: AuditInput, values: list[str]) -> str | None:
 def _assumption_notes(data: AuditInput, facts: list[dict]) -> list[dict]:
     notes = []
     seen: set[str] = set()
-    for fact in sorted(facts, key=lambda item: (*_input_rank(data, item), str(item.get("cell_id") or ""))):
+    for fact in sorted(
+        facts,
+        key=lambda item: (*_input_rank(data, item), str(item.get("cell_id") or "")),
+    ):
         cell = str(fact.get("cell_id"))
         if cell in seen:
             continue
         seen.add(cell)
-        notes.append({"cell": cell, "period": str(fact.get("period_id")), "message": _FORECAST_ASSUMPTION})
+        notes.append(
+            {
+                "cell": cell,
+                "period": str(fact.get("period_id")),
+                "message": _FORECAST_ASSUMPTION,
+            }
+        )
     return notes
 
 

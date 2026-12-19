@@ -18,7 +18,11 @@ SEP = "›"
 def _dictionaries_stamp(path: Path | None = None) -> str:
     """Короткий хеш dictionaries.yaml: правка маркеров меняет build_key после рестарта."""
 
-    file = configs_root() / "configs" / "glossary" / "dictionaries.yaml" if path is None else path
+    file = (
+        configs_root() / "configs" / "glossary" / "dictionaries.yaml"
+        if path is None
+        else path
+    )
     body = file.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     return hashlib.sha256(body).hexdigest()[:12]
 
@@ -57,7 +61,9 @@ def build_key_for(
 
 
 def canonical_json(payload: dict) -> str:
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
 
 
 # поднять, если правка кода меняет производные таблицы

@@ -26,7 +26,9 @@ from .glossary_model import (
 )
 
 
-def with_profile(package: GlossaryPackage, document: dict, profile_id: str | None) -> GlossaryPackage:
+def with_profile(
+    package: GlossaryPackage, document: dict, profile_id: str | None
+) -> GlossaryPackage:
     """Метки профиля бьют глобальные только у этой книги. Чужой ключ не перезаписывается."""
 
     if not profile_id:
@@ -34,7 +36,11 @@ def with_profile(package: GlossaryPackage, document: dict, profile_id: str | Non
     overlay = dict(package._by_norm)
     surfaces = dict(package._surfaces)
     for concept, glossary in (document.get("glossaries") or {}).items():
-        scoped = (glossary.get("scoped") or {}).get(profile_id) if isinstance(glossary, dict) else None
+        scoped = (
+            (glossary.get("scoped") or {}).get(profile_id)
+            if isinstance(glossary, dict)
+            else None
+        )
         if not isinstance(scoped, dict):
             continue
         for kind in ("alt", "hidden"):
@@ -65,7 +71,9 @@ def with_profile(package: GlossaryPackage, document: dict, profile_id: str | Non
     )
 
 
-def build_package(document: dict, glossaries: Mapping[str, dict], dictionaries: dict) -> GlossaryPackage:
+def build_package(
+    document: dict, glossaries: Mapping[str, dict], dictionaries: dict
+) -> GlossaryPackage:
     raw = document.get("concepts")
     if not isinstance(raw, dict) or not raw:
         raise GlossaryInvalid(["concepts"])
@@ -80,7 +88,9 @@ def build_package(document: dict, glossaries: Mapping[str, dict], dictionaries: 
         glossary = glossaries.get(name)
         if not isinstance(glossary, dict):
             raise GlossaryInvalid([name])
-        concepts[name] = _concept(name, body if isinstance(body, dict) else {}, glossary, slots, known)
+        concepts[name] = _concept(
+            name, body if isinstance(body, dict) else {}, glossary, slots, known
+        )
     owned, ambiguous, surfaces = _publish(slots)
     bad_weight = [
         concept.id
@@ -138,11 +148,21 @@ def _concept(
         semantic_role=str(axes["semantic_role"]),
         dimension=str(axes["dimension"]),
         temporal_nature=str(axes["temporal_nature"]),
-        expected_sign=axes["expected_sign"] if isinstance(axes["expected_sign"], str) else None,
-        aggregation=axes["aggregation"] if isinstance(axes["aggregation"], str) else None,
-        pricing_basis=axes["pricing_basis"] if isinstance(axes["pricing_basis"], str) else None,
-        billing_period=axes["billing_period"] if isinstance(axes["billing_period"], str) else None,
-        object_aggregation=axes["object_aggregation"] if isinstance(axes["object_aggregation"], str) else None,
+        expected_sign=axes["expected_sign"]
+        if isinstance(axes["expected_sign"], str)
+        else None,
+        aggregation=axes["aggregation"]
+        if isinstance(axes["aggregation"], str)
+        else None,
+        pricing_basis=axes["pricing_basis"]
+        if isinstance(axes["pricing_basis"], str)
+        else None,
+        billing_period=axes["billing_period"]
+        if isinstance(axes["billing_period"], str)
+        else None,
+        object_aggregation=axes["object_aggregation"]
+        if isinstance(axes["object_aggregation"], str)
+        else None,
         weight=axes["weight"] if isinstance(axes["weight"], str) else None,
         expects_formula=bool(body.get("expects_formula", False)),
         prefer=_optional_str(body.get("prefer"), name),
@@ -234,16 +254,23 @@ def _labels(raw, name: str) -> list[tuple[str, bool]]:
 def _owns_bare(group: list[tuple[LabelHit, bool]], name: str, key: str) -> bool:
     """Тело уже занято подписью без скобки-аббревиатуры."""
 
-    return any(hit.concept != name and label_surface(hit.text) == key for hit, _flag in group)
+    return any(
+        hit.concept != name and label_surface(hit.text) == key for hit, _flag in group
+    )
 
 
 def _abbrev_claims(group: list[tuple[LabelHit, bool]], key: str) -> bool:
     """Все чужие записи этого ключа — подписи с аббревиатурой в скобках."""
 
-    return bool(group) and all(_peel(hit.text).abbrevs and label_surface(hit.text) != key for hit, _flag in group)
+    return bool(group) and all(
+        _peel(hit.text).abbrevs and label_surface(hit.text) != key
+        for hit, _flag in group
+    )
 
 
-def _yield_body(slots: dict[str, list[tuple[LabelHit, bool]]], claims: list[tuple[LabelHit, bool]]) -> None:
+def _yield_body(
+    slots: dict[str, list[tuple[LabelHit, bool]]], claims: list[tuple[LabelHit, bool]]
+) -> None:
     """Отдаёт голое тело короткой подписи. Длинная остаётся по полному тексту."""
 
     for hit, flag in claims:
@@ -272,7 +299,9 @@ def _place(
         (
             item
             for item in group
-            if item[0].concept == hit.concept and item[0].kind == hit.kind and label_surface(item[0].text) == surface
+            if item[0].concept == hit.concept
+            and item[0].kind == hit.kind
+            and label_surface(item[0].text) == surface
         ),
         None,
     )
@@ -280,12 +309,20 @@ def _place(
         if not ambiguous and exact[1]:
             group[group.index(exact)] = (exact[0], False)
         return
-    others = [item for item in group if item[0].concept != hit.concept or item[0].kind != hit.kind]
+    others = [
+        item
+        for item in group
+        if item[0].concept != hit.concept or item[0].kind != hit.kind
+    ]
     if others and (not ambiguous or any(not flag for _found, flag in others)):
         if yield_body and norm == body and _abbrev_claims(others, norm):
             _yield_body(slots, others)
             group = slots.setdefault(norm, [])
-            others = [item for item in group if item[0].concept != hit.concept or item[0].kind != hit.kind]
+            others = [
+                item
+                for item in group
+                if item[0].concept != hit.concept or item[0].kind != hit.kind
+            ]
         if others and (not ambiguous or any(not flag for _found, flag in others)):
             raise GlossaryInvalid([others[0][0].text, text])
     group.append((hit, ambiguous))
@@ -312,17 +349,42 @@ def _take(
             body = _fold(peeled.body) if peeled.body else ""
             skipped_body = False
             for norm in keys:
-                if peeled.abbrevs and body and _owns_bare(slots.get(body, []), name, body) and norm != surface:
+                if (
+                    peeled.abbrevs
+                    and body
+                    and _owns_bare(slots.get(body, []), name, body)
+                    and norm != surface
+                ):
                     skipped_body = True
                     continue
-                _place(slots, norm, hit, ambiguous=ambiguous, text=text, body=body, yield_body=not peeled.abbrevs)
+                _place(
+                    slots,
+                    norm,
+                    hit,
+                    ambiguous=ambiguous,
+                    text=text,
+                    body=body,
+                    yield_body=not peeled.abbrevs,
+                )
             if skipped_body:
-                _place(slots, surface, hit, ambiguous=ambiguous, text=text, body=body, yield_body=False)
+                _place(
+                    slots,
+                    surface,
+                    hit,
+                    ambiguous=ambiguous,
+                    text=text,
+                    body=body,
+                    yield_body=False,
+                )
 
 
 def _publish(
     slots: dict[str, list[tuple[LabelHit, bool]]],
-) -> tuple[dict[str, LabelHit], dict[str, tuple[LabelHit, ...]], dict[str, tuple[LabelHit, ...]]]:
+) -> tuple[
+    dict[str, LabelHit],
+    dict[str, tuple[LabelHit, ...]],
+    dict[str, tuple[LabelHit, ...]],
+]:
     single: dict[str, LabelHit] = {}
     ambiguous: dict[str, tuple[LabelHit, ...]] = {}
     surfaces: dict[str, tuple[LabelHit, ...]] = {}
@@ -360,7 +422,11 @@ def _strings(raw, name: str) -> list[str]:
         return []
     if isinstance(raw, str):
         raw = [raw]
-    if not isinstance(raw, list) or not raw or not all(isinstance(item, str) and item for item in raw):
+    if (
+        not isinstance(raw, list)
+        or not raw
+        or not all(isinstance(item, str) and item for item in raw)
+    ):
         raise GlossaryInvalid([name])
     return list(raw)
 
@@ -411,20 +477,37 @@ def _relations(body: dict, name: str, known: set[str]) -> tuple[ConceptRelation,
     for kind, targets in raw.items():
         label = str(kind)
         if label not in RELATION_TYPES:
-            raise GlossaryInvalid([name, f"unknown:{label}", f"понятие «{name}»: неизвестный тип отношения «{label}»"])
+            raise GlossaryInvalid(
+                [
+                    name,
+                    f"unknown:{label}",
+                    f"понятие «{name}»: неизвестный тип отношения «{label}»",
+                ]
+            )
         if not RELATION_TYPES[label].active:
             raise GlossaryInvalid(
-                [name, f"reserved:{label}", f"понятие «{name}»: тип «{label}» зарезервирован и в данных не принимается"]
+                [
+                    name,
+                    f"reserved:{label}",
+                    f"понятие «{name}»: тип «{label}» зарезервирован и в данных не принимается",
+                ]
             )
         if not isinstance(targets, list) or not targets:
-            raise GlossaryInvalid([name, label, f"понятие «{name}»: у отношения «{label}» нет целей"])
+            raise GlossaryInvalid(
+                [name, label, f"понятие «{name}»: у отношения «{label}» нет целей"]
+            )
         for item in targets:
             if not isinstance(item, str):
                 raise GlossaryInvalid([name, label])
             target = check_concept_id(item)
             if target == name:
                 raise GlossaryInvalid(
-                    [name, f"cycle:{label}", target, f"отношение «{label}» не может указывать «{name}» на себя"]
+                    [
+                        name,
+                        f"cycle:{label}",
+                        target,
+                        f"отношение «{label}» не может указывать «{name}» на себя",
+                    ]
                 )
             if (label, target) in seen:
                 raise GlossaryInvalid(
@@ -449,8 +532,15 @@ def _check_relations(concepts: Mapping[str, Concept]) -> None:
     """
 
     bad: list[str] = []
-    nodes = {concept.id: (concept.semantic_role, concept.dimension) for concept in concepts.values()}
-    edges = [(concept.id, relation.type, relation.target) for concept in concepts.values() for relation in concept.relations]
+    nodes = {
+        concept.id: (concept.semantic_role, concept.dimension)
+        for concept in concepts.values()
+    }
+    edges = [
+        (concept.id, relation.type, relation.target)
+        for concept in concepts.values()
+        for relation in concept.relations
+    ]
     bad.extend(constraint_errors(nodes, edges))
     children: dict[str, set[str]] = {}
     parents: dict[str, set[str]] = {}
@@ -478,7 +568,11 @@ def _check_relations(concepts: Mapping[str, Concept]) -> None:
         if declared is not None and declared != {parent}:
             bad.append(concept.id)
     for spec in RELATION_TYPES.values():
-        if not spec.active or spec.cycles_allowed or spec.name in {"broader_than", "narrower_than"}:
+        if (
+            not spec.active
+            or spec.cycles_allowed
+            or spec.name in {"broader_than", "narrower_than"}
+        ):
             continue
         found = {
             concept.id: concept.relation_targets(spec.name)

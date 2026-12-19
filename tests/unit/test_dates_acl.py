@@ -35,7 +35,9 @@ def test_marker_does_not_move_dates():
     assert base == "2025"
     assert marker == "факт"
     assert marker_class(marker) == "actual"
-    start, end, source = resolve_period_dates(base, calendar_year=2025, start_date=None, end_date=None, previous_end=None)
+    start, end, source = resolve_period_dates(
+        base, calendar_year=2025, start_date=None, end_date=None, previous_end=None
+    )
     assert (start, end, source) == (date(2025, 1, 1), date(2025, 12, 31), "key")
     anchor_start, anchor_end, anchor_source = resolve_period_dates(
         "Y1", calendar_year=2030, start_date=None, end_date=None, previous_end=None
@@ -72,15 +74,26 @@ def test_acl_packt_and_missing_field():
     assert "Input Assumptions!r5" in snapshot.axes
     assert snapshot.axes["Input Assumptions!r5"].axis_kind == "params"
     tables, warnings = project(snapshot, model_id=JOB, build="0123456789abcdef")
-    facts = {(row["row_key"], row["period_id"]): row for row in tables["fact_observation"]}
+    facts = {
+        (row["row_key"], row["period_id"]): row for row in tables["fact_observation"]
+    }
     revenue = facts[(PACKT_REVENUE_ROW, PACKT_PERIOD)]
     assert revenue["cell_id"] == PACKT_REVENUE_CELL
     assert revenue["axis_kind"] == "time"
     assert str(revenue["value_raw"]) == PACKT_REVENUE_VALUE
-    assert any(row["axis_id"] == "Input Assumptions!r5" for row in tables["fact_observation"])
+    assert any(
+        row["axis_id"] == "Input Assumptions!r5" for row in tables["fact_observation"]
+    )
     derived = derive_rows(tables, state_seq=0, derive="d", versions={})
-    assert all(row["phase"] is None and row["phase_year"] is None for row in derived["period_semantics"])
-    y5 = [row for row in tables["dim_period"] if row["period_id"] == PACKT_PERIOD and row["axis_kind"] == "time"]
+    assert all(
+        row["phase"] is None and row["phase_year"] is None
+        for row in derived["period_semantics"]
+    )
+    y5 = [
+        row
+        for row in tables["dim_period"]
+        if row["period_id"] == PACKT_PERIOD and row["axis_kind"] == "time"
+    ]
     assert len(y5) == 9
     tba = next(row for row in y5 if row["axis_id"] == PACKT_PHASE_AXIS)
     flags = json.loads(tba["flags_json"])
@@ -91,9 +104,16 @@ def test_acl_packt_and_missing_field():
         assert json.loads(row["flags_json"]) == flags
         if row["axis_id"] != PACKT_PHASE_AXIS:
             assert row["flags_source"] == "timeline"
-    params = [row for row in tables["dim_period"] if row["axis_id"] == "Input Assumptions!r5"]
+    params = [
+        row for row in tables["dim_period"] if row["axis_id"] == "Input Assumptions!r5"
+    ]
     assert params
-    assert all(row["axis_kind"] == "params" and row["period_start"] is None and row["date_source"] == "none" for row in params)
+    assert all(
+        row["axis_kind"] == "params"
+        and row["period_start"] is None
+        and row["date_source"] == "none"
+        for row in params
+    )
     assert all(item["code"] != "timeline_mismatch" for item in warnings)
     assert "group_key" not in tables["dim_period"][0]
     broken = {
@@ -118,7 +138,12 @@ def test_dict_axes_still_parse_markers():
                 "sheet": "Model",
                 "periods": [
                     {"col": 8, "text": "2024", "period_key": "2024", "index": 1},
-                    {"col": 9, "text": "2025 факт", "period_key": "2025@факт", "index": 2},
+                    {
+                        "col": 9,
+                        "text": "2025 факт",
+                        "period_key": "2025@факт",
+                        "index": 2,
+                    },
                 ],
             }
         },
@@ -146,13 +171,17 @@ def test_dict_axes_still_parse_markers():
             }
         ],
     }
-    tables, _warnings = project(parse_context(context), model_id=JOB, build="0123456789abcdef")
+    tables, _warnings = project(
+        parse_context(context), model_id=JOB, build="0123456789abcdef"
+    )
     periods = {row["period_id"]: row for row in tables["dim_period"]}
     assert periods["2024"]["date_source"] == "key"
     assert periods["2024"]["period_start"] == date(2024, 1, 1)
     assert periods["2025@факт"]["period_marker"] == "факт"
     assert periods["2025@факт"]["marker_class"] == "actual"
-    facts = {(row["row_key"], row["period_id"]): row for row in tables["fact_observation"]}
+    facts = {
+        (row["row_key"], row["period_id"]): row for row in tables["fact_observation"]
+    }
     assert facts[("rev", "2024")]["cell_id"] == "Model!H10"
     assert str(facts[("rev", "2024")]["value_raw"]) == "100.5"
 

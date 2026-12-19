@@ -16,7 +16,9 @@ from finance_analysis.domain.model_types import (
 )
 
 # Слоты, которые реально читает код (metrics.py / covenant.py).
-INTEREST_ORDER_SLOTS = frozenset({"icr", "icr_ebit", "corporate_covenant", "ocf_covenant", "pf"})
+INTEREST_ORDER_SLOTS = frozenset(
+    {"icr", "icr_ebit", "corporate_covenant", "ocf_covenant", "pf"}
+)
 INTEREST_CANONICAL = "interest"
 # interest_paid — понятие кассы. В этих слотах оно остаётся кандидатом вместо начисления.
 INTEREST_ORDER_CONCEPTS = frozenset({INTEREST_CANONICAL, "interest_paid"})
@@ -74,7 +76,9 @@ def validate_catalog_integrity(
     _row_fallbacks(row_fallbacks, concepts)
     _metric_inputs(metric_inputs, variant_inputs, concepts, row_fallbacks)
     _interest_order(interest_order, concepts, row_fallbacks)
-    _metric_dependency_cycles(metric_bases, metric_inputs, variant_inputs, metric_expressions)
+    _metric_dependency_cycles(
+        metric_bases, metric_inputs, variant_inputs, metric_expressions
+    )
     _units(metric_expressions, concept_dimensions, dimensions)
     try:
         validate_model_types(
@@ -90,7 +94,9 @@ def validate_catalog_integrity(
 def _coverage_shape(document: Mapping[str, object]) -> None:
     unknown = sorted(set(document) - _COVERAGE_KEYS)
     if unknown:
-        raise CatalogIntegrityError(f"configs/metrics: неизвестные ключи: {', '.join(unknown)}")
+        raise CatalogIntegrityError(
+            f"configs/metrics: неизвестные ключи: {', '.join(unknown)}"
+        )
     fallbacks = document.get("row_fallbacks") or {}
     if not isinstance(fallbacks, dict):
         raise CatalogIntegrityError("row_fallbacks: объект")
@@ -99,13 +105,17 @@ def _coverage_shape(document: Mapping[str, object]) -> None:
             raise CatalogIntegrityError(f"row_fallbacks.{name}: объект")
         bad = sorted(set(body) - _FALLBACK_KEYS)
         if bad:
-            raise CatalogIntegrityError(f"row_fallbacks.{name}: неизвестные ключи: {', '.join(bad)}")
+            raise CatalogIntegrityError(
+                f"row_fallbacks.{name}: неизвестные ключи: {', '.join(bad)}"
+            )
         matching = body.get("matching") or {}
         if not isinstance(matching, dict):
             raise CatalogIntegrityError(f"row_fallbacks.{name}.matching: объект")
         bad = sorted(set(matching) - _MATCHING_KEYS)
         if bad:
-            raise CatalogIntegrityError(f"row_fallbacks.{name}.matching: неизвестные ключи: {', '.join(bad)}")
+            raise CatalogIntegrityError(
+                f"row_fallbacks.{name}.matching: неизвестные ключи: {', '.join(bad)}"
+            )
     order = document.get("interest_order") or {}
     if not isinstance(order, dict):
         raise CatalogIntegrityError("interest_order: объект")
@@ -116,7 +126,9 @@ def _coverage_shape(document: Mapping[str, object]) -> None:
         _metric_body_keys(str(name), body)
 
 
-_BASE_EXCLUSIVE = frozenset({"numerator", "denominator", "rate", "terminal", "add_back", "compare_with"})
+_BASE_EXCLUSIVE = frozenset(
+    {"numerator", "denominator", "rate", "terminal", "add_back", "compare_with"}
+)
 
 
 def _metric_body_keys(name: str, body: object, *, allow_variants: bool = True) -> None:
@@ -177,14 +189,20 @@ def _formula_contract(name: str, body: Mapping[str, object]) -> None:
     has_id = "formula_id" in body
     has_version = "definition_version" in body
     if has_id != has_version:
-        raise CatalogIntegrityError(f"{name}: formula_id и definition_version объявляются вместе")
+        raise CatalogIntegrityError(
+            f"{name}: formula_id и definition_version объявляются вместе"
+        )
     if not has_id:
         return
     if body.get("formula_id") != name:
         raise CatalogIntegrityError(f"{name}: formula_id должен быть {name}")
     version = body.get("definition_version")
     prefix = f"{name}@"
-    suffix = version[len(prefix):] if isinstance(version, str) and version.startswith(prefix) else ""
+    suffix = (
+        version[len(prefix) :]
+        if isinstance(version, str) and version.startswith(prefix)
+        else ""
+    )
     if not _canonical_integer(suffix):
         raise CatalogIntegrityError(f"{name}: definition_version — {name}@<целое>")
 
@@ -200,7 +218,11 @@ def _rate_names(owner: str, value: object) -> tuple[str, ...]:
 
     if isinstance(value, str) and value:
         return (value,)
-    if isinstance(value, list) and value and all(isinstance(item, str) and item for item in value):
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(item, str) and item for item in value)
+    ):
         names = tuple(str(item) for item in value)
         if len(set(names)) != len(names):
             raise CatalogIntegrityError(f"{owner}: rate повторяет понятие")
@@ -216,10 +238,14 @@ def _concept_name(owner: str, field: str, value: object) -> str:
 
 def _add_back(owner: str, value: object) -> tuple[str, str]:
     if not isinstance(value, dict):
-        raise CatalogIntegrityError(f"{owner}: add_back — объект concept и tax_complement")
+        raise CatalogIntegrityError(
+            f"{owner}: add_back — объект concept и tax_complement"
+        )
     bad = sorted(set(value) - _ADD_BACK_KEYS)
     if bad or set(value) != _ADD_BACK_KEYS:
-        raise CatalogIntegrityError(f"{owner}: add_back — ровно concept и tax_complement")
+        raise CatalogIntegrityError(
+            f"{owner}: add_back — ровно concept и tax_complement"
+        )
     concept = _concept_name(owner, "add_back.concept", value.get("concept"))
     tax = _concept_name(owner, "add_back.tax_complement", value.get("tax_complement"))
     return concept, tax
@@ -239,31 +265,47 @@ def _formula_term(owner: str, field: str, value: object) -> None:
     if isinstance(value, dict):
         bad = sorted(set(value) - _SIDE_KEYS)
         if bad:
-            raise CatalogIntegrityError(f"{owner}.{field}: неизвестные ключи: {', '.join(bad)}")
+            raise CatalogIntegrityError(
+                f"{owner}.{field}: неизвестные ключи: {', '.join(bad)}"
+            )
         total = 0
         for side in ("plus", "minus"):
             if side not in value:
                 continue
             items = value.get(side)
-            if not isinstance(items, list) or any(not isinstance(item, str) or not item for item in items):
+            if not isinstance(items, list) or any(
+                not isinstance(item, str) or not item for item in items
+            ):
                 raise CatalogIntegrityError(f"{owner}.{field}.{side}: список строк")
             total += len(items)
         if total == 0:
-            raise CatalogIntegrityError(f"{owner}: {field} пустой (нужен хотя бы один plus/minus)")
+            raise CatalogIntegrityError(
+                f"{owner}: {field} пустой (нужен хотя бы один plus/minus)"
+            )
         return
-    raise CatalogIntegrityError(f"{owner}: {field} — строка, список строк или объект plus/minus")
+    raise CatalogIntegrityError(
+        f"{owner}: {field} — строка, список строк или объект plus/minus"
+    )
 
 
-def _row_fallbacks(fallbacks: Mapping[str, RowFallback], concepts: frozenset[str]) -> None:
+def _row_fallbacks(
+    fallbacks: Mapping[str, RowFallback], concepts: frozenset[str]
+) -> None:
     for name, item in fallbacks.items():
         if name != item.id:
-            raise CatalogIntegrityError(f"row_fallbacks.{name}: id должен совпадать с ключом")
+            raise CatalogIntegrityError(
+                f"row_fallbacks.{name}: id должен совпадать с ключом"
+            )
         if name in concepts:
             raise CatalogIntegrityError(f"row_fallbacks.{name}: совпадает с concept_id")
         if item.canonical not in concepts:
-            raise CatalogIntegrityError(f"row_fallbacks.{name}: canonical вне каталога: {item.canonical}")
+            raise CatalogIntegrityError(
+                f"row_fallbacks.{name}: canonical вне каталога: {item.canonical}"
+            )
         if item.canonical == name:
-            raise CatalogIntegrityError(f"row_fallbacks.{name}: canonical не должен совпадать с id")
+            raise CatalogIntegrityError(
+                f"row_fallbacks.{name}: canonical не должен совпадать с id"
+            )
         if not item.binding_key:
             raise CatalogIntegrityError(f"row_fallbacks.{name}: нужен binding_key")
         if item.matching_rule not in MATCHING_RULES:
@@ -300,7 +342,9 @@ def _interest_order(
 ) -> None:
     unknown_slots = sorted(set(order) - INTEREST_ORDER_SLOTS)
     if unknown_slots:
-        raise CatalogIntegrityError(f"interest_order: неизвестные слоты: {', '.join(unknown_slots)}")
+        raise CatalogIntegrityError(
+            f"interest_order: неизвестные слоты: {', '.join(unknown_slots)}"
+        )
     missing = sorted(INTEREST_ORDER_SLOTS - set(order))
     if missing:
         raise CatalogIntegrityError(f"interest_order: нет слотов: {', '.join(missing)}")
@@ -330,7 +374,9 @@ def _interest_order(
             )
     unused = sorted(set(fallbacks) - used_fallbacks)
     if unused:
-        raise CatalogIntegrityError(f"row_fallbacks не используется: {', '.join(unused)}")
+        raise CatalogIntegrityError(
+            f"row_fallbacks не используется: {', '.join(unused)}"
+        )
 
 
 def _metric_dependency_cycles(
@@ -390,7 +436,9 @@ def _has_own_terms(expr: MetricExpression) -> bool:
     )
 
 
-def _resolve_expression(name: str, expressions: Mapping[str, MetricExpression]) -> MetricExpression:
+def _resolve_expression(
+    name: str, expressions: Mapping[str, MetricExpression]
+) -> MetricExpression:
     expr = expressions[name]
     if not expr.base:
         return expr
@@ -424,25 +472,45 @@ def _expression_units(
     for rate_name in expr.rates or ((expr.rate,) if expr.rate else ()):
         rate_dim = _dimension(name, rate_name, concept_dimensions)
         if rate_dim != "ratio":
-            raise CatalogIntegrityError(f"{name}: rate {rate_name} должен быть размерности ratio")
-    if expr.terminal is not None and _dimension(name, expr.terminal, concept_dimensions) != "money":
-        raise CatalogIntegrityError(f"{name}: terminal {expr.terminal} должен быть размерности money")
-    if expr.compare_with is not None and _dimension(name, expr.compare_with, concept_dimensions) != "money":
-        raise CatalogIntegrityError(f"{name}: compare_with {expr.compare_with} должен быть размерности money")
+            raise CatalogIntegrityError(
+                f"{name}: rate {rate_name} должен быть размерности ratio"
+            )
+    if (
+        expr.terminal is not None
+        and _dimension(name, expr.terminal, concept_dimensions) != "money"
+    ):
+        raise CatalogIntegrityError(
+            f"{name}: terminal {expr.terminal} должен быть размерности money"
+        )
+    if (
+        expr.compare_with is not None
+        and _dimension(name, expr.compare_with, concept_dimensions) != "money"
+    ):
+        raise CatalogIntegrityError(
+            f"{name}: compare_with {expr.compare_with} должен быть размерности money"
+        )
     if expr.add_back is not None:
         concept, tax = expr.add_back
         if _dimension(name, concept, concept_dimensions) != "money":
-            raise CatalogIntegrityError(f"{name}: add_back {concept} должен быть размерности money")
+            raise CatalogIntegrityError(
+                f"{name}: add_back {concept} должен быть размерности money"
+            )
         if _dimension(name, tax, concept_dimensions) != "ratio":
-            raise CatalogIntegrityError(f"{name}: add_back {tax} должен быть размерности ratio")
+            raise CatalogIntegrityError(
+                f"{name}: add_back {tax} должен быть размерности ratio"
+            )
     num_terms = [*expr.numerator_plus, *expr.numerator_minus]
     den_terms = [*expr.denominator_plus, *expr.denominator_minus]
     if num_terms:
-        num_dim = _terms_add(name, "numerator", num_terms, concept_dimensions, dimensions)
+        num_dim = _terms_add(
+            name, "numerator", num_terms, concept_dimensions, dimensions
+        )
     else:
         num_dim = None
     if den_terms:
-        den_dim = _terms_add(name, "denominator", den_terms, concept_dimensions, dimensions)
+        den_dim = _terms_add(
+            name, "denominator", den_terms, concept_dimensions, dimensions
+        )
     else:
         den_dim = None
     if expr.one_of:
@@ -475,7 +543,9 @@ def _terms_add(
     for item in terms[1:]:
         other = _dimension(name, item, concept_dimensions)
         if dimensions.combine("add", first, other) is None:
-            raise CatalogIntegrityError(f"{name}: {side_name} единицы несовместимы ({terms[0]}, {item})")
+            raise CatalogIntegrityError(
+                f"{name}: {side_name} единицы несовместимы ({terms[0]}, {item})"
+            )
     return first
 
 

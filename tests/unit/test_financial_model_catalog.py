@@ -73,7 +73,9 @@ def test_catalog_version_stable_and_in_smv_metrics_component():
         rules_versions={"missing_total_row": "1"},
     )
     assert components["metrics"] == {"version": catalog.version, "stamp": catalog.stamp}
-    assert semantic_model_version_for(components) == semantic_model_version_for(dict(components))
+    assert semantic_model_version_for(components) == semantic_model_version_for(
+        dict(components)
+    )
 
 
 def test_metric_inputs_subset_of_taxonomy_concepts():
@@ -96,7 +98,9 @@ def test_metric_inputs_subset_of_taxonomy_concepts():
         documents[file.stem] = yaml.safe_load(file.read_text(encoding="utf-8"))
     validate_catalog_integrity(
         concepts=package.ids,
-        concept_dimensions={name: item.dimension for name, item in package.concepts.items()},
+        concept_dimensions={
+            name: item.dimension for name, item in package.concepts.items()
+        },
         dimensions=load_dimensions(),
         model_documents=documents,
         metric_inputs=inputs,
@@ -135,7 +139,10 @@ def test_dscr_preserves_model_type_variant_and_formula():
     assert pf.use == "required"
     assert pf.variant == "pf"
     formula = dscr.variants["corporate_covenant"].formula.as_dict()
-    assert formula["numerator"] == {"plus": ["ebitda"], "minus": ["cash_taxes", "capex"]}
+    assert formula["numerator"] == {
+        "plus": ["ebitda"],
+        "minus": ["cash_taxes", "capex"],
+    }
     assert formula["denominator"] == {"plus": ["interest", "principal"], "minus": []}
     base_formula = dscr.formula.as_dict()
     assert base_formula["numerator"]["plus"] == ["cfads"]
@@ -158,7 +165,9 @@ def test_rate_list_and_comparisons_stay_on_the_formula(tmp_path: Path):
     }
     # safe_dump сортирует ключи и ставит adscr раньше base dscr.
     path = tmp_path / "coverage.yaml"
-    path.write_text(yaml.safe_dump(body, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    path.write_text(
+        yaml.safe_dump(body, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
     inputs, variants, _composed, _bases, _rates, expressions = load_metric_catalog(path)
     published = formula_from_expression(expressions["npv"])
     assert published.rate == ("wacc", "discount_rate")
@@ -173,17 +182,25 @@ def test_rate_list_and_comparisons_stay_on_the_formula(tmp_path: Path):
     identity = formula_from_expression(expressions["fcff.identity"])
     assert identity.compare_with == "project_fcf"
     assert identity.add_back == ("net_interest", "tax_rate")
-    assert identity.as_dict()["add_back"] == {"concept": "net_interest", "tax_complement": "tax_rate"}
+    assert identity.as_dict()["add_back"] == {
+        "concept": "net_interest",
+        "tax_complement": "tax_rate",
+    }
     assert variants["fcff"]["identity"].one_of == frozenset()
-    assert {"project_fcf", "net_interest", "tax_rate"} <= variants["fcff"]["identity"].all_of
+    assert {"project_fcf", "net_interest", "tax_rate"} <= variants["fcff"][
+        "identity"
+    ].all_of
     package = load_catalog()
-    assert result_unit(
-        "fcff.identity",
-        expressions["fcff.identity"],
-        expressions,
-        {name: item.dimension for name, item in package.concepts.items()},
-        load_dimensions(),
-    ) == "money"
+    assert (
+        result_unit(
+            "fcff.identity",
+            expressions["fcff.identity"],
+            expressions,
+            {name: item.dimension for name, item in package.concepts.items()},
+            load_dimensions(),
+        )
+        == "money"
+    )
 
 
 def test_inputs_preserve_all_of_and_one_of():
@@ -229,7 +246,9 @@ def test_meta_rejects_non_string_definition(tmp_path: Path):
         (lambda m: m.__setitem__("rate", ""), "rate"),
     ],
 )
-def test_formula_field_types_rejected_on_metric_load(tmp_path: Path, mutate, match: str):
+def test_formula_field_types_rejected_on_metric_load(
+    tmp_path: Path, mutate, match: str
+):
     body = yaml.safe_load(metrics_file().read_text(encoding="utf-8"))
     metric = dict(body["metrics"]["dscr"])
     metric.pop("variants", None)
@@ -260,7 +279,9 @@ def test_nested_variants_rejected(tmp_path: Path):
     pf["variants"] = {"nested": {"numerator": ["cfads"], "denominator": "debt_service"}}
     dscr["variants"] = {"pf": pf}
     body["metrics"] = {"dscr": dscr}
-    with pytest.raises((ModelTypeInvalid, CatalogIntegrityError), match="вложенные variants"):
+    with pytest.raises(
+        (ModelTypeInvalid, CatalogIntegrityError), match="вложенные variants"
+    ):
         load_metric_catalog(_write_coverage(tmp_path, body))
 
 
@@ -291,14 +312,18 @@ def test_coverage_shape_rejects_bad_denominator_type():
     with pytest.raises(CatalogIntegrityError, match="denominator"):
         validate_catalog_integrity(
             concepts=package.ids,
-            concept_dimensions={name: item.dimension for name, item in package.concepts.items()},
+            concept_dimensions={
+                name: item.dimension for name, item in package.concepts.items()
+            },
             dimensions=load_dimensions(),
             model_documents=documents,
             metric_inputs=inputs,
             variant_inputs=variants,
             metric_expressions=expressions,
             metric_bases=bases,
-            interest_order=load_interest_order(concepts=package.ids, fallbacks=fallbacks),
+            interest_order=load_interest_order(
+                concepts=package.ids, fallbacks=fallbacks
+            ),
             row_fallbacks=fallbacks,
             coverage_document=payload_doc,
         )
@@ -360,7 +385,9 @@ def test_integrity_rejects_mismatched_id_and_missing_variant_ref():
 def test_integrity_rejects_input_concepts_drift():
     from finance_analysis.domain.catalog.financial_catalog import _assert_input_concepts
 
-    inputs = IndicatorInputs(all_of=frozenset({"interest"}), one_of=frozenset({"ebitda"}))
+    inputs = IndicatorInputs(
+        all_of=frozenset({"interest"}), one_of=frozenset({"ebitda"})
+    )
     with pytest.raises(ValueError, match="input_concepts"):
         _assert_input_concepts("icr", inputs, ["interest"])
 

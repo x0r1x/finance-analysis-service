@@ -72,7 +72,11 @@ def write_job(folder: Path) -> None:
     context = json.loads((folder / "context.json").read_text(encoding="utf-8"))
     graph = json.loads((folder / "graph.json").read_text(encoding="utf-8"))
     meta_path = folder / "meta.json"
-    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else None
+    meta = (
+        json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta_path.is_file()
+        else None
+    )
     body = build_summary(context, graph, meta)
     text = json.dumps(body, ensure_ascii=False, indent=2) + "\n"
     (folder / "summary.json").write_text(text, encoding="utf-8")

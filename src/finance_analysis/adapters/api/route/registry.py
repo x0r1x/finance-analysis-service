@@ -56,7 +56,9 @@ def _json_object(raw: bytes) -> dict:
 
 
 def register(app, settings, *, actor, limited, support) -> None:
-    async def write(request: Request, run, *, service, fingerprint=None, admin: bool = False):
+    async def write(
+        request: Request, run, *, service, fingerprint=None, admin: bool = False
+    ):
         # fingerprint(raw, body) добавляет к телу то, что меняет смысл запроса.
         # Без него ключ идемпотентности по-прежнему считается только по байтам тела.
         # admin=True: require_admin before idem_begin so replays without token stay 403.
@@ -80,12 +82,18 @@ def register(app, settings, *, actor, limited, support) -> None:
             body = parsed if parsed is not None else _json_object(raw)
             result = await run(service.glossary, body, request.headers.get("if-match"))
             if isinstance(result, Accepted):
-                await idem_finish(runtime, who, method, route, request, hashed, result.operation, 202)
+                await idem_finish(
+                    runtime, who, method, route, request, hashed, result.operation, 202
+                )
                 pending = False
-                return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
+                return JSONResponse(
+                    result.operation, status_code=202, headers=op_headers(result)
+                )
             etag = result.get("etag") if isinstance(result, dict) else None
             encoded = result if isinstance(result, dict) else {"ok": True}
-            await idem_finish(runtime, who, method, route, request, hashed, encoded, 200)
+            await idem_finish(
+                runtime, who, method, route, request, hashed, encoded, 200
+            )
             pending = False
             if etag and isinstance(result, dict):
                 return JSONResponse(result, headers={"ETag": etag})
@@ -113,14 +121,22 @@ def register(app, settings, *, actor, limited, support) -> None:
             async with support().user_inflight(who):
                 result = await method(checked, who)
             if isinstance(result, Accepted):
-                return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
+                return JSONResponse(
+                    result.operation, status_code=202, headers=op_headers(result)
+                )
             return result
         finally:
             app.state.inflight -= 1
 
     async def calc(
-        job_id: str, request: Request, method, *,
-        service, prefer_async: bool = False, mutating: bool = False, coalesce: bool = True,
+        job_id: str,
+        request: Request,
+        method,
+        *,
+        service,
+        prefer_async: bool = False,
+        mutating: bool = False,
+        coalesce: bool = True,
     ):
         checked = check_job(job_id)
         who = actor(request)
@@ -132,9 +148,15 @@ def register(app, settings, *, actor, limited, support) -> None:
         owner = uuid4().hex if mutating and key else None
         try:
             raw = await request.body()
-            cached = await idem_begin(runtime, who, "POST", route, request, raw, owner=owner)
+            cached = await idem_begin(
+                runtime, who, "POST", route, request, raw, owner=owner
+            )
             if cached is not None:
-                return idem_response(cached, operation_headers=mutating, request_id=request.state.request_id)
+                return idem_response(
+                    cached,
+                    operation_headers=mutating,
+                    request_id=request.state.request_id,
+                )
             pending = key is not None
             body = _json_object(raw)
             if prefer_async and header_async(request):
@@ -147,7 +169,9 @@ def register(app, settings, *, actor, limited, support) -> None:
             async def _run():
                 async with AsyncExitStack() as lease:
                     await lease.enter_async_context(runtime.user_inflight(who))
-                    result = await method(checked, body, who, wait_sec=settings.sync_deadline_ms / 1000)
+                    result = await method(
+                        checked, body, who, wait_sec=settings.sync_deadline_ms / 1000
+                    )
                     if isinstance(result, Accepted) and result.completion is not None:
                         service.spawn(release_after(result.completion, lease.pop_all()))
                     return result
@@ -158,25 +182,59 @@ def register(app, settings, *, actor, limited, support) -> None:
                         result = await _run()
                     else:
                         digest = hashlib.sha256(raw or b"{}").hexdigest()
-                        flight = f"{checked}:{route}:{digest}:{body.get('async') is True}"
+                        flight = (
+                            f"{checked}:{route}:{digest}:{body.get('async') is True}"
+                        )
                         result = await runtime.singleflight(flight, _run)
                     if isinstance(result, Accepted):
                         await idem_finish(
-                            runtime, who, "POST", route, request, raw, result.operation, 202, owner=owner,
+                            runtime,
+                            who,
+                            "POST",
+                            route,
+                            request,
+                            raw,
+                            result.operation,
+                            202,
+                            owner=owner,
                         )
-                        return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
-                    await idem_finish(runtime, who, "POST", route, request, raw, result, 200, owner=owner)
+                        return JSONResponse(
+                            result.operation,
+                            status_code=202,
+                            headers=op_headers(result),
+                        )
+                    await idem_finish(
+                        runtime,
+                        who,
+                        "POST",
+                        route,
+                        request,
+                        raw,
+                        result,
+                        200,
+                        owner=owner,
+                    )
                     return result
                 except DecisionApplyFailed as exc:
                     # The journal write was confirmed; freeing this key could
                     # start a second application after a dropped HTTP response.
                     response = problem_response(exc, request.state.request_id)
                     await idem_finish(
-                        runtime, who, "POST", route, request, raw, json.loads(response.body), exc.status, owner=owner,
+                        runtime,
+                        who,
+                        "POST",
+                        route,
+                        request,
+                        raw,
+                        json.loads(response.body),
+                        exc.status,
+                        owner=owner,
                     )
                     return response
                 except BaseException:
-                    await idem_abort(runtime, who, "POST", route, request, raw, owner=owner)
+                    await idem_abort(
+                        runtime, who, "POST", route, request, raw, owner=owner
+                    )
                     raise
 
             async def protected_response():
@@ -191,11 +249,14 @@ def register(app, settings, *, actor, limited, support) -> None:
                 return await respond()
             # Решение может записаться после обрыва HTTP. Резервом ключа владеет
             # задача, которая сохраняет результат, даже если клиент уже отключился.
-            task = service.spawn(protected_response(), inherit_deadline=True, log_failure=False)
+            task = service.spawn(
+                protected_response(), inherit_deadline=True, log_failure=False
+            )
             pending = False
             try:
                 return await asyncio.shield(task)
             except asyncio.CancelledError:
+
                 async def observe_after_disconnect():
                     # После закрытия HTTP некому записать неожиданную ошибку задачи.
                     with suppress(FasError):
@@ -220,10 +281,14 @@ def register(app, settings, *, actor, limited, support) -> None:
         finally:
             app.state.inflight -= 1
         if isinstance(result, Accepted):
-            return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
+            return JSONResponse(
+                result.operation, status_code=202, headers=op_headers(result)
+            )
         return result
 
-    books.register(app, settings, actor=actor, limited=limited, support=support, calc=calc)
+    books.register(
+        app, settings, actor=actor, limited=limited, support=support, calc=calc
+    )
     analyses.register(
         app,
         settings,
@@ -237,4 +302,6 @@ def register(app, settings, *, actor, limited, support) -> None:
     glossary.register(app, settings, write=write, read=read)
     profiles.register(app, write=write, read=read)
     metrics_catalog.register(app, read=read)
-    book_views.register(app, settings, book_get=book_get, read=read, op_headers=op_headers)
+    book_views.register(
+        app, settings, book_get=book_get, read=read, op_headers=op_headers
+    )

@@ -100,7 +100,14 @@ _BOUND = (
         True,
         "bound",
     ),
-    ("Денежные потоки", 112, "ИТОГО - Чистый денежный поток", "ncf", False, "ambiguous"),
+    (
+        "Денежные потоки",
+        112,
+        "ИТОГО - Чистый денежный поток",
+        "ncf",
+        False,
+        "ambiguous",
+    ),
     (
         "Денежные потоки",
         113,
@@ -256,8 +263,15 @@ def test_auchan_workbook_ncf_uses_three_cash_flow_totals():
     assert len(got["rows"]) == 84
     assert {row["axis_id"] for row in got["rows"]} == {"Денежные потоки"}
     missing = [row for row in got["rows"] if row["status"] != "computed"]
-    assert {row["period_id"] for row in missing} == {"4 кв. 2015", "1 кв. 2016", "2 кв. 2016", "3 кв. 2016"}
-    assert all(row["value"] is None and row["reason"] == "missing_input" for row in missing)
+    assert {row["period_id"] for row in missing} == {
+        "4 кв. 2015",
+        "1 кв. 2016",
+        "2 кв. 2016",
+        "3 кв. 2016",
+    }
+    assert all(
+        row["value"] is None and row["reason"] == "missing_input" for row in missing
+    )
 
     [quarter] = [row for row in got["rows"] if row["period_id"] == "1 кв.2017"]
     assert quarter["status"] == "computed"
@@ -276,7 +290,8 @@ def test_auchan_workbook_ncf_uses_three_cash_flow_totals():
     assert {
         primary[fact["row_key"]]: fact["cell_id"]
         for fact in facts
-        if fact["row_key"] in primary and fact["period_id"] == quarter["period_id"]
+        if fact["row_key"] in primary
+        and fact["period_id"] == quarter["period_id"]
         and fact["axis_id"] == quarter["axis_id"]
     } == expected_cells
 
@@ -284,23 +299,46 @@ def test_auchan_workbook_ncf_uses_three_cash_flow_totals():
 def test_ncf_leaves_intervals_without_comparable_inputs_empty():
     roles = ("operating_cash_flow", "investing_cash_flow", "financing_cash_flow")
     bindings = [
-        {"row_key": role, "effective_concept": role, "is_primary": True, "status": "bound"}
+        {
+            "row_key": role,
+            "effective_concept": role,
+            "is_primary": True,
+            "status": "bound",
+        }
         for role in roles
     ]
     periods = [
-        {"axis_id": axis, "period_id": "2025", "timeline_id": axis, "period_index": 1, "grain": "year"}
+        {
+            "axis_id": axis,
+            "period_id": "2025",
+            "timeline_id": axis,
+            "period_index": 1,
+            "grain": "year",
+        }
         for axis in ("statement", "forecast")
     ]
     facts = [
-        {"row_key": role, "axis_id": axis, "period_id": "2025", "normalized_value": value}
-        for role, axis, value in zip(roles, ("statement", "forecast", "forecast"), ("100", "-30", "5"), strict=True)
+        {
+            "row_key": role,
+            "axis_id": axis,
+            "period_id": "2025",
+            "normalized_value": value,
+        }
+        for role, axis, value in zip(
+            roles,
+            ("statement", "forecast", "forecast"),
+            ("100", "-30", "5"),
+            strict=True,
+        )
     ]
     got = _ncf(bindings, facts, periods, frozenset())
     assert got["status"] == "not_computed"
     assert got["needs_input"] == got["warnings"] == []
     assert {row["axis_id"] for row in got["rows"]} == {"statement", "forecast"}
     assert all(
-        row["status"] == "not_computed" and row["value"] is None and row["reason"] == "missing_input"
+        row["status"] == "not_computed"
+        and row["value"] is None
+        and row["reason"] == "missing_input"
         for row in got["rows"]
     )
 
@@ -355,11 +393,7 @@ def _read(path: Path) -> tuple[list[dict], list[dict], list[dict]]:
     glossary = load_catalog()
     for name, by_row in _sheets(path):
         headers = {
-            number: {
-                col: text.strip()
-                for col, text in cells.items()
-                if _period(text)
-            }
+            number: {col: text.strip() for col, text in cells.items() if _period(text)}
             for number, cells in by_row.items()
             if sum(_period(text) for text in cells.values()) >= 3
         }
@@ -385,7 +419,9 @@ def _read(path: Path) -> tuple[list[dict], list[dict], list[dict]]:
                     continue
                 key = f"{name}|{number}|{col}"
                 right = cells.get(col + 1)
-                code = marked_line_code(right.strip()) if isinstance(right, str) else None
+                code = (
+                    marked_line_code(right.strip()) if isinstance(right, str) else None
+                )
                 item = {
                     "kind": "fact",
                     "binding_key": key,
@@ -450,7 +486,9 @@ def _sheets(path: Path) -> list[tuple[str, dict[int, dict[int, str]]]]:
     with zipfile.ZipFile(path) as book:
         strings = [
             "".join(node.text or "" for node in item.iter(_MAIN + "t"))
-            for item in ET.fromstring(book.read("xl/sharedStrings.xml")).findall("m:si", _NS)
+            for item in ET.fromstring(book.read("xl/sharedStrings.xml")).findall(
+                "m:si", _NS
+            )
         ]
         workbook = ET.fromstring(book.read("xl/workbook.xml"))
         rels = ET.fromstring(book.read("xl/_rels/workbook.xml.rels"))

@@ -32,7 +32,10 @@ _KNOWN_FOLDS = frozenset({"sum", "last", "average", "none"})
 
 STATEMENT_TRACE_METRICS = frozenset({"net_margin", "operating_margin", "quick_ratio"})
 
-def _term_fold(name: str, aggregations: Mapping[str, str] | None, default: str) -> str | None:
+
+def _term_fold(
+    name: str, aggregations: Mapping[str, str] | None, default: str
+) -> str | None:
     if aggregations is None:
         return default
     fold = aggregations.get(name)
@@ -40,11 +43,17 @@ def _term_fold(name: str, aggregations: Mapping[str, str] | None, default: str) 
         return None
     return fold
 
+
 term_fold = _term_fold
 
 
-def _all_last(names: tuple[str, ...], aggregations: Mapping[str, str] | None, default: str) -> bool:
-    return bool(names) and all(_term_fold(name, aggregations, default) == "last" for name in names)
+def _all_last(
+    names: tuple[str, ...], aggregations: Mapping[str, str] | None, default: str
+) -> bool:
+    return bool(names) and all(
+        _term_fold(name, aggregations, default) == "last" for name in names
+    )
+
 
 all_last = _all_last
 
@@ -52,7 +61,9 @@ all_last = _all_last
 def _series_present(keys, series: dict, names: tuple[str, ...]) -> bool:
     return any(key in (series.get(name) or {}) for name in names for key in keys)
 
+
 series_present = _series_present
+
 
 def _fold_side(
     keys,
@@ -81,7 +92,11 @@ def _fold_side(
         *((item, 1, False) for item in side.plus),
         *((item, -1, True) for item in side.minus),
     ):
-        fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)
+        fold = (
+            "last"
+            if opening_end is not None and aggregations is None
+            else _term_fold(name, aggregations, default)
+        )
         if fold is None:
             return None, "aggregation_unknown", ()
         if fold == "last":
@@ -90,13 +105,19 @@ def _fold_side(
             if problem:
                 return None, problem, ()
             if opening_end is not None:
-                before, problem, opening_key = _stock_choice(period, periods, aligned, values, as_of=opening_end)
+                before, problem, opening_key = _stock_choice(
+                    period, periods, aligned, values, as_of=opening_end
+                )
                 if problem:
                     return None, problem, ()
                 if before is None and value is not None and opening_values:
                     fallback_values, fallback_periods = opening_values
                     before, problem, opening_key = _stock_choice(
-                        period, fallback_periods, aligned, fallback_values, as_of=opening_end,
+                        period,
+                        fallback_periods,
+                        aligned,
+                        fallback_values,
+                        as_of=opening_end,
                     )
                     if problem:
                         return None, problem, ()
@@ -112,7 +133,9 @@ def _fold_side(
             chosen, problem = _chosen_keys(keys, name, basis, aggregations)
             if problem:
                 return None, problem, ()
-            value, problem = _part(keys, series, name, convention, pay, basis, aggregations)
+            value, problem = _part(
+                keys, series, name, convention, pay, basis, aggregations
+            )
             if problem:
                 return None, problem, ()
             if value is None:
@@ -122,6 +145,7 @@ def _fold_side(
         if terms is not None:
             terms.append({"concept": name, "coefficient": sign, "value": value})
     return total, None, tuple(used)
+
 
 fold_side = _fold_side
 
@@ -140,7 +164,9 @@ def _rolls(primaries: dict, formula: Composed) -> bool:
         return False
     return all(_flow_basis(primaries[name]) == "period" for name in denominator)
 
+
 rolls = _rolls
+
 
 def _span(window: str, ordered: list[dict], period: dict, aligned: dict, axis: str):
     own = aligned.get((axis, period["period_id"]), (axis, period["period_id"]))
@@ -154,13 +180,23 @@ def _span(window: str, ordered: list[dict], period: dict, aligned: dict, axis: s
     span = _window(ordered, period, "lookback")
     if span is None:
         return None, None, "partial_window"
-    keys = [aligned.get((axis, item["period_id"]), (axis, item["period_id"])) for item in span]
+    keys = [
+        aligned.get((axis, item["period_id"]), (axis, item["period_id"]))
+        for item in span
+    ]
     return keys, [item["period_id"] for item in span], None
+
 
 span = _span
 
+
 def _stock_choice(
-    period: dict, periods: list[dict], aligned: dict, values: dict, *, as_of: date | None = None,
+    period: dict,
+    periods: list[dict],
+    aligned: dict,
+    values: dict,
+    *,
+    as_of: date | None = None,
 ) -> tuple[Decimal | None, str | None, tuple | None]:
     """Остаток на дату конца периода, без зависимости от порядка списка.
 
@@ -180,7 +216,9 @@ def _stock_choice(
     for item in periods:
         if item.get("period_end") != end:
             continue
-        key = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
+        key = aligned.get(
+            (item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"])
+        )
         if key in values:
             seen[key] = item
     if not seen:
@@ -188,7 +226,13 @@ def _stock_choice(
     same_axis = {key: item for key, item in seen.items() if item.get("axis_id") == axis}
     grain = period.get("grain")
     pool = same_axis or (
-        {key: item for key, item in seen.items() if grain and item.get("grain") == grain} if grain else {}
+        {
+            key: item
+            for key, item in seen.items()
+            if grain and item.get("grain") == grain
+        }
+        if grain
+        else {}
     )
     if len(pool) == 1:
         chosen = next(iter(pool))
@@ -196,6 +240,7 @@ def _stock_choice(
     if len(pool) > 1:
         return None, "ambiguous_stock", None
     return None, None, None
+
 
 stock_choice = _stock_choice
 
@@ -206,14 +251,20 @@ def _stock_numerator(
     """Сумма остатков на одну дату. Пропуск слагаемого нулём не становится."""
 
     total = Decimal(0)
-    for name, sign in (*((item, 1) for item in side.plus), *((item, -1) for item in side.minus)):
-        value, problem, _key = _stock_choice(period, periods, aligned, series.get(name) or {})
+    for name, sign in (
+        *((item, 1) for item in side.plus),
+        *((item, -1) for item in side.minus),
+    ):
+        value, problem, _key = _stock_choice(
+            period, periods, aligned, series.get(name) or {}
+        )
         if problem:
             return None, problem
         if value is None:
             return None, None
         total += sign * value
     return total, None
+
 
 def _total(
     keys,
@@ -229,7 +280,13 @@ def _total(
     total = Decimal(0)
     for name in side.plus:
         part, problem = _part(
-            keys, series, name, convention, pay_plus or name in pay_names, basis, aggregations
+            keys,
+            series,
+            name,
+            convention,
+            pay_plus or name in pay_names,
+            basis,
+            aggregations,
         )
         if problem:
             return None, problem
@@ -245,7 +302,10 @@ def _total(
         total -= part
     return total, None
 
-def _chosen_keys(keys, name: str, basis: dict | None, aggregations: Mapping[str, str] | None):
+
+def _chosen_keys(
+    keys, name: str, basis: dict | None, aggregations: Mapping[str, str] | None
+):
     """Ключи окна, которые входят в свёртку. `average` и `none` на нескольких ключах не сворачиваются."""
 
     fold = None if not aggregations else aggregations.get(name)
@@ -257,9 +317,13 @@ def _chosen_keys(keys, name: str, basis: dict | None, aggregations: Mapping[str,
         return None, "not_folded"
     return list(keys), None
 
+
 chosen_keys = _chosen_keys
 
-def _missing_ytd_steps(book, keys, concepts, basis, aggregations) -> list[TransformationStep]:
+
+def _missing_ytd_steps(
+    book, keys, concepts, basis, aggregations
+) -> list[TransformationStep]:
     steps: list[TransformationStep] = []
     for concept in concepts:
         chosen, _ = _chosen_keys(keys, concept, basis, aggregations)
@@ -269,11 +333,20 @@ def _missing_ytd_steps(book, keys, concepts, basis, aggregations) -> list[Transf
                 _restate_step(steps, note, _origin_refs(book, concept, key))
     return steps
 
+
 missing_ytd_steps = _missing_ytd_steps
 
+
 def _assembly_refs(
-    steps: list[TransformationStep], book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...],
-    operand: str, *, binding_key: str | None = None, binding_by_key: dict | None = None,
+    steps: list[TransformationStep],
+    book,
+    period: dict,
+    aligned: dict,
+    used: tuple[tuple[str, tuple], ...],
+    operand: str,
+    *,
+    binding_key: str | None = None,
+    binding_by_key: dict | None = None,
     key_alias: dict | None = None,
 ) -> tuple[str, ...]:
     if book is None:
@@ -283,12 +356,22 @@ def _assembly_refs(
         for concept, key in used:
             wanted = key_alias.get(key, key) if key_alias else key
             note = _note(book, concept, wanted)
-            previous = None if note is None or note.get("reason") is not None else note.get("previous_key")
+            previous = (
+                None
+                if note is None or note.get("reason") is not None
+                else note.get("previous_key")
+            )
             if previous is not None:
                 sources.append((concept, previous))
         _cite_used(
-            book, period, aligned, tuple(sources), operand,
-            binding_key=binding_key, binding_by_key=binding_by_key, key_alias=key_alias,
+            book,
+            period,
+            aligned,
+            tuple(sources),
+            operand,
+            binding_key=binding_key,
+            binding_by_key=binding_by_key,
+            key_alias=key_alias,
         )
         return _operand_refs(book, period, operand)
 
@@ -306,16 +389,29 @@ def _assembly_refs(
         _restate_step(steps, note, (*current_refs, *previous_refs))
         refs.append(f"step:{steps[-1].step_id}")
     _cite_used(
-        book, period, aligned, tuple(sources), operand,
-        binding_key=binding_key, binding_by_key=binding_by_key,
+        book,
+        period,
+        aligned,
+        tuple(sources),
+        operand,
+        binding_key=binding_key,
+        binding_by_key=binding_by_key,
     )
     return tuple(dict.fromkeys(refs))
 
+
 assembly_refs = _assembly_refs
 
+
 def _cite_used(
-    book, period: dict, aligned: dict, used: tuple[tuple[str, tuple], ...], operand: str,
-    *, binding_key: str | None = None, binding_by_key: dict | None = None,
+    book,
+    period: dict,
+    aligned: dict,
+    used: tuple[tuple[str, tuple], ...],
+    operand: str,
+    *,
+    binding_key: str | None = None,
+    binding_by_key: dict | None = None,
     key_alias: dict | None = None,
 ) -> None:
     if book is None:
@@ -324,15 +420,28 @@ def _cite_used(
     result_period = period.get("period_id")
     taken = set()
     for concept, key in used:
-        owner = binding_by_key[key] if binding_by_key is not None and key in binding_by_key else binding_key
+        owner = (
+            binding_by_key[key]
+            if binding_by_key is not None and key in binding_by_key
+            else binding_key
+        )
         wanted = key_alias.get(key, key) if key_alias else key
         for obs in book.observations or []:
-            if obs.concept != concept or (owner is not None and obs.binding_key != owner):
+            if obs.concept != concept or (
+                owner is not None and obs.binding_key != owner
+            ):
                 continue
             own = (obs.axis_id, obs.period_id)
             if aligned.get(own, own) != wanted:
                 continue
-            identity = (obs.cell_id, obs.concept, obs.axis_id, obs.period_id, result_period, operand)
+            identity = (
+                obs.cell_id,
+                obs.concept,
+                obs.axis_id,
+                obs.period_id,
+                result_period,
+                operand,
+            )
             if identity in taken:
                 continue
             taken.add(identity)
@@ -353,29 +462,47 @@ def _cite_used(
                     scale_applied=obs.scale_applied,
                     normalization_source=obs.normalization_source,
                     result_axis_id=None if result_axis is None else str(result_axis),
-                    result_period_id=None if result_period is None else str(result_period),
+                    result_period_id=None
+                    if result_period is None
+                    else str(result_period),
                     operand=operand,
                     binding_key=obs.binding_key,
                 )
             )
 
+
 cite_used = _cite_used
+
 
 def _operand_refs(book, period: dict, operand: str) -> tuple[str, ...]:
     if book is None:
         return ()
-    period_id = None if period.get("period_id") is None else str(period.get("period_id"))
+    period_id = (
+        None if period.get("period_id") is None else str(period.get("period_id"))
+    )
     axis_id = None if period.get("axis_id") is None else str(period.get("axis_id"))
     refs = []
     for item in book.fact_uses or []:
-        if item.result_axis_id != axis_id or item.result_period_id != period_id or item.operand != operand:
+        if (
+            item.result_axis_id != axis_id
+            or item.result_period_id != period_id
+            or item.operand != operand
+        ):
             continue
-        refs.append(f"cell:{item.cell_id}" if item.cell_id else f"fact:{item.axis_id}:{item.period_id}")
+        refs.append(
+            f"cell:{item.cell_id}"
+            if item.cell_id
+            else f"fact:{item.axis_id}:{item.period_id}"
+        )
     return tuple(refs)
+
 
 operand_refs = _operand_refs
 
-def _record_period(book, period, status, reason, value, numerator, denominator, steps, window) -> None:
+
+def _record_period(
+    book, period, status, reason, value, numerator, denominator, steps, window
+) -> None:
     if book is None:
         return
     book.periods.append(
@@ -392,7 +519,9 @@ def _record_period(book, period, status, reason, value, numerator, denominator, 
         )
     )
 
+
 record_period = _record_period
+
 
 def _part(
     keys,
@@ -417,9 +546,13 @@ def _part(
         total += _payment(value, convention) if pay else value
     return total, None
 
+
 part = _part
 
-def _refused(metric: str, periods: list[dict], status: str, message: str, inputs: list[str]) -> dict:
+
+def _refused(
+    metric: str, periods: list[dict], status: str, message: str, inputs: list[str]
+) -> dict:
     """Явный статус вместо числа, когда основания или масштаб нельзя свести."""
 
     period = periods[0] if periods else None
@@ -436,11 +569,30 @@ def _refused(metric: str, periods: list[dict], status: str, message: str, inputs
         }
     else:
         row = _line(metric, period, None, status, status, inputs, None, message=message)
-    return {"metric": metric, "rows": [row], "needs_input": [], "warnings": [], "status": status, "message": message}
+    return {
+        "metric": metric,
+        "rows": [row],
+        "needs_input": [],
+        "warnings": [],
+        "status": status,
+        "message": message,
+    }
+
 
 refused = _refused
 
-def _line(metric, period, value, status, reason, inputs, window, message: str | None = None, **extra) -> dict:
+
+def _line(
+    metric,
+    period,
+    value,
+    status,
+    reason,
+    inputs,
+    window,
+    message: str | None = None,
+    **extra,
+) -> dict:
     row = {
         "metric": metric,
         "axis_id": period["axis_id"],
@@ -457,5 +609,6 @@ def _line(metric, period, value, status, reason, inputs, window, message: str | 
         row["message"] = message
     row.update(extra)
     return row
+
 
 line = _line

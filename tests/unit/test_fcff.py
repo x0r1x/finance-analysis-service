@@ -165,7 +165,9 @@ def test_fcff_shield_follows_basis_rate_and_capex_sign():
 def test_ytd_flows_are_restated_before_the_shield_and_ltm_keeps_its_end():
     periods = [_period(f"Q{index}", index, 2025) for index in range(1, 5)]
     bindings = [
-        _bind("operating_cash_flow", "ocf", code="стр. 4100", basis="ytd", sheet="ОДДС"),
+        _bind(
+            "operating_cash_flow", "ocf", code="стр. 4100", basis="ytd", sheet="ОДДС"
+        ),
         _bind("capex", "capex", basis="ytd"),
         _bind("interest", "paid", code="стр. 4123", basis="ytd"),
         _bind("income_tax_rate", "rate"),
@@ -195,7 +197,9 @@ def test_ytd_flows_are_restated_before_the_shield_and_ltm_keeps_its_end():
         Decimal(value).quantize(_MONEY) for value in (78, 146, 118, 136)
     ]
     assert restated["rows"][1]["components"]["interest_paid"] == ["S!C2"]
-    assert not any(note["code"] == "fcff_book_mismatch" for note in restated["warnings"])
+    assert not any(
+        note["code"] == "fcff_book_mismatch" for note in restated["warnings"]
+    )
 
     ltm_bindings = [
         _bind("operating_cash_flow", "ocf", basis="ltm", basis_source="label"),
@@ -215,7 +219,12 @@ def test_ytd_flows_are_restated_before_the_shield_and_ltm_keeps_its_end():
         periods=periods,
         book=[{"cell_id": "Book!B1", "value": "630", "calendar_year": 2025}],
     )
-    assert [row["value"] for row in kept["rows"]] == [None, None, None, Decimal(350).quantize(_MONEY)]
+    assert [row["value"] for row in kept["rows"]] == [
+        None,
+        None,
+        None,
+        Decimal(350).quantize(_MONEY),
+    ]
     assert [row["reason"] for row in kept["rows"][:3]] == ["missing_input"] * 3
     [note] = [item for item in kept["warnings"] if item["code"] == "fcff_book_mismatch"]
     assert note["params"]["fas"] is None

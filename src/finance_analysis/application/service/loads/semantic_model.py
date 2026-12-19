@@ -38,10 +38,13 @@ async def ensure_semantic_model(self, glossary_version: str | None = None) -> st
     created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     body = validate_manifest(manifest_body(version, components, created_at_utc=created))
     try:
-        await self.store.put_if_absent(keys.semantic_model_manifest(version), dumps_manifest(body))
+        await self.store.put_if_absent(
+            keys.semantic_model_manifest(version), dumps_manifest(body)
+        )
     except AlreadyExists:
         pass
     return version
+
 
 async def publish_semantic_model_head(
     self,
@@ -64,7 +67,9 @@ async def publish_semantic_model_head(
         if gloss is None:
             return None
         # Активация ушла вперёд / другой релиз — отложенный publish не трогает указатель.
-        if gloss.get("active") != glossary or int(gloss.get("seq") or 0) != int(glossary_seq):
+        if gloss.get("active") != glossary or int(gloss.get("seq") or 0) != int(
+            glossary_seq
+        ):
             return None
         meta = await self.store.stat(key)
         if meta is None:
@@ -75,7 +80,9 @@ async def publish_semantic_model_head(
                 glossary=glossary,
                 glossary_seq=glossary_seq,
             )
-            if not should_advance_head(None, glossary=glossary, glossary_seq=glossary_seq, version=version):
+            if not should_advance_head(
+                None, glossary=glossary, glossary_seq=glossary_seq, version=version
+            ):
                 return None
             try:
                 await self.store.put_if_absent(key, dumps_manifest(body))
@@ -101,6 +108,7 @@ async def publish_semantic_model_head(
             continue
     raise DependencyUnavailable("не удалось обновить semantic_models/_head")
 
+
 async def publish_semantic_model(self, glossary_version: str | None = None) -> str:
     """Манифест + указатель, только если glossary_version всё ещё active.
 
@@ -123,10 +131,12 @@ async def publish_semantic_model(self, glossary_version: str | None = None) -> s
     await self.publish_semantic_model_head(version, glossary=active, glossary_seq=seq)
     return version
 
+
 async def recover_semantic_model(self) -> str | None:
     """Идемпотентное восстановление указателя SMV для активного глоссария."""
 
     return await self.glossary.recover_semantic_model()
+
 
 async def _versions_dict(self, versions: Versions) -> dict:
     payload = versions.as_dict()
@@ -134,7 +144,10 @@ async def _versions_dict(self, versions: Versions) -> dict:
     payload["semantic_model"] = await self.ensure_semantic_model(versions.glossary)
     return payload
 
-async def _publish_head(self, job_id: str, body: dict, token: str | None, fence: int) -> None:
+
+async def _publish_head(
+    self, job_id: str, body: dict, token: str | None, fence: int
+) -> None:
     """Пишет голову по токену, прочитанному сейчас, а не по токену с начала загрузки.
 
     `token` остаётся в подписи для вызывающих. После перезапуска контейнера
@@ -146,7 +159,9 @@ async def _publish_head(self, job_id: str, body: dict, token: str | None, fence:
     del token
     current, current_token = await self.books.read_head(job_id)
     if current and fence < current.fence:
-        raise PreconditionFailed("устаревший fencing-токен", extra={"fence": current.fence})
+        raise PreconditionFailed(
+            "устаревший fencing-токен", extra={"fence": current.fence}
+        )
     payload = dumps(body)
     if current is None:
         try:
@@ -162,6 +177,7 @@ async def _publish_head(self, job_id: str, body: dict, token: str | None, fence:
     if not current_token:
         raise PreconditionFailed("токен не совпал")
     await self.store.put_if_match(keys.head_key(job_id), payload, current_token)
+
 
 publish_head = _publish_head
 versions_dict = _versions_dict

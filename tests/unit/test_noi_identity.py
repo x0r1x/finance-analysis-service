@@ -23,7 +23,9 @@ def test_russian_labels_bind_and_sum_identity_stays_a_sum():
     package = load_catalog()
     assert package.resolve("ЧОД").concept == "noi"
     assert package.resolve("Чистая операционная прибыль").concept == "noi"
-    assert package.resolve("Валовый доход по объекту").concept == "effective_gross_income"
+    assert (
+        package.resolve("Валовый доход по объекту").concept == "effective_gross_income"
+    )
     assert package.resolve("Операционные расходы").concept == "operating_expenses"
     assert package.resolve("Капитальный резерв по объекту").concept == "capital_reserve"
     assert package.resolve("Year 1 net operating income").concept == "noi"
@@ -46,7 +48,9 @@ def test_matching_noi_is_silent_and_does_not_replace_the_cell():
     assert check("noi_mismatch", data) == []
     assert check("noi_method", data) == []
     coverage = check("noi_coverage", data)
-    assert [item.params.get("concepts") for item in coverage] == [["property_management"]]
+    assert [item.params.get("concepts") for item in coverage] == [
+        ["property_management"]
+    ]
     assert coverage[0].finding_kind == "insufficient_data"
     assert sheet["value_dec"] == Decimal(65)
 
@@ -71,7 +75,9 @@ def test_missing_reserve_does_not_start_the_check():
 def test_management_is_subtracted_and_not_imputed():
     without = _book(fact(_NOI, "S!C4", "2024", "65"), reserve="5")
     assert check("noi_mismatch", without) == []
-    assert [item.params.get("concepts") for item in check("noi_coverage", without)] == [["property_management"]]
+    assert [item.params.get("concepts") for item in check("noi_coverage", without)] == [
+        ["property_management"]
+    ]
     with_fee = _book(fact(_NOI, "S!C4", "2024", "63"), reserve="5", management="2")
     assert check("noi_mismatch", with_fee) == []
     over = _book(fact(_NOI, "S!C4", "2024", "65"), reserve="5", management="2")
@@ -81,7 +87,9 @@ def test_management_is_subtracted_and_not_imputed():
 
 
 def test_both_land_charges_block_the_sum():
-    data = _book(fact(_NOI, "S!C4", "2024", "65"), reserve="5", land_tax=True, land_rent=True)
+    data = _book(
+        fact(_NOI, "S!C4", "2024", "65"), reserve="5", land_tax=True, land_rent=True
+    )
     assert check("noi_mismatch", data) == []
     found = check("noi_method", data)
     assert found[0].finding_kind == "methodology"
@@ -103,7 +111,9 @@ def test_interest_inside_noi_formula_is_methodology():
         fact(_NOI, "S!C4", "2024", "65"),
         reserve="5",
         interest=True,
-        links=link("S!C4", "=C1-C2-C3-C8", _NOI, "2024", ("S!C1", "S!C2", "S!C3", "S!C8")),
+        links=link(
+            "S!C4", "=C1-C2-C3-C8", _NOI, "2024", ("S!C1", "S!C2", "S!C3", "S!C8")
+        ),
     )
     found = check("noi_method", data)
     assert [item.params["concept"] for item in found] == ["interest"]
@@ -146,7 +156,11 @@ def _book(
         fact(_OPEX, "S!C2", "2024", "30"),
         noi_fact,
     ]
-    bindings = [_bind("effective_gross_income", _EGI), _bind("operating_expenses", _OPEX), _bind("noi", _NOI)]
+    bindings = [
+        _bind("effective_gross_income", _EGI),
+        _bind("operating_expenses", _OPEX),
+        _bind("noi", _NOI),
+    ]
     if reserve is not None:
         rows.append(row(_RESERVE))
         facts.append(fact(_RESERVE, "S!C3", "2024", reserve))
@@ -165,8 +179,15 @@ def _book(
         rows.append(row(_INTEREST))
         facts.append(fact(_INTEREST, "S!C8", "2024", "9"))
         bindings.append(_bind("interest", _INTEREST))
-    return AuditInput(rows=rows, periods=PERIODS, facts=facts, links=links or [], bindings=bindings)
+    return AuditInput(
+        rows=rows, periods=PERIODS, facts=facts, links=links or [], bindings=bindings
+    )
 
 
 def _bind(concept: str, row_key: str) -> dict:
-    return {"effective_concept": concept, "row_key": row_key, "status": "bound", "is_primary": True}
+    return {
+        "effective_concept": concept,
+        "row_key": row_key,
+        "status": "bound",
+        "is_primary": True,
+    }

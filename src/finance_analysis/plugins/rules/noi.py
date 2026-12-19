@@ -49,12 +49,22 @@ class NoiCoverage(Rule):
 
 
 NOI_MISMATCH = NoiMismatch(
-    "noi_mismatch", "1", "quantitative", "medium", ("Минимущество 568-р IV.5",),
-    "Чистый операционный доход не сходится со слагаемыми", ROWS_LINKS,
+    "noi_mismatch",
+    "1",
+    "quantitative",
+    "medium",
+    ("Минимущество 568-р IV.5",),
+    "Чистый операционный доход не сходится со слагаемыми",
+    ROWS_LINKS,
 )
 NOI_METHOD = NoiMethod(
-    "noi_method", "1", "qualitative", "info", ("Минимущество 568-р IV.5",),
-    "Состав чистого операционного дохода расходится с методикой", ROWS_LINKS,
+    "noi_method",
+    "1",
+    "qualitative",
+    "info",
+    ("Минимущество 568-р IV.5",),
+    "Состав чистого операционного дохода расходится с методикой",
+    ROWS_LINKS,
     finding_kind="methodology",
 )
 NOI_COVERAGE = NoiCoverage(

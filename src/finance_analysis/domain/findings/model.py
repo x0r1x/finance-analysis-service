@@ -175,7 +175,10 @@ class AuditInput:
     def cycles(self) -> list[tuple[str, ...]]:
         """Сильно связные компоненты графа формул: ячейки циклов, по возрастанию."""
 
-        edges = {cell: [ref for ref in link.refs if ref in self.link_cells] for cell, link in self.link_cells.items()}
+        edges = {
+            cell: [ref for ref in link.refs if ref in self.link_cells]
+            for cell, link in self.link_cells.items()
+        }
         return strongly_connected(edges)
 
     @cached_property

@@ -36,7 +36,9 @@ def parse_dictionary_groups(raw, name: str) -> dict[str, tuple[str, ...]]:
     return out
 
 
-def _validate_marker_classes(parsed: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+def _validate_marker_classes(
+    parsed: dict[str, tuple[str, ...]],
+) -> dict[str, tuple[str, ...]]:
     for required in _REQUIRED_MARKERS:
         if not parsed.get(required):
             raise GlossaryInvalid(["markers", required])

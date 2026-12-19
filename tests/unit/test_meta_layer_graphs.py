@@ -82,7 +82,9 @@ def _rows() -> list[dict]:
     ]
 
 
-def _fact(*, cell_id: str = _CELL, period_id: str = "2024Y", build_key: str = _BUILD) -> dict:
+def _fact(
+    *, cell_id: str = _CELL, period_id: str = "2024Y", build_key: str = _BUILD
+) -> dict:
     return {
         "model_id": _MODEL,
         "build_key": build_key,
@@ -150,7 +152,9 @@ def test_trace_metric_to_cell_on_golden_book() -> None:
     assert ebitda.row_key == _ROW
     assert ebitda.cell_ids == (_CELL,)
     assert ebitda.missing_trace is None
-    assert ebitda.excel_links[0].edge_id == physical_edge_id(_MODEL, _BUILD, _CELL, "P&L!C12")
+    assert ebitda.excel_links[0].edge_id == physical_edge_id(
+        _MODEL, _BUILD, _CELL, "P&L!C12"
+    )
     interest = next(step for step in trace.steps if step.concept == "interest")
     assert interest.missing_trace == MISSING_NO_PRIMARY
     assert interest.cell_ids == ()
@@ -259,7 +263,10 @@ def test_ambiguous_primary_is_deterministic() -> None:
 
 
 def test_multiple_periods_return_all_cell_ids() -> None:
-    facts = [_fact(cell_id="P&L!D12", period_id="2024Y"), _fact(cell_id="P&L!E12", period_id="2025Y")]
+    facts = [
+        _fact(cell_id="P&L!D12", period_id="2024Y"),
+        _fact(cell_id="P&L!E12", period_id="2025Y"),
+    ]
     trace = trace_metric(
         "icr",
         inputs={"all_of": [], "one_of": ["ebitda"]},
@@ -294,8 +301,18 @@ def test_variant_uses_variant_inputs() -> None:
             _binding(binding_key="bk_ds", concept="debt_service", row_key="Debt|2|b"),
         ],
         rows=[
-            {"model_id": _MODEL, "build_key": _BUILD, "row_key": "CFS|1|a", "binding_key": "bk_cfads"},
-            {"model_id": _MODEL, "build_key": _BUILD, "row_key": "Debt|2|b", "binding_key": "bk_ds"},
+            {
+                "model_id": _MODEL,
+                "build_key": _BUILD,
+                "row_key": "CFS|1|a",
+                "binding_key": "bk_cfads",
+            },
+            {
+                "model_id": _MODEL,
+                "build_key": _BUILD,
+                "row_key": "Debt|2|b",
+                "binding_key": "bk_ds",
+            },
         ],
         facts=[
             {
@@ -368,7 +385,9 @@ def test_assemble_response_rejects_extra_properties() -> None:
         validate_metric_trace_document(body)
 
 
-def test_trace_contract_2_0_keeps_an_old_body_valid_and_a_closed_1_0_schema_rejects_the_new_body() -> None:
+def test_trace_contract_2_0_keeps_an_old_body_valid_and_a_closed_1_0_schema_rejects_the_new_body() -> (
+    None
+):
     """MAJOR 2.0: закрытая схема 1.0 не принимает новые поля. Новая схема принимает тело без них."""
 
     import json
@@ -377,7 +396,9 @@ def test_trace_contract_2_0_keeps_an_old_body_valid_and_a_closed_1_0_schema_reje
     from jsonschema import Draft202012Validator
 
     schema = json.loads(
-        Path("src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json").read_text(encoding="utf-8")
+        Path(
+            "src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json"
+        ).read_text(encoding="utf-8")
     )
     assert schema["$id"] == "https://fas.local/contracts/meta_layer_graphs@2.0.json"
     trace = schema["$defs"]["metricTrace"]
@@ -397,13 +418,19 @@ def test_trace_contract_2_0_keeps_an_old_body_valid_and_a_closed_1_0_schema_reje
         )
     )
     assert list(current.iter_errors(body)) == []
-    previous = {key: value for key, value in body.items() if key not in {"graph_available", "graph_truncation_free"}}
+    previous = {
+        key: value
+        for key, value in body.items()
+        if key not in {"graph_available", "graph_truncation_free"}
+    }
     assert list(current.iter_errors(previous)) == []
     closed = json.loads(json.dumps(trace))
     for name in ("graph_available", "graph_truncation_free"):
         closed["properties"].pop(name, None)
         closed["required"] = [item for item in closed["required"] if item != name]
-    old = Draft202012Validator({"$schema": schema["$schema"], "$defs": schema["$defs"], **closed})
+    old = Draft202012Validator(
+        {"$schema": schema["$schema"], "$defs": schema["$defs"], **closed}
+    )
     assert list(old.iter_errors(previous)) == []
     assert list(old.iter_errors(body))
 

@@ -84,7 +84,9 @@ def check_cash(data: AuditInput, spec: CashCorkscrew | None = None) -> list[Cash
     return _residuals(data, spec, close, basis)
 
 
-def statement_tie(data: AuditInput, spec: CashCorkscrew | None = None) -> list[CashNote]:
+def statement_tie(
+    data: AuditInput, spec: CashCorkscrew | None = None
+) -> list[CashNote]:
     """Расхождение строки баланса и остатка отчёта. Это не выбор между РСБУ и МСФО."""
 
     spec = spec or load_cash_corkscrew()
@@ -123,11 +125,21 @@ def _basis(data: AuditInput, spec: CashCorkscrew, close: str) -> str | None:
     outflow = _gross_row(data, spec.outflow, _COMPANY_OUT)
     net = _one(data, spec.net)
     named = _precedents(data, close) & {row for row in (inflow, outflow, net) if row}
-    if inflow and outflow and named == {inflow, outflow} and not _nested(data, inflow, outflow):
+    if (
+        inflow
+        and outflow
+        and named == {inflow, outflow}
+        and not _nested(data, inflow, outflow)
+    ):
         return "gross"
     if net and named == {net}:
         return "net"
-    if inflow and outflow and _bound_count(data, spec.inflow) == 1 and _bound_count(data, spec.outflow) == 1:
+    if (
+        inflow
+        and outflow
+        and _bound_count(data, spec.inflow) == 1
+        and _bound_count(data, spec.outflow) == 1
+    ):
         return "gross"
     if net:
         return "net"
@@ -138,7 +150,9 @@ def _nested(data: AuditInput, left: str, right: str) -> bool:
     return right in _precedents(data, left) or left in _precedents(data, right)
 
 
-def _residuals(data: AuditInput, spec: CashCorkscrew, close: str, basis: str) -> list[CashNote]:
+def _residuals(
+    data: AuditInput, spec: CashCorkscrew, close: str, basis: str
+) -> list[CashNote]:
     opening = _one(data, spec.opening)
     inflow = _gross_row(data, spec.inflow, _COMPANY_IN) if basis == "gross" else None
     outflow = _gross_row(data, spec.outflow, _COMPANY_OUT) if basis == "gross" else None
@@ -173,17 +187,45 @@ def _residuals(data: AuditInput, spec: CashCorkscrew, close: str, basis: str) ->
             checked = True
             residual = book - (opened + movement + fx_value)
             if abs(residual) > spec.tolerance:
-                notes.append(_break(close, axis, period, "residual", basis, fx_row is not None, residual))
+                notes.append(
+                    _break(
+                        close,
+                        axis,
+                        period,
+                        "residual",
+                        basis,
+                        fx_row is not None,
+                        residual,
+                    )
+                )
             if opening and index:
                 prior = close_values.get((axis, periods[index - 1]))
                 if prior is not None and abs(opened - prior) > spec.tolerance:
-                    notes.append(_break(opening, axis, period, "continuity", basis, fx_row is not None, opened - prior))
+                    notes.append(
+                        _break(
+                            opening,
+                            axis,
+                            period,
+                            "continuity",
+                            basis,
+                            fx_row is not None,
+                            opened - prior,
+                        )
+                    )
     if not checked and not notes:
         return [CashNote("not_checked", close, "", "", {})]
     return notes
 
 
-def _break(row_key: str, axis: str, period: str, reason: str, basis: str, fx: bool, residual: Decimal) -> CashNote:
+def _break(
+    row_key: str,
+    axis: str,
+    period: str,
+    reason: str,
+    basis: str,
+    fx: bool,
+    residual: Decimal,
+) -> CashNote:
     return CashNote(
         "break",
         row_key,
@@ -224,8 +266,13 @@ def _movement(
     return signed
 
 
-def _axes(data: AuditInput, series: dict[tuple[str, str], Decimal]) -> list[tuple[str, list[str]]]:
-    return [(axis, _ordered(data, axis)) for axis in sorted({axis for axis, _period in series})]
+def _axes(
+    data: AuditInput, series: dict[tuple[str, str], Decimal]
+) -> list[tuple[str, list[str]]]:
+    return [
+        (axis, _ordered(data, axis))
+        for axis in sorted({axis for axis, _period in series})
+    ]
 
 
 def _ordered(data: AuditInput, axis: str) -> list[str]:
@@ -325,7 +372,9 @@ def _series(data: AuditInput, row_key: str) -> dict[tuple[str, str], Decimal]:
     for fact in data.facts_by_row.get(row_key, ()):
         if fact.get("value_status") not in _VALUED or fact.get("value_dec") is None:
             continue
-        found[(str(fact.get("axis_id")), str(fact.get("period_id")))] = Decimal(fact["value_dec"])
+        found[(str(fact.get("axis_id")), str(fact.get("period_id")))] = Decimal(
+            fact["value_dec"]
+        )
     return found
 
 

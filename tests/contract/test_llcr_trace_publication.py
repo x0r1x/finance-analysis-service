@@ -71,7 +71,11 @@ async def test_llcr_trace_publication_matches_the_chosen_contract(tmp_path):
         item["concept"] == "debt_service" and item["operand"] == "horizon_boundary"
         for item in trace["fact_uses"]
     )
-    ratio = next(row for row in got["rows"] if row["metric"] == "llcr" and row["status"] == "computed")
+    ratio = next(
+        row
+        for row in got["rows"]
+        if row["metric"] == "llcr" and row["status"] == "computed"
+    )
     assert isinstance(ratio["value"], Decimal)
     assert "evidence_status" not in ratio
     assert trace["evidence_status"] != str(ratio["value"])
@@ -84,7 +88,9 @@ async def test_llcr_trace_without_the_new_contract_keeps_the_stub(tmp_path):
 
     app, url, got, book = await _published(tmp_path)
     execution_id = url.rsplit("/", 1)[-1]
-    stub = next(item for item in got["evidences"] if getattr(item, "metric", None) == "llcr")
+    stub = next(
+        item for item in got["evidences"] if getattr(item, "metric", None) == "llcr"
+    )
     expected = _envelope(_ANALYSIS, execution_id, stub, got)
     async with _http(app) as client:
         plain = await client.get(url)
@@ -107,10 +113,16 @@ async def test_llcr_trace_without_the_new_contract_keeps_the_stub(tmp_path):
     assert body["trace"]["fact_uses"] == []
     assert body["trace"]["periods"] == []
     assert body["trace"]["evidence_id"] != book.evidence_id
-    ratio = next(row for row in got["rows"] if row["metric"] == "llcr" and row["status"] == "computed")
+    ratio = next(
+        row
+        for row in got["rows"]
+        if row["metric"] == "llcr" and row["status"] == "computed"
+    )
     assert isinstance(ratio["value"], Decimal)
     assert "evidence_status" not in ratio
-    item = next(row for row in listed.json()["items"] if row["execution_id"] == execution_id)
+    item = next(
+        row for row in listed.json()["items"] if row["execution_id"] == execution_id
+    )
     assert item["branch_trace"] == body["branch_trace"]
     assert item["evidence_id"] == body["trace"]["evidence_id"]
     assert ("llcr", "llcr@1", "evidence_not_supported") in evidence_matrix()
@@ -121,7 +133,9 @@ async def test_application_star_keeps_the_old_trace(tmp_path):
 
     app, url, got, book = await _published(tmp_path)
     execution_id = url.rsplit("/", 1)[-1]
-    stub = next(item for item in got["evidences"] if getattr(item, "metric", None) == "llcr")
+    stub = next(
+        item for item in got["evidences"] if getattr(item, "metric", None) == "llcr"
+    )
     async with _http(app) as client:
         response = await client.get(url, headers={"Accept": "application/*"})
     assert response.status_code == 200, response.text
@@ -162,10 +176,14 @@ async def test_not_acceptable_trace_varies_on_accept(tmp_path, monkeypatch):
     async def _missing(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr("finance_analysis.application.trace_tail.read_llcr_book", _missing)
+    monkeypatch.setattr(
+        "finance_analysis.application.trace_tail.read_llcr_book", _missing
+    )
     app, url, got, _book = await _published(tmp_path)
     execution_id = url.rsplit("/", 1)[-1]
-    stub = next(item for item in got["evidences"] if getattr(item, "metric", None) == "llcr")
+    stub = next(
+        item for item in got["evidences"] if getattr(item, "metric", None) == "llcr"
+    )
     async with _http(app) as client:
         refused = await client.get(url, headers={"Accept": LLCR_TRACE})
         plain = await client.get(url)
@@ -207,7 +225,9 @@ async def test_reconcile_restores_the_llcr_book_when_commit_crashes(tmp_path):
     )
     app = _bind_app(service)
     url = f"/v1/books/{_JOB}/analyses/{_ANALYSIS}/traces/{row['execution_id']}"
-    book = next(item["evidence"] for item in got["branch_traces"] if item["metric"] == "llcr")
+    book = next(
+        item["evidence"] for item in got["branch_traces"] if item["metric"] == "llcr"
+    )
     async with _http(app) as client:
         negotiated = await client.get(url, headers={"Accept": LLCR_TRACE})
         plain = await client.get(url)
@@ -241,12 +261,24 @@ async def test_oversize_llcr_book_is_a_companion_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(trace_tail, "fit_object", limited)
     service, analyses, store, _pointer, got = await _computed(tmp_path)
-    before = REGISTRY.get_sample_value("fas_llcr_book_unavailable_total", {"reason": "over_limit"}) or 0
+    before = (
+        REGISTRY.get_sample_value(
+            "fas_llcr_book_unavailable_total", {"reason": "over_limit"}
+        )
+        or 0
+    )
     failures = REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
     records = await _publish(analyses, got)
-    after = REGISTRY.get_sample_value("fas_llcr_book_unavailable_total", {"reason": "over_limit"}) or 0
+    after = (
+        REGISTRY.get_sample_value(
+            "fas_llcr_book_unavailable_total", {"reason": "over_limit"}
+        )
+        or 0
+    )
     assert after == before + 1
-    assert (REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0) == failures
+    assert (
+        REGISTRY.get_sample_value("fas_trace_write_failures_total") or 0
+    ) == failures
     llcr = next(item for item in records if item["metric"] == "llcr")
     assert llcr["status"] == "published"
     assert llcr["evidence_complete"] is True
@@ -265,7 +297,9 @@ async def test_oversize_llcr_book_is_a_companion_failure(tmp_path, monkeypatch):
     assert plain.status_code == 200, plain.text
     assert plain.json()["trace"]["evidence_status"] == "evidence_not_supported"
     assert plain.json()["trace"]["evidence_id"] != next(
-        item["evidence"].evidence_id for item in got["branch_traces"] if item["metric"] == "llcr"
+        item["evidence"].evidence_id
+        for item in got["branch_traces"]
+        if item["metric"] == "llcr"
     )
 
 
@@ -279,7 +313,9 @@ async def test_problem_json_is_not_a_successful_trace_body(tmp_path):
 
     app, url, got, book = await _published(tmp_path)
     execution_id = url.rsplit("/", 1)[-1]
-    stub = next(item for item in got["evidences"] if getattr(item, "metric", None) == "llcr")
+    stub = next(
+        item for item in got["evidences"] if getattr(item, "metric", None) == "llcr"
+    )
     expected = _envelope(_ANALYSIS, execution_id, stub, got)
     async with _http(app) as client:
         problem = await client.get(url, headers={"Accept": "application/problem+json"})
@@ -300,7 +336,13 @@ async def test_problem_json_is_not_a_successful_trace_body(tmp_path):
 def test_english_api_describes_the_llcr_accept_representation():
     """Английское описание того же Accept и того же списка, что и русское."""
 
-    text = Path(__file__).resolve().parents[2].joinpath("docs/en/api.md").read_text(encoding="utf-8")
+    text = (
+        Path(__file__)
+        .resolve()
+        .parents[2]
+        .joinpath("docs/en/api.md")
+        .read_text(encoding="utf-8")
+    )
     list_bullet = next(
         line
         for line in text.splitlines()
@@ -309,7 +351,9 @@ def test_english_api_describes_the_llcr_accept_representation():
     detail = next(
         line
         for line in text.splitlines()
-        if line.startswith("- `GET /v1/books/{job_id}/analyses/{analysis_id}/traces/{execution_id}`")
+        if line.startswith(
+            "- `GET /v1/books/{job_id}/analyses/{analysis_id}/traces/{execution_id}`"
+        )
     )
     assert "only the default representation" in list_bullet
     assert "application/vnd.fas.analysis-trace.llcr+json" in detail
@@ -319,7 +363,13 @@ def test_english_api_describes_the_llcr_accept_representation():
 def test_trace_list_documents_only_the_default_representation():
     """Список описывает заглушку. Нового поля в теле списка нет."""
 
-    text = Path(__file__).resolve().parents[2].joinpath("docs/ru/api.md").read_text(encoding="utf-8")
+    text = (
+        Path(__file__)
+        .resolve()
+        .parents[2]
+        .joinpath("docs/ru/api.md")
+        .read_text(encoding="utf-8")
+    )
     list_bullet = next(
         line
         for line in text.splitlines()
@@ -334,8 +384,17 @@ def _envelope(analysis_id: str, execution_id: str, evidence, got: dict) -> dict:
     subjects = Settings(_env_file=None).service_subjects
     view = view_from_evidence(evidence)
     view["execution_source"] = "ratios"
-    fields = trace_actor_fields(None, got["bindings"], None, subjects, evidence=evidence)
-    for key in ("actor_type", "actor_id", "confirmation_kind", "binding_key", "state_seq", "inputs"):
+    fields = trace_actor_fields(
+        None, got["bindings"], None, subjects, evidence=evidence
+    )
+    for key in (
+        "actor_type",
+        "actor_id",
+        "confirmation_kind",
+        "binding_key",
+        "state_seq",
+        "inputs",
+    ):
         if key in fields:
             view[key] = fields[key]
     dropped = list(view.pop("dropped_cells", []))
@@ -348,7 +407,11 @@ def _envelope(analysis_id: str, execution_id: str, evidence, got: dict) -> dict:
         },
     )
     trace = json.loads(raw)["trace"]
-    branch = "complete" if trace.get("branch_id") and trace.get("actual_inputs") else "incomplete"
+    branch = (
+        "complete"
+        if trace.get("branch_id") and trace.get("actual_inputs")
+        else "incomplete"
+    )
     return {
         "analysis_id": analysis_id,
         "execution_id": execution_id,
@@ -455,7 +518,9 @@ async def _published(tmp_path):
     assert listed.status_code == 200, listed.text
     execution_id = listed.json()["items"][0]["execution_id"]
     url = f"/v1/books/{_JOB}/analyses/{_ANALYSIS}/traces/{execution_id}"
-    book = next(item["evidence"] for item in got["branch_traces"] if item["metric"] == "llcr")
+    book = next(
+        item["evidence"] for item in got["branch_traces"] if item["metric"] == "llcr"
+    )
     return app, url, got, book
 
 

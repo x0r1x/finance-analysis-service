@@ -67,6 +67,7 @@ _OUTSIDE_HASH = frozenset(
     }
 )
 
+
 def _observation(concept: str = "cfads") -> FactObservation:
     return FactObservation(
         concept=concept,

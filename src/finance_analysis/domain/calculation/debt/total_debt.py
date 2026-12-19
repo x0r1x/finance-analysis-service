@@ -75,7 +75,11 @@ _TOTAL_DEBT_DYNAMIC = DynamicInputs(
     ),
     dependencies=(
         ConceptDependency("standard", "gaap", ("finance_lease_liability",)),
-        ConceptDependency("profile", "include_operating_lease_liability", ("operating_lease_liability",)),
+        ConceptDependency(
+            "profile",
+            "include_operating_lease_liability",
+            ("operating_lease_liability",),
+        ),
     ),
 )
 
@@ -123,38 +127,86 @@ def total_debt_result(
     disclosures = [fact for fact in facts if fact.get("disclosure_currency")]
     pool = _dated_pool(facts, bindings, ends, owned & active)
     if standard == "invalid" or flag is None:
-        return _blocked("debt_standard: ras, ifrs или gaap; include_operating_lease_liability: true или false")
+        return _blocked(
+            "debt_standard: ras, ifrs или gaap; include_operating_lease_liability: true или false"
+        )
     rows = []
     for period in periods:
         marker = period.get("marker_class")
         if marker_class and marker and marker != marker_class:
             continue
-        rows.append(_debt_on_period(
-            period, periods, facts, bindings, selected, pool, active, standard, flag, disclosures, ends, plan,
-        ))
+        rows.append(
+            _debt_on_period(
+                period,
+                periods,
+                facts,
+                bindings,
+                selected,
+                pool,
+                active,
+                standard,
+                flag,
+                disclosures,
+                ends,
+                plan,
+            )
+        )
     if not rows:
-        return {"metric": "total_debt", "rows": [], "needs_input": [], "warnings": [], "status": "missing_input"}
+        return {
+            "metric": "total_debt",
+            "rows": [],
+            "needs_input": [],
+            "warnings": [],
+            "status": "missing_input",
+        }
     if any(row["status"] == "computed" for row in rows):
         status = "succeeded"
     elif any(row["status"] == "not_computed" for row in rows):
         status = "not_computed"
     else:
         status = "missing_input"
-    result = {"metric": "total_debt", "rows": rows, "needs_input": [], "warnings": [], "status": status}
+    result = {
+        "metric": "total_debt",
+        "rows": rows,
+        "needs_input": [],
+        "warnings": [],
+        "status": status,
+    }
     if status != "succeeded":
         result["message"] = rows[0].get("message")
     return result
 
 
 def _debt_on_period(
-    period, periods, facts, bindings, selected, pool, active, standard, flag, disclosures, ends, plan,
+    period,
+    periods,
+    facts,
+    bindings,
+    selected,
+    pool,
+    active,
+    standard,
+    flag,
+    disclosures,
+    ends,
+    plan,
 ):
     """Один состав на дату. Разные явные фазы входов не сшиваются, даже без маркера оси."""
 
     markers = _input_markers(period, facts, bindings, ends, active)
     if not markers:
         return _debt_for_period(
-            period, periods, facts, selected, pool, active, standard, flag, disclosures, ends, plan,
+            period,
+            periods,
+            facts,
+            selected,
+            pool,
+            active,
+            standard,
+            flag,
+            disclosures,
+            ends,
+            plan,
         )
     results = []
     computed = []
@@ -163,7 +215,17 @@ def _debt_on_period(
         stamped = {**period, "marker_class": marker}
         counts = []
         result = _debt_for_period(
-            stamped, periods, facts, selected, pool, active, standard, flag, disclosures, ends, plan,
+            stamped,
+            periods,
+            facts,
+            selected,
+            pool,
+            active,
+            standard,
+            flag,
+            disclosures,
+            ends,
+            plan,
             complete_counts=counts,
         )
         results.append(result)
@@ -174,8 +236,19 @@ def _debt_on_period(
 
 
 def _debt_for_period(
-    period, periods, facts, selected, pool, active, standard, flag, disclosures, ends, plan,
-    *, complete_counts=None,
+    period,
+    periods,
+    facts,
+    selected,
+    pool,
+    active,
+    standard,
+    flag,
+    disclosures,
+    ends,
+    plan,
+    *,
+    complete_counts=None,
 ):
     currencies: dict[str, set[str]] = defaultdict(set)
     for fact in disclosures:
@@ -184,17 +257,39 @@ def _debt_for_period(
     if plan is None:
         by_row, _ends, _pools = pool
         present = [
-            (row, amount) for row in selected if declared_concept(row) in active
-            and row.get("status") in _BOUND and (amount := _dated_amount(row, period, by_row, ends)) is not None
+            (row, amount)
+            for row in selected
+            if declared_concept(row) in active
+            and row.get("status") in _BOUND
+            and (amount := _dated_amount(row, period, by_row, ends)) is not None
         ]
-        if (
-            any(amount is _UNIT_CONFLICT for _, amount in present)
-            or not _compatible_units([row for row, _ in present], currencies)
-        ):
-            return _row(period, None, "not_computed", "unit_unknown", [], standard, flag, [], [], False, {})
+        if any(
+            amount is _UNIT_CONFLICT for _, amount in present
+        ) or not _compatible_units([row for row, _ in present], currencies):
+            return _row(
+                period,
+                None,
+                "not_computed",
+                "unit_unknown",
+                [],
+                standard,
+                flag,
+                [],
+                [],
+                False,
+                {},
+            )
         return _one_period(period, periods, facts, selected, standard, flag)
     return _planned_period(
-        period, periods, facts, selected, pool, active, standard, flag, currencies,
+        period,
+        periods,
+        facts,
+        selected,
+        pool,
+        active,
+        standard,
+        flag,
+        currencies,
         complete_counts=complete_counts,
     )
 
@@ -218,7 +313,9 @@ def _chosen_lane(period, results, computed, standard, flag, *, blocking=False):
         return results[0]
     else:
         reason = "missing_component"
-    return _row(period, None, "not_computed", reason, [], standard, flag, [], [], False, {})
+    return _row(
+        period, None, "not_computed", reason, [], standard, flag, [], [], False, {}
+    )
 
 
 def _blocked(message: str) -> dict:

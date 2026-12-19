@@ -29,9 +29,13 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
     """
 
     window_tokens = {
-        token for period in window_periods if (token := _calendar_token(period)) is not None
+        token
+        for period in window_periods
+        if (token := _calendar_token(period)) is not None
     }
-    located = {(period.get("axis_id"), period.get("period_id")): period for period in periods}
+    located = {
+        (period.get("axis_id"), period.get("period_id")): period for period in periods
+    }
     seen: dict[tuple, set[Decimal]] = {}
     rank: dict[tuple, tuple] = {}
     for fact in facts:
@@ -104,8 +108,10 @@ def _ytd_predecessors(row, periods, aligned, keys) -> set:
     if basis != "ytd" or source not in {"header", "formula"}:
         return set()
     totals = {
-        aligned.get((period.get("axis_id"), period.get("period_id")), (period.get("axis_id"), period.get("period_id"))):
-        Decimal(0)
+        aligned.get(
+            (period.get("axis_id"), period.get("period_id")),
+            (period.get("axis_id"), period.get("period_id")),
+        ): Decimal(0)
         for period in periods
     }
     notes: list = []
@@ -117,7 +123,9 @@ def _ytd_predecessors(row, periods, aligned, keys) -> set:
     }
 
 
-def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end) -> str | None:
+def _flow_conflict(
+    row, alias, facts, stock, periods, aligned, keys, opening_end
+) -> str | None:
     used_keys = set(alias.values())
     used_keys.update(_ytd_predecessors(row, periods, aligned, used_keys))
     flow_facts = _facts_on_keys(facts, row.get("row_key"), aligned, used_keys)
@@ -130,15 +138,23 @@ def _flow_conflict(row, alias, facts, stock, periods, aligned, keys, opening_end
         period = located.get((fact.get("axis_id"), fact.get("period_id")))
         if period is None:
             continue
-        if period.get("period_end") == opening_end or _aligned_period(period, aligned) in closing:
+        if (
+            period.get("period_end") == opening_end
+            or _aligned_period(period, aligned) in closing
+        ):
             stock_facts.append(fact)
     used = [*flow_facts, *stock_facts]
-    if unconfirmed_scale(used, [row, stock]) or _scale_policy(used, [row, stock]) == "sheet":
+    if (
+        unconfirmed_scale(used, [row, stock])
+        or _scale_policy(used, [row, stock]) == "sheet"
+    ):
         return "scale_unconfirmed"
     flow_codes = _named_currencies(row, flow_facts)
     stock_codes = _named_currencies(stock, stock_facts)
-    if len(flow_codes) > 1 or len(stock_codes) > 1 or (
-        flow_codes and stock_codes and flow_codes != stock_codes
+    if (
+        len(flow_codes) > 1
+        or len(stock_codes) > 1
+        or (flow_codes and stock_codes and flow_codes != stock_codes)
     ):
         return "unit_mismatch"
     if bool(flow_codes) != bool(stock_codes):

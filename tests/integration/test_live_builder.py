@@ -22,7 +22,10 @@ from finance_analysis.domain.book import Actor
 from tests.books import PACKT_PERIOD, PACKT_REVENUE_ROW, PACKT_REVENUE_VALUE
 
 DEFAULT_CORPUS = (
-    Path(__file__).resolve().parents[2].parent / "finance-context-builder" / "resources" / "corpus"
+    Path(__file__).resolve().parents[2].parent
+    / "finance-context-builder"
+    / "resources"
+    / "corpus"
 )
 
 
@@ -43,11 +46,15 @@ def _books() -> list[Path]:
     root = corpus_dir()
     if not root.is_dir() or not _lock_path().is_file():
         return []
-    skip = {book["filename"] for book in _lock()["books"] if book.get("available") is False}
+    skip = {
+        book["filename"] for book in _lock()["books"] if book.get("available") is False
+    }
     return sorted(
         path
         for path in root.iterdir()
-        if path.is_file() and path.suffix.lower() in {".xlsx", ".xls"} and path.name not in skip
+        if path.is_file()
+        and path.suffix.lower() in {".xlsx", ".xls"}
+        and path.name not in skip
     )
 
 
@@ -57,7 +64,9 @@ def _ids(path: Path | None) -> str:
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not os.environ.get("BUILDER_BASE_URL"), reason="нужен BUILDER_BASE_URL"),
+    pytest.mark.skipif(
+        not os.environ.get("BUILDER_BASE_URL"), reason="нужен BUILDER_BASE_URL"
+    ),
     pytest.mark.skipif(not corpus_dir().is_dir(), reason=f"нет корпуса {corpus_dir()}"),
 ]
 
@@ -71,7 +80,9 @@ def _check_hash(path: Path) -> None:
         return
 
 
-async def _wait_job(client: httpx.AsyncClient, base: str, job_id: str, timeout: int) -> None:
+async def _wait_job(
+    client: httpx.AsyncClient, base: str, job_id: str, timeout: int
+) -> None:
     deadline = time.time() + timeout
     status = ""
     body: dict = {}
@@ -89,7 +100,9 @@ async def _wait_job(client: httpx.AsyncClient, base: str, job_id: str, timeout: 
 
 
 @pytest.mark.parametrize("book", _books() or [None], ids=_ids)
-async def test_corpus_book_loads(book: Path | None, tmp_path, settings, redis_runtime) -> None:
+async def test_corpus_book_loads(
+    book: Path | None, tmp_path, settings, redis_runtime
+) -> None:
     if book is None:
         pytest.skip(f"нет xlsx/xls в {corpus_dir()}")
     _check_hash(book)
@@ -104,7 +117,9 @@ async def test_corpus_book_loads(book: Path | None, tmp_path, settings, redis_ru
         assert response.status_code == 202, response.text
         job_id = response.json()["job_id"]
         await _wait_job(client, base, job_id, timeout)
-    tuned = settings.model_copy(update={"builder_base_url": base, "load_sync_sec": float(timeout)})
+    tuned = settings.model_copy(
+        update={"builder_base_url": base, "load_sync_sec": float(timeout)}
+    )
     store = await open_storage(tuned)
     service = FasService(
         tuned,

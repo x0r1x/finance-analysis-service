@@ -50,7 +50,10 @@ def _replace_type(monkeypatch: pytest.MonkeyPatch, name: str, **fields: object) 
     """Подмена одного типа на время теста. Запись в реестр закрыта."""
 
     catalog = MappingProxyType(
-        {**relations.RELATION_TYPES, name: replace(relations.RELATION_TYPES[name], **fields)}
+        {
+            **relations.RELATION_TYPES,
+            name: replace(relations.RELATION_TYPES[name], **fields),
+        }
     )
     monkeypatch.setattr(relations, "RELATION_TYPES", catalog)
 
@@ -89,7 +92,11 @@ def test_registry_declares_every_type_and_keeps_substitution_closed():
     assert composed.active and composed.participates_in_reconciliation
     assert composed.same_dimension and composed.source_roles == frozenset({"measure"})
     assert composed.target_roles == frozenset({"measure"})
-    assert not composed.symmetric and not composed.transitive and not composed.cycles_allowed
+    assert (
+        not composed.symmetric
+        and not composed.transitive
+        and not composed.cycles_allowed
+    )
     assert composed.inverse is None
     calculated = RELATION_TYPES["calculated_from"]
     derived = RELATION_TYPES["derived_from"]
@@ -109,8 +116,14 @@ def test_registry_declares_every_type_and_keeps_substitution_closed():
         assert RELATION_TYPES[name].active is False
     assert RELATION_TYPES["supersedes"].inverse == "replaced_by"
     assert RELATION_TYPES["replaced_by"].inverse == "supersedes"
-    assert RELATION_TYPES["contradicts"].symmetric and RELATION_TYPES["contradicts"].cycles_allowed
-    assert not RELATION_TYPES["requires"].symmetric and not RELATION_TYPES["requires"].cycles_allowed
+    assert (
+        RELATION_TYPES["contradicts"].symmetric
+        and RELATION_TYPES["contradicts"].cycles_allowed
+    )
+    assert (
+        not RELATION_TYPES["requires"].symmetric
+        and not RELATION_TYPES["requires"].cycles_allowed
+    )
     assert permits("related_to", "substitution") is False
     assert permits("composed_of", "substitution") is False
     assert permits("composed_of", "aggregation") is False
@@ -222,9 +235,15 @@ def test_composed_of_rejects_bad_role_dimension_and_missing_target():
 def test_new_active_types_load_without_granting_calculation():
     package = _concepts(
         {
-            "ratio": {"kind": "ratio", "unit": "ratio", "relations": {"calculated_from": ["money"]}},
+            "ratio": {
+                "kind": "ratio",
+                "unit": "ratio",
+                "relations": {"calculated_from": ["money"]},
+            },
             "money": _measure(relations={"derived_from": ["ratio"]}),
-            "left": _measure(relations={"contradicts": ["right"], "requires": ["money"]}),
+            "left": _measure(
+                relations={"contradicts": ["right"], "requires": ["money"]}
+            ),
             "right": _measure(relations={"contradicts": ["left"]}),
         }
     )
@@ -269,7 +288,9 @@ def test_inverse_direction_conflict_and_optional_reverse_edge():
     with pytest.raises(GlossaryInvalid) as conflict:
         _concepts(
             {
-                "parent": _measure(relations={"broader_than": ["child"], "narrower_than": ["child"]}),
+                "parent": _measure(
+                    relations={"broader_than": ["child"], "narrower_than": ["child"]}
+                ),
                 "child": _measure(),
             }
         )
@@ -351,7 +372,9 @@ def test_active_relation_names_fit_the_semantic_edge_id():
     )
 
     schema = json.loads(
-        Path("src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json").read_text(encoding="utf-8")
+        Path(
+            "src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json"
+        ).read_text(encoding="utf-8")
     )
     pattern = schema["$defs"]["semRelEdgeId"]["pattern"]
     for name, spec in RELATION_TYPES.items():
@@ -372,8 +395,12 @@ def test_semantic_targets_read_both_sides_without_writing_edges():
     assert dscr.targets_for("substitution") == ()
     assert dscr.targets_for("aggregation") == ()
     assert dscr.targets_for("reconciliation") == ()
-    assert package.semantic_targets("energy_tariff", "related_to") == ("forecast_energy_tariff",)
-    assert package.semantic_targets("forecast_energy_tariff", "related_to") == ("energy_tariff",)
+    assert package.semantic_targets("energy_tariff", "related_to") == (
+        "forecast_energy_tariff",
+    )
+    assert package.semantic_targets("forecast_energy_tariff", "related_to") == (
+        "energy_tariff",
+    )
     assert package.concepts["interest"].targets_for("reconciliation") == ()
     assert package.semantic_targets("interest", "composed_of") == ()
 
@@ -502,7 +529,9 @@ def test_incoming_index_matches_the_previous_scan():
         assert isinstance(package._incoming, MappingProxyType)
         for concept_id in package.concepts:
             for kind in RELATION_TYPES:
-                assert package.semantic_targets(concept_id, kind) == _scan(package, concept_id, kind)
+                assert package.semantic_targets(concept_id, kind) == _scan(
+                    package, concept_id, kind
+                )
     assert hierarchy.semantic_targets("child", "narrower_than") == ("parent",)
     assert hierarchy.semantic_targets("parent", "broader_than") == ("child",)
     assert hierarchy.concepts["child"].relation_targets("narrower_than") == ()
@@ -523,7 +552,11 @@ def test_formula_relation_types_grant_no_calculation():
         assert permits(name, "reconciliation") is False
     package = _concepts(
         {
-            "ratio": {"kind": "ratio", "unit": "ratio", "relations": {"calculated_from": ["money"]}},
+            "ratio": {
+                "kind": "ratio",
+                "unit": "ratio",
+                "relations": {"calculated_from": ["money"]},
+            },
             "money": _measure(relations={"derived_from": ["ratio"]}),
         }
     )

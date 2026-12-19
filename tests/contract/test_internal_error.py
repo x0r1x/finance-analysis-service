@@ -19,7 +19,9 @@ from tests.contract.test_decisions_deadline import (
 )
 
 
-@pytest.mark.parametrize("use_guard", [True, False], ids=["middleware", "fastapi-fallback"])
+@pytest.mark.parametrize(
+    "use_guard", [True, False], ids=["middleware", "fastapi-fallback"]
+)
 def test_unexpected_error_has_safe_response_and_one_traceback(caplog, use_guard):
     app = create_app(Settings(_env_file=None), service=object(), support=object())
     if not use_guard:
@@ -83,7 +85,9 @@ def test_expected_errors_keep_their_contract(caplog):
     with TestClient(app) as client:
         dependency_response = client.get("/v1/_probe_dependency")
         typed_response = client.get("/v1/_probe_not_found")
-        deadline_response = client.get("/v1/_probe_deadline", headers={"X-Fas-Deadline-Ms": "30"})
+        deadline_response = client.get(
+            "/v1/_probe_deadline", headers={"X-Fas-Deadline-Ms": "30"}
+        )
 
     for response, status, code, retryable, retry_after in (
         (dependency_response, 503, "dependency_unavailable", True, "3"),
@@ -151,10 +155,22 @@ def test_openapi_describes_internal_error():
 
 @pytest.mark.parametrize(
     ("status", "code", "retry_after"),
-    [(503, "dependency_unavailable", "3"), (504, "deadline_exceeded", "1"), (500, "internal_error", None)],
+    [
+        (503, "dependency_unavailable", "3"),
+        (504, "deadline_exceeded", "1"),
+        (500, "internal_error", None),
+    ],
 )
 async def test_decisions_keep_http_problem_contract(
-    http, loaded, local_service, redis_runtime, monkeypatch, caplog, status, code, retry_after,
+    http,
+    loaded,
+    local_service,
+    redis_runtime,
+    monkeypatch,
+    caplog,
+    status,
+    code,
+    retry_after,
 ):
     _, target = loaded
     request_id = f"decisions-problem-{status}"
@@ -163,7 +179,9 @@ async def test_decisions_keep_http_problem_contract(
 
     async def fail_write(*_args):
         if status == 503:
-            raise DependencyUnavailable("decision store unavailable", extra={"retry_after": 3})
+            raise DependencyUnavailable(
+                "decision store unavailable", extra={"retry_after": 3}
+            )
         raise RuntimeError(private_detail)
 
     async def slow_rate_limit(*_args):
@@ -193,6 +211,16 @@ async def test_decisions_keep_http_problem_contract(
         assert record.exc_info is not None and str(record.exc_info[1]) == private_detail
     else:
         assert failures == []
-    print({"http": status, "code": code, "retryable": body["retryable"],
-           "retry_after": retry_after, "error_logs": len(failures)})
-    assert await local_service.list_decisions(JOB) == {"items": [], "next_page_token": None}
+    print(
+        {
+            "http": status,
+            "code": code,
+            "retryable": body["retryable"],
+            "retry_after": retry_after,
+            "error_logs": len(failures),
+        }
+    )
+    assert await local_service.list_decisions(JOB) == {
+        "items": [],
+        "next_page_token": None,
+    }

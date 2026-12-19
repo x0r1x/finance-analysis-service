@@ -26,12 +26,14 @@ def _dated_pool(facts, bindings, ends, owned: frozenset[str]):
     pools = {}
     for concept in owned & _DATED_CONCEPTS:
         pools[concept] = [
-            row for row in bindings
+            row
+            for row in bindings
             if declared_concept(row) == concept
             and row.get("status") in _BOUND
             and not row.get("stale")
             and not (
-                _evidence(row).get("role") == "component" and row.get("source") not in HUMAN_SOURCES
+                _evidence(row).get("role") == "component"
+                and row.get("source") not in HUMAN_SOURCES
             )
         ]
     return by_row, ends, pools
@@ -91,7 +93,9 @@ def _same_end(fact: dict, period: dict, ends: dict) -> bool:
     fact_period = _period_record(ends, fact)
     end = period.get("period_end")
     if end is None:
-        return fact.get("axis_id") == period.get("axis_id") and fact.get("period_id") == period.get("period_id")
+        return fact.get("axis_id") == period.get("axis_id") and fact.get(
+            "period_id"
+        ) == period.get("period_id")
     fact_end = None if fact_period is None else fact_period.get("period_end")
     return fact_end == end
 
@@ -102,8 +106,11 @@ def _input_markers(period, facts, bindings, ends, active) -> list[str]:
     if _explicit_marker(period) is not None:
         return []
     keys = {
-        row.get("row_key") for row in bindings
-        if declared_concept(row) in active and row.get("status") in _BOUND and not row.get("stale")
+        row.get("row_key")
+        for row in bindings
+        if declared_concept(row) in active
+        and row.get("status") in _BOUND
+        and not row.get("stale")
     }
     found: list[str] = []
     for fact in facts:
@@ -137,10 +144,14 @@ def _on_date(fact: dict, period: dict, ends: dict) -> bool:
 
 
 def _same_date(fact: dict, period: dict, periods: list[dict], end) -> bool:
-    own = fact.get("axis_id") == period.get("axis_id") and fact.get("period_id") == period.get("period_id")
+    own = fact.get("axis_id") == period.get("axis_id") and fact.get(
+        "period_id"
+    ) == period.get("period_id")
     fact_period = None
     for item in periods:
-        if item.get("axis_id") == fact.get("axis_id") and item.get("period_id") == fact.get("period_id"):
+        if item.get("axis_id") == fact.get("axis_id") and item.get(
+            "period_id"
+        ) == fact.get("period_id"):
             fact_period = item
             break
     if end is None:
@@ -149,7 +160,11 @@ def _same_date(fact: dict, period: dict, periods: list[dict], end) -> bool:
         same = fact_period.get("period_end") == end
     else:
         same = own
-    return bool(same) and _markers_compatible(period, fact_period) and not _foreign_source(fact, period)
+    return (
+        bool(same)
+        and _markers_compatible(period, fact_period)
+        and not _foreign_source(fact, period)
+    )
 
 
 EXPLICIT_MARKERS = _EXPLICIT_MARKERS

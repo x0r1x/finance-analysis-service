@@ -31,7 +31,11 @@ def _marker_of(data: AuditInput) -> dict[str, str]:
 
 
 def _parents(data: AuditInput) -> dict[str, set[str]]:
-    cell_row = {fact.get("cell_id"): fact.get("row_key") for fact in data.facts if fact.get("cell_id")}
+    cell_row = {
+        fact.get("cell_id"): fact.get("row_key")
+        for fact in data.facts
+        if fact.get("cell_id")
+    }
     parents: dict[str, set[str]] = {}
     for link in data.links:
         parent = link.get("row_key")
@@ -93,7 +97,9 @@ class UnmappedInMetricChain(Rule):
         concept_of = {
             row["row_key"]: declared_concept(row)
             for row in data.bindings
-            if row.get("is_primary") and row.get("status") in _BOUND and row.get("row_key")
+            if row.get("is_primary")
+            and row.get("status") in _BOUND
+            and row.get("row_key")
         }
         watched = _chain_concepts(data)
         if not ({"dscr", "icr"} & watched) & set(concept_of.values()):
@@ -103,7 +109,11 @@ class UnmappedInMetricChain(Rule):
         for row in data.bindings:
             if row.get("status") != "unknown" or not row.get("row_key"):
                 continue
-            reached = {concept_of[key] for key in _ancestors(parents, row["row_key"]) if key in concept_of}
+            reached = {
+                concept_of[key]
+                for key in _ancestors(parents, row["row_key"])
+                if key in concept_of
+            }
             if {"debt_service", "interest"} & reached & watched:
                 severity = "high"
             elif {"dscr", "icr"} & reached & watched:
@@ -122,14 +132,26 @@ class UnmappedInMetricChain(Rule):
 
 
 MARKER_MIX = MarkerMix(
-    "marker_mix", "1", "logic", "medium", ("period marker",),
-    "В одном окне смешаны маркеры", ROWS_LINKS, 2,
+    "marker_mix",
+    "1",
+    "logic",
+    "medium",
+    ("period marker",),
+    "В одном окне смешаны маркеры",
+    ROWS_LINKS,
+    2,
 )
 
 
 UNMAPPED_IN_METRIC_CHAIN = UnmappedInMetricChain(
-    "unmapped_in_metric_chain", "1", "omission", "medium", ("metric chain",),
-    "В цепочке коэффициента есть непривязанная строка", ROWS_LINKS, 2,
+    "unmapped_in_metric_chain",
+    "1",
+    "omission",
+    "medium",
+    ("metric chain",),
+    "В цепочке коэффициента есть непривязанная строка",
+    ROWS_LINKS,
+    2,
 )
 
 

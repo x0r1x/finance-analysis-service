@@ -27,6 +27,7 @@ class RatiosMixin:
         op_id: str | None = None,
     ) -> dict:
         from finance_analysis.application.analyses import execution as execution_mod
+
         started = execution_mod.now()
         head = target.head
         chosen = scope(body)

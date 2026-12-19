@@ -43,7 +43,12 @@ def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:
     for row, _item in draft:
         number = row.get("row_num")
         sheet = row.get("sheet")
-        if isinstance(number, int) and not isinstance(number, bool) and sheet and row.get("row_key"):
+        if (
+            isinstance(number, int)
+            and not isinstance(number, bool)
+            and sheet
+            and row.get("row_key")
+        ):
             cells[(sheet_name_key(str(sheet)), number)] = str(row["row_key"])
     grouped: dict[str, list] = {}
     for link in links or []:
@@ -60,7 +65,11 @@ def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:
             targets[str(key)] = target
     groups: dict[str, list] = {}
     for row, item in draft:
-        if item.concept and item.is_primary and item.status in {"bound", "bound_with_warning"}:
+        if (
+            item.concept
+            and item.is_primary
+            and item.status in {"bound", "bound_with_warning"}
+        ):
             groups.setdefault(item.concept, []).append(row)
     for rows in groups.values():
         for row in rows:
@@ -79,7 +88,10 @@ def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:
             continue
         draft[index] = (
             row,
-            replace(item, evidence={**item.evidence, "role": "reference", "reference_of": target}),
+            replace(
+                item,
+                evidence={**item.evidence, "role": "reference", "reference_of": target},
+            ),
         )
 
 
@@ -155,9 +167,16 @@ def _without_parts(draft, indexes: list[int]) -> list[int]:
             continue
         if item.source == "confirmed":
             if part and total:
-                warnings = [code for code in item.evidence.get("warnings") or [] if code != "component_over_total"]
+                warnings = [
+                    code
+                    for code in item.evidence.get("warnings") or []
+                    if code != "component_over_total"
+                ]
                 warnings.append("component_over_total")
-                draft[index] = (row, replace(item, evidence={**item.evidence, "warnings": warnings}))
+                draft[index] = (
+                    row,
+                    replace(item, evidence={**item.evidence, "warnings": warnings}),
+                )
             kept.append(index)
             continue
         dropped_component = dropped_component or part
@@ -167,7 +186,10 @@ def _without_parts(draft, indexes: list[int]) -> list[int]:
         row, item = draft[kept[0]]
         if item.source != "confirmed" and "selection" not in item.evidence:
             reason = "component" if dropped_component else "scenario"
-            draft[kept[0]] = (row, replace(item, evidence={**item.evidence, "selection": reason}))
+            draft[kept[0]] = (
+                row,
+                replace(item, evidence={**item.evidence, "selection": reason}),
+            )
     return kept
 
 
@@ -186,7 +208,11 @@ def _period_component(draft, indexes: list[int]) -> set[int]:
     def role(index: int) -> str:
         return str(draft[index][1].evidence.get("role") or "")
 
-    parts = [index for index in indexes if role(index) == "component" and basis(index) == "period"]
+    parts = [
+        index
+        for index in indexes
+        if role(index) == "component" and basis(index) == "period"
+    ]
     period_total = [
         index
         for index in indexes
@@ -203,7 +229,10 @@ def _has_total(draft, concept: str | None) -> bool:
     if not concept:
         return False
     for _row, item in draft:
-        if item.concept != concept or item.status not in {"bound", "bound_with_warning"}:
+        if item.concept != concept or item.status not in {
+            "bound",
+            "bound_with_warning",
+        }:
             continue
         if item.evidence.get("role") in {"component", "reference"}:
             continue
@@ -211,7 +240,9 @@ def _has_total(draft, concept: str | None) -> bool:
     return False
 
 
-def _copy_target(row, rows, periods, targets: dict[str, str], roles: SheetRoles | None) -> str | None:
+def _copy_target(
+    row, rows, periods, targets: dict[str, str], roles: SheetRoles | None
+) -> str | None:
     """Возвращает источник вставленной копии или `None`.
 
     `row` — строка без формулы. `rows` — другие кандидаты того же понятия.
@@ -315,7 +346,11 @@ def _by_zero(rows: list[dict], marks: dict | None):
     def mark(row: dict) -> dict:
         return marks.get(str(row.get("row_key"))) or {}
 
-    base = [row for row in rows if mark(row).get("role") != "reference" and not mark(row).get("zero")]
+    base = [
+        row
+        for row in rows
+        if mark(row).get("role") != "reference" and not mark(row).get("zero")
+    ]
     if not base:
         return rows, False
     alive = [row for row in rows if not mark(row).get("zero")]
@@ -327,7 +362,11 @@ def _by_zero(rows: list[dict], marks: dict | None):
 def _by_reference(rows: list[dict], marks: dict | None):
     if not marks:
         return rows, False
-    plain = [row for row in rows if (marks.get(str(row.get("row_key"))) or {}).get("role") != "reference"]
+    plain = [
+        row
+        for row in rows
+        if (marks.get(str(row.get("row_key"))) or {}).get("role") != "reference"
+    ]
     if plain and len(plain) < len(rows):
         return plain, True
     return rows, False
@@ -341,7 +380,9 @@ def _by_role(rows: list[dict], roles: SheetRoles | None):
     for row in rows:
         role = _sheet_role(row, roles)
         # Лист без роли остаётся рядом с формой: список алиасов неполный (CFS не «Cash flow»).
-        if _ROLE_RANK[role] == best or (role == "unranked" and best == _ROLE_RANK["statement"]):
+        if _ROLE_RANK[role] == best or (
+            role == "unranked" and best == _ROLE_RANK["statement"]
+        ):
             kept.append(row)
     return kept, True
 
@@ -358,7 +399,11 @@ def _by_formula(rows: list[dict], roles: SheetRoles | None):
 
 
 def _by_aggregate(rows: list[dict]):
-    pool = [row for row in rows if row.get("aggregation") == "aggregate" or _is_parent(row, rows)]
+    pool = [
+        row
+        for row in rows
+        if row.get("aggregation") == "aggregate" or _is_parent(row, rows)
+    ]
     if not pool:
         return rows, False
     best = min(_indent(row) for row in pool)
@@ -434,7 +479,11 @@ def _mark_basis(
         basis, source = resolver.classify(row, calendar=calendar, series=series)
         row["period_basis"] = basis
         row["period_basis_source"] = source
-        evidence = {**item.evidence, "period_basis": basis, "period_basis_source": source}
+        evidence = {
+            **item.evidence,
+            "period_basis": basis,
+            "period_basis_source": source,
+        }
         draft[index] = (row, replace(item, evidence=evidence))
 
 

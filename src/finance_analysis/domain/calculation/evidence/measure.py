@@ -42,7 +42,11 @@ def dependency_measure(
     factors: list[Decimal] = []
     units: list[str] = []
     seen: set[str] = set()
-    stack = [fact.get("cell_id") for fact in data.facts if fact.get("row_key") == row_key and fact.get("cell_id")]
+    stack = [
+        fact.get("cell_id")
+        for fact in data.facts
+        if fact.get("row_key") == row_key and fact.get("cell_id")
+    ]
     while stack:
         cell = stack.pop()
         if not cell or cell in seen:
@@ -53,13 +57,19 @@ def dependency_measure(
             if fact is None:
                 continue
             scale = metadata_factor(fact)
-            row = data.rows_by_key.get(fact["row_key"]) or {} if fact.get("row_key") else {}
+            row = (
+                data.rows_by_key.get(fact["row_key"]) or {}
+                if fact.get("row_key")
+                else {}
+            )
             if scale is None and fact.get("row_key"):
                 scale = metadata_factor(row)
             if scale is not None:
                 factors.append(scale)
                 if unit_dimensions:
-                    unit = concrete_unit(fact, unit_dimensions) or concrete_unit(row, unit_dimensions)
+                    unit = concrete_unit(fact, unit_dimensions) or concrete_unit(
+                        row, unit_dimensions
+                    )
                     if unit is not None:
                         units.append(unit)
                 continue

@@ -175,8 +175,12 @@ _RELATION_TYPES: dict[str, RelationType] = {
 }
 
 RELATION_TYPES: Mapping[str, RelationType] = MappingProxyType(_RELATION_TYPES)
-ACTIVE_RELATION_TYPES = frozenset(name for name, spec in RELATION_TYPES.items() if spec.active)
-RESERVED_RELATION_TYPES = frozenset(name for name, spec in RELATION_TYPES.items() if not spec.active)
+ACTIVE_RELATION_TYPES = frozenset(
+    name for name, spec in RELATION_TYPES.items() if spec.active
+)
+RESERVED_RELATION_TYPES = frozenset(
+    name for name, spec in RELATION_TYPES.items() if not spec.active
+)
 
 _USES: Mapping[str, str] = MappingProxyType(
     {
@@ -221,12 +225,16 @@ def constraint_errors(
         by_pair.setdefault((source, target), set()).add(kind)
         if target not in nodes:
             bad.append(f"missing:{target}")
-            bad.append(f"отношение «{kind}»: понятие «{source}» ссылается на отсутствующее «{target}»")
+            bad.append(
+                f"отношение «{kind}»: понятие «{source}» ссылается на отсутствующее «{target}»"
+            )
             continue
         source_role, source_dim = nodes[source]
         target_role, target_dim = nodes[target]
         if source_role not in spec.source_roles:
-            bad.extend(_role(kind, source, source_role, spec.source_roles, "источником"))
+            bad.extend(
+                _role(kind, source, source_role, spec.source_roles, "источником")
+            )
         if target_role not in spec.target_roles:
             bad.extend(_role(kind, target, target_role, spec.target_roles, "целью"))
         if spec.same_dimension and source_dim != target_dim:
@@ -240,7 +248,9 @@ def constraint_errors(
             inverse = catalog[kind].inverse
             if inverse and inverse != kind and inverse in kinds and kind < inverse:
                 bad.append(f"direction:{kind}")
-                bad.append(f"отношения «{kind}» и «{inverse}» записаны в одну сторону: «{source}» → «{target}»")
+                bad.append(
+                    f"отношения «{kind}» и «{inverse}» записаны в одну сторону: «{source}» → «{target}»"
+                )
     for source, kind, target in sorted(present):
         spec = catalog[kind]
         inverse = spec.inverse
@@ -254,7 +264,9 @@ def constraint_errors(
     return bad
 
 
-def _role(kind: str, concept: str, role: str, allowed: frozenset[str], place: str) -> list[str]:
+def _role(
+    kind: str, concept: str, role: str, allowed: frozenset[str], place: str
+) -> list[str]:
     names = ", ".join(sorted(allowed))
     return [
         f"role:{kind}",

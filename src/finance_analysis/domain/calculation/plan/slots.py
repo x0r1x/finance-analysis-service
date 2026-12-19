@@ -105,7 +105,11 @@ def slots_for(
     seen: set[str] = set()
     for item in plan.fallbacks:
         allowed = interest_slot(definition.metric_id, definition.variant)
-        if item.replaced in seen or item.slot != allowed or item.replaced not in denominator:
+        if (
+            item.replaced in seen
+            or item.slot != allowed
+            or item.replaced not in denominator
+        ):
             raise ExecutionContractError("inconsistent_fallback")
         if item.chosen not in confirmed:
             raise ExecutionContractError("inconsistent_fallback")
@@ -141,7 +145,11 @@ def slots_for(
     covered = {concept for slot in found for concept, _key, _row in slot.term_rows}
     named = _expression_names(expression)
     for item in plan.inputs:
-        if not _is_confirmed(item) or item.concept in covered or item.concept not in named:
+        if (
+            not _is_confirmed(item)
+            or item.concept in covered
+            or item.concept not in named
+        ):
             continue
         found.append(
             ResolvedFormulaSlot(
@@ -195,7 +203,9 @@ def _place_ready_warnings(slots: list, plan) -> None:
         ]
         if len(hits) != 1:
             continue
-        slots[hits[0]] = replace(slots[hits[0]], warning_code=item.code, warning_params=item.params)
+        slots[hits[0]] = replace(
+            slots[hits[0]], warning_code=item.code, warning_params=item.params
+        )
         taken.add(item.code)
 
 
@@ -203,10 +213,19 @@ def _term_row(item) -> tuple[str, str | None, str | None]:
     return (item.concept, item.binding_key, item.row_key)
 
 
-def _rows_of(plan: ResolvedMetricPlan, concepts: tuple[str, ...]) -> tuple[tuple[str, str | None, str | None], ...]:
+def _rows_of(
+    plan: ResolvedMetricPlan, concepts: tuple[str, ...]
+) -> tuple[tuple[str, str | None, str | None], ...]:
     rows = []
     for concept in concepts:
-        item = next((row for row in plan.inputs if row.concept == concept and _is_confirmed(row)), None)
+        item = next(
+            (
+                row
+                for row in plan.inputs
+                if row.concept == concept and _is_confirmed(row)
+            ),
+            None,
+        )
         if item is not None:
             rows.append(_term_row(item))
     return tuple(rows)
@@ -223,7 +242,9 @@ def _expression_names(expression: NormalizedExpression) -> set[str]:
 
 
 def _is_confirmed(item: object) -> bool:
-    return bool(getattr(item, "confirmed", False)) and not bool(getattr(item, "ambiguous", False))
+    return bool(getattr(item, "confirmed", False)) and not bool(
+        getattr(item, "ambiguous", False)
+    )
 
 
 def _confirmed_names(plan: ResolvedMetricPlan) -> set[str]:
@@ -231,4 +252,6 @@ def _confirmed_names(plan: ResolvedMetricPlan) -> set[str]:
 
 
 def _unconfirmed(plan: ResolvedMetricPlan, concept: str) -> bool:
-    return any(item.concept == concept and not _is_confirmed(item) for item in plan.inputs)
+    return any(
+        item.concept == concept and not _is_confirmed(item) for item in plan.inputs
+    )

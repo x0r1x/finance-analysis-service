@@ -13,7 +13,13 @@ from tests.contract.conftest import _client
 
 pytestmark = pytest.mark.asyncio
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
-_PREF = {"op": "set_pref", "concept": "cfads", "kind": "pref", "lang": "en", "text": "Flow for debt"}
+_PREF = {
+    "op": "set_pref",
+    "concept": "cfads",
+    "kind": "pref",
+    "lang": "en",
+    "text": "Flow for debt",
+}
 _PASSED = {"passed": True, "reasons": [], "eval": {}, "books": [], "path": "test"}
 
 
@@ -49,7 +55,9 @@ async def _validate_op(local_service) -> dict:
     )
 
 
-async def test_transition_refreshes_heartbeat_until_it_finishes(app, local_service, redis_runtime):
+async def test_transition_refreshes_heartbeat_until_it_finishes(
+    app, local_service, redis_runtime
+):
     from types import SimpleNamespace
 
     from finance_analysis.adapters.queue.execution.runner import _beat
@@ -70,7 +78,14 @@ async def test_transition_refreshes_heartbeat_until_it_finishes(app, local_servi
         key = f"fas:op:{op['id']}:hb"
         stop = asyncio.Event()
         beater = asyncio.create_task(
-            _beat(SimpleNamespace(settings=local_service.settings, redis=redis_runtime.redis), op["id"], 1, stop)
+            _beat(
+                SimpleNamespace(
+                    settings=local_service.settings, redis=redis_runtime.redis
+                ),
+                op["id"],
+                1,
+                stop,
+            )
         )
         task = asyncio.create_task(
             local_service.perform_glossary_transition(
@@ -86,7 +101,9 @@ async def test_transition_refreshes_heartbeat_until_it_finishes(app, local_servi
             release.set()
             result = await task
             assert result["status"] == "active"
-            done = await local_service.ops.finish_op(op["id"], "succeeded", result=result)
+            done = await local_service.ops.finish_op(
+                op["id"], "succeeded", result=result
+            )
             assert done["status"] == "succeeded", done
             after = await client.get("/v1/glossary", headers=HEADERS)
             assert after.json()["active"] == version
@@ -127,7 +144,9 @@ async def test_closed_operation_does_not_activate_the_release(app, local_service
         assert after.json()["active"] != version
 
 
-async def test_cancel_flag_alone_blocks_the_head_write(app, local_service, redis_runtime):
+async def test_cancel_flag_alone_blocks_the_head_write(
+    app, local_service, redis_runtime
+):
     op = await _validate_op(local_service)
 
     async def gate(_version: str) -> dict:
@@ -168,7 +187,9 @@ async def test_http_cancel_during_shadow_does_not_activate(app, local_service):
         )
         try:
             await asyncio.wait_for(started.wait(), 5)
-            cancelled = await client.post(f"/v1/operations/{op['id']}:cancel", headers=HEADERS)
+            cancelled = await client.post(
+                f"/v1/operations/{op['id']}:cancel", headers=HEADERS
+            )
             assert cancelled.status_code == 200, cancelled.text
             assert cancelled.json()["status"] == "cancelled"
             release.set()
@@ -185,7 +206,9 @@ async def test_http_cancel_during_shadow_does_not_activate(app, local_service):
             await asyncio.gather(task, return_exceptions=True)
 
 
-async def test_cancel_during_proposal_shadow_does_not_accept(app, local_service, redis_runtime):
+async def test_cancel_during_proposal_shadow_does_not_accept(
+    app, local_service, redis_runtime
+):
     op = await _validate_op(local_service)
 
     async def gate(_version: str) -> dict:
@@ -200,7 +223,12 @@ async def test_cancel_during_proposal_shadow_does_not_accept(app, local_service,
         made = await client.post(
             "/v1/glossary/proposals",
             headers=HEADERS,
-            json={"concept": "cfads", "kind": "alt", "lang": "en", "text": "черновик отмены"},
+            json={
+                "concept": "cfads",
+                "kind": "alt",
+                "lang": "en",
+                "text": "черновик отмены",
+            },
         )
         assert made.status_code == 200, made.text
         proposal_id = made.json()["id"]
@@ -213,7 +241,9 @@ async def test_cancel_during_proposal_shadow_does_not_accept(app, local_service,
         assert done["status"] == "cancelled", done
         after = await client.get("/v1/glossary", headers=HEADERS)
         assert after.json()["active"] == before.json()["active"]
-        proposal = await client.get(f"/v1/glossary/proposals/{proposal_id}", headers=HEADERS)
+        proposal = await client.get(
+            f"/v1/glossary/proposals/{proposal_id}", headers=HEADERS
+        )
         assert proposal.json()["status"] == "open"
 
 
@@ -270,7 +300,9 @@ async def test_second_transition_is_glossary_busy(app, local_service):
             release.set()
             result = await task
             assert result["status"] == "active"
-            done = await local_service.ops.finish_op(op["id"], "succeeded", result=result)
+            done = await local_service.ops.finish_op(
+                op["id"], "succeeded", result=result
+            )
             assert done["status"] == "succeeded", done
         finally:
             release.set()
@@ -292,7 +324,9 @@ async def test_running_remap_rejects_a_transition(app, local_service):
         assert posted.json()["code"] == "glossary_busy"
 
 
-async def test_replayed_transition_succeeds_when_the_head_is_already_there(app, local_service):
+async def test_replayed_transition_succeeds_when_the_head_is_already_there(
+    app, local_service
+):
     async with _client(app) as client:
         version, etag, _before = await _release(client)
         first = await local_service.perform_glossary_transition(

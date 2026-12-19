@@ -15,20 +15,43 @@ from tests.unit.rule_inputs import PERIODS, fact, row
 
 def test_scope_periods_and_markers():
     key = "S|70|S!r2"
-    periods = [dict(item, period_index=index, marker_class="plan" if item["period_marker"] else None) for index, item in enumerate(PERIODS)]
+    periods = [
+        dict(
+            item,
+            period_index=index,
+            marker_class="plan" if item["period_marker"] else None,
+        )
+        for index, item in enumerate(PERIODS)
+    ]
     data = AuditInput(
         rows=[row(key)],
         periods=periods,
         facts=[fact(key, "S!C70", "2024", "1"), fact(key, "S!E70", "2026@план", "1")],
     )
     rule = select_rules(load_rules(), ["hardcoded_formula"])[0]
-    early = rule.finding(data, locations=[data.placed("S!C70")], row_key=key, axis_id="S!r2", period_id="2024")
-    planned = rule.finding(data, locations=[data.placed("S!E70")], row_key=key, axis_id="S!r2", period_id="2026@план")
+    early = rule.finding(
+        data,
+        locations=[data.placed("S!C70")],
+        row_key=key,
+        axis_id="S!r2",
+        period_id="2024",
+    )
+    planned = rule.finding(
+        data,
+        locations=[data.placed("S!E70")],
+        row_key=key,
+        axis_id="S!r2",
+        period_id="2026@план",
+    )
     book = rule.finding(data)
 
     def kept(fields: dict) -> list:
         parsed = scope({"scope": fields})
-        return [item for item in (early, planned, book) if in_scope(item, parsed, data, set())]
+        return [
+            item
+            for item in (early, planned, book)
+            if in_scope(item, parsed, data, set())
+        ]
 
     assert kept({"period_from": "2025"}) == [planned, book]
     assert kept({"period_to": "2025"}) == [early, book]
@@ -46,7 +69,12 @@ def test_promoted_needs_respect_concept_scope():
     book = select_rules(load_rules(), ["no_master_check"])[0].finding(data)
     promoted = promote_needs_findings(
         [
-            {"kind": "concept", "reason": "concept_unknown", "subject": "cfads", "binding_key": "bk-cfads"},
+            {
+                "kind": "concept",
+                "reason": "concept_unknown",
+                "subject": "cfads",
+                "binding_key": "bk-cfads",
+            },
             {"kind": "concept", "reason": "ambiguous", "subject": "debt_service"},
         ]
     )
@@ -64,7 +92,11 @@ def test_promoted_needs_respect_concept_scope():
 
     # Sheet-only scope: promoted без locations остаются book-level (не sheet-scoped).
     sheets = scope({"scope": {"sheets": ["Other"]}})
-    assert [item.params["subject"] for item in promoted if in_scope(item, sheets, data, set())] == [
+    assert [
+        item.params["subject"]
+        for item in promoted
+        if in_scope(item, sheets, data, set())
+    ] == [
         "cfads",
         "debt_service",
     ]
@@ -93,7 +125,9 @@ def test_unlocated_cycle_survives_concept_scope():
     )[0]
 
     concepts = scope({"scope": {"concepts": ["cfads"]}})
-    kept = [item for item in (cycle, debt, cfads) if in_scope(item, concepts, data, set())]
+    kept = [
+        item for item in (cycle, debt, cfads) if in_scope(item, concepts, data, set())
+    ]
     assert [item.code for item in kept] == ["unexpected_cycle", "insufficient_input"]
     assert kept[1].params["subject"] == "cfads"
 

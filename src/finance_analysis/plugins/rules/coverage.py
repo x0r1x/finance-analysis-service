@@ -131,7 +131,9 @@ class SculptingDeviation(Rule):
         if outcome is None:
             return RuleRunResult(())
         evidence = () if outcome.evidence is None else (outcome.evidence,)
-        rows = [row for row in outcome.result["rows"] if row.get("status") == "computed"]
+        rows = [
+            row for row in outcome.result["rows"] if row.get("status") == "computed"
+        ]
         debt = _primary(data, "debt_service")
         if not rows or debt is None:
             return RuleRunResult((), evidence)
@@ -150,19 +152,29 @@ class SculptingDeviation(Rule):
         off = [row for row in rows if abs(row["value"] - target) > SCULPT_TOLERANCE]
         if not off:
             return RuleRunResult((), evidence)
-        return RuleRunResult((
-            self.finding(
-                data,
-                locations=[Location(None, debt["row_key"], row["axis_id"], row["period_id"]) for row in off],
-                row_key=debt["row_key"],
-                params={
-                    "basis": basis,
-                    "target": str(target),
-                    "periods": len(off),
-                    "max_deviation": str(max(abs(row["value"] - target) for row in off)),
-                },
+        return RuleRunResult(
+            (
+                self.finding(
+                    data,
+                    locations=[
+                        Location(
+                            None, debt["row_key"], row["axis_id"], row["period_id"]
+                        )
+                        for row in off
+                    ],
+                    row_key=debt["row_key"],
+                    params={
+                        "basis": basis,
+                        "target": str(target),
+                        "periods": len(off),
+                        "max_deviation": str(
+                            max(abs(row["value"] - target) for row in off)
+                        ),
+                    },
+                ),
             ),
-        ), evidence)
+            evidence,
+        )
 
 
 @dataclass(frozen=True)
@@ -177,7 +189,9 @@ class PeriodGrainMismatch(Rule):
         if outcome is None:
             return RuleRunResult(())
         evidence = () if outcome.evidence is None else (outcome.evidence,)
-        periods = {(period["axis_id"], period["period_id"]): period for period in data.periods}
+        periods = {
+            (period["axis_id"], period["period_id"]): period for period in data.periods
+        }
         findings = []
         for row in outcome.result["rows"]:
             period = periods.get((row["axis_id"], row["period_id"]))
@@ -196,7 +210,11 @@ class PeriodGrainMismatch(Rule):
                     data,
                     axis_id=row["axis_id"],
                     period_id=row["period_id"],
-                    params={"grain": period.get("grain"), "period_days": actual, "expected_days": expected},
+                    params={
+                        "grain": period.get("grain"),
+                        "period_days": actual,
+                        "expected_days": expected,
+                    },
                 )
             )
         return RuleRunResult(tuple(findings), evidence)
@@ -215,7 +233,11 @@ class MissingTotalRow(Rule):
     """
 
     def check(self, data: AuditInput) -> list[Finding]:
-        absent = sorted(concept for concept in absent_concepts(data.bindings, data.absent) if concept in METRIC_INPUTS)
+        absent = sorted(
+            concept
+            for concept in absent_concepts(data.bindings, data.absent)
+            if concept in METRIC_INPUTS
+        )
         findings = []
         for concept in absent:
             needed = [
@@ -229,14 +251,20 @@ class MissingTotalRow(Rule):
             locations = [
                 Location(None, row["row_key"], None, None)
                 for row in data.bindings
-                if row.get("is_primary") and row.get("status") in _BOUND and declared_concept(row) in parts
+                if row.get("is_primary")
+                and row.get("status") in _BOUND
+                and declared_concept(row) in parts
             ]
             findings.append(
                 self.finding(
                     data,
                     locations=locations,
                     subject=f"concept:{concept}",
-                    params={"concept": concept, "needed_by": needed, "components": list(parts)},
+                    params={
+                        "concept": concept,
+                        "needed_by": needed,
+                        "components": list(parts),
+                    },
                 )
             )
         seen = set(absent)
@@ -261,12 +289,18 @@ class MissingTotalRow(Rule):
             findings.append(
                 self.finding(
                     data,
-                    locations=[Location(None, row.get("row_key"), None, None) for row in parts if row.get("row_key")],
+                    locations=[
+                        Location(None, row.get("row_key"), None, None)
+                        for row in parts
+                        if row.get("row_key")
+                    ],
                     subject=f"concept:{concept}",
                     params={
                         "concept": concept,
                         "needed_by": needed,
-                        "components": [row.get("row_key") for row in parts if row.get("row_key")],
+                        "components": [
+                            row.get("row_key") for row in parts if row.get("row_key")
+                        ],
                     },
                 )
             )
@@ -328,5 +362,12 @@ PERIOD_GRAIN_MISMATCH = PeriodGrainMismatch(
     finding_kind="methodology",
 )
 MISSING_TOTAL_ROW = MissingTotalRow(
-    "missing_total_row", "1", "omission", "medium", ("§0 п. 2", "§5.5"), "Нет итоговой строки понятия метрики", ROWS, 3,
+    "missing_total_row",
+    "1",
+    "omission",
+    "medium",
+    ("§0 п. 2", "§5.5"),
+    "Нет итоговой строки понятия метрики",
+    ROWS,
+    3,
 )

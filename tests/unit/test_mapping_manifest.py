@@ -87,7 +87,9 @@ def test_packt_and_rvi_are_locked_regression_not_a_split() -> None:
         assert "label_version" not in row, f"{book} schema_version"
         assert type(label["schema_version"]) is str, f"{book} schema_version"
         assert label["schema_version"] == "1", f"{book} schema_version"
-        assert row.get("schema_version") == label["schema_version"], f"{book} schema_version"
+        assert row.get("schema_version") == label["schema_version"], (
+            f"{book} schema_version"
+        )
         assert type(row.get("schema_version")) is str, f"{book} schema_version"
         assert row.get("source") == f"eval/labels/{path.name}", f"{book} source"
         _assert_committed_source(book, row["source"], _ROOT)

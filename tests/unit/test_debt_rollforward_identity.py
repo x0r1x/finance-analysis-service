@@ -30,30 +30,71 @@ def _periods(*names: str) -> list[dict]:
 
 
 def _line(
-    data, concept, value, number, label, *, period=PERIOD, parent=PARENT, status=None, cell=None,
-    sheet="Debt", axis=AXIS, block_id=None, scenario=None, **extra,
+    data,
+    concept,
+    value,
+    number,
+    label,
+    *,
+    period=PERIOD,
+    parent=PARENT,
+    status=None,
+    cell=None,
+    sheet="Debt",
+    axis=AXIS,
+    block_id=None,
+    scenario=None,
+    **extra,
 ):
     key = f"{sheet}|{number}|{axis}"
-    data.rows.append(row(
-        key, label=label, parent_label=parent, currency="RUB", scale_factor=1, unit="money",
-        has_formula=False, formula=None, **extra,
-    ))
+    data.rows.append(
+        row(
+            key,
+            label=label,
+            parent_label=parent,
+            currency="RUB",
+            scale_factor=1,
+            unit="money",
+            has_formula=False,
+            formula=None,
+            **extra,
+        )
+    )
     if block_id is not None:
         data.rows[-1]["block_id"] = block_id
-    data.bindings.append({
-        "row_key": key, "binding_key": data.rows[-1]["binding_key"],
-        "effective_concept": concept, "is_primary": True, "status": "bound", "source": "confirmed",
-    })
+    data.bindings.append(
+        {
+            "row_key": key,
+            "binding_key": data.rows[-1]["binding_key"],
+            "effective_concept": concept,
+            "is_primary": True,
+            "status": "bound",
+            "source": "confirmed",
+        }
+    )
     if scenario is not None:
         data.bindings[-1]["evidence"] = {"scenario": scenario}
-    data.facts.append(fact(
-        key, cell or f"{sheet}!C{number}", period, value,
-        status or ("empty" if value is None else "cached"), axis,
-    ))
+    data.facts.append(
+        fact(
+            key,
+            cell or f"{sheet}!C{number}",
+            period,
+            value,
+            status or ("empty" if value is None else "cached"),
+            axis,
+        )
+    )
     return key
 
 
-def _schedule(opening="100", draw="50", repayment="20", closing="130", *, repayment_status="cached") -> AuditInput:
+def _schedule(
+    opening="100",
+    draw="50",
+    repayment="20",
+    closing="130",
+    *,
+    repayment_status="cached",
+) -> AuditInput:
     data = AuditInput(periods=_periods(PERIOD))
     _line(data, "opening_balance", opening, 5, "Остаток на начало")
     _line(data, "financing_inflows", draw, 6, "Привлечение")
@@ -86,7 +127,12 @@ def test_opening_plus_draw_minus_repayment_matches_the_closing():
     assert step.parameters["gap"] == "within_period"
     assert step.parameters["repayment_sign"] == "subtract"
     assert step.parameters["formula_covers"] is True
-    assert {item.cell_id for item in evidence.fact_uses} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item.cell_id for item in evidence.fact_uses} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
 
 
 def test_closing_above_the_identity_reports_calculated_minus_published():
@@ -100,9 +146,17 @@ def test_closing_above_the_identity_reports_calculated_minus_published():
     assert finding.params["published"] == "140"
     assert finding.params["delta"] == "-10"
     assert finding.params["inputs"] == {
-        "opening": "Debt!C5", "draw": "Debt!C6", "repayment": "Debt!C7", "closing": "Debt!C8",
+        "opening": "Debt!C5",
+        "draw": "Debt!C6",
+        "repayment": "Debt!C7",
+        "closing": "Debt!C8",
     }
-    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item.cell_id for item in finding.locations} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
     assert result.calculation_evidence[0].period_results[0].value == Decimal(-10)
 
 
@@ -141,7 +195,11 @@ def test_missing_opening_is_a_diagnostic_skip_without_an_invented_address():
     assert _codes(result, BREAK) == []
     [finding] = _codes(result, UNCHECKED)
     assert {"role": "opening", "reason": "missing_row"} in finding.params["issues"]
-    assert {item.cell_id for item in finding.locations} == {"Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item.cell_id for item in finding.locations} == {
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
     assert result.calculation_evidence == ()
 
 
@@ -154,12 +212,18 @@ def test_missing_repayment_is_a_diagnostic_skip():
     assert _codes(result, BREAK) == []
     [finding] = _codes(result, UNCHECKED)
     assert {"role": "repayment", "reason": "missing_row"} in finding.params["issues"]
-    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C8"}
+    assert {item.cell_id for item in finding.locations} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C8",
+    }
     assert result.calculation_evidence == ()
 
 
 def test_explicit_zero_repayment_reconciles():
-    result = _run(_schedule(repayment="0", closing="150", repayment_status="zero_explicit"))
+    result = _run(
+        _schedule(repayment="0", closing="150", repayment_status="zero_explicit")
+    )
     assert _codes(result, BREAK) == []
     assert _codes(result, UNCHECKED) == []
     step = result.calculation_evidence[0].period_results[0].steps[0]
@@ -174,7 +238,9 @@ def test_repayment_of_another_tranche_is_not_used():
     result = _run(data)
     assert _codes(result, BREAK) == []
     [finding] = _codes(result, UNCHECKED)
-    assert {"role": "repayment", "reason": "instrument_mismatch"} in finding.params["issues"]
+    assert {"role": "repayment", "reason": "instrument_mismatch"} in finding.params[
+        "issues"
+    ]
     assert "Debt!C7" in {item.cell_id for item in finding.locations}
     assert result.calculation_evidence == ()
 
@@ -185,15 +251,20 @@ def test_repayment_of_another_scenario_is_not_used():
     result = _run(data)
     assert _codes(result, BREAK) == []
     [finding] = _codes(result, UNCHECKED)
-    assert {"role": "repayment", "reason": "scenario_mismatch"} in finding.params["issues"]
+    assert {"role": "repayment", "reason": "scenario_mismatch"} in finding.params[
+        "issues"
+    ]
     assert "Debt!C7" in {item.cell_id for item in finding.locations}
 
 
-@pytest.mark.parametrize(("field", "value", "reason"), [
-    ("unit", "rate", "unit_mismatch"),
-    ("currency", "USD", "currency_mismatch"),
-    ("scale_factor", 1000, "scale_mismatch"),
-])
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("unit", "rate", "unit_mismatch"),
+        ("currency", "USD", "currency_mismatch"),
+        ("scale_factor", 1000, "scale_mismatch"),
+    ],
+)
 def test_incompatible_measure_is_a_diagnostic_skip(field, value, reason):
     data = _schedule()
     data.rows[2][field] = value
@@ -221,17 +292,31 @@ def test_capitalized_interest_is_outside_the_checked_formula():
 def test_negative_repayment_is_added_and_a_conflicting_formula_is_not_flipped():
     added = _run(_schedule(repayment="-20"))
     assert _codes(added, BREAK) == []
-    assert added.calculation_evidence[0].period_results[0].steps[0].parameters["repayment_sign"] == "add"
+    assert (
+        added.calculation_evidence[0]
+        .period_results[0]
+        .steps[0]
+        .parameters["repayment_sign"]
+        == "add"
+    )
 
     conflict = _schedule()
     closing = conflict.rows[3]["row_key"]
-    conflict.links.extend(link(
-        "Debt!C8", "=C5+C6+C7", closing, PERIOD, ("Debt!C5", "Debt!C6", "Debt!C7"),
-    ))
+    conflict.links.extend(
+        link(
+            "Debt!C8",
+            "=C5+C6+C7",
+            closing,
+            PERIOD,
+            ("Debt!C5", "Debt!C6", "Debt!C7"),
+        )
+    )
     skipped = _run(conflict)
     assert _codes(skipped, BREAK) == []
     [finding] = _codes(skipped, UNCHECKED)
-    assert {"role": "repayment", "reason": "sign_evidence_conflict"} in finding.params["issues"]
+    assert {"role": "repayment", "reason": "sign_evidence_conflict"} in finding.params[
+        "issues"
+    ]
 
 
 def test_two_component_tranches_each_keep_their_own_break():
@@ -239,16 +324,28 @@ def test_two_component_tranches_each_keep_their_own_break():
 
     data = AuditInput(periods=_periods(PERIOD))
     for parent, number, closing in ((PARENT, 5, "140"), (OTHER, 15, "150")):
-        _line(data, "opening_balance", "100", number, "Остаток на начало", parent=parent)
+        _line(
+            data, "opening_balance", "100", number, "Остаток на начало", parent=parent
+        )
         _line(data, "financing_inflows", "50", number + 1, "Привлечение", parent=parent)
         _line(data, "principal", "20", number + 2, "Погашение", parent=parent)
-        _line(data, "closing_balance", closing, number + 3, "Остаток на конец", parent=parent)
+        _line(
+            data,
+            "closing_balance",
+            closing,
+            number + 3,
+            "Остаток на конец",
+            parent=parent,
+        )
     for binding in data.bindings:
         binding["source"] = "inferred"
         binding["evidence"] = {"role": "component"}
     result = _run(data)
     assert _codes(result, UNCHECKED) == []
-    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
+    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == [
+        "-10",
+        "-20",
+    ]
 
 
 def test_carry_of_one_schedule_without_a_money_unit_is_unit_mismatch():
@@ -262,7 +359,11 @@ def test_carry_of_one_schedule_without_a_money_unit_is_unit_mismatch():
     data.rows[0]["unit"] = None
     data.rows[2]["unit"] = None
     result = _run(data)
-    carry = [item for item in _codes(result, UNCHECKED) if item.params.get("gap") == "carry_forward"]
+    carry = [
+        item
+        for item in _codes(result, UNCHECKED)
+        if item.params.get("gap") == "carry_forward"
+    ]
     [finding] = carry
     assert {"role": "opening", "reason": "unit_mismatch"} in finding.params["issues"]
     assert {"role": "closing", "reason": "unit_mismatch"} in finding.params["issues"]
@@ -275,22 +376,43 @@ def test_unrelated_rollforward_address_does_not_suppress_the_numeric_carry():
     """E5 ссылается на D9 и попадает в rollforward_break. Конец D8 сверяется числом."""
 
     data = AuditInput(periods=_periods("2024", PERIOD, NEXT))
-    opening = _line(data, "opening_balance", "10", 5, "Остаток на начало", period=PERIOD, cell="Debt!D5")
-    _line(data, "closing_balance", "20", 8, "Остаток на конец", period=PERIOD, cell="Debt!D8")
-    data.rows.append(row("Debt|9|Debt!r4", label="Чужая строка", has_formula=False, formula=None))
+    opening = _line(
+        data,
+        "opening_balance",
+        "10",
+        5,
+        "Остаток на начало",
+        period=PERIOD,
+        cell="Debt!D5",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "20",
+        8,
+        "Остаток на конец",
+        period=PERIOD,
+        cell="Debt!D8",
+    )
+    data.rows.append(
+        row("Debt|9|Debt!r4", label="Чужая строка", has_formula=False, formula=None)
+    )
     other = data.rows[-1]["row_key"]
-    data.facts.extend([
-        fact(opening, "Debt!E5", NEXT, "99", "cached", AXIS),
-        fact(other, "Debt!C9", "2024", "10", "cached", AXIS),
-        fact(other, "Debt!D9", PERIOD, "10", "cached", AXIS),
-    ])
+    data.facts.extend(
+        [
+            fact(opening, "Debt!E5", NEXT, "99", "cached", AXIS),
+            fact(other, "Debt!C9", "2024", "10", "cached", AXIS),
+            fact(other, "Debt!D9", PERIOD, "10", "cached", AXIS),
+        ]
+    )
     data.links.extend(
         link("Debt!D5", "=C9", opening, PERIOD, ("Debt!C9",))
         + link("Debt!E5", "=D9", opening, NEXT, ("Debt!D9",))
     )
     result = _run(data, (CARRY, "rollforward_break"))
     assert any(
-        item.locations[0].cell_id == "Debt!E5" and item.params["reason"] == "value_differs"
+        item.locations[0].cell_id == "Debt!E5"
+        and item.params["reason"] == "value_differs"
         for item in _codes(result, "rollforward_break")
     )
     [finding] = _codes(result, CARRY)
@@ -305,13 +427,40 @@ def test_same_parent_on_two_sheets_keeps_two_breaks():
 
     data = AuditInput(periods=_periods(PERIOD))
     for sheet, closing in (("Debt", "140"), ("Model", "150")):
-        _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=PARENT, sheet=sheet)
-        _line(data, "financing_inflows", "50", 6, "Привлечение", parent=PARENT, sheet=sheet)
+        _line(
+            data,
+            "opening_balance",
+            "100",
+            5,
+            "Остаток на начало",
+            parent=PARENT,
+            sheet=sheet,
+        )
+        _line(
+            data,
+            "financing_inflows",
+            "50",
+            6,
+            "Привлечение",
+            parent=PARENT,
+            sheet=sheet,
+        )
         _line(data, "principal", "20", 7, "Погашение", parent=PARENT, sheet=sheet)
-        _line(data, "closing_balance", closing, 8, "Остаток на конец", parent=PARENT, sheet=sheet)
+        _line(
+            data,
+            "closing_balance",
+            closing,
+            8,
+            "Остаток на конец",
+            parent=PARENT,
+            sheet=sheet,
+        )
     result = _run(data)
     assert _codes(result, UNCHECKED) == []
-    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
+    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == [
+        "-10",
+        "-20",
+    ]
 
 
 def test_shared_alt_does_not_merge_blocks():
@@ -320,24 +469,51 @@ def test_shared_alt_does_not_merge_blocks():
     data = AuditInput(periods=_periods(PERIOD))
     for block, number, closing in (("block-a", 5, "140"), ("block-b", 15, "150")):
         _line(
-            data, "opening_balance", "100", number, "Остаток на начало",
-            parent=PARENT, block_id=block, scenario="alt",
+            data,
+            "opening_balance",
+            "100",
+            number,
+            "Остаток на начало",
+            parent=PARENT,
+            block_id=block,
+            scenario="alt",
         )
         _line(
-            data, "financing_inflows", "50", number + 1, "Привлечение",
-            parent=PARENT, block_id=block, scenario="alt",
+            data,
+            "financing_inflows",
+            "50",
+            number + 1,
+            "Привлечение",
+            parent=PARENT,
+            block_id=block,
+            scenario="alt",
         )
         _line(
-            data, "principal", "20", number + 2, "Погашение",
-            parent=PARENT, block_id=block, scenario="alt",
+            data,
+            "principal",
+            "20",
+            number + 2,
+            "Погашение",
+            parent=PARENT,
+            block_id=block,
+            scenario="alt",
         )
         _line(
-            data, "closing_balance", closing, number + 3, "Остаток на конец",
-            parent=PARENT, block_id=block, scenario="alt",
+            data,
+            "closing_balance",
+            closing,
+            number + 3,
+            "Остаток на конец",
+            parent=PARENT,
+            block_id=block,
+            scenario="alt",
         )
     result = _run(data)
     assert _codes(result, UNCHECKED) == []
-    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
+    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == [
+        "-10",
+        "-20",
+    ]
 
 
 def test_balanced_schedule_on_a_shared_block_cites_only_its_four_cells():
@@ -353,8 +529,14 @@ def test_balanced_schedule_on_a_shared_block_cites_only_its_four_cells():
             ("closing_balance", 3, "Остаток на конец", closing),
         ):
             _line(
-                data, concept, value, number + offset, label,
-                parent=parent, block_id="calendar", scenario="alt",
+                data,
+                concept,
+                value,
+                number + offset,
+                label,
+                parent=parent,
+                block_id="calendar",
+                scenario="alt",
             )
 
     add(PARENT, 5, "100", "50", "20", "130")
@@ -363,7 +545,8 @@ def test_balanced_schedule_on_a_shared_block_cites_only_its_four_cells():
     result = _run(data)
     own = {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
     [evidence] = [
-        item for item in result.calculation_evidence
+        item
+        for item in result.calculation_evidence
         if {use.cell_id for use in item.fact_uses} == own
     ]
     step = evidence.period_results[0].steps[0]
@@ -371,7 +554,9 @@ def test_balanced_schedule_on_a_shared_block_cites_only_its_four_cells():
     assert step.output_value == 0
     other = {"Debt!C10", "Debt!C11", "Debt!C12", "Debt!C13"}
     interest = {"Debt!C16", "Debt!C17", "Debt!C18", "Debt!C19"}
-    cited = [{item.cell_id for item in finding.locations} for finding in result.findings]
+    cited = [
+        {item.cell_id for item in finding.locations} for finding in result.findings
+    ]
     assert own not in cited
     assert all(cells in (other, interest) or cells.isdisjoint(own) for cells in cited)
     assert other in cited
@@ -382,14 +567,53 @@ def test_two_incomplete_tranches_do_not_reconcile_when_the_parts_sum():
     """100 и 20 из первого транша с 200 и 280 из второго не дают успешную сверку."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=PARENT, block_id="calendar", scenario="alt")
-    _line(data, "principal", "20", 7, "Погашение", parent=PARENT, block_id="calendar", scenario="alt")
-    _line(data, "financing_inflows", "200", 15, "Привлечение", parent=OTHER, block_id="calendar", scenario="alt")
-    _line(data, "closing_balance", "280", 17, "Остаток на конец", parent=OTHER, block_id="calendar", scenario="alt")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало",
+        parent=PARENT,
+        block_id="calendar",
+        scenario="alt",
+    )
+    _line(
+        data,
+        "principal",
+        "20",
+        7,
+        "Погашение",
+        parent=PARENT,
+        block_id="calendar",
+        scenario="alt",
+    )
+    _line(
+        data,
+        "financing_inflows",
+        "200",
+        15,
+        "Привлечение",
+        parent=OTHER,
+        block_id="calendar",
+        scenario="alt",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "280",
+        17,
+        "Остаток на конец",
+        parent=OTHER,
+        block_id="calendar",
+        scenario="alt",
+    )
     result = _run(data)
     assert _codes(result, BREAK) == []
     assert result.calculation_evidence == ()
-    cited = [{item.cell_id for item in finding.locations} for finding in _codes(result, UNCHECKED)]
+    cited = [
+        {item.cell_id for item in finding.locations}
+        for finding in _codes(result, UNCHECKED)
+    ]
     assert {"Debt!C5", "Debt!C7"} in cited
     assert {"Debt!C15", "Debt!C17"} in cited
 
@@ -398,10 +622,46 @@ def test_shared_calendar_block_does_not_merge_different_parents():
     """Один календарный блок и общий alt не складывают разные родительские графики."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=PARENT, block_id="calendar", scenario="alt")
-    _line(data, "principal", "20", 7, "Погашение", parent=PARENT, block_id="calendar", scenario="alt")
-    _line(data, "financing_inflows", "200", 15, "Привлечение", parent=OTHER, block_id="calendar", scenario="alt")
-    _line(data, "closing_balance", "300", 17, "Остаток на конец", parent=OTHER, block_id="calendar", scenario="alt")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало",
+        parent=PARENT,
+        block_id="calendar",
+        scenario="alt",
+    )
+    _line(
+        data,
+        "principal",
+        "20",
+        7,
+        "Погашение",
+        parent=PARENT,
+        block_id="calendar",
+        scenario="alt",
+    )
+    _line(
+        data,
+        "financing_inflows",
+        "200",
+        15,
+        "Привлечение",
+        parent=OTHER,
+        block_id="calendar",
+        scenario="alt",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "300",
+        17,
+        "Остаток на конец",
+        parent=OTHER,
+        block_id="calendar",
+        scenario="alt",
+    )
     result = _run(data)
     assert _codes(result, BREAK) == []
     assert result.calculation_evidence == ()
@@ -410,14 +670,20 @@ def test_shared_calendar_block_does_not_merge_different_parents():
     cited = [{item.cell_id for item in finding.locations} for finding in findings]
     assert {"Debt!C5", "Debt!C7"} in cited
     assert {"Debt!C15", "Debt!C17"} in cited
-    assert all("ambiguous_row" not in {item["reason"] for item in finding.params["issues"]} for finding in findings)
+    assert all(
+        "ambiguous_row" not in {item["reason"] for item in finding.params["issues"]}
+        for finding in findings
+    )
 
 
 def test_shared_parent_keeps_different_block_paths_separate():
     """Общий заголовок листа не склеивает графики с разным путём блока."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    for path, number, closing in ((("Секция 1",), 5, "140"), (("Секция 2",), 15, "150")):
+    for path, number, closing in (
+        (("Секция 1",), 5, "140"),
+        (("Секция 2",), 15, "150"),
+    ):
         for concept, offset, label, value in (
             ("opening_balance", 0, "Остаток на начало", "100"),
             ("financing_inflows", 1, "Привлечение", "50"),
@@ -425,34 +691,78 @@ def test_shared_parent_keeps_different_block_paths_separate():
             ("closing_balance", 3, "Остаток на конец", closing),
         ):
             _line(
-                data, concept, value, number + offset, label,
-                parent=PARENT, block_id="calendar", scenario="alt",
+                data,
+                concept,
+                value,
+                number + offset,
+                label,
+                parent=PARENT,
+                block_id="calendar",
+                scenario="alt",
             )
             data.rows[-1]["label_path"] = list(path)
     result = _run(data)
     assert _codes(result, UNCHECKED) == []
-    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == ["-10", "-20"]
+    assert sorted(item.params["delta"] for item in _codes(result, BREAK)) == [
+        "-10",
+        "-20",
+    ]
 
 
 def test_own_movement_does_not_cite_another_subschedule_opening():
     """Свои привлечение, погашение и конец не берут открытие другого подграфика."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "financing_inflows", "50", 6, "Привлечение", parent=PARENT, block_id="calendar")
+    _line(
+        data,
+        "financing_inflows",
+        "50",
+        6,
+        "Привлечение",
+        parent=PARENT,
+        block_id="calendar",
+    )
     _line(data, "principal", "20", 7, "Погашение", parent=PARENT, block_id="calendar")
-    _line(data, "closing_balance", "70", 8, "Остаток на конец", parent=PARENT, block_id="calendar")
-    _line(data, "opening_balance", "100", 15, "Остаток на начало", parent="Секция", block_id="calendar")
-    _line(data, "financing_inflows", "10", 16, "Привлечение", parent="Секция", block_id="calendar")
+    _line(
+        data,
+        "closing_balance",
+        "70",
+        8,
+        "Остаток на конец",
+        parent=PARENT,
+        block_id="calendar",
+    )
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        15,
+        "Остаток на начало",
+        parent="Секция",
+        block_id="calendar",
+    )
+    _line(
+        data,
+        "financing_inflows",
+        "10",
+        16,
+        "Привлечение",
+        parent="Секция",
+        block_id="calendar",
+    )
     _line(data, "principal", "5", 17, "Погашение", parent="Секция", block_id="calendar")
     result = _run(data)
     own = {"Debt!C6", "Debt!C7", "Debt!C8"}
     [finding] = [
-        item for item in _codes(result, UNCHECKED)
+        item
+        for item in _codes(result, UNCHECKED)
         if {loc.cell_id for loc in item.locations} & own
     ]
     assert {item.cell_id for item in finding.locations} == own
     assert {"role": "opening", "reason": "missing_row"} in finding.params["issues"]
-    assert "instrument_mismatch" not in {item["reason"] for item in finding.params["issues"]}
+    assert "instrument_mismatch" not in {
+        item["reason"] for item in finding.params["issues"]
+    }
     assert "Debt!C15" not in {item.cell_id for item in finding.locations}
     assert _codes(result, BREAK) == []
     assert result.calculation_evidence == ()
@@ -463,9 +773,36 @@ def test_missing_opening_stays_on_its_own_block():
 
     data = AuditInput(periods=_periods(PERIOD))
     for number in (6, 16):
-        _line(data, "financing_inflows", "50", number, "Привлечение", parent=PARENT, block_id="calendar", scenario="alt")
-        _line(data, "principal", "20", number + 1, "Погашение", parent=PARENT, block_id="calendar", scenario="alt")
-        _line(data, "closing_balance", "70", number + 2, "Остаток на конец", parent=PARENT, block_id="calendar", scenario="alt")
+        _line(
+            data,
+            "financing_inflows",
+            "50",
+            number,
+            "Привлечение",
+            parent=PARENT,
+            block_id="calendar",
+            scenario="alt",
+        )
+        _line(
+            data,
+            "principal",
+            "20",
+            number + 1,
+            "Погашение",
+            parent=PARENT,
+            block_id="calendar",
+            scenario="alt",
+        )
+        _line(
+            data,
+            "closing_balance",
+            "70",
+            number + 2,
+            "Остаток на конец",
+            parent=PARENT,
+            block_id="calendar",
+            scenario="alt",
+        )
     result = _run(data)
     assert _codes(result, BREAK) == []
     findings = _codes(result, UNCHECKED)
@@ -475,7 +812,9 @@ def test_missing_opening_stays_on_its_own_block():
     assert {"Debt!C16", "Debt!C17", "Debt!C18"} in cited
     for finding in findings:
         assert {"role": "opening", "reason": "missing_row"} in finding.params["issues"]
-        assert "ambiguous_row" not in {item["reason"] for item in finding.params["issues"]}
+        assert "ambiguous_row" not in {
+            item["reason"] for item in finding.params["issues"]
+        }
 
 
 def test_ambiguous_carry_cites_every_conflicting_balance():
@@ -488,10 +827,16 @@ def test_ambiguous_carry_cites_every_conflicting_balance():
     data.facts.append(fact(opening, "Debt!D5", NEXT, "140", "cached", AXIS))
     result = _run(data)
     assert _codes(result, CARRY) == []
-    gaps = [item for item in _codes(result, UNCHECKED) if item.params.get("gap") == "carry_forward"]
+    gaps = [
+        item
+        for item in _codes(result, UNCHECKED)
+        if item.params.get("gap") == "carry_forward"
+    ]
     [finding] = gaps
     assert {"role": "opening", "reason": "ambiguous_row"} in finding.params["issues"]
-    assert {"Debt!C8", "Debt!C9", "Debt!D5"} <= {item.cell_id for item in finding.locations}
+    assert {"Debt!C8", "Debt!C9", "Debt!D5"} <= {
+        item.cell_id for item in finding.locations
+    }
     assert result.calculation_evidence == ()
 
 
@@ -500,17 +845,37 @@ def test_same_year_plan_is_not_the_next_opening():
 
     periods = [
         {
-            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
-            "marker_class": "actual", "period_start": "2025-01-01", "period_end": "2025-12-31",
+            "axis_id": AXIS,
+            "period_id": "2025",
+            "period_index": 0,
+            "grain": "year",
+            "marker_class": "actual",
+            "period_start": "2025-01-01",
+            "period_end": "2025-12-31",
         },
         {
-            "axis_id": AXIS, "period_id": "2025@план", "period_index": 1, "grain": "year",
-            "marker_class": "plan", "period_start": "2025-01-01", "period_end": "2025-12-31",
+            "axis_id": AXIS,
+            "period_id": "2025@план",
+            "period_index": 1,
+            "grain": "year",
+            "marker_class": "plan",
+            "period_start": "2025-01-01",
+            "period_end": "2025-12-31",
         },
     ]
     data = AuditInput(periods=periods)
-    opening = _line(data, "opening_balance", "20", 5, "Остаток на начало", period="2025")
-    _line(data, "closing_balance", "20", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    opening = _line(
+        data, "opening_balance", "20", 5, "Остаток на начало", period="2025"
+    )
+    _line(
+        data,
+        "closing_balance",
+        "20",
+        8,
+        "Остаток на конец",
+        period="2025",
+        cell="Debt!D8",
+    )
     data.facts.append(fact(opening, "Debt!E5", "2025@план", "99", "cached", AXIS))
     result = _run(data)
     assert _codes(result, CARRY) == []
@@ -521,21 +886,49 @@ def test_skipped_year_is_a_gap_not_a_numeric_carry():
 
     periods = [
         {
-            "axis_id": AXIS, "period_id": "2024", "period_index": 0, "grain": "year",
-            "period_start": "2024-01-01", "period_end": "2024-12-31",
+            "axis_id": AXIS,
+            "period_id": "2024",
+            "period_index": 0,
+            "grain": "year",
+            "period_start": "2024-01-01",
+            "period_end": "2024-12-31",
         },
         {
-            "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
-            "period_start": "2026-01-01", "period_end": "2026-12-31",
+            "axis_id": AXIS,
+            "period_id": "2026",
+            "period_index": 1,
+            "grain": "year",
+            "period_start": "2026-01-01",
+            "period_end": "2026-12-31",
         },
     ]
     data = AuditInput(periods=periods)
-    opening = _line(data, "opening_balance", "10", 5, "Остаток на начало", period="2024", cell="Debt!C5")
-    _line(data, "closing_balance", "20", 8, "Остаток на конец", period="2024", cell="Debt!D8")
+    opening = _line(
+        data,
+        "opening_balance",
+        "10",
+        5,
+        "Остаток на начало",
+        period="2024",
+        cell="Debt!C5",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "20",
+        8,
+        "Остаток на конец",
+        period="2024",
+        cell="Debt!D8",
+    )
     data.facts.append(fact(opening, "Debt!E5", "2026", "99", "cached", AXIS))
     result = _run(data)
     assert _codes(result, CARRY) == []
-    gaps = [item for item in _codes(result, UNCHECKED) if item.params.get("gap") == "carry_forward"]
+    gaps = [
+        item
+        for item in _codes(result, UNCHECKED)
+        if item.params.get("gap") == "carry_forward"
+    ]
     [finding] = gaps
     assert {"role": "opening", "reason": "period_gap"} in finding.params["issues"]
     assert "delta" not in finding.params
@@ -583,22 +976,38 @@ def test_direct_link_carry_is_visible_when_only_the_new_rule_is_selected():
         (opening, 5, "Остаток на начало", "opening_balance"),
         (closing, 8, "Остаток на конец", "closing_balance"),
     ):
-        data.rows.append(row(
-            key, label=label, parent_label=PARENT, currency="RUB", scale_factor=1, unit="money",
-            has_formula=False, formula=None,
-        ))
-        data.bindings.append({
-            "row_key": key, "binding_key": data.rows[-1]["binding_key"],
-            "effective_concept": concept, "is_primary": True, "status": "bound", "source": "confirmed",
-        })
-    data.facts.extend([
-        fact(opening, "S!C5", "2024", "0"),
-        fact(opening, "S!D5", "2025", "100"),
-        fact(opening, "S!E5", "2026", "140"),
-        fact(closing, "S!C8", "2024", "100"),
-        fact(closing, "S!D8", "2025", "130"),
-        fact(closing, "S!E8", "2026", "140"),
-    ])
+        data.rows.append(
+            row(
+                key,
+                label=label,
+                parent_label=PARENT,
+                currency="RUB",
+                scale_factor=1,
+                unit="money",
+                has_formula=False,
+                formula=None,
+            )
+        )
+        data.bindings.append(
+            {
+                "row_key": key,
+                "binding_key": data.rows[-1]["binding_key"],
+                "effective_concept": concept,
+                "is_primary": True,
+                "status": "bound",
+                "source": "confirmed",
+            }
+        )
+    data.facts.extend(
+        [
+            fact(opening, "S!C5", "2024", "0"),
+            fact(opening, "S!D5", "2025", "100"),
+            fact(opening, "S!E5", "2026", "140"),
+            fact(closing, "S!C8", "2024", "100"),
+            fact(closing, "S!D8", "2025", "130"),
+            fact(closing, "S!E8", "2026", "140"),
+        ]
+    )
     data.links.extend(
         link("S!D5", "=C8", opening, "2025", ("S!C8",))
         + link("S!E5", "=D8", opening, "2026", ("S!D8",))
@@ -613,7 +1022,9 @@ def test_direct_link_carry_is_visible_when_only_the_new_rule_is_selected():
     both = _run(data, (CARRY, "rollforward_break"))
     assert _codes(both, CARRY) == []
     published = _codes(both, "rollforward_break")
-    assert [(item.locations[0].cell_id, item.params["reason"]) for item in published] == [("S!E5", "value_differs")]
+    assert [
+        (item.locations[0].cell_id, item.params["reason"]) for item in published
+    ] == [("S!E5", "value_differs")]
 
 
 def test_plan_column_between_actuals_does_not_hide_the_carry():
@@ -621,23 +1032,48 @@ def test_plan_column_between_actuals_does_not_hide_the_carry():
 
     periods = [
         {
-            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
-            "marker_class": "actual", "period_start": "2025-01-01", "period_end": "2025-12-31",
+            "axis_id": AXIS,
+            "period_id": "2025",
+            "period_index": 0,
+            "grain": "year",
+            "marker_class": "actual",
+            "period_start": "2025-01-01",
+            "period_end": "2025-12-31",
         },
         {
-            "axis_id": AXIS, "period_id": "2025@plan", "period_index": 1, "grain": "year",
-            "marker_class": "plan", "period_start": "2025-01-01", "period_end": "2025-12-31",
+            "axis_id": AXIS,
+            "period_id": "2025@plan",
+            "period_index": 1,
+            "grain": "year",
+            "marker_class": "plan",
+            "period_start": "2025-01-01",
+            "period_end": "2025-12-31",
         },
         {
-            "axis_id": AXIS, "period_id": "2026", "period_index": 2, "grain": "year",
-            "marker_class": "actual", "period_start": "2026-01-01", "period_end": "2026-12-31",
+            "axis_id": AXIS,
+            "period_id": "2026",
+            "period_index": 2,
+            "grain": "year",
+            "marker_class": "actual",
+            "period_start": "2026-01-01",
+            "period_end": "2026-12-31",
         },
     ]
     data = AuditInput(periods=periods)
-    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    opening = _line(
+        data, "opening_balance", "100", 5, "Остаток на начало", period="2025"
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
     _line(data, "principal", "20", 7, "Погашение", period="2025")
-    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    _line(
+        data,
+        "closing_balance",
+        "130",
+        8,
+        "Остаток на конец",
+        period="2025",
+        cell="Debt!D8",
+    )
     data.facts.append(fact(opening, "Debt!E5", "2026", "140", "cached", AXIS))
     result = _run(data)
     [finding] = _codes(result, CARRY)
@@ -661,10 +1097,20 @@ def test_year_column_does_not_hide_the_quarter_carry():
         {"axis_id": AXIS, "period_id": "2025Q4", "period_index": 4, "grain": "quarter"},
     ]
     data = AuditInput(periods=periods)
-    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025Q1")
+    opening = _line(
+        data, "opening_balance", "100", 5, "Остаток на начало", period="2025Q1"
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025Q1")
     _line(data, "principal", "20", 7, "Погашение", period="2025Q1")
-    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025Q1", cell="Debt!D8")
+    _line(
+        data,
+        "closing_balance",
+        "130",
+        8,
+        "Остаток на конец",
+        period="2025Q1",
+        cell="Debt!D8",
+    )
     data.facts.append(fact(opening, "Debt!E5", "2025Q2", "100", "cached", AXIS))
     result = _run(data)
     [finding] = _codes(result, CARRY)
@@ -680,23 +1126,40 @@ def test_actual_year_carries_to_the_next_plan_year(marker):
     """Конец 2025 и начало 2026 плана — перенос, даже если у 2025 нет класса маркера."""
 
     prior = {
-        "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
-        "period_start": "2025-01-01", "period_end": "2025-12-31",
+        "axis_id": AXIS,
+        "period_id": "2025",
+        "period_index": 0,
+        "grain": "year",
+        "period_start": "2025-01-01",
+        "period_end": "2025-12-31",
     }
     if marker is not None:
         prior["marker_class"] = marker
     periods = [
         prior,
         {
-            "axis_id": AXIS, "period_id": "2026@план", "period_index": 1, "grain": "year",
-            "marker_class": "plan", "period_start": "2026-01-01", "period_end": "2026-12-31",
+            "axis_id": AXIS,
+            "period_id": "2026@план",
+            "period_index": 1,
+            "grain": "year",
+            "marker_class": "plan",
+            "period_start": "2026-01-01",
+            "period_end": "2026-12-31",
         },
     ]
     data = AuditInput(periods=periods)
     _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
     _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
     _line(data, "principal", "20", 7, "Погашение", period="2025")
-    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    _line(
+        data,
+        "closing_balance",
+        "130",
+        8,
+        "Остаток на конец",
+        period="2025",
+        cell="Debt!D8",
+    )
     opening = data.rows[0]["row_key"]
     data.facts.append(fact(opening, "Debt!E5", "2026@план", "100", "cached", AXIS))
     result = _run(data)
@@ -732,20 +1195,30 @@ def test_balances_before_movement_stay_one_break(order):
     assert _codes(result, UNCHECKED) == []
     [finding] = _codes(result, BREAK)
     assert finding.params["delta"] == "-10"
-    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item.cell_id for item in finding.locations} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
 
 
-@pytest.mark.parametrize(("opening_label", "closing_label"), [
-    (
-        "Остаток основного долга по беспроцентному займу на начало периода",
-        "Остаток основного долга по беспроцентному займу на конец периода",
-    ),
-    (
-        "Остаток основного долга по займу с плавающей процентной ставкой на начало периода",
-        "Остаток основного долга по займу с плавающей процентной ставкой на конец периода",
-    ),
-])
-def test_interest_word_in_a_principal_balance_keeps_the_break(opening_label, closing_label):
+@pytest.mark.parametrize(
+    ("opening_label", "closing_label"),
+    [
+        (
+            "Остаток основного долга по беспроцентному займу на начало периода",
+            "Остаток основного долга по беспроцентному займу на конец периода",
+        ),
+        (
+            "Остаток основного долга по займу с плавающей процентной ставкой на начало периода",
+            "Остаток основного долга по займу с плавающей процентной ставкой на конец периода",
+        ),
+    ],
+)
+def test_interest_word_in_a_principal_balance_keeps_the_break(
+    opening_label, closing_label
+):
     """Характеристика займа со словом «процент» не отменяет разрыв тела."""
 
     data = AuditInput(periods=_periods(PERIOD))
@@ -756,15 +1229,32 @@ def test_interest_word_in_a_principal_balance_keeps_the_break(opening_label, clo
     result = _run(data)
     [finding] = _codes(result, BREAK)
     assert finding.params["delta"] == "-10"
-    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item.cell_id for item in finding.locations} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
 
 
 def test_exclusively_accrued_interest_is_not_a_principal_check():
     """«Исключительно начисленные проценты» — график процентов, не пропуск тела."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "opening_balance", "10", 10, "Остаток исключительно начисленных процентов на начало периода")
-    _line(data, "closing_balance", "6", 13, "Остаток исключительно начисленных процентов на конец периода")
+    _line(
+        data,
+        "opening_balance",
+        "10",
+        10,
+        "Остаток исключительно начисленных процентов на начало периода",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "6",
+        13,
+        "Остаток исключительно начисленных процентов на конец периода",
+    )
     result = _run(data)
     assert not result.findings
     assert result.calculation_evidence == ()
@@ -774,14 +1264,31 @@ def test_principal_balance_excluding_accrued_interest_keeps_the_break():
     """«Без начисленных процентов» оставляет остаток тела в сверке."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "opening_balance", "100", 5, "Остаток основного долга без начисленных процентов на начало периода")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток основного долга без начисленных процентов на начало периода",
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение")
     _line(data, "principal", "20", 7, "Погашение")
-    _line(data, "closing_balance", "140", 8, "Остаток основного долга без начисленных процентов на конец периода")
+    _line(
+        data,
+        "closing_balance",
+        "140",
+        8,
+        "Остаток основного долга без начисленных процентов на конец периода",
+    )
     result = _run(data)
     [finding] = _codes(result, BREAK)
     assert finding.params["delta"] == "-10"
-    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item.cell_id for item in finding.locations} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
 
 
 def test_interest_schedule_is_not_a_principal_check():
@@ -792,22 +1299,51 @@ def test_interest_schedule_is_not_a_principal_check():
     _line(data, "financing_inflows", "50", 6, "Привлечение")
     _line(data, "principal", "20", 7, "Погашение")
     _line(data, "closing_balance", "130", 8, "Остаток на конец")
-    _line(data, "opening_balance", "10", 10, "Остаток начисленных процентов на начало периода")
+    _line(
+        data,
+        "opening_balance",
+        "10",
+        10,
+        "Остаток начисленных процентов на начало периода",
+    )
     _line(data, "principal", "4", 12, "Погашение")
-    _line(data, "closing_balance", "6", 13, "Остаток начисленных процентов на конец периода")
+    _line(
+        data,
+        "closing_balance",
+        "6",
+        13,
+        "Остаток начисленных процентов на конец периода",
+    )
     result = _run(data)
     assert not result.findings
     [evidence] = result.calculation_evidence
-    assert {item.cell_id for item in evidence.fact_uses} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item.cell_id for item in evidence.fact_uses} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
 
 
 def test_interest_schedule_alone_publishes_nothing():
     """График только из процентных остатков молчит."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "opening_balance", "10", 10, "Остаток начисленных процентов на начало периода")
+    _line(
+        data,
+        "opening_balance",
+        "10",
+        10,
+        "Остаток начисленных процентов на начало периода",
+    )
     _line(data, "principal", "4", 12, "Погашение")
-    _line(data, "closing_balance", "6", 13, "Остаток начисленных процентов на конец периода")
+    _line(
+        data,
+        "closing_balance",
+        "6",
+        13,
+        "Остаток начисленных процентов на конец периода",
+    )
     result = _run(data)
     assert not result.findings
     assert result.calculation_evidence == ()
@@ -818,21 +1354,41 @@ def test_the_same_named_scenario_carries():
 
     periods = [
         {
-            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
-            "marker_class": "other", "period_marker": "оптимистичный",
-            "period_start": "2025-01-01", "period_end": "2025-12-31",
+            "axis_id": AXIS,
+            "period_id": "2025",
+            "period_index": 0,
+            "grain": "year",
+            "marker_class": "other",
+            "period_marker": "оптимистичный",
+            "period_start": "2025-01-01",
+            "period_end": "2025-12-31",
         },
         {
-            "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
-            "marker_class": "other", "period_marker": "Оптимистичный",
-            "period_start": "2026-01-01", "period_end": "2026-12-31",
+            "axis_id": AXIS,
+            "period_id": "2026",
+            "period_index": 1,
+            "grain": "year",
+            "marker_class": "other",
+            "period_marker": "Оптимистичный",
+            "period_start": "2026-01-01",
+            "period_end": "2026-12-31",
         },
     ]
     data = AuditInput(periods=periods)
-    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    opening = _line(
+        data, "opening_balance", "100", 5, "Остаток на начало", period="2025"
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
     _line(data, "principal", "20", 7, "Погашение", period="2025")
-    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    _line(
+        data,
+        "closing_balance",
+        "130",
+        8,
+        "Остаток на конец",
+        period="2025",
+        cell="Debt!D8",
+    )
     data.facts.append(fact(opening, "Debt!E5", "2026", "90", "cached", AXIS))
     result = _run(data)
     [finding] = _codes(result, CARRY)
@@ -844,21 +1400,41 @@ def test_different_named_scenarios_do_not_carry():
 
     periods = [
         {
-            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
-            "marker_class": "other", "period_marker": "оптимистичный",
-            "period_start": "2025-01-01", "period_end": "2025-12-31",
+            "axis_id": AXIS,
+            "period_id": "2025",
+            "period_index": 0,
+            "grain": "year",
+            "marker_class": "other",
+            "period_marker": "оптимистичный",
+            "period_start": "2025-01-01",
+            "period_end": "2025-12-31",
         },
         {
-            "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
-            "marker_class": "other", "period_marker": "пессимистичный",
-            "period_start": "2026-01-01", "period_end": "2026-12-31",
+            "axis_id": AXIS,
+            "period_id": "2026",
+            "period_index": 1,
+            "grain": "year",
+            "marker_class": "other",
+            "period_marker": "пессимистичный",
+            "period_start": "2026-01-01",
+            "period_end": "2026-12-31",
         },
     ]
     data = AuditInput(periods=periods)
-    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    opening = _line(
+        data, "opening_balance", "100", 5, "Остаток на начало", period="2025"
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
     _line(data, "principal", "20", 7, "Погашение", period="2025")
-    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    _line(
+        data,
+        "closing_balance",
+        "130",
+        8,
+        "Остаток на конец",
+        period="2025",
+        cell="Debt!D8",
+    )
     data.facts.append(fact(opening, "Debt!E5", "2026", "90", "cached", AXIS))
     result = _run(data)
     assert _codes(result, CARRY) == []
@@ -869,19 +1445,39 @@ def test_plan_carries_to_the_next_plan():
 
     periods = [
         {
-            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
-            "marker_class": "plan", "period_start": "2025-01-01", "period_end": "2025-12-31",
+            "axis_id": AXIS,
+            "period_id": "2025",
+            "period_index": 0,
+            "grain": "year",
+            "marker_class": "plan",
+            "period_start": "2025-01-01",
+            "period_end": "2025-12-31",
         },
         {
-            "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
-            "marker_class": "plan", "period_start": "2026-01-01", "period_end": "2026-12-31",
+            "axis_id": AXIS,
+            "period_id": "2026",
+            "period_index": 1,
+            "grain": "year",
+            "marker_class": "plan",
+            "period_start": "2026-01-01",
+            "period_end": "2026-12-31",
         },
     ]
     data = AuditInput(periods=periods)
-    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    opening = _line(
+        data, "opening_balance", "100", 5, "Остаток на начало", period="2025"
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
     _line(data, "principal", "20", 7, "Погашение", period="2025")
-    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    _line(
+        data,
+        "closing_balance",
+        "130",
+        8,
+        "Остаток на конец",
+        period="2025",
+        cell="Debt!D8",
+    )
     data.facts.append(fact(opening, "Debt!E5", "2026", "90", "cached", AXIS))
     result = _run(data)
     [finding] = _codes(result, CARRY)
@@ -893,23 +1489,42 @@ def test_plan_does_not_carry_into_another_variant(marker):
     """План не даёт числовой разрыв в факт, другой сценарий или колонку без маркера."""
 
     nxt = {
-        "axis_id": AXIS, "period_id": "2026", "period_index": 1, "grain": "year",
-        "period_start": "2026-01-01", "period_end": "2026-12-31",
+        "axis_id": AXIS,
+        "period_id": "2026",
+        "period_index": 1,
+        "grain": "year",
+        "period_start": "2026-01-01",
+        "period_end": "2026-12-31",
     }
     if marker is not None:
         nxt["marker_class"] = marker
     periods = [
         {
-            "axis_id": AXIS, "period_id": "2025", "period_index": 0, "grain": "year",
-            "marker_class": "plan", "period_start": "2025-01-01", "period_end": "2025-12-31",
+            "axis_id": AXIS,
+            "period_id": "2025",
+            "period_index": 0,
+            "grain": "year",
+            "marker_class": "plan",
+            "period_start": "2025-01-01",
+            "period_end": "2025-12-31",
         },
         nxt,
     ]
     data = AuditInput(periods=periods)
-    opening = _line(data, "opening_balance", "100", 5, "Остаток на начало", period="2025")
+    opening = _line(
+        data, "opening_balance", "100", 5, "Остаток на начало", period="2025"
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение", period="2025")
     _line(data, "principal", "20", 7, "Погашение", period="2025")
-    _line(data, "closing_balance", "130", 8, "Остаток на конец", period="2025", cell="Debt!D8")
+    _line(
+        data,
+        "closing_balance",
+        "130",
+        8,
+        "Остаток на конец",
+        period="2025",
+        cell="Debt!D8",
+    )
     data.facts.append(fact(opening, "Debt!E5", "2026", "90", "cached", AXIS))
     result = _run(data)
     assert _codes(result, CARRY) == []
@@ -927,7 +1542,11 @@ def test_schedule_without_a_bound_repayment_is_not_dropped():
     [finding] = _codes(result, UNCHECKED)
     assert {"role": "repayment", "reason": "missing_row"} in finding.params["issues"]
     assert "delta" not in finding.params
-    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C8"}
+    assert {item.cell_id for item in finding.locations} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C8",
+    }
     assert _codes(result, BREAK) == []
 
 
@@ -936,8 +1555,24 @@ def test_fixed_asset_balances_are_not_a_debt_check():
 
     data = AuditInput(periods=_periods(PERIOD))
     parent = "ОСНОВНЫЕ СРЕДСТВА"
-    _line(data, "opening_balance", "100", 399, "Остаток на начало периода", parent=parent, sheet="Предпосылки")
-    _line(data, "closing_balance", "80", 404, "Остаток на конец периода", parent=parent, sheet="Предпосылки")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        399,
+        "Остаток на начало периода",
+        parent=parent,
+        sheet="Предпосылки",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "80",
+        404,
+        "Остаток на конец периода",
+        parent=parent,
+        sheet="Предпосылки",
+    )
     for item in data.rows:
         item["unit"] = None
     result = _run(data)
@@ -950,12 +1585,22 @@ def test_fixed_assets_with_a_money_unit_are_not_a_debt_check():
 
     data = AuditInput(periods=_periods(PERIOD))
     _line(
-        data, "opening_balance", "100", 5, "Остаток на начало периода",
-        parent="Fixed assets", sheet="Баланс",
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало периода",
+        parent="Fixed assets",
+        sheet="Баланс",
     )
     _line(
-        data, "closing_balance", "80", 8, "Остаток на конец периода",
-        parent="Fixed assets", sheet="Баланс",
+        data,
+        "closing_balance",
+        "80",
+        8,
+        "Остаток на конец периода",
+        parent="Fixed assets",
+        sheet="Баланс",
     )
     result = _run(data)
     assert not result.findings
@@ -965,8 +1610,24 @@ def test_fixed_asset_path_without_that_parent_is_not_a_debt_check():
     """Раздел в пути строки снимает сверку, даже если родитель называется иначе."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "opening_balance", "100", 399, "Остаток на начало периода", parent="Шапка", sheet="Предпосылки")
-    _line(data, "closing_balance", "80", 404, "Остаток на конец периода", parent="Шапка", sheet="Предпосылки")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        399,
+        "Остаток на начало периода",
+        parent="Шапка",
+        sheet="Предпосылки",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "80",
+        404,
+        "Остаток на конец периода",
+        parent="Шапка",
+        sheet="Предпосылки",
+    )
     for item in data.rows:
         item["label_path_json"] = '["ОСНОВНЫЕ СРЕДСТВА"]'
     result = _run(data)
@@ -980,8 +1641,12 @@ def test_a_debt_repayment_that_mentions_fixed_assets_stays_in_the_check():
     parent = "Кредит 1"
     _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent)
     _line(
-        data, "principal", "20", 6,
-        "Погашение кредита на приобретение основных средств", parent=parent,
+        data,
+        "principal",
+        "20",
+        6,
+        "Погашение кредита на приобретение основных средств",
+        parent=parent,
     )
     _line(data, "closing_balance", "80", 7, "Остаток на конец периода", parent=parent)
     result = _run(data)
@@ -993,8 +1658,24 @@ def test_blank_unit_outside_a_debt_schedule_is_not_a_debt_check():
 
     data = AuditInput(periods=_periods(PERIOD))
     parent = "Запасы"
-    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent, sheet="Баланс")
-    _line(data, "closing_balance", "80", 8, "Остаток на конец периода", parent=parent, sheet="Баланс")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало периода",
+        parent=parent,
+        sheet="Баланс",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "80",
+        8,
+        "Остаток на конец периода",
+        parent=parent,
+        sheet="Баланс",
+    )
     for item in data.rows:
         item["unit"] = None
     result = _run(data)
@@ -1006,8 +1687,24 @@ def test_blank_unit_on_a_debt_path_stays_in_the_check():
     """Пустая единица графика, который долг только по пути, сверку не снимает."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent="Шапка", sheet="Предпосылки")
-    _line(data, "closing_balance", "80", 8, "Остаток на конец периода", parent="Шапка", sheet="Предпосылки")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало периода",
+        parent="Шапка",
+        sheet="Предпосылки",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "80",
+        8,
+        "Остаток на конец периода",
+        parent="Шапка",
+        sheet="Предпосылки",
+    )
     for item in data.rows:
         item["unit"] = None
         item["label_path_json"] = '["Кредит 1"]'
@@ -1022,10 +1719,42 @@ def test_blank_unit_on_a_debt_movement_schedule_stays_unit_mismatch():
 
     data = AuditInput(periods=_periods(PERIOD))
     parent = "Блок"
-    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent, sheet="Предпосылки")
-    _line(data, "financing_inflows", "50", 6, "Получено займов и кредитов", parent=parent, sheet="Предпосылки")
-    _line(data, "principal", "20", 7, "Погашено займов и кредитов", parent=parent, sheet="Предпосылки")
-    _line(data, "closing_balance", "130", 8, "Остаток на конец периода", parent=parent, sheet="Предпосылки")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало периода",
+        parent=parent,
+        sheet="Предпосылки",
+    )
+    _line(
+        data,
+        "financing_inflows",
+        "50",
+        6,
+        "Получено займов и кредитов",
+        parent=parent,
+        sheet="Предпосылки",
+    )
+    _line(
+        data,
+        "principal",
+        "20",
+        7,
+        "Погашено займов и кредитов",
+        parent=parent,
+        sheet="Предпосылки",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "130",
+        8,
+        "Остаток на конец периода",
+        parent=parent,
+        sheet="Предпосылки",
+    )
     for item in data.rows:
         item["unit"] = None
     result = _run(data)
@@ -1066,22 +1795,38 @@ def test_linked_carry_stays_with_the_existing_rollforward_rule():
         (opening, 5, "Остаток на начало", "opening_balance"),
         (closing, 6, "Остаток на конец", "closing_balance"),
     ):
-        data.rows.append(row(
-            key, label=label, parent_label=PARENT, currency="RUB", scale_factor=1, unit="money",
-            has_formula=False, formula=None,
-        ))
-        data.bindings.append({
-            "row_key": key, "binding_key": data.rows[-1]["binding_key"],
-            "effective_concept": concept, "is_primary": True, "status": "bound", "source": "confirmed",
-        })
-    data.facts.extend([
-        fact(opening, "S!C5", "2024", "0"),
-        fact(opening, "S!D5", "2025", "10"),
-        fact(opening, "S!E5", "2026", "99"),
-        fact(closing, "S!C6", "2024", "10"),
-        fact(closing, "S!D6", "2025", "20"),
-        fact(closing, "S!E6", "2026", "30"),
-    ])
+        data.rows.append(
+            row(
+                key,
+                label=label,
+                parent_label=PARENT,
+                currency="RUB",
+                scale_factor=1,
+                unit="money",
+                has_formula=False,
+                formula=None,
+            )
+        )
+        data.bindings.append(
+            {
+                "row_key": key,
+                "binding_key": data.rows[-1]["binding_key"],
+                "effective_concept": concept,
+                "is_primary": True,
+                "status": "bound",
+                "source": "confirmed",
+            }
+        )
+    data.facts.extend(
+        [
+            fact(opening, "S!C5", "2024", "0"),
+            fact(opening, "S!D5", "2025", "10"),
+            fact(opening, "S!E5", "2026", "99"),
+            fact(closing, "S!C6", "2024", "10"),
+            fact(closing, "S!D6", "2025", "20"),
+            fact(closing, "S!E6", "2026", "30"),
+        ]
+    )
     data.links.extend(
         link("S!D5", "=C6", opening, "2025", ("S!C6",))
         + link("S!E5", "=D6", opening, "2026", ("S!D6",))
@@ -1089,26 +1834,49 @@ def test_linked_carry_stays_with_the_existing_rollforward_rule():
     result = _run(data, (CARRY, "rollforward_break"))
     assert _codes(result, CARRY) == []
     found = _codes(result, "rollforward_break")
-    assert [(item.locations[0].cell_id, item.params["reason"]) for item in found] == [("S!E5", "value_differs")]
+    assert [(item.locations[0].cell_id, item.params["reason"]) for item in found] == [
+        ("S!E5", "value_differs")
+    ]
 
 
-@pytest.mark.parametrize(("sheet", "parent"), [
-    ("Основные средства и кредиты", "Кредит 1"),
-    ("Долг", "Кредиты на приобретение основных средств"),
-])
+@pytest.mark.parametrize(
+    ("sheet", "parent"),
+    [
+        ("Основные средства и кредиты", "Кредит 1"),
+        ("Долг", "Кредиты на приобретение основных средств"),
+    ],
+)
 def test_a_credit_named_beside_fixed_assets_keeps_the_break(sheet, parent):
     """Имя листа или назначение кредита не снимает разрыв тела."""
 
     data = AuditInput(periods=_periods(PERIOD))
-    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=parent, sheet=sheet)
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало",
+        parent=parent,
+        sheet=sheet,
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение", parent=parent, sheet=sheet)
     _line(data, "principal", "20", 7, "Погашение", parent=parent, sheet=sheet)
-    _line(data, "closing_balance", "140", 8, "Остаток на конец", parent=parent, sheet=sheet)
+    _line(
+        data,
+        "closing_balance",
+        "140",
+        8,
+        "Остаток на конец",
+        parent=parent,
+        sheet=sheet,
+    )
     result = _run(data)
     [finding] = _codes(result, BREAK)
     assert finding.params["expected"] == "130"
     assert finding.params["delta"] == "-10"
-    assert {item.cell_id for item in finding.locations} == {f"{sheet}!C{number}" for number in (5, 6, 7, 8)}
+    assert {item.cell_id for item in finding.locations} == {
+        f"{sheet}!C{number}" for number in (5, 6, 7, 8)
+    }
 
 
 def test_principal_excepting_accrued_interest_keeps_the_break():
@@ -1116,20 +1884,31 @@ def test_principal_excepting_accrued_interest_keeps_the_break():
 
     data = AuditInput(periods=_periods(PERIOD))
     _line(
-        data, "opening_balance", "100", 5,
+        data,
+        "opening_balance",
+        "100",
+        5,
         "Остаток основного долга на начало периода за исключением начисленных процентов",
     )
     _line(data, "financing_inflows", "50", 6, "Привлечение")
     _line(data, "principal", "20", 7, "Погашение")
     _line(
-        data, "closing_balance", "140", 8,
+        data,
+        "closing_balance",
+        "140",
+        8,
         "Остаток основного долга на конец периода за исключением начисленных процентов",
     )
     result = _run(data)
     [finding] = _codes(result, BREAK)
     assert finding.params["expected"] == "130"
     assert finding.params["delta"] == "-10"
-    assert {item.cell_id for item in finding.locations} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item.cell_id for item in finding.locations} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
 
 
 def test_a_lease_section_is_not_a_principal_check():
@@ -1137,10 +1916,34 @@ def test_a_lease_section_is_not_a_principal_check():
 
     data = AuditInput(periods=_periods(PERIOD))
     parent = "Обязательства по лизинговым платежам"
-    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=parent, sheet="Предпосылки")
-    _line(data, "financing_inflows", "50", 6, "Привлечение", parent=parent, sheet="Предпосылки")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало",
+        parent=parent,
+        sheet="Предпосылки",
+    )
+    _line(
+        data,
+        "financing_inflows",
+        "50",
+        6,
+        "Привлечение",
+        parent=parent,
+        sheet="Предпосылки",
+    )
     _line(data, "principal", "20", 7, "Погашение", parent=parent, sheet="Предпосылки")
-    _line(data, "closing_balance", "140", 8, "Остаток на конец", parent=parent, sheet="Предпосылки")
+    _line(
+        data,
+        "closing_balance",
+        "140",
+        8,
+        "Остаток на конец",
+        parent=parent,
+        sheet="Предпосылки",
+    )
     result = _run(data)
     assert not result.findings
     assert result.calculation_evidence == ()
@@ -1153,14 +1956,32 @@ def test_issued_debt_with_a_blank_unit_stays_a_diagnostic_skip():
     parent = "Выпущенные торгуемые долговые инструменты"
     sheet = "Предпосылки"
     opening = _line(
-        data, "opening_balance", "100", 490, "Остаток на начало периода", parent=parent, sheet=sheet,
+        data,
+        "opening_balance",
+        "100",
+        490,
+        "Остаток на начало периода",
+        parent=parent,
+        sheet=sheet,
     )
-    _line(data, "closing_balance", "100", 494, "Остаток на конец периода", parent=parent, sheet=sheet)
+    _line(
+        data,
+        "closing_balance",
+        "100",
+        494,
+        "Остаток на конец периода",
+        parent=parent,
+        sheet=sheet,
+    )
     data.facts.append(fact(opening, f"{sheet}!D490", NEXT, "100", "cached", AXIS))
     for item in data.rows:
         item["unit"] = None
     result = _run(data)
-    carry = [item for item in _codes(result, UNCHECKED) if item.params.get("gap") == "carry_forward"]
+    carry = [
+        item
+        for item in _codes(result, UNCHECKED)
+        if item.params.get("gap") == "carry_forward"
+    ]
     [finding] = carry
     assert {"role": "opening", "reason": "unit_mismatch"} in finding.params["issues"]
     assert {"role": "closing", "reason": "unit_mismatch"} in finding.params["issues"]
@@ -1176,19 +1997,47 @@ def test_a_bank_credit_on_a_lease_sheet_keeps_the_break():
     sheet = "Лизинговый портфель"
     credit = "Банковский кредит на финансирование портфеля"
     lease = "Обязательства по лизингу"
-    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent=credit, sheet=sheet)
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало",
+        parent=credit,
+        sheet=sheet,
+    )
     _line(data, "financing_inflows", "50", 6, "Привлечение", parent=credit, sheet=sheet)
     _line(data, "principal", "20", 7, "Погашение", parent=credit, sheet=sheet)
-    _line(data, "closing_balance", "140", 8, "Остаток на конец", parent=credit, sheet=sheet)
-    _line(data, "opening_balance", "30", 15, "Остаток на начало", parent=lease, sheet=sheet)
+    _line(
+        data,
+        "closing_balance",
+        "140",
+        8,
+        "Остаток на конец",
+        parent=credit,
+        sheet=sheet,
+    )
+    _line(
+        data,
+        "opening_balance",
+        "30",
+        15,
+        "Остаток на начало",
+        parent=lease,
+        sheet=sheet,
+    )
     _line(data, "financing_inflows", "10", 16, "Платёж", parent=lease, sheet=sheet)
     _line(data, "principal", "5", 17, "Платёж тела", parent=lease, sheet=sheet)
-    _line(data, "closing_balance", "20", 18, "Остаток на конец", parent=lease, sheet=sheet)
+    _line(
+        data, "closing_balance", "20", 18, "Остаток на конец", parent=lease, sheet=sheet
+    )
     result = _run(data)
     [finding] = _codes(result, BREAK)
     assert finding.params["expected"] == "130"
     assert finding.params["delta"] == "-10"
-    assert {item.cell_id for item in finding.locations} == {f"{sheet}!C{number}" for number in (5, 6, 7, 8)}
+    assert {item.cell_id for item in finding.locations} == {
+        f"{sheet}!C{number}" for number in (5, 6, 7, 8)
+    }
     assert result.calculation_evidence[0].fact_uses
     assert {item.cell_id for item in result.calculation_evidence[0].fact_uses} == {
         f"{sheet}!C{number}" for number in (5, 6, 7, 8)
@@ -1200,8 +2049,24 @@ def test_a_lease_sheet_without_a_subsection_is_not_a_debt_check():
 
     data = AuditInput(periods=_periods(PERIOD))
     sheet = "Лизинговые обязательства"
-    _line(data, "opening_balance", "100", 5, "Остаток на начало", parent="График", sheet=sheet)
-    _line(data, "closing_balance", "80", 8, "Остаток на конец", parent="График", sheet=sheet)
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало",
+        parent="График",
+        sheet=sheet,
+    )
+    _line(
+        data,
+        "closing_balance",
+        "80",
+        8,
+        "Остаток на конец",
+        parent="График",
+        sheet=sheet,
+    )
     result = _run(data)
     assert not result.findings
     assert result.calculation_evidence == ()
@@ -1213,8 +2078,24 @@ def test_fixed_assets_under_a_credit_portfolio_are_not_a_debt_check():
     data = AuditInput(periods=_periods(PERIOD))
     parent = "Основные средства"
     sheet = "Долг и активы"
-    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent, sheet=sheet)
-    _line(data, "closing_balance", "80", 8, "Остаток на конец периода", parent=parent, sheet=sheet)
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало периода",
+        parent=parent,
+        sheet=sheet,
+    )
+    _line(
+        data,
+        "closing_balance",
+        "80",
+        8,
+        "Остаток на конец периода",
+        parent=parent,
+        sheet=sheet,
+    )
     for item in data.rows:
         item["label_path_json"] = '["Кредитный портфель", "Основные средства"]'
     result = _run(data)
@@ -1228,8 +2109,24 @@ def test_fixed_assets_on_a_debt_named_sheet_are_not_a_debt_check():
     data = AuditInput(periods=_periods(PERIOD))
     parent = "Основные средства"
     sheet = "Долг и активы"
-    _line(data, "opening_balance", "100", 5, "Остаток на начало периода", parent=parent, sheet=sheet)
-    _line(data, "closing_balance", "80", 8, "Остаток на конец периода", parent=parent, sheet=sheet)
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        5,
+        "Остаток на начало периода",
+        parent=parent,
+        sheet=sheet,
+    )
+    _line(
+        data,
+        "closing_balance",
+        "80",
+        8,
+        "Остаток на конец периода",
+        parent=parent,
+        sheet=sheet,
+    )
     result = _run(data)
     assert not result.findings
     assert result.calculation_evidence == ()
@@ -1240,8 +2137,24 @@ def test_blank_unit_financial_investments_are_not_a_debt_check():
 
     data = AuditInput(periods=_periods(PERIOD))
     parent = "Долгосрочные финансовые вложения"
-    _line(data, "opening_balance", "100", 500, "Остаток на начало периода", parent=parent, sheet="Предпосылки")
-    _line(data, "closing_balance", "80", 503, "Остаток на конец периода", parent=parent, sheet="Предпосылки")
+    _line(
+        data,
+        "opening_balance",
+        "100",
+        500,
+        "Остаток на начало периода",
+        parent=parent,
+        sheet="Предпосылки",
+    )
+    _line(
+        data,
+        "closing_balance",
+        "80",
+        503,
+        "Остаток на конец периода",
+        parent=parent,
+        sheet="Предпосылки",
+    )
     for item in data.rows:
         item["unit"] = None
     result = _run(data)

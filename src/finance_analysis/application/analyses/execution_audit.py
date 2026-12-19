@@ -29,6 +29,7 @@ class AuditMixin:
         op_id: str | None = None,
     ) -> dict:
         from finance_analysis.application.analyses import execution as execution_mod
+
         ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
         if ready is not None:
             return ready["result"]
@@ -84,7 +85,9 @@ class AuditMixin:
             "builder_counters"
         ):
             skipped = sorted(
-                rule.code for rule in rules if execution_mod.COUNTER_RULES_INPUT in rule.requires
+                rule.code
+                for rule in rules
+                if execution_mod.COUNTER_RULES_INPUT in rule.requires
             )
             warnings.append(
                 {"code": "builder_counters_missing", "params": {"rules": skipped}}

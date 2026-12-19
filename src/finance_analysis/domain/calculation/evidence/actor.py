@@ -34,7 +34,9 @@ def classify_actor(
     Иначе `service` и `client_id`. Заявленный тип, если он другой, только помечается.
     """
 
-    subjects = DEFAULT_SERVICE_SUBJECTS if service_subjects is None else service_subjects
+    subjects = (
+        DEFAULT_SERVICE_SUBJECTS if service_subjects is None else service_subjects
+    )
     user = actor.user_id.strip() if isinstance(actor.user_id, str) else ""
     if user and user != "anonymous" and user not in subjects:
         kind, ident = "human", user
@@ -118,7 +120,11 @@ def confirmation_of(evidence, bindings) -> tuple[str, str | None, tuple[dict, ..
         key = getattr(fact, "binding_key", None)
         if not isinstance(key, str) or not key:
             concept = getattr(fact, "concept", None)
-            matches = by_concept.get(concept, []) if isinstance(concept, str) and concept else []
+            matches = (
+                by_concept.get(concept, [])
+                if isinstance(concept, str) and concept
+                else []
+            )
             key = matches[0] if len(matches) == 1 else None
         if isinstance(key, str) and key:
             if key not in seen:
@@ -131,7 +137,12 @@ def confirmation_of(evidence, bindings) -> tuple[str, str | None, tuple[dict, ..
             continue
         unresolved.add(marker)
         inputs.append(
-            {"binding_key": None, "source": None, "confirmation_kind": "unresolved", "concept": marker}
+            {
+                "binding_key": None,
+                "source": None,
+                "confirmation_kind": "unresolved",
+                "concept": marker,
+            }
         )
     if any(item["confirmation_kind"] == "unresolved" for item in inputs):
         return "unresolved", None, tuple(inputs)

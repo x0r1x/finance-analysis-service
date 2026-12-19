@@ -20,7 +20,8 @@ _ROLES = ("net_income", "depreciation", "nwc_change")
 _BOUND = {"bound", "bound_with_warning"}
 # Точная метка локальной строки, не новая глобальная привязка амортизации.
 _DEPRECIATION_LABELS = {
-    normalize_label(label) for label in ("амортизация", "амортизация за кв.", "depreciation")
+    normalize_label(label)
+    for label in ("амортизация", "амортизация за кв.", "depreciation")
 }
 
 
@@ -57,13 +58,21 @@ def _location(fact: dict) -> Location:
 
 
 def _role(binding: dict, row: dict) -> tuple[str, str]:
-    if row.get("check_row") or binding.get("stale") or _binding_evidence(binding).get("role") == "reference":
+    if (
+        row.get("check_row")
+        or binding.get("stale")
+        or _binding_evidence(binding).get("role") == "reference"
+    ):
         return "", ""
     role = declared_concept(binding)
     status = binding.get("status")
     if status in _BOUND and role:
         return role, "binding"
-    if not role and status in (None, "unknown") and normalize_label(str(row.get("label") or "")) in _DEPRECIATION_LABELS:
+    if (
+        not role
+        and status in (None, "unknown")
+        and normalize_label(str(row.get("label") or "")) in _DEPRECIATION_LABELS
+    ):
         return "depreciation", "exact_label"
     return "", ""
 
@@ -75,7 +84,8 @@ def _scope(row: dict, binding: dict) -> tuple:
     if not path and row.get("parent_label"):
         path = (str(row["parent_label"]),)
     return (
-        row.get("sheet"), row.get("block_id"),
+        row.get("sheet"),
+        row.get("block_id"),
         tuple(normalize_label(part) for part in path),
         str(_binding_evidence(binding).get("scenario") or scenario_of(row)),
         basis_of(binding)[0],
@@ -95,13 +105,21 @@ def _read(fact: dict) -> Decimal | None:
 
 
 def _input(
-    fact: dict, row: dict, role: str, source: str, sign: int, check: Bridge, data: AuditInput,
+    fact: dict,
+    row: dict,
+    role: str,
+    source: str,
+    sign: int,
+    check: Bridge,
+    data: AuditInput,
 ) -> None:
     currency = _currency(row)
     unit = row.get("unit")
     factor = metadata_factor(row)
     value = _read(fact)
-    if row.get("unit_per") or (unit != "money" and (data.unit_currency.get(unit) or unit) != currency):
+    if row.get("unit_per") or (
+        unit != "money" and (data.unit_currency.get(unit) or unit) != currency
+    ):
         check.issues[role] = "unit_mismatch"
     elif not currency:
         check.issues[role] = "currency_unknown"
@@ -119,7 +137,10 @@ def _input(
 
 
 def _bridge(
-    data: AuditInput, total: dict, candidates: dict[str, list[dict]], bindings: dict[str, dict],
+    data: AuditInput,
+    total: dict,
+    candidates: dict[str, list[dict]],
+    bindings: dict[str, dict],
 ) -> Bridge:
     key = total["row_key"]
     check = Bridge(key, *_point(total), [_location(total)])
@@ -127,20 +148,29 @@ def _bridge(
     binding = bindings[key]
     check.currency, check.scale = _currency(row), metadata_factor(row)
     _input(total, row, _CFO, "binding", 1, check, data)
-    direct = data.link_cells.get(total["cell_id"]) if data.graph_links_available else None
+    direct = (
+        data.link_cells.get(total["cell_id"]) if data.graph_links_available else None
+    )
     if direct is None or not direct.formula or direct.truncated:
         check.issues["formula"] = "no_complete_total_formula"
         return check
-    if direct.period_id not in (None, check.period_id) or direct.row_key not in (None, key):
+    if direct.period_id not in (None, check.period_id) or direct.row_key not in (
+        None,
+        key,
+    ):
         check.issues["formula"] = "total_formula_scope_mismatch"
         return check
-    terms = signed_refs(direct.formula, total["cell_id"], set(direct.refs), complete=True)
+    terms = signed_refs(
+        direct.formula, total["cell_id"], set(direct.refs), complete=True
+    )
     if terms is None or len(terms) != len({cell for cell, _ in terms}):
         check.issues["formula"] = "unsupported_or_repeated_operand"
         return check
     resolved = defaultdict(list)
     for cell, sign in terms:
-        aligned = [item for item in candidates.get(cell, ()) if _point(item) == _point(total)]
+        aligned = [
+            item for item in candidates.get(cell, ()) if _point(item) == _point(total)
+        ]
         if len(aligned) != 1:
             check.issues["formula"] = "missing_or_ambiguous_period_operand"
             continue
@@ -158,23 +188,32 @@ def _bridge(
         for role in _ROLES:
             matches = resolved[role]
             if len(matches) != 1:
-                check.issues[role] = "missing_operand" if not matches else "ambiguous_operand"
+                check.issues[role] = (
+                    "missing_operand" if not matches else "ambiguous_operand"
+                )
                 continue
             fact, other, other_binding, source, sign = matches[0]
-            if not row.get("block_id") or _scope(row, binding) != _scope(other, other_binding):
+            if not row.get("block_id") or _scope(row, binding) != _scope(
+                other, other_binding
+            ):
                 check.issues[role] = "scope_or_basis_mismatch"
             elif role in data.absent and other_binding.get("source") != "confirmed":
                 check.issues[role] = "declared_absent"
             else:
                 _input(fact, other, role, source, sign, check, data)
         if not check.issues:
-            check.expected = sum((item.signed for item in check.inputs if item.role != _CFO), Decimal(0))
+            check.expected = sum(
+                (item.signed for item in check.inputs if item.role != _CFO), Decimal(0)
+            )
             check.residual = check.expected - check.inputs[0].raw
     return check
 
 
 def _blank_is_relevant(
-    data: AuditInput, total: dict, bindings: dict[str, dict], candidates: dict[str, list[dict]],
+    data: AuditInput,
+    total: dict,
+    bindings: dict[str, dict],
+    candidates: dict[str, list[dict]],
 ) -> bool:
     """Не добавляем находки на пустой горизонт, где нет читаемых входов."""
     link = data.link_cells.get(total["cell_id"]) if data.graph_links_available else None
@@ -182,7 +221,11 @@ def _blank_is_relevant(
         for fact in candidates.get(cell, ()):
             key = fact["row_key"]
             role, _source = _role(bindings.get(key, {}), data.rows_by_key.get(key, {}))
-            if _point(fact) == _point(total) and role in _ROLES and _read(fact) is not None:
+            if (
+                _point(fact) == _point(total)
+                and role in _ROLES
+                and _read(fact) is not None
+            ):
                 return True
     return False
 
@@ -193,20 +236,29 @@ def check_bridges(data: AuditInput) -> list[Bridge]:
         if key := binding.get("row_key"):
             by_row[key].append(binding)
     # Дубликат намеренно отличим от отсутствующей привязки: точная метка не снимает неоднозначность.
-    bindings = {key: items[0] if len(items) == 1 else {"status": "ambiguous"} for key, items in by_row.items()}
+    bindings = {
+        key: items[0] if len(items) == 1 else {"status": "ambiguous"}
+        for key, items in by_row.items()
+    }
     totals: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
     for key, items in by_row.items():
         row = data.rows_by_key.get(key)
         if not row or row.get("check_row"):
             continue
         if not any(
-            declared_concept(binding) == _CFO and _binding_evidence(binding).get("role") != "reference"
+            declared_concept(binding) == _CFO
+            and _binding_evidence(binding).get("role") != "reference"
             for binding in items
         ):
             continue
         for fact in data.facts_by_row.get(key, ()):
             axis, period = _point(fact)
-            if axis and period and fact.get("axis_kind") != "params" and fact.get("value_status") != "not_applicable":
+            if (
+                axis
+                and period
+                and fact.get("axis_kind") != "params"
+                and fact.get("value_status") != "not_applicable"
+            ):
                 totals[key, axis, period].append(fact)
     if not totals:
         return []
@@ -230,10 +282,24 @@ def check_bridges(data: AuditInput) -> list[Bridge]:
             issue = "declared_absent"
         elif _role(bindings[key], data.rows_by_key[key])[0] != _CFO:
             issue = "unavailable_total_binding"
-        elif len(facts) != 1 or sum(_point(item) == _point(total) for item in candidates[total["cell_id"]]) != 1:
+        elif (
+            len(facts) != 1
+            or sum(
+                _point(item) == _point(total) for item in candidates[total["cell_id"]]
+            )
+            != 1
+        ):
             issue = "ambiguous_total"
         if issue:
-            results.append(Bridge(key, axis, period, [_location(item) for item in facts], {_CFO: issue}))
+            results.append(
+                Bridge(
+                    key,
+                    axis,
+                    period,
+                    [_location(item) for item in facts],
+                    {_CFO: issue},
+                )
+            )
         else:
             results.append(_bridge(data, total, candidates, bindings))
     return results

@@ -42,7 +42,13 @@ class _Ensures:
     settings = type("Settings", (), {"load_sync_sec": 1})()
 
     async def ensure_for_read(
-        self, job_id, actor, *, wait_sec, min_state_seq=None, latest_if_builder_unavailable=False
+        self,
+        job_id,
+        actor,
+        *,
+        wait_sec,
+        min_state_seq=None,
+        latest_if_builder_unavailable=False,
     ):
         raise _Stop
 
@@ -55,13 +61,24 @@ async def test_include_and_blank_target_follow_the_handler():
     with pytest.raises(InvalidArgument):
         await analyses.run("job", {"type": "audit", "include": []}, Actor(), wait_sec=1)
     with pytest.raises(_Stop):
-        await analyses.run("job", {"type": "audit", "include": None}, Actor(), wait_sec=1)
+        await analyses.run(
+            "job", {"type": "audit", "include": None}, Actor(), wait_sec=1
+        )
     with pytest.raises(InvalidArgument):
-        await analyses.run("job", {"type": "impact", "target": blank}, Actor(), wait_sec=1)
+        await analyses.run(
+            "job", {"type": "impact", "target": blank}, Actor(), wait_sec=1
+        )
     with pytest.raises(_Stop):
-        await analyses.run("job", {"type": "audit", "target": dict(blank)}, Actor(), wait_sec=1)
+        await analyses.run(
+            "job", {"type": "audit", "target": dict(blank)}, Actor(), wait_sec=1
+        )
     with pytest.raises(_Stop):
-        await analyses.run("job", {"type": "full", "metrics": None, "target": dict(blank)}, Actor(), wait_sec=1)
+        await analyses.run(
+            "job",
+            {"type": "full", "metrics": None, "target": dict(blank)},
+            Actor(),
+            wait_sec=1,
+        )
 
 
 @pytest.mark.asyncio
@@ -71,7 +88,14 @@ async def test_two_books_do_not_share_one_query():
     class Analyses:
         async def compute_metrics(self, job, target, metrics):
             seen.append(("metrics", job))
-            return {"rows": [], "periods": [], "facts": [], "bindings": [], "needs_input": [], "warnings": []}
+            return {
+                "rows": [],
+                "periods": [],
+                "facts": [],
+                "bindings": [],
+                "needs_input": [],
+                "warnings": [],
+            }
 
     class Query:
         def __init__(self) -> None:
@@ -93,8 +117,15 @@ async def test_two_books_do_not_share_one_query():
     analyses.books = Service()
     left = Target(Head("b1", 1, "d", {}), "b1", {}, False, "d")
     right = Target(Head("b2", 1, "d", {}), "b2", {}, False, "d")
-    result = await Comparisons(analyses)._compare("job-a", left, "job-b", right, ["dscr"], None)
-    assert seen == [("metrics", "job-a"), ("metrics", "job-b"), ("rows", "job-a", "dim_row"), ("rows", "job-b", "dim_row")]
+    result = await Comparisons(analyses)._compare(
+        "job-a", left, "job-b", right, ["dscr"], None
+    )
+    assert seen == [
+        ("metrics", "job-a"),
+        ("metrics", "job-b"),
+        ("rows", "job-a", "dim_row"),
+        ("rows", "job-b", "dim_row"),
+    ]
     assert result["other_job_id"] == "job-b"
     assert result["metrics"] == []
     assert analyses.books.query.calls == []

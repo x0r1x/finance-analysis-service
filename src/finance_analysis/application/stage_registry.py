@@ -16,26 +16,49 @@ type StageHandler = Callable[..., Awaitable[dict[str, Any]]]
 
 
 class StageHost(Protocol):
-    async def perform_glossary_transition(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+    async def perform_glossary_transition(
+        self, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]: ...
 
-    async def perform_proposal_decision(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+    async def perform_proposal_decision(
+        self, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]: ...
 
-    async def perform_glossary_remap(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+    async def perform_glossary_remap(
+        self, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]: ...
 
-    async def perform_mapping_infer(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+    async def perform_mapping_infer(
+        self, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]: ...
 
-    async def perform_analysis_full(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+    async def perform_analysis_full(
+        self, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]: ...
 
-    async def perform_analysis_audit(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+    async def perform_analysis_audit(
+        self, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]: ...
 
-    async def perform_analysis_ratios(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+    async def perform_analysis_ratios(
+        self, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]: ...
 
-    async def perform_analysis_impact(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+    async def perform_analysis_impact(
+        self, *args: Any, **kwargs: Any
+    ) -> dict[str, Any]: ...
 
 
 STAGE_CALLS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
-        "glossary.transition": ("version", "status", "if_match", "force", "reason", "op_id"),
+        "glossary.transition": (
+            "version",
+            "status",
+            "if_match",
+            "force",
+            "reason",
+            "op_id",
+        ),
         "glossary.decide": ("decisions", "op_id"),
         "glossary.remap": ("cursor", "op_id"),
         "mapping.infer": ("job_id", "op_id"),
@@ -107,5 +130,7 @@ def bind_stages(service: StageHost) -> Mapping[str, StageHandler]:
         try:
             inspect.signature(handler).bind(**{arg: None for arg in STAGE_CALLS[name]})
         except TypeError as exc:
-            raise StageRegistryError(f"шаг {name} не принимает аргументы очереди") from exc
+            raise StageRegistryError(
+                f"шаг {name} не принимает аргументы очереди"
+            ) from exc
     return MappingProxyType(bound)

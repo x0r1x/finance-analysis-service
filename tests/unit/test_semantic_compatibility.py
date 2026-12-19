@@ -18,7 +18,13 @@ CATALOG = load_catalog()
 
 
 def _row(label: str, **extra) -> dict:
-    return {"label": label, "unit": "money", "nature": "flow", "sign": "outflow", **extra}
+    return {
+        "label": label,
+        "unit": "money",
+        "nature": "flow",
+        "sign": "outflow",
+        **extra,
+    }
 
 
 def _codes(report) -> dict[str, str]:
@@ -75,7 +81,9 @@ def test_sign_conflict_is_soft():
 def test_missing_nature_is_unknown_not_incompatible():
     row = _row("Проценты")
     row["nature"] = None
-    report = assess(CATALOG.concepts["interest"], row=row, label="Проценты", probability=0.7)
+    report = assess(
+        CATALOG.concepts["interest"], row=row, label="Проценты", probability=0.7
+    )
     assert report.compatibility.verdict == "unknown"
     assert _codes(report)["flow_stock"] == "unknown"
 
@@ -136,8 +144,15 @@ def test_decide_annotates_unit_gate_without_changing_status_or_confidence():
 
 def test_decide_keeps_confidence_when_sign_is_soft():
     found = RowEvidence(candidates=(_strong("interest"),))
-    conflict = decide(_binding("a", "Debt payment", unit="money", sign="inflow"), found, CATALOG, None)
-    plain = decide(_binding("a", "Debt payment", unit="money", sign="outflow"), found, CATALOG, None)
+    conflict = decide(
+        _binding("a", "Debt payment", unit="money", sign="inflow"), found, CATALOG, None
+    )
+    plain = decide(
+        _binding("a", "Debt payment", unit="money", sign="outflow"),
+        found,
+        CATALOG,
+        None,
+    )
     assert conflict.status == "bound_with_warning"
     assert conflict.confidence == plain.confidence
     assert conflict.confidence is not None and conflict.confidence > 0.6
@@ -159,7 +174,10 @@ def test_graph_note_does_not_change_the_stored_concept():
     row = _binding("a", "Проценты", unit="money", section="ОДДС", role="component")
     item = assign_rows([row], [], CATALOG)["a"]
     assert item.concept == "interest" and item.confidence is None
-    codes = {check["code"]: check["severity"] for check in item.evidence["compatibility"]["compatibility"]["checks"]}
+    codes = {
+        check["code"]: check["severity"]
+        for check in item.evidence["compatibility"]["compatibility"]["checks"]
+    }
     assert codes["section"] == "context"
     assert codes["graph_component"] == "context"
 
@@ -167,15 +185,22 @@ def test_graph_note_does_not_change_the_stored_concept():
 def test_interest_paid_is_not_a_synonym_and_fallback_keeps_its_code():
     order = ("interest", "interest_paid")
     both = {"interest": {"is_primary": True}, "interest_paid": {"is_primary": True}}
-    assert metric_use("interest", "icr", primaries=both, interest_order=order).verdict == "usable"
+    assert (
+        metric_use("interest", "icr", primaries=both, interest_order=order).verdict
+        == "usable"
+    )
     held = metric_use("interest_paid", "icr", primaries=both, interest_order=order)
     assert held.role == "input" and held.verdict == "declared_inactive"
     assert "interest_basis_fallback" not in held.codes
     only_paid = {"interest_paid": {"is_primary": True}}
-    fallen = metric_use("interest_paid", "icr", primaries=only_paid, interest_order=order)
+    fallen = metric_use(
+        "interest_paid", "icr", primaries=only_paid, interest_order=order
+    )
     assert fallen.verdict == "fallback"
     assert fallen.codes == ("interest_basis_fallback",)
-    foreign = metric_use("interest_paid", "total_debt", primaries=only_paid, interest_order=order)
+    foreign = metric_use(
+        "interest_paid", "total_debt", primaries=only_paid, interest_order=order
+    )
     assert foreign.verdict == "undeclared" and foreign.role is None
 
 
@@ -189,23 +214,49 @@ def test_paid_line_4123_explains_without_replacing_interest():
     }
     primaries = {"interest": row}
     order = ("interest", "interest_paid")
-    interest = metric_use("interest", "icr", primaries=primaries, interest_order=order, row=row)
-    paid = metric_use("interest_paid", "icr", primaries=primaries, interest_order=order, row=row)
+    interest = metric_use(
+        "interest", "icr", primaries=primaries, interest_order=order, row=row
+    )
+    paid = metric_use(
+        "interest_paid", "icr", primaries=primaries, interest_order=order, row=row
+    )
     assert list(primaries) == ["interest"]
     assert interest.verdict == "usable" and interest.codes == ("paid_line_4123",)
     assert paid.verdict == "declared_inactive" and paid.codes == ("paid_line_4123",)
     coded = {**row, "line_code": "стр. 4224"}
-    skipped = metric_use("interest", "icr", primaries={"interest": coded}, interest_order=order, row=coded)
+    skipped = metric_use(
+        "interest",
+        "icr",
+        primaries={"interest": coded},
+        interest_order=order,
+        row=coded,
+    )
     assert skipped.codes == ()
     bare = {**row, "line_code": "4123"}
-    assert metric_use("interest", "icr", primaries={"interest": bare}, interest_order=order, row=bare).codes == ()
+    assert (
+        metric_use(
+            "interest",
+            "icr",
+            primaries={"interest": bare},
+            interest_order=order,
+            row=bare,
+        ).codes
+        == ()
+    )
 
 
 def test_dynamic_branch_stays_inactive():
     present = {"operating_lease_liability": {"is_primary": True}}
-    branch = metric_use("operating_lease_liability", "total_debt", primaries=present, interest_order=())
+    branch = metric_use(
+        "operating_lease_liability", "total_debt", primaries=present, interest_order=()
+    )
     assert branch.role == "dynamic" and branch.verdict == "declared_inactive"
-    group = metric_use("borrowings_lt", "total_debt", primaries={"borrowings_lt": {}}, interest_order=())
+    group = metric_use(
+        "borrowings_lt",
+        "total_debt",
+        primaries={"borrowings_lt": {}},
+        interest_order=(),
+    )
     assert group.role == "dynamic" and group.verdict == "usable"
 
 
@@ -240,8 +291,14 @@ def test_period_basis_mismatch_is_soft():
     )
     assert report.likelihood.probability == 0.9
     assert report.compatibility.verdict == "soft"
-    check = next(item for item in report.compatibility.checks if item.code == "period_basis")
-    assert check.severity == "soft" and check.expected == "period" and check.observed == "ytd"
+    check = next(
+        item for item in report.compatibility.checks if item.code == "period_basis"
+    )
+    assert (
+        check.severity == "soft"
+        and check.expected == "period"
+        and check.observed == "ytd"
+    )
     same = assess(
         CATALOG.concepts["interest"],
         row=_row("Проценты", period_basis="period"),
@@ -271,8 +328,14 @@ def test_model_type_mismatch_is_soft():
     )
     assert report.likelihood.probability == 0.86
     assert report.compatibility.verdict == "soft"
-    check = next(item for item in report.compatibility.checks if item.code == "model_type")
-    assert check.severity == "soft" and check.expected == "corporate" and check.observed == "project_finance"
+    check = next(
+        item for item in report.compatibility.checks if item.code == "model_type"
+    )
+    assert (
+        check.severity == "soft"
+        and check.expected == "corporate"
+        and check.observed == "project_finance"
+    )
     same = assess(
         CATALOG.concepts["interest"],
         row=_row("Проценты"),

@@ -38,11 +38,17 @@ _PROFILE_FIELDS = frozenset(
 
 _DSCR_VARIANTS = frozenset({"cash_covenant"})
 
-_SHEET_CLASS = {"reporting": "reporting", "отчетность": "reporting", "assumptions": "assumptions", "предпосылки": "assumptions"}
+_SHEET_CLASS = {
+    "reporting": "reporting",
+    "отчетность": "reporting",
+    "assumptions": "assumptions",
+    "предпосылки": "assumptions",
+}
 
 _SIGNS = frozenset({"outflow_negative", "outflow_positive"})
 
 _MARKERS = frozenset({None, "actual", "plan"})
+
 
 def _reject_undeclared_covenant(body: dict) -> None:
     """До записи версии: состав договора не шире объявленных входов реализации."""
@@ -55,9 +61,14 @@ def _reject_undeclared_covenant(body: dict) -> None:
     )
 
     load_implementations()
-    problems = profile_definition_problems(profile_formula_definitions(body, REGISTRY), REGISTRY)
+    problems = profile_definition_problems(
+        profile_formula_definitions(body, REGISTRY), REGISTRY
+    )
     if problems:
-        raise InvalidArgument("договорный состав выходит за объявленные входы: " + "; ".join(problems))
+        raise InvalidArgument(
+            "договорный состав выходит за объявленные входы: " + "; ".join(problems)
+        )
+
 
 def _clean_sheet_class(value) -> dict:
     """Имя листа → reporting или assumptions. Класс по подписи листа не угадывается."""
@@ -75,6 +86,7 @@ def _clean_sheet_class(value) -> dict:
         cleaned[name.strip()] = kind
     return cleaned
 
+
 async def list_profiles(self) -> dict:
     found = []
     async for item in self.store.list("profiles/"):
@@ -84,6 +96,7 @@ async def list_profiles(self) -> dict:
         found.append({"id": saved["id"], "etag": saved["etag"]})
     found.sort(key=lambda row: row["id"])
     return {"profiles": found}
+
 
 def _check_model_type_default(body: dict, *, max_labels: int) -> None:
     if "model_type_default" not in body:
@@ -108,9 +121,13 @@ def _check_profile_definitions(body: dict) -> None:
         from finance_analysis.domain.calculation import dscr_definition_error
 
         package = load_catalog()
-        money = frozenset(name for name, item in package.concepts.items() if item.unit == "money")
+        money = frozenset(
+            name for name, item in package.concepts.items() if item.unit == "money"
+        )
         known = frozenset(
-            key.removeprefix("dscr.") for key in load_model_types().composed if key.startswith("dscr.")
+            key.removeprefix("dscr.")
+            for key in load_model_types().composed
+            if key.startswith("dscr.")
         )
         problem = dscr_definition_error(
             body["dscr_definition"], concepts=package.ids, money=money, variants=known
@@ -118,7 +135,11 @@ def _check_profile_definitions(body: dict) -> None:
         if problem:
             raise InvalidArgument(problem)
         _reject_undeclared_covenant(body)
-    if "dscr_variant" in body and body["dscr_variant"] is not None and body["dscr_variant"] not in _DSCR_VARIANTS:
+    if (
+        "dscr_variant" in body
+        and body["dscr_variant"] is not None
+        and body["dscr_variant"] not in _DSCR_VARIANTS
+    ):
         raise InvalidArgument("dscr_variant: cash_covenant")
     if "icr_definition" in body and body["icr_definition"] is not None:
         from finance_analysis.domain.calculation import icr_definition_error
@@ -138,7 +159,10 @@ def _check_profile_definitions(body: dict) -> None:
         problem = debt_standard_error(body["debt_standard"])
         if problem:
             raise InvalidArgument(problem)
-    if "include_operating_lease_liability" in body and body["include_operating_lease_liability"] is not None:
+    if (
+        "include_operating_lease_liability" in body
+        and body["include_operating_lease_liability"] is not None
+    ):
         from finance_analysis.domain.calculation import operating_lease_flag_error
 
         problem = operating_lease_flag_error(body["include_operating_lease_liability"])
@@ -150,7 +174,11 @@ def _check_profile_definitions(body: dict) -> None:
         problem = interest_addback_error(body["interest_addback"])
         if problem:
             raise InvalidArgument(problem)
-    for flag in ("include_senior_fees", "include_senior_swaps", "guaranteed_funds_none"):
+    for flag in (
+        "include_senior_fees",
+        "include_senior_swaps",
+        "guaranteed_funds_none",
+    ):
         if flag in body and body[flag] is not None:
             from finance_analysis.domain.calculation import profile_flag_error
 
@@ -201,7 +229,10 @@ def _checked_profile(body, *, max_labels: int) -> dict:
 
 
 def _created_profile(body: dict) -> dict:
-    saved = {"sign_convention": body.get("sign_convention", "outflow_negative"), "marker_class": body.get("marker_class")}
+    saved = {
+        "sign_convention": body.get("sign_convention", "outflow_negative"),
+        "marker_class": body.get("marker_class"),
+    }
     if "model_type_default" in body:
         saved["model_type_default"] = body["model_type_default"]
     if "dscr_definition" in body:
@@ -215,10 +246,18 @@ def _created_profile(body: dict) -> dict:
     if body.get("debt_standard"):
         saved["debt_standard"] = body["debt_standard"]
     if "include_operating_lease_liability" in body:
-        saved["include_operating_lease_liability"] = body["include_operating_lease_liability"]
+        saved["include_operating_lease_liability"] = body[
+            "include_operating_lease_liability"
+        ]
     if "interest_addback" in body:
         saved["interest_addback"] = body["interest_addback"]
-    for flag in ("include_senior_fees", "include_senior_swaps", "guaranteed_funds_none", "escrow_rate_scale", "llcr_definition"):
+    for flag in (
+        "include_senior_fees",
+        "include_senior_swaps",
+        "guaranteed_funds_none",
+        "escrow_rate_scale",
+        "llcr_definition",
+    ):
         if flag in body:
             saved[flag] = body[flag]
     if body.get("actuals_end"):
@@ -231,7 +270,9 @@ def _created_profile(body: dict) -> dict:
 def _replaced_profile(body: dict, current: dict) -> dict:
     saved = {
         "sign_convention": body.get("sign_convention", current["sign_convention"]),
-        "marker_class": body["marker_class"] if "marker_class" in body else current["marker_class"],
+        "marker_class": body["marker_class"]
+        if "marker_class" in body
+        else current["marker_class"],
     }
     if "model_type_default" in body:
         saved["model_type_default"] = body["model_type_default"]
@@ -262,14 +303,24 @@ def _replaced_profile(body: dict, current: dict) -> dict:
     elif current.get("debt_standard"):
         saved["debt_standard"] = current["debt_standard"]
     if "include_operating_lease_liability" in body:
-        saved["include_operating_lease_liability"] = body["include_operating_lease_liability"]
+        saved["include_operating_lease_liability"] = body[
+            "include_operating_lease_liability"
+        ]
     elif "include_operating_lease_liability" in current:
-        saved["include_operating_lease_liability"] = current["include_operating_lease_liability"]
+        saved["include_operating_lease_liability"] = current[
+            "include_operating_lease_liability"
+        ]
     if "interest_addback" in body:
         saved["interest_addback"] = body["interest_addback"]
     elif "interest_addback" in current:
         saved["interest_addback"] = current["interest_addback"]
-    for flag in ("include_senior_fees", "include_senior_swaps", "guaranteed_funds_none", "escrow_rate_scale", "llcr_definition"):
+    for flag in (
+        "include_senior_fees",
+        "include_senior_swaps",
+        "guaranteed_funds_none",
+        "escrow_rate_scale",
+        "llcr_definition",
+    ):
         if flag in body:
             saved[flag] = body[flag]
         elif flag in current:
@@ -287,19 +338,26 @@ def _replaced_profile(body: dict, current: dict) -> dict:
     return saved
 
 
-async def put_profile(self, profile: str, body: dict, *, if_match: str | None, if_none_match: str | None) -> dict:
+async def put_profile(
+    self, profile: str, body: dict, *, if_match: str | None, if_none_match: str | None
+) -> dict:
     check_profile(profile)
     body = _checked_profile(body, max_labels=self.model_type_max_labels)
     async with self._lock:
         current, etag = await self._profile(profile)
         if _token(if_none_match) == "*":
             if current is not None:
-                raise PreconditionFailed("профиль уже есть", extra={"etag": f"p-{current['seq']}"})
+                raise PreconditionFailed(
+                    "профиль уже есть", extra={"etag": f"p-{current['seq']}"}
+                )
             return await self._write_profile(profile, 1, _created_profile(body), etag)
         if current is None or not if_match:
             raise PreconditionRequired("нужен If-Match или If-None-Match: *")
         if _token(if_match) != f"p-{current['seq']}":
-            raise PreconditionFailed("If-Match профиля не совпал", extra={"etag": f"p-{current['seq']}", "profile": current})
+            raise PreconditionFailed(
+                "If-Match профиля не совпал",
+                extra={"etag": f"p-{current['seq']}", "profile": current},
+            )
         saved = _replaced_profile(body, current["body"])
         return await self._write_profile(profile, int(current["seq"]) + 1, saved, etag)
 
@@ -309,6 +367,7 @@ async def profile_ref(self, profile: str) -> str | None:
     if current is None:
         return None
     return f"{profile}@p-{current['seq']}"
+
 
 async def profile_body(self, profile: str) -> dict | None:
     current, _etag = await self._profile(profile)

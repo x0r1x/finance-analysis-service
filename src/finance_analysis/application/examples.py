@@ -33,7 +33,9 @@ def unpack_vector(raw: bytes | None) -> list[float] | None:
 class AppendOnlyParquet:
     """Мелкие файлы с ULID + дневное слияние в part-*. Общий код examples/, unmapped/, signals/."""
 
-    def __init__(self, store, parquet, *, dataset: str, prefix: str, sort_key: str) -> None:
+    def __init__(
+        self, store, parquet, *, dataset: str, prefix: str, sort_key: str
+    ) -> None:
         self.store = store
         self.parquet = parquet
         self.dataset = dataset
@@ -55,7 +57,9 @@ class AppendOnlyParquet:
         except NotFound:
             return set(), None
         meta = await self.store.stat(key)
-        return set(json.loads(raw).get("consumed") or []), None if meta is None else meta.etag
+        return set(
+            json.loads(raw).get("consumed") or []
+        ), None if meta is None else meta.etag
 
     async def keys(self) -> list[str]:
         consumed, _etag = await self._merged()
@@ -73,7 +77,11 @@ class AppendOnlyParquet:
 
     async def merge(self) -> dict:
         consumed, etag = await self._merged()
-        small = [key for key in await self.keys() if not key.rsplit("/", 1)[-1].startswith("part-")]
+        small = [
+            key
+            for key in await self.keys()
+            if not key.rsplit("/", 1)[-1].startswith("part-")
+        ]
         if len(small) < 2:
             return {"merged": 0}
         rows: list[dict] = []
@@ -97,9 +105,17 @@ class AppendOnlyParquet:
 
 
 class ExampleStore:
-    def __init__(self, store, parquet, index, *, model: str, refresh_sec: float = 60) -> None:
+    def __init__(
+        self, store, parquet, index, *, model: str, refresh_sec: float = 60
+    ) -> None:
         self.model = model or "none"
-        self.files = AppendOnlyParquet(store, parquet, dataset="examples", prefix=f"examples/{self.model}/", sort_key="example_id")
+        self.files = AppendOnlyParquet(
+            store,
+            parquet,
+            dataset="examples",
+            prefix=f"examples/{self.model}/",
+            sort_key="example_id",
+        )
         self._index = index
         self._refresh_sec = refresh_sec
         self._loaded_at = 0.0
@@ -131,9 +147,16 @@ class ExampleStore:
         for row in await self.files.rows():
             key = (row["job_id"], row["binding_key"])
             current = latest.get(key)
-            if current is None or (int(row["seq"]), row["example_id"]) > (int(current["seq"]), current["example_id"]):
+            if current is None or (int(row["seq"]), row["example_id"]) > (
+                int(current["seq"]),
+                current["example_id"],
+            ):
                 latest[key] = row
-        return [row for row in latest.values() if row.get("kind") in LIVE_KINDS and row.get("concept")]
+        return [
+            row
+            for row in latest.values()
+            if row.get("kind") in LIVE_KINDS and row.get("concept")
+        ]
 
     async def refresh(self, *, force: bool = False) -> int:
         if self._index is None:
@@ -160,7 +183,9 @@ class ExampleStore:
         self._loaded_at = time.monotonic()
         return len(rows)
 
-    async def search(self, vectors: list[list[float]], k: int) -> list[list[tuple[float, dict]]]:
+    async def search(
+        self, vectors: list[list[float]], k: int
+    ) -> list[list[tuple[float, dict]]]:
         if self._index is None:
             return [[] for _ in vectors]
         await self.refresh()

@@ -26,7 +26,12 @@ def _attr_chain(node: ast.AST) -> tuple[str, ...] | None:
     if not isinstance(current, ast.Call):
         return None
     func = current.func
-    if not isinstance(func, ast.Name) or func.id != "svc" or current.args or current.keywords:
+    if (
+        not isinstance(func, ast.Name)
+        or func.id != "svc"
+        or current.args
+        or current.keywords
+    ):
         return None
     parts.append("svc")
     return tuple(reversed(parts))
@@ -34,10 +39,14 @@ def _attr_chain(node: ast.AST) -> tuple[str, ...] | None:
 
 def _chains(path: Path) -> set[tuple[str, ...]]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    return {chain for node in ast.walk(tree) if (chain := _attr_chain(node)) is not None}
+    return {
+        chain for node in ast.walk(tree) if (chain := _attr_chain(node)) is not None
+    }
 
 
-_JOURNAL = frozenset({"create_op", "finish_op", "get_op", "wait_op", "cancel_op", "list_ops"})
+_JOURNAL = frozenset(
+    {"create_op", "finish_op", "get_op", "wait_op", "cancel_op", "list_ops"}
+)
 _SERVICE = _ROOT / "src/finance_analysis/application/service/facade.py"
 
 _BARE_SAMPLE = """
@@ -74,7 +83,8 @@ def _method_names(cls: ast.ClassDef, names: frozenset[str]) -> set[str]:
     return {
         item.name
         for item in cls.body
-        if isinstance(item, ast.AsyncFunctionDef | ast.FunctionDef) and item.name in names
+        if isinstance(item, ast.AsyncFunctionDef | ast.FunctionDef)
+        and item.name in names
     }
 
 
@@ -195,13 +205,17 @@ def work(service, local_service):
 
 def test_attr_chain_accepts_service_name() -> None:
     tree = ast.parse(_SERVICE_ROOT_SAMPLE)
-    chains = {chain for node in ast.walk(tree) if (chain := _attr_chain(node)) is not None}
+    chains = {
+        chain for node in ast.walk(tree) if (chain := _attr_chain(node)) is not None
+    }
     assert ("service", "queries", "series") in chains
     assert all(chain[0] != "local_service" for chain in chains)
 
 
 def _nested_helper(name: str) -> ast.AsyncFunctionDef:
-    tree = ast.parse((_ROOT / "src/finance_analysis/adapters/api/route/registry.py").read_text())
+    tree = ast.parse(
+        (_ROOT / "src/finance_analysis/adapters/api/route/registry.py").read_text()
+    )
     for node in ast.walk(tree):
         if isinstance(node, ast.AsyncFunctionDef) and node.name == name:
             return node
@@ -217,13 +231,25 @@ def test_calc_and_write_require_service() -> None:
 
 
 def _state_service_read(node: ast.AST) -> str | None:
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
-        if len(node.args) >= 2 and isinstance(node.args[0], ast.Attribute) and node.args[0].attr == "state":
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+    ):
+        if (
+            len(node.args) >= 2
+            and isinstance(node.args[0], ast.Attribute)
+            and node.args[0].attr == "state"
+        ):
             key = node.args[1]
             if isinstance(key, ast.Constant) and key.value == "service":
                 return "getattr state.service"
         return None
-    if not isinstance(node, ast.Attribute) or node.attr != "service" or not isinstance(node.ctx, ast.Load):
+    if (
+        not isinstance(node, ast.Attribute)
+        or node.attr != "service"
+        or not isinstance(node.ctx, ast.Load)
+    ):
         return None
     state = node.value
     if not isinstance(state, ast.Attribute) or state.attr != "state":
@@ -302,7 +328,13 @@ def work(service: ServiceDep, app):
 def test_banned_calls_see_svc_keyword_and_state_read() -> None:
     reasons = [reason for _, reason in _banned_calls(ast.parse(_BANNED_POSITIVE))]
     assert reasons.count("svc") >= 2
-    assert {"svc=", "_svc", "app.state.service", "fastapi.state.service", "getattr state.service"} <= set(reasons)
+    assert {
+        "svc=",
+        "_svc",
+        "app.state.service",
+        "fastapi.state.service",
+        "getattr state.service",
+    } <= set(reasons)
     assert "import get_service as" in reasons
     assert reasons.count("import get_service") >= 2
     assert reasons.count("get_service()") >= 2
@@ -383,7 +415,12 @@ def test_seam_gate_sees_defs_bare_refs_and_spares_books() -> None:
     assert len(uses) == 6
     assert _method_names(cls, _SEAMS) == set(_SEAMS)
     allowed = _books_mentions(cls)
-    assert {name for _, name in allowed} == {"read_head", "dataset_rows", "head_ready", "manifest"}
+    assert {name for _, name in allowed} == {
+        "read_head",
+        "dataset_rows",
+        "head_ready",
+        "manifest",
+    }
     assert len(allowed) == 7
     assert {line for line, _ in allowed}.isdisjoint({line for line, _ in uses})
 
@@ -462,7 +499,11 @@ def _receiver_mentions(tree: ast.AST, names: frozenset[str]) -> list[tuple[int, 
     """Ближний атрибут svc/service и getattr/setattr на них. Цепочка ops/books не шов."""
     found: list[tuple[int, str]] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and _is_receiver(node.value) and node.attr in names:
+        if (
+            isinstance(node, ast.Attribute)
+            and _is_receiver(node.value)
+            and node.attr in names
+        ):
             found.append((node.lineno, node.attr))
             continue
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
@@ -470,7 +511,11 @@ def _receiver_mentions(tree: ast.AST, names: frozenset[str]) -> list[tuple[int, 
         if node.func.id not in {"getattr", "setattr"} or len(node.args) < 2:
             continue
         receiver, key = node.args[0], node.args[1]
-        if _is_receiver(receiver) and isinstance(key, ast.Constant) and key.value in names:
+        if (
+            _is_receiver(receiver)
+            and isinstance(key, ast.Constant)
+            and key.value in names
+        ):
             found.append((node.lineno, str(key.value)))
     return found
 

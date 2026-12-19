@@ -40,19 +40,97 @@ _MATRIX = [
     ("slash", "/", "/v1/chat/completions", "/v1/embeddings", "/v1/rerank"),
     ("v1", "/v1", "/v1/chat/completions", "/v1/embeddings", "/v1/rerank"),
     ("v1-slash", "/v1/", "/v1/chat/completions", "/v1/embeddings", "/v1/rerank"),
-    ("openai", "/openai", "/openai/v1/chat/completions", "/openai/v1/embeddings", "/openai/v1/rerank"),
-    ("openai-slash", "/openai/", "/openai/v1/chat/completions", "/openai/v1/embeddings", "/openai/v1/rerank"),
-    ("openai-v1", "/openai/v1", "/openai/v1/chat/completions", "/openai/v1/embeddings", "/openai/v1/rerank"),
-    ("openai-v1-slash", "/openai/v1/", "/openai/v1/chat/completions", "/openai/v1/embeddings", "/openai/v1/rerank"),
-    ("v10", "/gateway/v10", "/gateway/v10/v1/chat/completions", "/gateway/v10/v1/embeddings", "/gateway/v10/v1/rerank"),
-    ("v10-slash", "/gateway/v10/", "/gateway/v10/v1/chat/completions", "/gateway/v10/v1/embeddings", "/gateway/v10/v1/rerank"),
-    ("inner-v1", "/v1/proxy", "/v1/proxy/v1/chat/completions", "/v1/proxy/v1/embeddings", "/v1/proxy/v1/rerank"),
-    ("inner-v1-slash", "/v1/proxy/", "/v1/proxy/v1/chat/completions", "/v1/proxy/v1/embeddings", "/v1/proxy/v1/rerank"),
-    ("myv1", "/myv1", "/myv1/v1/chat/completions", "/myv1/v1/embeddings", "/myv1/v1/rerank"),
-    ("myv1-slash", "/myv1/", "/myv1/v1/chat/completions", "/myv1/v1/embeddings", "/myv1/v1/rerank"),
-    ("prefix-case", "/OpenAI", "/OpenAI/v1/chat/completions", "/OpenAI/v1/embeddings", "/OpenAI/v1/rerank"),
-    ("segment-case", "/gateway/V1", "/gateway/V1/v1/chat/completions", "/gateway/V1/v1/embeddings", "/gateway/V1/v1/rerank"),
-    ("kept-case", "/OpenAI/v1", "/OpenAI/v1/chat/completions", "/OpenAI/v1/embeddings", "/OpenAI/v1/rerank"),
+    (
+        "openai",
+        "/openai",
+        "/openai/v1/chat/completions",
+        "/openai/v1/embeddings",
+        "/openai/v1/rerank",
+    ),
+    (
+        "openai-slash",
+        "/openai/",
+        "/openai/v1/chat/completions",
+        "/openai/v1/embeddings",
+        "/openai/v1/rerank",
+    ),
+    (
+        "openai-v1",
+        "/openai/v1",
+        "/openai/v1/chat/completions",
+        "/openai/v1/embeddings",
+        "/openai/v1/rerank",
+    ),
+    (
+        "openai-v1-slash",
+        "/openai/v1/",
+        "/openai/v1/chat/completions",
+        "/openai/v1/embeddings",
+        "/openai/v1/rerank",
+    ),
+    (
+        "v10",
+        "/gateway/v10",
+        "/gateway/v10/v1/chat/completions",
+        "/gateway/v10/v1/embeddings",
+        "/gateway/v10/v1/rerank",
+    ),
+    (
+        "v10-slash",
+        "/gateway/v10/",
+        "/gateway/v10/v1/chat/completions",
+        "/gateway/v10/v1/embeddings",
+        "/gateway/v10/v1/rerank",
+    ),
+    (
+        "inner-v1",
+        "/v1/proxy",
+        "/v1/proxy/v1/chat/completions",
+        "/v1/proxy/v1/embeddings",
+        "/v1/proxy/v1/rerank",
+    ),
+    (
+        "inner-v1-slash",
+        "/v1/proxy/",
+        "/v1/proxy/v1/chat/completions",
+        "/v1/proxy/v1/embeddings",
+        "/v1/proxy/v1/rerank",
+    ),
+    (
+        "myv1",
+        "/myv1",
+        "/myv1/v1/chat/completions",
+        "/myv1/v1/embeddings",
+        "/myv1/v1/rerank",
+    ),
+    (
+        "myv1-slash",
+        "/myv1/",
+        "/myv1/v1/chat/completions",
+        "/myv1/v1/embeddings",
+        "/myv1/v1/rerank",
+    ),
+    (
+        "prefix-case",
+        "/OpenAI",
+        "/OpenAI/v1/chat/completions",
+        "/OpenAI/v1/embeddings",
+        "/OpenAI/v1/rerank",
+    ),
+    (
+        "segment-case",
+        "/gateway/V1",
+        "/gateway/V1/v1/chat/completions",
+        "/gateway/V1/v1/embeddings",
+        "/gateway/V1/v1/rerank",
+    ),
+    (
+        "kept-case",
+        "/OpenAI/v1",
+        "/OpenAI/v1/chat/completions",
+        "/OpenAI/v1/embeddings",
+        "/OpenAI/v1/rerank",
+    ),
 ]
 
 _CLM = [
@@ -141,7 +219,9 @@ def _allow(server: _Loopback, path: str, payload: object) -> None:
     server.routes[path] = (200, payload)
 
 
-async def _check(server: _Loopback, call, path: str, *, api_key, authorization, body: dict) -> str:
+async def _check(
+    server: _Loopback, call, path: str, *, api_key, authorization, body: dict
+) -> str:
     start = len(server.seen)
     try:
         await call()
@@ -155,7 +235,9 @@ async def _check(server: _Loopback, call, path: str, *, api_key, authorization, 
     if record["path"] != path:
         problems.append(f"path={record['path']} expected={path}")
     if record["api_key"] != api_key or record["authorization"] != authorization:
-        problems.append(f"api_key={record['api_key']!r} authorization={record['authorization']!r}")
+        problems.append(
+            f"api_key={record['api_key']!r} authorization={record['authorization']!r}"
+        )
     if record["api_key"] and record["authorization"]:
         problems.append("both auth headers")
     parsed = json.loads(record["body"])
@@ -177,7 +259,9 @@ async def test_versioned_routes_overlap_only_a_full_v1_segment(
     base = _url(origin, base_path)
     _allow(model_server, llm_path, {"choices": [{"message": {"content": "ok"}}]})
     _allow(model_server, embed_path, {"data": [{"index": 0, "embedding": [0.25]}]})
-    _allow(model_server, rerank_path, {"results": [{"index": 0, "relevance_score": 0.5}]})
+    _allow(
+        model_server, rerank_path, {"results": [{"index": 0, "relevance_score": 0.5}]}
+    )
     models = build_models(
         _settings(
             monkeypatch,
@@ -198,11 +282,17 @@ async def test_versioned_routes_overlap_only_a_full_v1_segment(
         problems = [
             await _check(
                 model_server,
-                lambda: models.llm.complete([{"role": "user", "content": "выручка"}], deadline=deadline),
+                lambda: models.llm.complete(
+                    [{"role": "user", "content": "выручка"}], deadline=deadline
+                ),
                 llm_path,
                 api_key=None,
                 authorization="Bearer llm-test",
-                body={"model": "llm-test", "temperature": 0, "messages": [{"role": "user", "content": "выручка"}]},
+                body={
+                    "model": "llm-test",
+                    "temperature": 0,
+                    "messages": [{"role": "user", "content": "выручка"}],
+                },
             ),
             await _check(
                 model_server,
@@ -214,11 +304,18 @@ async def test_versioned_routes_overlap_only_a_full_v1_segment(
             ),
             await _check(
                 model_server,
-                lambda: models.rerank.rerank("маржа", ["выручка"], deadline=deadline, top_n=1),
+                lambda: models.rerank.rerank(
+                    "маржа", ["выручка"], deadline=deadline, top_n=1
+                ),
                 rerank_path,
                 api_key="rerank-test",
                 authorization=None,
-                body={"model": "rerank-test", "query": "маржа", "documents": ["выручка"], "top_n": 1},
+                body={
+                    "model": "rerank-test",
+                    "query": "маржа",
+                    "documents": ["выручка"],
+                    "top_n": 1,
+                },
             ),
         ]
     finally:
@@ -226,13 +323,22 @@ async def test_versioned_routes_overlap_only_a_full_v1_segment(
     assert [item for item in problems if item] == []
 
 
-@pytest.mark.parametrize(("base_path", "expected"), [row[1:] for row in _CLM], ids=[row[0] for row in _CLM])
+@pytest.mark.parametrize(
+    ("base_path", "expected"), [row[1:] for row in _CLM], ids=[row[0] for row in _CLM]
+)
 async def test_clm_keeps_its_full_route(model_server, monkeypatch, base_path, expected):
     origin = _origin(model_server)
     _allow(
         model_server,
         expected,
-        {"answers": {"concept": {"choice": "cfads", "probabilities": {"cfads": 0.7, "none": 0.3}}}},
+        {
+            "answers": {
+                "concept": {
+                    "choice": "cfads",
+                    "probabilities": {"cfads": 0.7, "none": 0.3},
+                }
+            }
+        },
     )
     question = {"concept": {"criteria": {"cfads": "", "none": ""}}}
     models = build_models(
@@ -258,8 +364,12 @@ async def test_clm_keeps_its_full_route(model_server, monkeypatch, base_path, ex
     assert problem == ""
 
 
-@pytest.mark.parametrize(("base_path", "expected"), [row[1:] for row in _TEI], ids=[row[0] for row in _TEI])
-async def test_tei_appends_rerank_without_a_version(model_server, monkeypatch, base_path, expected):
+@pytest.mark.parametrize(
+    ("base_path", "expected"), [row[1:] for row in _TEI], ids=[row[0] for row in _TEI]
+)
+async def test_tei_appends_rerank_without_a_version(
+    model_server, monkeypatch, base_path, expected
+):
     origin = _origin(model_server)
     _allow(model_server, expected, [{"index": 0, "score": 0.4}])
     models = build_models(
@@ -275,7 +385,9 @@ async def test_tei_appends_rerank_without_a_version(model_server, monkeypatch, b
     try:
         problem = await _check(
             model_server,
-            lambda: models.rerank.rerank("маржа", ["выручка"], deadline=deadline, top_n=1),
+            lambda: models.rerank.rerank(
+                "маржа", ["выручка"], deadline=deadline, top_n=1
+            ),
             expected,
             api_key="rerank-test",
             authorization=None,
@@ -305,11 +417,17 @@ async def test_empty_keys_send_neither_auth_header(
     clm_path = "/v1/systemone"
     _allow(model_server, llm_path, {"choices": [{"message": {"content": "ok"}}]})
     _allow(model_server, embed_path, {"data": [{"index": 0, "embedding": [0.25]}]})
-    _allow(model_server, rerank_path, {"results": [{"index": 0, "relevance_score": 0.5}]})
+    _allow(
+        model_server, rerank_path, {"results": [{"index": 0, "relevance_score": 0.5}]}
+    )
     _allow(
         model_server,
         clm_path,
-        {"answers": {"concept": {"choice": "cfads", "probabilities": {"cfads": 1, "none": 0}}}},
+        {
+            "answers": {
+                "concept": {"choice": "cfads", "probabilities": {"cfads": 1, "none": 0}}
+            }
+        },
     )
     env = {
         "EMBED_BASE_URL": base,
@@ -342,7 +460,9 @@ async def test_empty_keys_send_neither_auth_header(
             ),
             await _check(
                 model_server,
-                lambda: models.rerank.rerank("маржа", ["выручка"], deadline=deadline, top_n=1),
+                lambda: models.rerank.rerank(
+                    "маржа", ["выручка"], deadline=deadline, top_n=1
+                ),
                 rerank_path,
                 api_key=None,
                 authorization=None,
@@ -358,7 +478,9 @@ async def test_empty_keys_send_neither_auth_header(
             ),
             await _check(
                 model_server,
-                lambda: models.llm.complete([{"role": "user", "content": "выручка"}], deadline=deadline),
+                lambda: models.llm.complete(
+                    [{"role": "user", "content": "выручка"}], deadline=deadline
+                ),
                 llm_path,
                 api_key=None,
                 authorization=None,
@@ -373,11 +495,19 @@ async def test_empty_keys_send_neither_auth_header(
 async def test_llm_404_on_v1_base_is_model_degraded(model_server, monkeypatch):
     origin = _origin(model_server)
     models = build_models(
-        _settings(monkeypatch, LLM_BASE_URL=_url(origin, "/v1"), LLM_MODEL="llm-test", LLM_API_KEY="llm-test")
+        _settings(
+            monkeypatch,
+            LLM_BASE_URL=_url(origin, "/v1"),
+            LLM_MODEL="llm-test",
+            LLM_API_KEY="llm-test",
+        )
     )
     try:
         with pytest.raises(ModelDegraded) as caught:
-            await models.llm.complete([{"role": "user", "content": "выручка"}], deadline=Deadline.after_ms(5000))
+            await models.llm.complete(
+                [{"role": "user", "content": "выручка"}],
+                deadline=Deadline.after_ms(5000),
+            )
     finally:
         await close_models(models)
     assert (caught.value.stage, caught.value.reason, model_server.seen[-1]["path"]) == (
@@ -392,7 +522,11 @@ async def test_llm_404_on_v1_base_is_model_degraded(model_server, monkeypatch):
 async def _narrate(model_server, monkeypatch, base_path: str, content: str | None):
     origin = _origin(model_server)
     if content is not None:
-        _allow(model_server, "/v1/chat/completions", {"choices": [{"message": {"content": content}}]})
+        _allow(
+            model_server,
+            "/v1/chat/completions",
+            {"choices": [{"message": {"content": content}}]},
+        )
     models = build_models(
         _settings(
             monkeypatch,
@@ -429,7 +563,9 @@ async def test_narrate_accepts_phrase_on_v1_base(model_server, monkeypatch):
     )
 
 
-async def test_narrate_404_on_corrected_v1_path_keeps_template(model_server, monkeypatch):
+async def test_narrate_404_on_corrected_v1_path_keeps_template(
+    model_server, monkeypatch
+):
     result, item = await _narrate(model_server, monkeypatch, "/v1/", None)
     assert (result, item["params"], [row["path"] for row in model_server.seen]) == (
         {"summary": "impact_completed: drivers=0"},

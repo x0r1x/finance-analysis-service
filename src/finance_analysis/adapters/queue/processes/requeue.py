@@ -44,8 +44,12 @@ async def requeue_dlq(redis, store, kick, *, entry_id: str | None = None) -> dic
             except (NotFound, InvalidId):
                 pass
             else:
-                await append_event(store, op_id, {"status": "running", "type": "requeue"})
+                await append_event(
+                    store, op_id, {"status": "running", "type": "requeue"}
+                )
         await kick(payload)
         await redis.xdel(DLQ, message_id)
-        requeued.append({"id": message_id, "op_id": op_id, "queue": payload.get("queue")})
+        requeued.append(
+            {"id": message_id, "op_id": op_id, "queue": payload.get("queue")}
+        )
     return {"requeued": len(requeued), "entries": requeued}

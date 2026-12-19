@@ -44,7 +44,16 @@ def _compile(metric: str, expression: MetricExpression, catalog=None, **kwargs):
     return compile_definition(_record(metric, expression, **kwargs), catalog)
 
 
-def _plan(metric: str, *, variant: str | None, source: str, inputs=(), fallbacks=(), status="resolved", definition_hash=None):
+def _plan(
+    metric: str,
+    *,
+    variant: str | None,
+    source: str,
+    inputs=(),
+    fallbacks=(),
+    status="resolved",
+    definition_hash=None,
+):
     return seal(
         metric_id=metric,
         variant=variant,
@@ -65,7 +74,9 @@ def _plan(metric: str, *, variant: str | None, source: str, inputs=(), fallbacks
     )
 
 
-def _input(concept: str, role: str = "all_of", *, confirmed: bool = True) -> ResolvedInput:
+def _input(
+    concept: str, role: str = "all_of", *, confirmed: bool = True
+) -> ResolvedInput:
     return ResolvedInput(
         concept,
         role,
@@ -93,11 +104,15 @@ class _Recorder:
 
     def execute(self, context) -> CalculationOutcome:
         self.calls += 1
-        return CalculationOutcome(result={"metric": context.definition.metric_id, "rows": []}, evidence=None)
+        return CalculationOutcome(
+            result={"metric": context.definition.metric_id, "rows": []}, evidence=None
+        )
 
 
 def test_catalog_dscr_resolves_formula_id_and_leaves_version_empty():
-    definition = _compile("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    definition = _compile(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     assert definition.formula_id == "dscr"
     assert definition.definition_version is None
     assert definition.variant is None
@@ -134,7 +149,9 @@ def test_declared_identity_is_kept_and_a_blank_version_is_not_invented():
 
 
 def test_profile_override_and_base_use_the_same_resolution_as_the_plan():
-    dscr = _record("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    dscr = _record(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     adscr = _record("adscr", _expr(base="dscr"))
     catalog = {dscr.metric_id: dscr, adscr.metric_id: adscr}
     override = _expr(numerator_plus=("ebitda",), denominator_plus=("interest",))
@@ -196,7 +213,9 @@ def test_plan_references_the_hash_and_execute_refuses_a_mismatch():
     definition = _compile("dscr", expression)
     bindings = [_bind("cfads", 1), _bind("debt_service", 2)]
     bare = resolve_metric_plan("dscr", bindings, {"dscr": expression})
-    linked = resolve_metric_plan("dscr", bindings, {"dscr": expression}, definition=definition)
+    linked = resolve_metric_plan(
+        "dscr", bindings, {"dscr": expression}, definition=definition
+    )
     assert bare is not None and linked is not None
     assert linked.definition_hash == definition.definition_hash
     assert linked.content_sha256 == bare.content_sha256
@@ -223,13 +242,19 @@ def test_plan_references_the_hash_and_execute_refuses_a_mismatch():
 
 
 def test_slots_record_one_of_and_the_dscr_and_icr_fallbacks():
-    dscr = _compile("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    dscr = _compile(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     dscr_plan = _plan(
         "dscr",
         variant=None,
         source="formula",
         inputs=(_input("cfads"), _input("interest_paid"), _input("principal")),
-        fallbacks=(AppliedFallback("pf", "debt_service", "interest_paid", "interest_paid_fallback"),),
+        fallbacks=(
+            AppliedFallback(
+                "pf", "debt_service", "interest_paid", "interest_paid_fallback"
+            ),
+        ),
     )
     icr = _compile(
         "icr",
@@ -263,7 +288,9 @@ def test_slots_record_one_of_and_the_dscr_and_icr_fallbacks():
     assert icr_slots["interest"].original_terms == ("interest",)
     assert icr_slots["interest"].resolved_terms == ("interest_paid",)
     assert icr_slots["interest"].resolution_reason == "fallback"
-    assert icr_slots["interest"].term_rows == (("interest_paid", "bk-interest_paid", "row-interest_paid"),)
+    assert icr_slots["interest"].term_rows == (
+        ("interest_paid", "bk-interest_paid", "row-interest_paid"),
+    )
 
 
 def test_branch_trace_stores_flag_values_and_blocks_a_forbidden_read():
@@ -323,7 +350,9 @@ def test_metric_id_mismatch_refuses():
         assert exc.reason == "metric_mismatch"
     else:
         raise AssertionError("resolution must refuse a foreign definition")
-    icr_plan = _plan("icr", variant=None, source="formula", definition_hash=dscr.definition_hash)
+    icr_plan = _plan(
+        "icr", variant=None, source="formula", definition_hash=dscr.definition_hash
+    )
     recorder = _Recorder()
     try:
         execute_bound(recorder, dscr, icr_plan)
@@ -335,7 +364,9 @@ def test_metric_id_mismatch_refuses():
 
 
 def test_unresolved_plan_refuses_before_execute():
-    definition = _compile("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    definition = _compile(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     plan = _plan(
         "dscr",
         variant=None,
@@ -354,7 +385,9 @@ def test_unresolved_plan_refuses_before_execute():
 
 
 def test_profile_versions_change_definition_hash():
-    catalog_expression = _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    catalog_expression = _expr(
+        numerator_plus=("cfads",), denominator_plus=("debt_service",)
+    )
     record = _record("dscr", catalog_expression)
     override = _expr(numerator_plus=("ebitda",), denominator_plus=("interest",))
     first = compile_definition(
@@ -366,7 +399,10 @@ def test_profile_versions_change_definition_hash():
         profile=ProfileDscrRecord(expression=override, profile_ref="profile@2"),
     )
     assert first.definition_hash != second.definition_hash
-    assert first.normalized_expression.numerator_plus == second.normalized_expression.numerator_plus
+    assert (
+        first.normalized_expression.numerator_plus
+        == second.normalized_expression.numerator_plus
+    )
     assert first.definition_ref["profile_version"] == "profile@1"
     assert second.definition_ref["profile_version"] == "profile@2"
 
@@ -384,7 +420,11 @@ def test_inconsistent_slot_or_two_one_of_refuses():
         "icr",
         variant=None,
         source="formula",
-        inputs=(_input("ebitda", "one_of"), _input("ebit", "one_of"), _input("interest")),
+        inputs=(
+            _input("ebitda", "one_of"),
+            _input("ebit", "one_of"),
+            _input("interest"),
+        ),
     )
     try:
         slots_for(icr, two)
@@ -392,7 +432,9 @@ def test_inconsistent_slot_or_two_one_of_refuses():
         assert exc.reason == "ambiguous_one_of"
     else:
         raise AssertionError("two one_of inputs must refuse")
-    dscr = _compile("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    dscr = _compile(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     foreign = _plan(
         "dscr",
         variant=None,
@@ -418,7 +460,9 @@ def test_inconsistent_slot_or_two_one_of_refuses():
     except ExecutionContractError as exc:
         assert exc.reason == "inconsistent_fallback"
     else:
-        raise AssertionError("a debt-service fallback without confirmed principal must refuse")
+        raise AssertionError(
+            "a debt-service fallback without confirmed principal must refuse"
+        )
 
 
 def test_executor_identity_is_separate_from_formula_id():
@@ -463,7 +507,9 @@ def test_resolver_takes_the_expression_from_the_definition():
     except ExecutionContractError as exc:
         assert exc.reason == "definition_mismatch"
     else:
-        raise AssertionError("a map that disagrees with the definition must not build a plan")
+        raise AssertionError(
+            "a map that disagrees with the definition must not build a plan"
+        )
     plan = resolve_metric_plan(
         "dscr",
         [_bind("cfads", 3), _bind("debt_service", 4)],
@@ -532,7 +578,9 @@ def test_base_inherits_the_source_window():
 
 
 def test_fallback_slot_must_be_the_metric_slot():
-    dscr = _compile("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    dscr = _compile(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     foreign = _plan(
         "dscr",
         variant=None,

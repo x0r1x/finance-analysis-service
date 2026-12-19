@@ -33,7 +33,11 @@ def _folded(texts: tuple[str, ...]) -> frozenset[str]:
 
 
 _COMPANY_IN = _folded(
-    ("Приток денежных средств", "Поступление денежных средств за период", "cash inflows")
+    (
+        "Приток денежных средств",
+        "Поступление денежных средств за период",
+        "cash inflows",
+    )
 )
 
 COMPANY_IN = _COMPANY_IN
@@ -69,8 +73,12 @@ def net_cash_flow(
         )
 
         bindings = list(bindings_for_plan(bindings, plan))
-    inflow, inflow_error = _side(bindings, "cash_inflow", _COMPANY_IN, _SECTION_IN, absent)
-    outflow, outflow_error = _side(bindings, "cash_outflow", _COMPANY_OUT, _SECTION_OUT, absent)
+    inflow, inflow_error = _side(
+        bindings, "cash_inflow", _COMPANY_IN, _SECTION_IN, absent
+    )
+    outflow, outflow_error = _side(
+        bindings, "cash_outflow", _COMPANY_OUT, _SECTION_OUT, absent
+    )
     if inflow_error or outflow_error:
         return _stopped(
             "ncf_ambiguous",
@@ -110,7 +118,9 @@ def net_cash_flow(
     warned = False
     warnings: list[dict] = []
     if quote_ambiguous:
-        warnings.append({"code": "ncf_quote_ambiguous", "params": {"metric": "ncf_period"}})
+        warnings.append(
+            {"code": "ncf_quote_ambiguous", "params": {"metric": "ncf_period"}}
+        )
     seen: set[tuple] = set()
     for period in periods:
         own = (period["axis_id"], period["period_id"])
@@ -142,7 +152,13 @@ def net_cash_flow(
             "ncf_period_gap",
             "Нет периода, где есть и приток, и отток. Чистый денежный поток не рассчитан.",
         )
-    return {"metric": "ncf_period", "rows": rows, "needs_input": [], "warnings": warnings, "status": "succeeded"}
+    return {
+        "metric": "ncf_period",
+        "rows": rows,
+        "needs_input": [],
+        "warnings": warnings,
+        "status": "succeeded",
+    }
 
 
 def _side(
@@ -192,6 +208,7 @@ def _label_key(row: dict) -> str:
         return ""
     return normalize_label(text)
 
+
 label_key = _label_key
 
 
@@ -216,7 +233,9 @@ def _volumes(
     totals: dict[tuple, Decimal] = {}
     for binding in rows:
         for key, number in _sums(facts, binding, aligned, periods).items():
-            totals[key] = totals.get(key, Decimal(0)) + abs(_payment(number, convention))
+            totals[key] = totals.get(key, Decimal(0)) + abs(
+                _payment(number, convention)
+            )
     return totals
 
 
@@ -232,7 +251,9 @@ def _currencies(facts: list[dict], rows: list[dict]) -> set[str]:
     return found
 
 
-def _primaries(bindings: list[dict], concept: str, absent: frozenset[str]) -> list[dict]:
+def _primaries(
+    bindings: list[dict], concept: str, absent: frozenset[str]
+) -> list[dict]:
     found: list[dict] = []
     for row in bindings:
         if declared_concept(row) != concept or not row.get("is_primary"):
@@ -261,6 +282,8 @@ def _stopped(code: str, message: str) -> dict:
         "metric": "ncf_period",
         "rows": [],
         "needs_input": [],
-        "warnings": [{"code": code, "params": {"metric": "ncf_period", "message": message}}],
+        "warnings": [
+            {"code": code, "params": {"metric": "ncf_period", "message": message}}
+        ],
         "status": "not_computed",
     }

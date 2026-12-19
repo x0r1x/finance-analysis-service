@@ -14,7 +14,9 @@ RVI = job_id("rvi")
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 
 
-async def test_impact_returns_the_cell_and_unknown_cell_is_404(app, local_service, settings, task_workers):
+async def test_impact_returns_the_cell_and_unknown_cell_is_404(
+    app, local_service, settings, task_workers
+):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     await local_service.settle()
     async with _client(app, timeout=120) as client:
@@ -28,7 +30,11 @@ async def test_impact_returns_the_cell_and_unknown_cell_is_404(app, local_servic
         expect = 200 if len(periods) <= settings.sync_max_periods else 202
         assert impact.status_code == expect, impact.text
         if impact.status_code == 202:
-            waited = await client.get(f"/v1/operations/{impact.json()['id']}", headers=HEADERS, params={"wait_ms": 30000})
+            waited = await client.get(
+                f"/v1/operations/{impact.json()['id']}",
+                headers=HEADERS,
+                params={"wait_ms": 30000},
+            )
             assert waited.json()["status"] == "succeeded", waited.text
             stored = await client.get(
                 f"/v1/books/{RVI}/analyses/{waited.json()['result']['analysis_id']}",

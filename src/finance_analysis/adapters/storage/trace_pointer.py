@@ -99,7 +99,9 @@ class DuckDBTracePointer:
 
     def list_analysis(self, analysis_id: str) -> list[dict]:
         with _exclusive(self.path):
-            return self._list("WHERE analysis_id = ? ORDER BY execution_id", [analysis_id])
+            return self._list(
+                "WHERE analysis_id = ? ORDER BY execution_id", [analysis_id]
+            )
 
     def list_all(self) -> list[dict]:
         with _exclusive(self.path):
@@ -152,7 +154,9 @@ class DuckDBTracePointer:
 
     def _list(self, clause: str, params: list) -> list[dict]:
         with self._connect() as conn:
-            result = conn.execute(f"SELECT {_COLUMNS} FROM trace_pointer {clause}", params)
+            result = conn.execute(
+                f"SELECT {_COLUMNS} FROM trace_pointer {clause}", params
+            )
             names = [item[0] for item in result.description]
             return [dict(zip(names, row, strict=True)) for row in result.fetchall()]
 
@@ -164,7 +168,9 @@ class DuckDBTracePointer:
         conn.execute(_table_sql())
         columns = {row[0] for row in conn.execute("DESCRIBE trace_pointer").fetchall()}
         if "state" not in columns:
-            conn.execute("ALTER TABLE trace_pointer ADD COLUMN state VARCHAR DEFAULT 'committed'")
+            conn.execute(
+                "ALTER TABLE trace_pointer ADD COLUMN state VARCHAR DEFAULT 'committed'"
+            )
         return conn
 
 

@@ -27,7 +27,9 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_capabilities_health_metrics(app):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         live = await client.get("/health/live")
         ready = await client.get("/health/ready")
         caps = await client.get("/v1/capabilities")
@@ -38,56 +40,64 @@ async def test_capabilities_health_metrics(app):
     assert ready.json()["builder"] == "closed"
     assert caps.json()["storage"]["backend"] == "local"
     # Порядок — ключи configs/metrics/coverage.yaml. dscr.corporate_covenant — вариант dscr, не отдельный id запроса.
-    assert list(load_metric_inputs()) == list(RATIO_METRICS) == [
-        "dscr",
-        "icr",
-        "icr_ebit",
-        "adscr",
-        "dscr_min",
-        "dscr_avg",
-        "llcr",
-        "plcr",
-        "net_debt_ebitda",
-        "total_debt",
-        "escrow_coverage",
-        "escrow_blended_rate",
-        "npv",
-        "irr",
-        "debt_incl_off_balance",
-        "fcff",
-        "ncf",
-        "icr_lease",
-        "total_debt_ebitda",
-        "debt_off_balance_ebitda",
-        "fcf_identity",
-        "ncf_period",
-        "current_ratio",
-        "quick_ratio",
-        "cash_ratio",
-        "debt_to_equity",
-        "debt_to_assets",
-        "gross_margin",
-        "operating_margin",
-        "net_margin",
-        "asset_turnover",
-        "inventory_turnover",
-        "receivables_turnover",
-        "payables_turnover",
-        "cfo_margin",
-        "working_capital_turnover",
-    ]
+    assert (
+        list(load_metric_inputs())
+        == list(RATIO_METRICS)
+        == [
+            "dscr",
+            "icr",
+            "icr_ebit",
+            "adscr",
+            "dscr_min",
+            "dscr_avg",
+            "llcr",
+            "plcr",
+            "net_debt_ebitda",
+            "total_debt",
+            "escrow_coverage",
+            "escrow_blended_rate",
+            "npv",
+            "irr",
+            "debt_incl_off_balance",
+            "fcff",
+            "ncf",
+            "icr_lease",
+            "total_debt_ebitda",
+            "debt_off_balance_ebitda",
+            "fcf_identity",
+            "ncf_period",
+            "current_ratio",
+            "quick_ratio",
+            "cash_ratio",
+            "debt_to_equity",
+            "debt_to_assets",
+            "gross_margin",
+            "operating_margin",
+            "net_margin",
+            "asset_turnover",
+            "inventory_turnover",
+            "receivables_turnover",
+            "payables_turnover",
+            "cfo_margin",
+            "working_capital_turnover",
+        ]
+    )
     assert caps.json()["metrics"] == list(RATIO_METRICS)
     assert any(tool["name"] == "get_series" for tool in caps.json()["tools"])
     assert b"fas_http_requests_total" in metrics.content or metrics.status_code == 200
 
 
 async def test_series_and_expression_match_excel_cache(app):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         headers = {"X-User-Id": "alex", "X-Client-Id": "desk"}
         loaded = await client.post(f"/v1/books/{JOB}:load", headers=headers)
         assert loaded.status_code == 200, loaded.text
         assert loaded.json()["job_id"] == JOB
-        assert all(item["code"] != "builder_warning" for item in loaded.json()["warnings"])
+        assert all(
+            item["code"] != "builder_warning" for item in loaded.json()["warnings"]
+        )
         series = await client.post(
             f"/v1/books/{JOB}/series",
             headers=headers,
@@ -109,7 +119,10 @@ async def test_series_and_expression_match_excel_cache(app):
             },
         )
         assert expression.status_code == 200, expression.text
-        assert expression.json()["result_data"]["expression"]["result"] == PACKT_TRAFFIC_DIFF
+        assert (
+            expression.json()["result_data"]["expression"]["result"]
+            == PACKT_TRAFFIC_DIFF
+        )
         resolved = await client.post(
             f"/v1/books/{JOB}/periods:resolve",
             headers=headers,
@@ -137,7 +150,9 @@ async def test_series_and_expression_match_excel_cache(app):
 
 async def test_rvi_loads_from_summary_not_sidecar(app):
     rvi = job_id("rvi")
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         headers = {"X-User-Id": "alex", "X-Client-Id": "desk"}
         loaded = await client.post(f"/v1/books/{rvi}:load", headers=headers)
         assert loaded.status_code == 200, loaded.text
@@ -151,10 +166,14 @@ async def test_rvi_loads_from_summary_not_sidecar(app):
         assert body["builder_ref"]["summary_etag"].startswith('"summary-2:')
         assert body["is_latest"] is True
         assert all(item["code"] != "builder_degraded" for item in body["warnings"])
-        cached = [item for item in body["warnings"] if item["code"] == "builder_warning"]
+        cached = [
+            item for item in body["warnings"] if item["code"] == "builder_warning"
+        ]
         assert cached
         assert "missing cached values" in cached[0]["params"]["message"]
-        year = await client.post(f"/v1/books/{rvi}/periods:resolve", headers=headers, json={"text": "2024"})
+        year = await client.post(
+            f"/v1/books/{rvi}/periods:resolve", headers=headers, json={"text": "2024"}
+        )
         assert year.status_code == 200, year.text
         assert year.json()["periods"]
         marked = await client.post(
@@ -173,16 +192,26 @@ async def test_rvi_loads_from_summary_not_sidecar(app):
 
 
 async def test_idempotency_and_actor(app):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         headers = {"X-User-Id": "alex", "X-Client-Id": "desk", "Idempotency-Key": "k1"}
         first = await client.post(f"/v1/books/{JOB}:load", headers=headers)
         second = await client.post(f"/v1/books/{JOB}:load", headers=headers)
         assert first.status_code == second.status_code == 200
         assert first.json()["build_key"] == second.json()["build_key"]
-        clash = await client.post(f"/v1/books/{JOB}:load", headers={**headers, "Idempotency-Key": "k1"}, content=b"{}")
+        clash = await client.post(
+            f"/v1/books/{JOB}:load",
+            headers={**headers, "Idempotency-Key": "k1"},
+            content=b"{}",
+        )
         assert clash.status_code == 422
         assert app.fastapi.state.inflight == 0
-        retry_headers = {"X-User-Id": "alex", "X-Client-Id": "desk", "Idempotency-Key": "broken"}
+        retry_headers = {
+            "X-User-Id": "alex",
+            "X-Client-Id": "desk",
+            "Idempotency-Key": "broken",
+        }
         bad = await client.post(
             f"/v1/books/{JOB}/series",
             headers={**retry_headers, "Content-Type": "application/json"},
@@ -204,7 +233,9 @@ async def test_rate_limit_429(settings, local_service, redis_runtime):
     settings.rate_user_rps = 1
     settings.rate_user_burst = 1
     app = create_app(settings, service=local_service, support=redis_runtime)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         headers = {"X-User-Id": "quota-user", "X-Client-Id": "desk"}
         responses = []
         for _ in range(4):
@@ -219,16 +250,22 @@ async def test_deadline_504_and_load_202(settings, local_service, redis_runtime)
 
     async def slow_summary(job_id, etag):
         await asyncio.sleep(0.4)
-        return await type(local_service.builder).summary(local_service.builder, job_id, etag)
+        return await type(local_service.builder).summary(
+            local_service.builder, job_id, etag
+        )
 
     local_service.builder.summary = slow_summary
     app = create_app(settings, service=local_service, support=redis_runtime)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         book = await client.get(f"/v1/books/{JOB}")
         assert book.status_code == 504
         assert book.headers["retry-after"]
         assert book.json()["code"] == "deadline_exceeded"
-        accepted = await client.post(f"/v1/books/{JOB}:load", headers={"Prefer": "respond-async"})
+        accepted = await client.post(
+            f"/v1/books/{JOB}:load", headers={"Prefer": "respond-async"}
+        )
         assert accepted.status_code == 202, accepted.text
         assert accepted.headers["operation-location"].startswith("/v1/operations/")
         op_id = accepted.json()["id"]
@@ -366,14 +403,27 @@ def _assert_model_type_decision(schema: dict) -> None:
         "warnings_ack": ["model_type_contradicts_signals"],
     }
     assert list(validator.iter_errors({"decisions": [model_type]})) == []
-    concept = {**model_type, "kind": "concept.set", "target": "row", "value": "capex", "confirm": None, "warnings_ack": None}
+    concept = {
+        **model_type,
+        "kind": "concept.set",
+        "target": "row",
+        "value": "capex",
+        "confirm": None,
+        "warnings_ack": None,
+    }
     assert list(validator.iter_errors({"decisions": [concept]})) == []
     assert list(validator.iter_errors({"decisions": [{**model_type, "score": 1}]}))
-    assert list(validator.iter_errors({"decisions": [{**model_type, "value": {"labels": ["corporate"]}}]}))
+    assert list(
+        validator.iter_errors(
+            {"decisions": [{**model_type, "value": {"labels": ["corporate"]}}]}
+        )
+    )
 
 
 async def test_capability_tool_card(app):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         caps = await client.get("/v1/capabilities")
     assert caps.status_code == 200, caps.text
     body = caps.json()
@@ -383,24 +433,34 @@ async def test_capability_tool_card(app):
     fastapi = getattr(app, "fastapi", app)
     routes = {route.path for route in fastapi.routes if hasattr(route, "path")}
     by_name = {tool["name"]: tool for tool in tools}
-    assert by_name["run_analysis"]["parameters"]["properties"]["type"]["enum"] == list(ANALYSIS_TYPES)
+    assert by_name["run_analysis"]["parameters"]["properties"]["type"]["enum"] == list(
+        ANALYSIS_TYPES
+    )
     assert by_name["run_analysis"]["in"]["min_state_seq"] == "body"
     sequence = by_name["run_analysis"]["parameters"]["properties"]["min_state_seq"]
     assert sequence["type"] == ["integer", "null"] and sequence["minimum"] == 0
-    assert by_name["run_analysis"]["parameters"]["properties"]["metrics"]["items"]["enum"] == list(RATIO_METRICS)
-    assert by_name["compare"]["parameters"]["properties"]["metrics"]["items"]["enum"] == list(RATIO_METRICS)
+    assert by_name["run_analysis"]["parameters"]["properties"]["metrics"]["items"][
+        "enum"
+    ] == list(RATIO_METRICS)
+    assert by_name["compare"]["parameters"]["properties"]["metrics"]["items"][
+        "enum"
+    ] == list(RATIO_METRICS)
     bindings = by_name["evaluate_expression"]["parameters"]["properties"]["bindings"]
     assert isinstance(bindings["additionalProperties"], dict)
     assert bindings["additionalProperties"]["additionalProperties"] is False
     assert by_name["evaluate_expression"]["strict"] is False
-    assert by_name["get_slice"]["parameters"]["properties"]["time"]["items"]["properties"]["dimension"]["enum"] == ["period_start"]
+    assert by_name["get_slice"]["parameters"]["properties"]["time"]["items"][
+        "properties"
+    ]["dimension"]["enum"] == ["period_start"]
     assert by_name["explain_finding"]["in"] == {
         "fingerprint": "path",
         "build_key": "query",
         "direction": "query",
         "depth": "query",
     }
-    seq = by_name["submit_decisions"]["parameters"]["properties"]["decisions"]["items"]["properties"]["supersedes"]
+    seq = by_name["submit_decisions"]["parameters"]["properties"]["decisions"]["items"][
+        "properties"
+    ]["supersedes"]
     assert seq["properties"]["seq"]["type"] == "integer"
     _assert_model_type_decision(by_name["submit_decisions"]["parameters"])
     for tool in tools:
@@ -412,7 +472,11 @@ async def test_capability_tool_card(app):
         for obj in _schema_objects(parameters):
             assert "additionalProperties" in obj
             assert set(obj.get("properties") or {}) <= set(obj.get("required") or [])
-        job_ids = [path for path in _property_paths(parameters) if path == "job_id" or path.endswith(".job_id")]
+        job_ids = [
+            path
+            for path in _property_paths(parameters)
+            if path == "job_id" or path.endswith(".job_id")
+        ]
         if tool["name"] == "compare":
             assert job_ids == ["other.job_id"]
         else:
@@ -422,7 +486,9 @@ async def test_capability_tool_card(app):
 
 
 async def test_glossary_resolve_text_alias(app):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         resolved = await client.post(
             "/v1/glossary:resolve",
             headers={"X-User-Id": "alex", "X-Client-Id": "desk"},
@@ -435,7 +501,9 @@ async def test_glossary_resolve_text_alias(app):
 async def test_metrics_catalog_http(app, local_service):
     # financial_catalog.as_dict синхронный. Книга не нужна: read() ждёт async load, иначе await dict.
     catalog = local_service.financial_catalog.as_dict()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         listed = await client.get("/v1/metrics")
         known = await client.get("/v1/metrics/dscr")
         total_debt = await client.get("/v1/metrics/total_debt")

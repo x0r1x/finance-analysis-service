@@ -168,7 +168,9 @@ def _identity(evidence: CalculationEvidence) -> str:
         "parent_period_ids": list(evidence.parent_period_ids),
         "period_results": [_period_body(item) for item in evidence.period_results],
         "plan_hash": evidence.plan_content_sha256 or "",
-        "profile_values": [[name, _plain(value)] for name, value in evidence.profile_values],
+        "profile_values": [
+            [name, _plain(value)] for name, value in evidence.profile_values
+        ],
         "semantic_model_version": evidence.semantic_model_version or "",
         "sign_convention": evidence.sign_convention,
     }
@@ -176,7 +178,11 @@ def _identity(evidence: CalculationEvidence) -> str:
 
 
 def _basis(item: BasisSide) -> dict[str, str]:
-    return {"concept": item.concept, "period_basis": item.period_basis, "source": item.source}
+    return {
+        "concept": item.concept,
+        "period_basis": item.period_basis,
+        "source": item.source,
+    }
 
 
 def _reading(item: FactUse | FactObservation) -> dict[str, Any]:
@@ -194,7 +200,9 @@ def _reading(item: FactUse | FactObservation) -> dict[str, Any]:
         "period_index": "" if item.period_index is None else str(item.period_index),
         "raw_value": format(item.raw_value, "f"),
         "scale_applied": item.scale_applied,
-        "scale_factor": "" if item.scale_factor is None else format(item.scale_factor, "f"),
+        "scale_factor": ""
+        if item.scale_factor is None
+        else format(item.scale_factor, "f"),
         "scale_policy": item.scale_policy,
         "sheet": item.sheet,
         "timeline_id": item.timeline_id or "",
@@ -219,7 +227,9 @@ def _period_body(item: PeriodResult) -> dict[str, Any]:
     return {
         "axis_id": item.axis_id or "",
         "denominator": _plain(item.denominator),
-        "missing_concepts": [[label, list(subjects)] for label, subjects in item.missing_concepts],
+        "missing_concepts": [
+            [label, list(subjects)] for label, subjects in item.missing_concepts
+        ],
         "node_id": item.node_id or "",
         "numerator": _plain(item.numerator),
         "period_id": item.period_id or "",
@@ -292,7 +302,9 @@ class CalculationOutcome:
 
 
 # Книга, которую калькулятор отдал диспетчеру. Это не второй формат улики.
-_staged: ContextVar[CalculationEvidence | None] = ContextVar("staged_calculation_evidence", default=None)
+_staged: ContextVar[CalculationEvidence | None] = ContextVar(
+    "staged_calculation_evidence", default=None
+)
 
 
 def stage_evidence(evidence: CalculationEvidence | None) -> None:
@@ -398,4 +410,3 @@ class EvidenceBook:
                 evidence_id=None,
             )
         )
-

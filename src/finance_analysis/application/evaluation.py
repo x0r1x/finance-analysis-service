@@ -24,7 +24,18 @@ from finance_analysis.domain.mapping import (
 )
 from finance_analysis.domain.periods import package_of, with_profile
 
-METRIC_CONCEPTS = frozenset({"cfads", "debt_service", "interest", "principal", "ebitda", "ebit", "debt_outstanding", "discount_rate"})
+METRIC_CONCEPTS = frozenset(
+    {
+        "cfads",
+        "debt_service",
+        "interest",
+        "principal",
+        "ebitda",
+        "ebit",
+        "debt_outstanding",
+        "discount_rate",
+    }
+)
 FOCUS = frozenset({"cfads", "debt_service", "interest"})
 FALSE_BINDING_MAX = 0.02
 AMBIGUITY_SHARE_MAX = 0.05
@@ -70,7 +81,11 @@ def primaries(bindings: list[dict]) -> dict[str, str]:
     owners: dict[str, list[str]] = {}
     for row in bindings:
         concept = declared_concept(row)
-        if concept in METRIC_CONCEPTS and row.get("is_primary") and row.get("status") in {"bound", "bound_with_warning"}:
+        if (
+            concept in METRIC_CONCEPTS
+            and row.get("is_primary")
+            and row.get("status") in {"bound", "bound_with_warning"}
+        ):
             owners.setdefault(concept, []).append(row["binding_key"])
     return {concept: keys[0] for concept, keys in owners.items() if len(keys) == 1}
 
@@ -83,7 +98,15 @@ class Evaluator:
     def __init__(self, service) -> None:
         self.service = service
 
-    async def book(self, job_id: str, package, *, calibrator=None, use_models: bool = True, document=None) -> tuple[list[dict], list[dict]]:
+    async def book(
+        self,
+        job_id: str,
+        package,
+        *,
+        calibrator=None,
+        use_models: bool = True,
+        document=None,
+    ) -> tuple[list[dict], list[dict]]:
         svc = self.service
         head, _token = await svc.books.read_head(job_id)
         if head is None:
@@ -165,7 +188,9 @@ class Evaluator:
         return items
 
     @staticmethod
-    def labels_of(item: dict, rows: list[dict]) -> tuple[dict[str, str], frozenset[str]]:
+    def labels_of(
+        item: dict, rows: list[dict]
+    ) -> tuple[dict[str, str], frozenset[str]]:
         labels = dict(item.get("labels") or {})
         by_path = item.get("by_path") or {}
         for row in rows:
@@ -178,13 +203,22 @@ class Evaluator:
                 critical.add(row["binding_key"])
         return labels, frozenset(critical)
 
-    async def run(self, package, *, calibrator=None, items: list[dict] | None = None, document=None) -> dict:
+    async def run(
+        self,
+        package,
+        *,
+        calibrator=None,
+        items: list[dict] | None = None,
+        document=None,
+    ) -> dict:
         scores = []
         missing = []
         book_counts = []
         for item in items if items is not None else self.eval_set():
             try:
-                bindings, rows = await self.book(item["job_id"], package, calibrator=calibrator, document=document)
+                bindings, rows = await self.book(
+                    item["job_id"], package, calibrator=calibrator, document=document
+                )
             except NotFound:
                 missing.append(item["job_id"])
                 continue
@@ -211,7 +245,9 @@ class Evaluator:
             "book_counts": book_counts,
         }
 
-    async def pruned(self, document: dict, concepts: list[str], *, calibrator=None) -> dict:
+    async def pruned(
+        self, document: dict, concepts: list[str], *, calibrator=None
+    ) -> dict:
         """Строки удалённого понятия должны стать unknown/ambiguous, а не уйти в соседнее понятие."""
 
         out = {}
@@ -220,7 +256,9 @@ class Evaluator:
             leaked = total = 0
             for item in self.eval_set():
                 try:
-                    bindings, rows = await self.book(item["job_id"], package, calibrator=calibrator)
+                    bindings, rows = await self.book(
+                        item["job_id"], package, calibrator=calibrator
+                    )
                 except NotFound:
                     continue
                 labels, _critical = self.labels_of(item, rows)
@@ -228,9 +266,16 @@ class Evaluator:
                     if labels.get(row["binding_key"]) != concept:
                         continue
                     total += 1
-                    if row.get("status") in {"bound", "bound_with_warning"} and row.get("source") == "inferred":
+                    if (
+                        row.get("status") in {"bound", "bound_with_warning"}
+                        and row.get("source") == "inferred"
+                    ):
                         leaked += 1
-            out[concept] = {"rows": total, "leaked": leaked, "nil_recall": None if not total else round(1 - leaked / total, 6)}
+            out[concept] = {
+                "rows": total,
+                "leaked": leaked,
+                "nil_recall": None if not total else round(1 - leaked / total, 6),
+            }
         return out
 
     async def shadow(self, version: str) -> dict:
@@ -249,18 +294,44 @@ class Evaluator:
         eval_items = self.eval_set()
         eval_report: dict = {"books": 0}
         if eval_items:
-            before = await self.run(active, calibrator=calibrator, items=eval_items, document=active_doc)
-            after = await self.run(candidate, calibrator=calibrator, items=eval_items, document=candidate_doc)
+            before = await self.run(
+                active, calibrator=calibrator, items=eval_items, document=active_doc
+            )
+            after = await self.run(
+                candidate,
+                calibrator=calibrator,
+                items=eval_items,
+                document=candidate_doc,
+            )
             pairs = list(zip(before["scores"], after["scores"], strict=True))
             slices = {
-                "all": [((a.false, a.accepted), (b.false, b.accepted)) for a, b in pairs],
-                "metric": [((a.false_metric, a.accepted_metric), (b.false_metric, b.accepted_metric)) for a, b in pairs],
-                "critical": [((a.false_critical, a.accepted_critical), (b.false_critical, b.accepted_critical)) for a, b in pairs],
+                "all": [
+                    ((a.false, a.accepted), (b.false, b.accepted)) for a, b in pairs
+                ],
+                "metric": [
+                    (
+                        (a.false_metric, a.accepted_metric),
+                        (b.false_metric, b.accepted_metric),
+                    )
+                    for a, b in pairs
+                ],
+                "critical": [
+                    (
+                        (a.false_critical, a.accepted_critical),
+                        (b.false_critical, b.accepted_critical),
+                    )
+                    for a, b in pairs
+                ],
             }
             deltas = {}
             for name, rows in slices.items():
-                point, low, high = bootstrap_delta([r[0] for r in rows], [r[1] for r in rows])
-                deltas[name] = {"delta": round(point, 6), "ci95": [round(low, 6), round(high, 6)]}
+                point, low, high = bootstrap_delta(
+                    [r[0] for r in rows], [r[1] for r in rows]
+                )
+                deltas[name] = {
+                    "delta": round(point, 6),
+                    "ci95": [round(low, 6), round(high, 6)],
+                }
                 if low > 0:
                     reasons.append(f"false_binding_up:{name}")
             eval_report = {
@@ -271,11 +342,17 @@ class Evaluator:
                 "missing_books": after["missing_books"],
             }
         books = []
-        recent = (await svc.glossary.jobs())[-svc.settings.glossary_shadow_recent_books :]
+        recent = (await svc.glossary.jobs())[
+            -svc.settings.glossary_shadow_recent_books :
+        ]
         for job_id in recent:
             try:
-                old, rows = await self.book(job_id, active, calibrator=calibrator, document=active_doc)
-                new, _rows = await self.book(job_id, candidate, calibrator=calibrator, document=candidate_doc)
+                old, rows = await self.book(
+                    job_id, active, calibrator=calibrator, document=active_doc
+                )
+                new, _rows = await self.book(
+                    job_id, candidate, calibrator=calibrator, document=candidate_doc
+                )
             except (NotFound, StopIteration):
                 continue
             label = {row["binding_key"]: row.get("label_path_text") for row in rows}
@@ -283,13 +360,22 @@ class Evaluator:
             changes = []
             for row in new:
                 prev = old_by.get(row["binding_key"]) or {}
-                if (prev.get("status"), prev.get("effective_concept")) != (row.get("status"), row.get("effective_concept")):
+                if (prev.get("status"), prev.get("effective_concept")) != (
+                    row.get("status"),
+                    row.get("effective_concept"),
+                ):
                     changes.append(
                         {
                             "binding_key": row["binding_key"],
                             "path": label.get(row["binding_key"]),
-                            "from": {"status": prev.get("status"), "concept": prev.get("effective_concept")},
-                            "to": {"status": row.get("status"), "concept": row.get("effective_concept")},
+                            "from": {
+                                "status": prev.get("status"),
+                                "concept": prev.get("effective_concept"),
+                            },
+                            "to": {
+                                "status": row.get("status"),
+                                "concept": row.get("effective_concept"),
+                            },
                         }
                     )
             before, after = primaries(old), primaries(new)
@@ -297,21 +383,39 @@ class Evaluator:
             if lost:
                 reasons.append(f"coverage_down:{job_id}")
             # Понятие метрики на другой строке меняет входы DSCR/ICR так же, как потеря понятия.
-            moved = sorted(concept for concept in set(before) & set(after) if before[concept] != after[concept])
+            moved = sorted(
+                concept
+                for concept in set(before) & set(after)
+                if before[concept] != after[concept]
+            )
             if moved:
                 reasons.append(f"primary_moved:{job_id}")
+
             def bound(items):
-                return sum(1 for r in items if r.get("status") in {"bound", "bound_with_warning"})
+                return sum(
+                    1
+                    for r in items
+                    if r.get("status") in {"bound", "bound_with_warning"}
+                )
+
             books.append(
                 {
                     "job_id": job_id,
                     "changes": changes[:200],
                     "changed_rows": len(changes),
                     "delta_bound": bound(new) - bound(old),
-                    "new_ambiguous": sum(1 for c in changes if c["to"]["status"] == "ambiguous"),
+                    "new_ambiguous": sum(
+                        1 for c in changes if c["to"]["status"] == "ambiguous"
+                    ),
                     "metric_concepts_lost": lost,
                     "metric_concepts_moved": [
-                        {"concept": c, "from": before[c], "to": after[c], "path": label.get(after[c])} for c in moved
+                        {
+                            "concept": c,
+                            "from": before[c],
+                            "to": after[c],
+                            "path": label.get(after[c]),
+                        }
+                        for c in moved
                     ],
                 }
             )
@@ -324,7 +428,12 @@ class Evaluator:
             "books": books,
             "path": f"glossary/releases/{version}/shadow.json",
         }
-        await svc.store.put(report["path"], json.dumps(report, ensure_ascii=False, sort_keys=True, default=str).encode())
+        await svc.store.put(
+            report["path"],
+            json.dumps(
+                report, ensure_ascii=False, sort_keys=True, default=str
+            ).encode(),
+        )
         return report
 
 
@@ -340,11 +449,20 @@ def quality_of(report: dict, books: list[dict]) -> dict:
         for book, concepts in (summary.get("top1_by_book") or {}).items():
             for concept, item in concepts.items():
                 if item.get("total") and (item.get("rate") or 0) < 0.9:
-                    weak.append(f"{book} {concept} {item.get('correct')}/{item.get('total')}")
-        failed.append({"check": "top1_ge_0_9", "reason": "; ".join(weak) or "top-1 ниже 0.9"})
+                    weak.append(
+                        f"{book} {concept} {item.get('correct')}/{item.get('total')}"
+                    )
+        failed.append(
+            {"check": "top1_ge_0_9", "reason": "; ".join(weak) or "top-1 ниже 0.9"}
+        )
     if checks.get("ece_lt_0_05") is False:
         ece = summary.get("ece")
-        failed.append({"check": "ece_lt_0_05", "reason": "ece не измерен" if ece is None else f"ece {ece}"})
+        failed.append(
+            {
+                "check": "ece_lt_0_05",
+                "reason": "ece не измерен" if ece is None else f"ece {ece}",
+            }
+        )
     if checks.get("false_le_0_02") is False:
         failed.append(
             {
@@ -365,9 +483,13 @@ def quality_of(report: dict, books: list[dict]) -> dict:
         total = sum(counts.values())
         share = None if not total else counts.get("ambiguous", 0) / total
         within = share is not None and share <= AMBIGUITY_SHARE_MAX
-        ambiguity.append({"id": book.get("id"), "ambiguous_share": share, "within_threshold": within})
+        ambiguity.append(
+            {"id": book.get("id"), "ambiguous_share": share, "within_threshold": within}
+        )
         if share is not None and not within:
-            failed.append({"check": "ambiguity_share", "reason": f"{book.get('id')} {share}"})
+            failed.append(
+                {"check": "ambiguity_share", "reason": f"{book.get('id')} {share}"}
+            )
     passed = bool(targets.get("passed"))
     return {
         "accepted": summary.get("accepted"),

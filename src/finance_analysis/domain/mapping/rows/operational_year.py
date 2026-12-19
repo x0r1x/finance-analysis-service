@@ -43,7 +43,9 @@ def resolve_operational_year(
     """(axis_id, period_id) канонической оси таймлайна либо needs_input по debt_service."""
 
     journal = events or []
-    phase_of = {(row["axis_id"], row["period_id"]): row.get("phase") for row in semantics}
+    phase_of = {
+        (row["axis_id"], row["period_id"]): row.get("phase") for row in semantics
+    }
     located = {
         (row["axis_id"], row["period_id"]): row
         for row in periods
@@ -62,15 +64,25 @@ def resolve_operational_year(
     timeline_id = canonical[0]["timeline_id"]
     axis_id = canonical[0]["axis_id"]
     timeline = [row for row in canonical if row["axis_id"] == axis_id]
-    explicit = _explicit_phases(journal, axis_id) or any(phase_of.get((row["axis_id"], row["period_id"])) for row in timeline)
+    explicit = _explicit_phases(journal, axis_id) or any(
+        phase_of.get((row["axis_id"], row["period_id"])) for row in timeline
+    )
     if explicit:
         picked = next(
-            (row for row in timeline if phase_of.get((row["axis_id"], row["period_id"])) == "operation"),
+            (
+                row
+                for row in timeline
+                if phase_of.get((row["axis_id"], row["period_id"])) == "operation"
+            ),
             None,
         )
         if picked is None:
             return {"periods": [], "needs_input": [], "basis": "phase_decision"}
-        return {"periods": [_ref(picked, "phase_decision")], "needs_input": [], "basis": "phase_decision"}
+        return {
+            "periods": [_ref(picked, "phase_decision")],
+            "needs_input": [],
+            "basis": "phase_decision",
+        }
 
     primary = _primary_row(bindings)
     if primary is None:
@@ -78,7 +90,14 @@ def resolve_operational_year(
     if primary == "ambiguous":
         return _needs_debt()
     totals = _debt_by_index(facts, located, timeline_id, primary)
-    picked = next((row for row in timeline if totals.get(int(row["period_index"]), Decimal(0)) != 0), None)
+    picked = next(
+        (
+            row
+            for row in timeline
+            if totals.get(int(row["period_index"]), Decimal(0)) != 0
+        ),
+        None,
+    )
     if picked is None:
         return {"periods": [], "needs_input": [], "basis": "nonzero_debt_service"}
     return {
@@ -91,7 +110,9 @@ def resolve_operational_year(
 def _needs_debt() -> dict:
     return {
         "periods": [],
-        "needs_input": [{"kind": "concept", "reason": "concept_unknown", "subject": DEBT_SERVICE}],
+        "needs_input": [
+            {"kind": "concept", "reason": "concept_unknown", "subject": DEBT_SERVICE}
+        ],
     }
 
 
@@ -119,7 +140,9 @@ def _primary_row(bindings: list[dict]) -> str | None:
     return None
 
 
-def _debt_by_index(facts, located, timeline_id: str, row_key: str) -> dict[int, Decimal]:
+def _debt_by_index(
+    facts, located, timeline_id: str, row_key: str
+) -> dict[int, Decimal]:
     totals: dict[int, Decimal] = {}
     for fact in facts:
         if fact.get("row_key") != row_key:

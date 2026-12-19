@@ -38,7 +38,19 @@ _NOT_ADDITIVE = re.compile(r"[*/^&<>=]")
 _ADDITIVE_FUNCTIONS = frozenset({"SUM"})
 
 
-_GENERIC_LABELS = frozenset({"total", "итого", "всего", "sum", "сумма", "check", "проверка", "balance", "остаток"})
+_GENERIC_LABELS = frozenset(
+    {
+        "total",
+        "итого",
+        "всего",
+        "sum",
+        "сумма",
+        "check",
+        "проверка",
+        "balance",
+        "остаток",
+    }
+)
 
 
 TOLERANCE = Decimal("0.005")
@@ -87,7 +99,10 @@ def _additive(formula: str | None) -> bool:
 
 
 def _period_order(data: AuditInput) -> dict[tuple[str, str], int]:
-    return {(period["axis_id"], period["period_id"]): int(period.get("period_index") or 0) for period in data.periods}
+    return {
+        (period["axis_id"], period["period_id"]): int(period.get("period_index") or 0)
+        for period in data.periods
+    }
 
 
 def _row_of_cell(data: AuditInput, cell: str) -> dict | None:
@@ -112,13 +127,17 @@ class CellRule(Rule):
         findings = []
         for key, cells in group_cells(data.placed(cell) for cell in matched).items():
             details = [matched[item.cell_id] for item in cells if item.cell_id]
-            findings.append(grouped_finding(self, data, key, cells, params=self.merge(details)))
+            findings.append(
+                grouped_finding(self, data, key, cells, params=self.merge(details))
+            )
         return findings
 
     def merge(self, details: list[dict]) -> dict:
         merged: dict = {"cells": len(details)}
         for name in sorted({name for item in details for name in item}):
-            values = sorted({str(item[name]) for item in details if item.get(name) is not None})
+            values = sorted(
+                {str(item[name]) for item in details if item.get(name) is not None}
+            )
             merged[name] = values[:CELLS_SHOWN]
         return merged
 
@@ -133,7 +152,11 @@ class DaisyChain(CellRule):
             if not _is_bare_ref(link.formula) or len(link.refs) != 1:
                 continue
             target = data.link_cells.get(link.refs[0])
-            if target is not None and _is_bare_ref(target.formula) and len(target.refs) == 1:
+            if (
+                target is not None
+                and _is_bare_ref(target.formula)
+                and len(target.refs) == 1
+            ):
                 found[cell] = {"via": link.refs[0], "source": target.refs[0]}
         return found
 
@@ -146,16 +169,23 @@ class PartialRangeReference(Rule):
         valued: dict[tuple[str, str], set[str]] = {}
         for fact in data.facts:
             if fact.get("value_status") in _VALUED:
-                valued.setdefault((fact["row_key"], fact["axis_id"]), set()).add(fact["cell_id"])
+                valued.setdefault((fact["row_key"], fact["axis_id"]), set()).add(
+                    fact["cell_id"]
+                )
         findings = []
         for cell, link in sorted(data.link_cells.items()):
-            if "SUM" not in analyze(link.formula).functions or cell in data.facts_by_cell:
+            if (
+                "SUM" not in analyze(link.formula).functions
+                or cell in data.facts_by_cell
+            ):
                 continue
             series: dict[tuple[str, str], set[str]] = {}
             for ref in link.refs:
                 fact = data.facts_by_cell.get(ref)
                 if fact is not None:
-                    series.setdefault((fact["row_key"], fact["axis_id"]), set()).add(ref)
+                    series.setdefault((fact["row_key"], fact["axis_id"]), set()).add(
+                        ref
+                    )
             for (row_key, axis_id), cells in sorted(series.items()):
                 full = valued.get((row_key, axis_id), set())
                 missed = full - cells
@@ -187,7 +217,12 @@ class RowTotalInLogic(CellRule):
         found = {}
         for cell, link in data.link_cells.items():
             own = _row_of_cell(data, cell)
-            if cell not in data.facts_by_cell or own is None or own.get("check_row") or own.get("kind") != "fact":
+            if (
+                cell not in data.facts_by_cell
+                or own is None
+                or own.get("check_row")
+                or own.get("kind") != "fact"
+            ):
                 continue
             for ref in link.refs:
                 target = data.link_cells.get(ref)
@@ -195,7 +230,11 @@ class RowTotalInLogic(CellRule):
                     continue
                 if "SUM" not in analyze(target.formula).functions:
                     continue
-                own = {item for item in target.refs if data.facts_by_cell.get(item, {}).get("row_key") == target.row_key}
+                own = {
+                    item
+                    for item in target.refs
+                    if data.facts_by_cell.get(item, {}).get("row_key") == target.row_key
+                }
                 if len(own) >= 2:
                     found[cell] = {"total_cell": ref}
                     break
@@ -207,7 +246,11 @@ class HiddenUsedInCalc(Rule):
     """Видимая формула берёт число из скрытой строки или скрытого периода (FAST 2.01-08)."""
 
     def check(self, data: AuditInput) -> list[Finding]:
-        hidden_periods = {(period["axis_id"], period["period_id"]) for period in data.periods if period.get("hidden")}
+        hidden_periods = {
+            (period["axis_id"], period["period_id"])
+            for period in data.periods
+            if period.get("hidden")
+        }
         used: dict[str, set[str]] = {}
         for cell, link in data.link_cells.items():
             own = _row_of_cell(data, cell)
@@ -216,7 +259,10 @@ class HiddenUsedInCalc(Rule):
             for ref in link.refs:
                 row = _row_of_cell(data, ref)
                 fact = data.facts_by_cell.get(ref)
-                in_hidden_period = fact is not None and (fact["axis_id"], fact["period_id"]) in hidden_periods
+                in_hidden_period = (
+                    fact is not None
+                    and (fact["axis_id"], fact["period_id"]) in hidden_periods
+                )
                 if row is not None and (row.get("hidden") or in_hidden_period):
                     used.setdefault(row["row_key"], set()).add(cell)
         return [
@@ -236,15 +282,26 @@ class DuplicateLabel(Rule):
     def check(self, data: AuditInput) -> list[Finding]:
         seen: Counter[tuple] = Counter()
         findings = []
-        for row in sorted(data.rows, key=lambda item: (item.get("sheet") or "", int(item.get("row_num") or 0))):
+        for row in sorted(
+            data.rows,
+            key=lambda item: (item.get("sheet") or "", int(item.get("row_num") or 0)),
+        ):
             if row.get("kind") != "fact":
                 continue
-            key = (row.get("sheet"), row.get("label_path_json"), norm(str(row.get("label") or "")))
+            key = (
+                row.get("sheet"),
+                row.get("label_path_json"),
+                norm(str(row.get("label") or "")),
+            )
             occurrence = seen[key]
             seen[key] += 1
             if occurrence:
                 findings.append(
-                    self.finding(data, row_key=row["row_key"], params={"label": row.get("label"), "occurrence": occurrence})
+                    self.finding(
+                        data,
+                        row_key=row["row_key"],
+                        params={"label": row.get("label"), "occurrence": occurrence},
+                    )
                 )
         return findings
 
@@ -256,11 +313,23 @@ class MissingUnit(Rule):
     def check(self, data: AuditInput) -> list[Finding]:
         findings = []
         for row in data.rows:
-            if row.get("kind") != "fact" or row.get("check_row") or row.get("unit") or row.get("currency"):
+            if (
+                row.get("kind") != "fact"
+                or row.get("check_row")
+                or row.get("unit")
+                or row.get("currency")
+            ):
                 continue
-            if not any(_number(fact) is not None for fact in data.facts_by_row.get(row["row_key"], ())):
+            if not any(
+                _number(fact) is not None
+                for fact in data.facts_by_row.get(row["row_key"], ())
+            ):
                 continue
-            findings.append(self.finding(data, row_key=row["row_key"], params={"label": row.get("label")}))
+            findings.append(
+                self.finding(
+                    data, row_key=row["row_key"], params={"label": row.get("label")}
+                )
+            )
         return findings
 
 

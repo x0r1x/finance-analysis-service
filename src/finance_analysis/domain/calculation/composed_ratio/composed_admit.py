@@ -71,15 +71,24 @@ def admit_composed(
             formula.window,
             frozenset(name for name in plus_names if name in outflows),
         )
-    if definition is not None and plan is not None and (
-        plan.metric_id != definition.metric_id
-        or plan.variant != definition.variant
-        or plan.variant_source != definition.variant_source
-        or plan.definition_hash != definition.definition_hash
+    if (
+        definition is not None
+        and plan is not None
+        and (
+            plan.metric_id != definition.metric_id
+            or plan.variant != definition.variant
+            or plan.variant_source != definition.variant_source
+            or plan.definition_hash != definition.definition_hash
+        )
     ):
         return {"stop": _composed_stop(metric, "definition_mismatch")}
-    if definition is not None and plan is not None and (
-        (plan.semantic_model_version or "") != (definition.semantic_model_version or "")
+    if (
+        definition is not None
+        and plan is not None
+        and (
+            (plan.semantic_model_version or "")
+            != (definition.semantic_model_version or "")
+        )
     ):
         # Та же сверка, что у execute_bound. Прямой вызов не обходит её.
         # https://www.w3.org/TR/skos-reference/#concepts
@@ -99,8 +108,8 @@ def admit_composed(
         return {"stop": blocked}
     if plan is not None and plan.status in {"needs_input", "missing_input"}:
         needs = [item.as_dict() for item in plan.needs_input]
-        return {"stop":
-            {
+        return {
+            "stop": {
                 "metric": metric,
                 "rows": [],
                 "needs_input": needs,
@@ -136,13 +145,21 @@ def admit_composed(
                     | set(formula.denominator.minus)
                 )
                 for item in plan.inputs:
-                    if item.confirmed and not item.ambiguous and item.concept not in declared:
+                    if (
+                        item.confirmed
+                        and not item.ambiguous
+                        and item.concept not in declared
+                    ):
                         raise UndeclaredInput(item.concept)
     unbound: frozenset[str] = frozenset()
     if plan is None and "off_balance_obligations" in formula.numerator.plus:
         bound = _primaries(bindings, absent)
-        others = [name for name in formula.numerator.plus if name != "off_balance_obligations"]
-        if "off_balance_obligations" not in bound and any(name in bound for name in others):
+        others = [
+            name for name in formula.numerator.plus if name != "off_balance_obligations"
+        ]
+        if "off_balance_obligations" not in bound and any(
+            name in bound for name in others
+        ):
             unbound = frozenset({"off_balance_obligations"})
     needed = (
         *formula.numerator.plus,
@@ -175,10 +192,22 @@ def admit_composed(
         and formula.window == "period"
         and all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)
     ):
-        return {"stop": _period_margin(
-            metric, numerator_name, facts, bindings, periods, absent, marker_class, slots,
-            book, formula, aggregations, sign_convention,
-        )}
+        return {
+            "stop": _period_margin(
+                metric,
+                numerator_name,
+                facts,
+                bindings,
+                periods,
+                absent,
+                marker_class,
+                slots,
+                book,
+                formula,
+                aggregations,
+                sign_convention,
+            )
+        }
     cogs_turnover = (
         formula.window == "LTM"
         and metric in _AVERAGE_STOCK_METRICS
@@ -191,11 +220,19 @@ def admit_composed(
     # У оборачиваемости масштаб смотрит окно и обе границы остатка, не весь ряд.
     scale_rows = [primaries[name] for name in inputs if not cogs_turnover]
     if unconfirmed_scale(facts, scale_rows):
-        return {"stop": _refused(metric, periods, "scale_unconfirmed", SCALE_UNCONFIRMED, inputs)}
+        return {
+            "stop": _refused(
+                metric, periods, "scale_unconfirmed", SCALE_UNCONFIRMED, inputs
+            )
+        }
     flow = {_flow_basis(primaries[name]) for name in inputs}
-    reconciled = formula.window == "LTM" or (formula.window == "period" and _rolls(primaries, formula))
+    reconciled = formula.window == "LTM" or (
+        formula.window == "period" and _rolls(primaries, formula)
+    )
     if len(flow) > 1 and not reconciled:
-        return {"stop": _refused(metric, periods, "basis_mismatch", MIXED_BASIS, inputs)}
+        return {
+            "stop": _refused(metric, periods, "basis_mismatch", MIXED_BASIS, inputs)
+        }
     return {
         "formula": formula,
         "primaries": primaries,

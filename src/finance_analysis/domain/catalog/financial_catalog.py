@@ -78,7 +78,10 @@ class IndicatorFormula:
         if self.compare_with is not None:
             body["compare_with"] = self.compare_with
         if self.add_back is not None:
-            body["add_back"] = {"concept": self.add_back[0], "tax_complement": self.add_back[1]}
+            body["add_back"] = {
+                "concept": self.add_back[0],
+                "tax_complement": self.add_back[1],
+            }
         return body
 
 
@@ -164,8 +167,12 @@ class Indicator:
             "unit": self.unit,
             "window": self.window,
             "formula": self.formula.as_dict(),
-            "variants": {name: item.as_dict() for name, item in sorted(self.variants.items())},
-            "model_types": {name: item.as_dict() for name, item in sorted(self.model_types.items())},
+            "variants": {
+                name: item.as_dict() for name, item in sorted(self.variants.items())
+            },
+            "model_types": {
+                name: item.as_dict() for name, item in sorted(self.model_types.items())
+            },
             "status": self.status,
             "base": self.base,
         }
@@ -187,7 +194,9 @@ class FinancialModelCatalog:
         return {
             "version": self.version,
             "stamp": self.stamp,
-            "indicators": {name: item.as_dict() for name, item in sorted(self.indicators.items())},
+            "indicators": {
+                name: item.as_dict() for name, item in sorted(self.indicators.items())
+            },
             "row_fallbacks": sorted(self.row_fallback_ids),
         }
 
@@ -321,7 +330,12 @@ def result_unit(
         return "money"
     if resolved.compare_with and num and not den:
         return _dim(name, num[0], concept_dimensions)
-    if resolved.numerator_plus and resolved.numerator_minus and not den and resolved.rate is None:
+    if (
+        resolved.numerator_plus
+        and resolved.numerator_minus
+        and not den
+        and resolved.rate is None
+    ):
         return _dim(name, resolved.numerator_plus[0], concept_dimensions)
     if num and not den:
         # IRR и сходные потоковые показатели без знаменателя → ratio.
@@ -383,7 +397,9 @@ def _structured_inputs(spec: MetricInputs) -> IndicatorInputs:
     return IndicatorInputs(all_of=frozenset(spec.all_of), one_of=frozenset(spec.one_of))
 
 
-def _applicability(catalog: ModelTypeCatalog, metric_id: str) -> dict[str, ModelTypeUse]:
+def _applicability(
+    catalog: ModelTypeCatalog, metric_id: str
+) -> dict[str, ModelTypeUse]:
     found: dict[str, ModelTypeUse] = {}
     for type_id in sorted(catalog.types):
         use = catalog.use(type_id, metric_id)
@@ -444,10 +460,14 @@ def validate_indicator_records(records: Sequence[Mapping]) -> None:
                 raise TypeError(f"{metric_id}.model_types.{type_id}: объект")
             use = body.get("use")
             if use not in USES:
-                raise ValueError(f"{metric_id}.model_types.{type_id}: use required|optional|not_applicable")
+                raise ValueError(
+                    f"{metric_id}.model_types.{type_id}: use required|optional|not_applicable"
+                )
             variant = body.get("variant")
             if variant is not None and (not isinstance(variant, str) or not variant):
-                raise ValueError(f"{metric_id}.model_types.{type_id}: variant — непустая строка")
+                raise ValueError(
+                    f"{metric_id}.model_types.{type_id}: variant — непустая строка"
+                )
 
 
 def _validate_inputs(owner: str, inputs: object) -> None:
@@ -455,7 +475,9 @@ def _validate_inputs(owner: str, inputs: object) -> None:
         raise TypeError(f"{owner}: inputs — объект all_of/one_of")
     for key in ("all_of", "one_of"):
         values = inputs.get(key, [])
-        if not isinstance(values, list) or any(not isinstance(item, str) or not item for item in values):
+        if not isinstance(values, list) or any(
+            not isinstance(item, str) or not item for item in values
+        ):
             raise ValueError(f"{owner}: inputs.{key} — список concept_id")
 
 
@@ -482,18 +504,26 @@ def validate_financial_catalog_integrity(catalog: FinancialModelCatalog) -> None
     payload = catalog.as_dict()
     validate_catalog_schema(payload)
     if payload.get("version") != catalog.version:
-        raise ValueError("version снимка каталога не совпадает с FinancialModelCatalog.version")
+        raise ValueError(
+            "version снимка каталога не совпадает с FinancialModelCatalog.version"
+        )
     if payload.get("stamp") != catalog.stamp:
-        raise ValueError("stamp снимка каталога не совпадает с FinancialModelCatalog.stamp")
+        raise ValueError(
+            "stamp снимка каталога не совпадает с FinancialModelCatalog.stamp"
+        )
     known = frozenset(catalog.indicators)
     for metric_id, item in catalog.indicators.items():
         if item.id != metric_id:
             raise ValueError(f"indicators[{metric_id}].id != ключ ({item.id})")
-        _assert_input_concepts(metric_id, item.inputs, item.as_dict().get("input_concepts"))
+        _assert_input_concepts(
+            metric_id, item.inputs, item.as_dict().get("input_concepts")
+        )
         if item.base is not None and item.base not in known:
             raise ValueError(f"{metric_id}: base {item.base} вне каталога")
         if item.formula.base is not None and item.formula.base not in known:
-            raise ValueError(f"{metric_id}: formula.base {item.formula.base} вне каталога")
+            raise ValueError(
+                f"{metric_id}: formula.base {item.formula.base} вне каталога"
+            )
         for type_id, use in item.model_types.items():
             if use.variant is not None and use.variant not in item.variants:
                 raise ValueError(
@@ -501,7 +531,9 @@ def validate_financial_catalog_integrity(catalog: FinancialModelCatalog) -> None
                 )
         for variant_id, variant in item.variants.items():
             if variant.id != variant_id:
-                raise ValueError(f"{metric_id}.variants[{variant_id}].id != ключ ({variant.id})")
+                raise ValueError(
+                    f"{metric_id}.variants[{variant_id}].id != ключ ({variant.id})"
+                )
             _assert_input_concepts(
                 f"{metric_id}.{variant_id}",
                 variant.inputs,

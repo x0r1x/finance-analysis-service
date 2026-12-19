@@ -25,8 +25,17 @@ def infer_row(row: dict, flows: dict) -> dict:
     label = normalize_label(str(row.get("label") or ""))
     sign = _flow(label, flows)
     nature = "flow" if sign else None
-    aggregation = "aggregate" if any(token in label for token in ("total", "итого", "всего")) else None
-    return {"sign": sign, "nature": nature, "aggregation": aggregation, "source": "inferred"}
+    aggregation = (
+        "aggregate"
+        if any(token in label for token in ("total", "итого", "всего"))
+        else None
+    )
+    return {
+        "sign": sign,
+        "nature": nature,
+        "aggregation": aggregation,
+        "source": "inferred",
+    }
 
 
 def _flow(label: str, flows: dict) -> str | None:
@@ -48,7 +57,9 @@ def facts_by_row(facts: list[dict] | None) -> dict[str | None, list[dict]] | Non
     return grouped
 
 
-def series_is_empty(row_key: str | None, by_row: dict[str | None, list[dict]] | None) -> bool:
+def series_is_empty(
+    row_key: str | None, by_row: dict[str | None, list[dict]] | None
+) -> bool:
     """Та же пустая серия, что `empty_series`, по уже сгруппированным фактам."""
 
     if by_row is None or row_key is None:

@@ -132,8 +132,6 @@ async def _shutdown_cached() -> None:
             await service.settle()
 
 
-
-
 async def glossary_mine() -> dict:
     service = await runtime_mod.current_worker_service()
     package, document = await _active(service.glossary)

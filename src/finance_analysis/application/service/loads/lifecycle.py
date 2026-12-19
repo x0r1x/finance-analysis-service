@@ -12,14 +12,19 @@ from finance_analysis.domain.kernel import (
 from finance_analysis.domain.kernel import job_id as check_job
 
 
-async def list_builds(self, job_id: str, *, page_size: int = 50, page_token: str | None = None) -> dict:
+async def list_builds(
+    self, job_id: str, *, page_size: int = 50, page_token: str | None = None
+) -> dict:
     prefix = f"books/{check_job(job_id)}/_builds/"
     records = []
     async for item in self.store.list(prefix):
         if not item.key.endswith(".json"):
             continue
         records.append(json.loads(await self.store.get(item.key)))
-    records.sort(key=lambda row: (row.get("created_at_utc") or "", row.get("build_key") or ""), reverse=True)
+    records.sort(
+        key=lambda row: (row.get("created_at_utc") or "", row.get("build_key") or ""),
+        reverse=True,
+    )
     head, _token = await self.books.read_head(job_id)
     current = head.build_key if head else None
     views = []
@@ -39,6 +44,7 @@ async def list_builds(self, job_id: str, *, page_size: int = 50, page_token: str
         next_token = page[-1]["build_key"]
     return {"items": page, "next_page_token": next_token}
 
+
 async def get_build(self, job_id: str, build: str) -> dict:
     try:
         index = json.loads(await self.store.get(keys.build_index_key(job_id, build)))
@@ -50,7 +56,9 @@ async def get_build(self, job_id: str, build: str) -> dict:
         if not item.key.endswith("/_done.json"):
             continue
         body = json.loads(await self.store.get(item.key))
-        derived.append({"derive_key": body.get("derive_key"), "state_seq": body.get("state_seq")})
+        derived.append(
+            {"derive_key": body.get("derive_key"), "state_seq": body.get("state_seq")}
+        )
     analyses = []
     async for item in self.store.list(f"books/{job_id}/{build}/results/"):
         if item.key.endswith("/result.json") or item.key.endswith("/_done.json"):
@@ -58,9 +66,17 @@ async def get_build(self, job_id: str, build: str) -> dict:
     head, _token = await self.books.read_head(job_id)
     index = dict(index)
     index["current"] = bool(head and head.build_key == build)
-    return {"index": index, "manifest": manifest, "derived": derived, "analyses": analyses}
+    return {
+        "index": index,
+        "manifest": manifest,
+        "derived": derived,
+        "analyses": analyses,
+    }
 
-async def gc(self, *, now: datetime | None = None, max_age_s: int | None = None) -> dict:
+
+async def gc(
+    self, *, now: datetime | None = None, max_age_s: int | None = None
+) -> dict:
     age = self.settings.gc_age_seconds() if max_age_s is None else max_age_s
 
     async def locked(job: str) -> bool:

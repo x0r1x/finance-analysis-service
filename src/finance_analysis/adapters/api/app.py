@@ -43,7 +43,9 @@ from finance_analysis.settings import Settings
 
 LOG = logging.getLogger(__name__)
 
-REQUESTS = Counter("fas_http_requests_total", "HTTP-запросы", ["method", "path", "status"])
+REQUESTS = Counter(
+    "fas_http_requests_total", "HTTP-запросы", ["method", "path", "status"]
+)
 LATENCY = Histogram("fas_http_request_seconds", "Длительность HTTP", ["path"])
 LOOP_LAG = Gauge("fas_event_loop_lag_seconds", "Задержка event loop")
 
@@ -119,18 +121,25 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
             return note_trace_vary(
                 path,
                 problem_response(
-                    NotAcceptable("допустим application/json", extra={"formats": ["json"]}),
+                    NotAcceptable(
+                        "допустим application/json", extra={"formats": ["json"]}
+                    ),
                     request_id,
                 ),
             )
-        synchronous = not any(path.startswith(prefix) for prefix in _SYNC_SKIP) and ":load" not in path
+        synchronous = (
+            not any(path.startswith(prefix) for prefix in _SYNC_SKIP)
+            and ":load" not in path
+        )
         limit_ms = settings.sync_deadline_ms
         raw_deadline = request.headers.get("x-fas-deadline-ms")
         explicit = bool(raw_deadline and raw_deadline.strip().isdigit())
         if explicit:
             limit_ms = max(1, min(int(raw_deadline.strip()), limit_ms))
         # Дедлайн передаётся стадиям моделей (§4.13.4); у асинхронных маршрутов — только явный.
-        bound = bind_request_deadline(Deadline.after_ms(limit_ms) if synchronous or explicit else None)
+        bound = bind_request_deadline(
+            Deadline.after_ms(limit_ms) if synchronous or explicit else None
+        )
         try:
             handler = asyncio.create_task(call_next(request))
         finally:
@@ -166,7 +175,9 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception):
         if isinstance(exc, FasError):
-            return problem_response(exc, getattr(request.state, "request_id", "unknown"))
+            return problem_response(
+                exc, getattr(request.state, "request_id", "unknown")
+            )
         response = _internal_error(request, exc)
         request.scope["fas.fallback_error"] = exc
         return response
@@ -255,7 +266,9 @@ class CancelOnDisconnect:
             await send(message)
             if message["type"] == "http.response.start":
                 fallback_error = scope.get("fas.fallback_error")
-            elif message["type"] == "http.response.body" and not message.get("more_body", False):
+            elif message["type"] == "http.response.body" and not message.get(
+                "more_body", False
+            ):
                 response_complete = True
 
         feeder = asyncio.create_task(feed())

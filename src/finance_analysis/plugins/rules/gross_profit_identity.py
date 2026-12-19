@@ -69,8 +69,12 @@ def _finding(rule: Rule, data: AuditInput, item: ProfitCheck) -> Finding:
             applicability=item.applicability,
         )
     return rule.finding(
-        data, row_key=item.row_key, axis_id=item.axis_id, period_id=item.period_id,
-        locations=dict.fromkeys(item.locations), params=params,
+        data,
+        row_key=item.row_key,
+        axis_id=item.axis_id,
+        period_id=item.period_id,
+        locations=dict.fromkeys(item.locations),
+        params=params,
     )
 
 
@@ -80,26 +84,30 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[ProfitCheck]):
         refs = []
         for entry in item.inputs:
             fact = entry.fact
-            book.fact_uses.append(FactUse(
-                concept=entry.concept,
-                cell_id=fact["cell_id"],
-                axis_id=fact["axis_id"],
-                period_id=fact["period_id"],
-                timeline_id=None,
-                period_index=None,
-                field="value_raw" if fact.get("value_raw") is not None else "value_dec",
-                sheet=True,
-                raw_value=entry.raw,
-                effective_value=entry.value,
-                scale_factor=entry.factor,
-                scale_policy="published_gross_profit_scale",
-                scale_applied=entry.factor != item.factor,
-                normalization_source="row_scale_factor",
-                result_axis_id=item.axis_id,
-                result_period_id=item.period_id,
-                operand=entry.role,
-                binding_key=data.rows_by_key[fact["row_key"]]["binding_key"],
-            ))
+            book.fact_uses.append(
+                FactUse(
+                    concept=entry.concept,
+                    cell_id=fact["cell_id"],
+                    axis_id=fact["axis_id"],
+                    period_id=fact["period_id"],
+                    timeline_id=None,
+                    period_index=None,
+                    field="value_raw"
+                    if fact.get("value_raw") is not None
+                    else "value_dec",
+                    sheet=True,
+                    raw_value=entry.raw,
+                    effective_value=entry.value,
+                    scale_factor=entry.factor,
+                    scale_policy="published_gross_profit_scale",
+                    scale_applied=entry.factor != item.factor,
+                    normalization_source="row_scale_factor",
+                    result_axis_id=item.axis_id,
+                    result_period_id=item.period_id,
+                    operand=entry.role,
+                    binding_key=data.rows_by_key[fact["row_key"]]["binding_key"],
+                )
+            )
             refs.append(f"cell:{fact['cell_id']}")
         params = {
             "expected": format(item.expected, "f"),
@@ -111,22 +119,48 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[ProfitCheck]):
             "cogs_sign": item.cogs_sign,
             "composition": item.composition,
             "applicability": item.applicability,
-            "formula": "revenue + cogs" if item.cogs_sign == "add" else "revenue - cogs",
+            "formula": "revenue + cogs"
+            if item.cogs_sign == "add"
+            else "revenue - cogs",
         }
-        step = TransformationStep(1, "gross_profit_delta", tuple(refs), item.delta, params)
-        book.periods.append(PeriodResult(
-            item.axis_id, item.period_id, "computed", None, item.delta, item.expected, item.published, (step,),
-        ))
+        step = TransformationStep(
+            1, "gross_profit_delta", tuple(refs), item.delta, params
+        )
+        book.periods.append(
+            PeriodResult(
+                item.axis_id,
+                item.period_id,
+                "computed",
+                None,
+                item.delta,
+                item.expected,
+                item.published,
+                (step,),
+            )
+        )
     return book.freeze("executed", rule.code)
 
 
 GROSS_PROFIT_IDENTITY_BREAK = GrossProfitIdentity(
-    "gross_profit_identity_break", "1", "quantitative", "high", (),
+    "gross_profit_identity_break",
+    "1",
+    "quantitative",
+    "high",
+    (),
     "Опубликованная валовая прибыль расходится с выручкой и себестоимостью",
-    ROWS_LINKS | {"semantics"}, 2, finding_kind="error",
+    ROWS_LINKS | {"semantics"},
+    2,
+    finding_kind="error",
 )
 GROSS_PROFIT_IDENTITY_UNCHECKED = GrossProfitIdentity(
-    "gross_profit_identity_unchecked", "1", "omission", "medium", (),
+    "gross_profit_identity_unchecked",
+    "1",
+    "omission",
+    "medium",
+    (),
     "Сверка валовой прибыли с выручкой и себестоимостью не выполнена",
-    ROWS_LINKS | {"semantics"}, 2, finding_kind="warning", unchecked=True,
+    ROWS_LINKS | {"semantics"},
+    2,
+    finding_kind="warning",
+    unchecked=True,
 )

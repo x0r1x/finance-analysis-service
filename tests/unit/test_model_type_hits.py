@@ -140,7 +140,11 @@ def test_lbo_needs_sources_exit_and_a_return():
         sheets=frozenset(),
     )
     sources = _infer(bound=frozenset({"sources_and_uses", "moic"}), sheets=frozenset())
-    assert full.confident is True and full.primary == "lbo_ma" and full.labels == ("lbo_ma",)
+    assert (
+        full.confident is True
+        and full.primary == "lbo_ma"
+        and full.labels == ("lbo_ma",)
+    )
     assert sources.confident is False and sources.reason == "unknown"
     assert sources.scores["lbo_ma"] == 0.5
 
@@ -181,7 +185,9 @@ def test_meridian_stays_confident_dcf_valuation_at_full_score():
 
 
 def test_ppa_allocation_is_not_renewables_but_capacity_or_tariff_is():
-    allocation = _infer(bound=frozenset({"purchase_price_allocation"}), sheets=frozenset())
+    allocation = _infer(
+        bound=frozenset({"purchase_price_allocation"}), sheets=frozenset()
+    )
     capacity = _infer(bound=frozenset({"installed_capacity"}), sheets=frozenset())
     tariff = _infer(bound=frozenset({"energy_tariff"}), sheets=frozenset())
     assert allocation.confident is False
@@ -193,7 +199,14 @@ def test_ppa_allocation_is_not_renewables_but_capacity_or_tariff_is():
 def test_solar_sources_without_exit_stay_renewables():
     got = _infer(
         bound=frozenset(
-            {"installed_capacity", "energy_generation", "degradation", "energy_tariff", "sources_and_uses", "moic"}
+            {
+                "installed_capacity",
+                "energy_generation",
+                "degradation",
+                "energy_tariff",
+                "sources_and_uses",
+                "moic",
+            }
         ),
         sheets=frozenset(),
     )
@@ -239,7 +252,9 @@ def test_enterprise_and_equity_without_wacc_are_not_confident_dcf():
 
     Сигнал один и имеет вид concepts_bound_all по всем четырём понятиям, поэтому score равен 0.0.
     """
-    got = _infer(bound=frozenset({"enterprise_value", "equity_value"}), sheets=frozenset())
+    got = _infer(
+        bound=frozenset({"enterprise_value", "equity_value"}), sheets=frozenset()
+    )
     assert got.scores["dcf_valuation"] == 0.0
     assert got.confident is False
     assert got.reason == "unknown"
@@ -321,7 +336,11 @@ def test_solar_dogu_stays_confident_renewables_dpm_at_full_score():
         # Известные принятые привязки. (AC) — точное тело, €/W (DC) — аббревиатура dc.
         ac = package.resolve_match("Project Size (AC)")
         per_dc = package.resolve_match("€/W (DC)")
-        assert ac is not None and ac[0].concept == "installed_capacity" and ac[1] == "exact"
+        assert (
+            ac is not None
+            and ac[0].concept == "installed_capacity"
+            and ac[1] == "exact"
+        )
         assert (
             per_dc is not None
             and per_dc[0].concept == "installed_capacity"
@@ -342,7 +361,9 @@ def test_solar_dogu_stays_confident_renewables_dpm_at_full_score():
                         continue
                     found = package.resolve(label)
                     if found is not None:
-                        hits.append((sheet.title, cell.coordinate, label, found.concept))
+                        hits.append(
+                            (sheet.title, cell.coordinate, label, found.concept)
+                        )
     finally:
         grid.close()
     assert hits == list(_SOLAR_HITS)
@@ -370,7 +391,9 @@ def test_solar_dogu_stays_confident_renewables_dpm_at_full_score():
     assert got.primary == "renewables_dpm"
     assert got.labels == ("renewables_dpm",)
     assert got.scores["renewables_dpm"] == 1.0
-    others = {name: score for name, score in got.scores.items() if name != "renewables_dpm"}
+    others = {
+        name: score for name, score in got.scores.items() if name != "renewables_dpm"
+    }
     assert others and set(others.values()) == {0.0}
     assert CITED_BY_TYPE["renewables_dpm"] == (
         "degradation",
@@ -413,11 +436,14 @@ def test_lease_portfolio_stays_confident_bank_leasing_at_full_score():
                         continue
                     found = package.resolve(label)
                     if found is not None:
-                        hits.append((sheet.title, cell.coordinate, label, found.concept))
+                        hits.append(
+                            (sheet.title, cell.coordinate, label, found.concept)
+                        )
     finally:
         grid.close()
     assert hits == [
-        (sheet, coord, text, concept) for sheet, coord, text, concept, _kind in _LEASE_HITS
+        (sheet, coord, text, concept)
+        for sheet, coord, text, concept, _kind in _LEASE_HITS
     ]
     bound, sheets = resolved_workbook(_LEASE_BOOK)
     assert sheets == _LEASE_SHEETS
@@ -432,7 +458,9 @@ def test_lease_portfolio_stays_confident_bank_leasing_at_full_score():
     assert got.primary == "bank_leasing"
     assert got.labels == ("bank_leasing",)
     assert got.scores["bank_leasing"] == 1.0
-    others = {name: score for name, score in got.scores.items() if name != "bank_leasing"}
+    others = {
+        name: score for name, score in got.scores.items() if name != "bank_leasing"
+    }
     assert others and set(others.values()) == {0.0}
     assert CITED_BY_TYPE["bank_leasing"] == _LEASE_CONCEPTS
 
@@ -461,23 +489,28 @@ def test_lease_portfolio_and_signal_scores_only_the_full_set():
     assert set(metrics) == set(RATIO_METRICS)
     assert metrics["ncf"] == "optional"
     assert metrics["ncf_period"] == "optional"
-    assert {use for name, use in metrics.items() if name not in {"ncf", "ncf_period"}} == {
-        "not_applicable"
-    }
+    assert {
+        use for name, use in metrics.items() if name not in {"ncf", "ncf_period"}
+    } == {"not_applicable"}
     for metric in RATIO_METRICS:
         expected = "optional" if metric in {"ncf", "ncf_period"} else "not_applicable"
         assert applicability(catalog, ("bank_leasing",), metric) == expected, metric
     bound, _sheets = resolved_workbook(_LEASE_BOOK)
-    assert open_concepts(catalog, ("bank_leasing",), bound=bound, absent=frozenset()) == ()
-    assert open_concepts(
-        catalog, ("bank_leasing",), bound=frozenset(), absent=frozenset()
-    ) == ()
+    assert (
+        open_concepts(catalog, ("bank_leasing",), bound=bound, absent=frozenset()) == ()
+    )
+    assert (
+        open_concepts(catalog, ("bank_leasing",), bound=frozenset(), absent=frozenset())
+        == ()
+    )
     for size in range(len(_LEASE_CONCEPTS)):
         for subset in combinations(_LEASE_CONCEPTS, size):
             got = _infer(bound=frozenset(subset), sheets=_LEASE_SHEETS)
             assert got.scores["bank_leasing"] == 0.0, subset
             assert set(got.scores.values()) == {0.0}, subset
-            assert got.confident is False and got.reason == "unknown" and got.labels == ()
+            assert (
+                got.confident is False and got.reason == "unknown" and got.labels == ()
+            )
             assert got.primary == "bank_leasing"
     debt = _infer(bound=frozenset({"interest", "principal"}), sheets=_LEASE_SHEETS)
     assert debt.scores["bank_leasing"] == 0.0
@@ -492,7 +525,9 @@ def test_lease_portfolio_and_signal_scores_only_the_full_set():
     assert five.primary == "bank_leasing"
     assert five.labels == ("bank_leasing",)
     assert five.scores["bank_leasing"] == 1.0
-    others = {name: score for name, score in five.scores.items() if name != "bank_leasing"}
+    others = {
+        name: score for name, score in five.scores.items() if name != "bank_leasing"
+    }
     assert others and set(others.values()) == {0.0}
 
 
@@ -500,17 +535,25 @@ def test_lease_portfolio_eval_row_still_matches_the_snapshot():
     """Строка снимка lease_portfolio не переписывается: bank_leasing 1, corporate 0, разрыв 1."""
 
     root = Path(__file__).resolve().parents[2]
-    snapshot = json.loads((root / "eval" / "model_type" / "report.json").read_text(encoding="utf-8"))
+    snapshot = json.loads(
+        (root / "eval" / "model_type" / "report.json").read_text(encoding="utf-8")
+    )
     assert (snapshot["accept"], snapshot["gap"]) == (0.6, 0.15)
     stored = next(row for row in snapshot["cases"] if row["id"] == "lease_portfolio")
     spec = yaml.safe_load(
-        (root / "tests" / "fixtures" / "model_type_eval" / "cases.yaml").read_text(encoding="utf-8")
+        (root / "tests" / "fixtures" / "model_type_eval" / "cases.yaml").read_text(
+            encoding="utf-8"
+        )
     )
     case = next(item for item in spec["cases"] if item["id"] == "lease_portfolio")
     assert case["source"] == "workbook"
     assert case["book"] == _LEASE_BOOK
     expect = case["expect"]
-    assert expect == {"kind": "type", "primary": "bank_leasing", "labels": ["bank_leasing"]}
+    assert expect == {
+        "kind": "type",
+        "primary": "bank_leasing",
+        "labels": ["bank_leasing"],
+    }
     bound, sheets = resolved_workbook(case["book"])
     catalog = _catalog()
     got = infer(catalog, bound=bound, sheets=sheets, accept=0.6, gap=0.15)
@@ -550,11 +593,17 @@ def test_fixture_workbooks_classify_from_their_own_labels():
     for book, primary in expect.items():
         bound, sheets = resolved_workbook(book)
         got = infer(catalog, bound=bound, sheets=sheets, accept=0.6, gap=0.15)
-        assert got.confident is True and got.primary == primary and got.labels == (primary,), book
+        assert (
+            got.confident is True
+            and got.primary == primary
+            and got.labels == (primary,)
+        ), book
 
 
 def test_project_finance_book_does_not_become_a_new_type():
-    got = _infer(bound=frozenset({"cfads", "debt_service"}), sheets=frozenset({"Debt", "CFS"}))
+    got = _infer(
+        bound=frozenset({"cfads", "debt_service"}), sheets=frozenset({"Debt", "CFS"})
+    )
     assert got.confident is True
     assert got.primary == "project_finance"
     assert got.labels == ("project_finance",)

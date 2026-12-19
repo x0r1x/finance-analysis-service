@@ -15,15 +15,40 @@ UNCHECKED = "cfo_bridge_unchecked"
 ROLES = ("net_income", "depreciation", "nwc_change", "operating_cash_flow")
 
 
-def _input(formula="=B3+B4+B5", refs=("S!B3", "S!B4", "S!B5"), values=("100", "20", "-5", "115")):
+def _input(
+    formula="=B3+B4+B5",
+    refs=("S!B3", "S!B4", "S!B5"),
+    values=("100", "20", "-5", "115"),
+):
     data = AuditInput()
     for index, (role, value) in enumerate(zip(ROLES, values, strict=True), start=3):
         key = f"S|{index}|S!r2"
-        metadata = row(key, label=role, block_id="S!r2", unit="money", currency="RUB", scale_factor=1000)
+        metadata = row(
+            key,
+            label=role,
+            block_id="S!r2",
+            unit="money",
+            currency="RUB",
+            scale_factor=1000,
+        )
         data.rows.append(metadata)
-        data.bindings.append({"row_key": key, "binding_key": metadata["binding_key"],
-                              "effective_concept": role, "status": "bound"})
-        data.facts.append(fact(key, f"S!B{index}", "2025", value, "cached" if value is not None else "empty"))
+        data.bindings.append(
+            {
+                "row_key": key,
+                "binding_key": metadata["binding_key"],
+                "effective_concept": role,
+                "status": "bound",
+            }
+        )
+        data.facts.append(
+            fact(
+                key,
+                f"S!B{index}",
+                "2025",
+                value,
+                "cached" if value is not None else "empty",
+            )
+        )
     if formula is not None:
         data.links = link("S!B6", formula, data.rows[-1]["row_key"], "2025", refs)
     return data
@@ -44,12 +69,21 @@ def test_publishes_successful_explanation_and_citations():
 
 
 def test_guarded_formula_and_signed_capital_input():
-    data = _input("=IF(ISERROR(B2),\"\",SUM(B3:B4)-B5)", ("S!B2", "S!B3", "S!B4", "S!B5"),
-                  ("100", "20", "5", "115"))
+    data = _input(
+        '=IF(ISERROR(B2),"",SUM(B3:B4)-B5)',
+        ("S!B2", "S!B3", "S!B4", "S!B5"),
+        ("100", "20", "5", "115"),
+    )
     result = _run(data)
     assert result.findings == ()
     assert result.calculation_evidence[0].period_results[0].value == Decimal(0)
-    assert result.calculation_evidence[0].period_results[0].steps[0].parameters["coefficients"]["nwc_change"] == -1
+    assert (
+        result.calculation_evidence[0]
+        .period_results[0]
+        .steps[0]
+        .parameters["coefficients"]["nwc_change"]
+        == -1
+    )
 
 
 def test_missing_vs_explicit_zero():
@@ -61,26 +95,37 @@ def test_missing_vs_explicit_zero():
     assert _run(data).findings == ()
 
 
-@pytest.mark.parametrize(("formula", "refs"), [
-    ("=B3+B4+B5+1", ("S!B3", "S!B4", "S!B5")),
-    ("=B3+B4+B5+B7", ("S!B3", "S!B4", "S!B5", "S!B7")),
-    ("=B3+B4+B5+B3", ("S!B3", "S!B4", "S!B5")),
-    ("=SUM(B2:B5)", ("S!B3", "S!B4", "S!B5")),
-    ("=IF(B2,B3+B4+B5,0)", ("S!B2", "S!B3", "S!B4", "S!B5")),
-    (None, ()),
-])
+@pytest.mark.parametrize(
+    ("formula", "refs"),
+    [
+        ("=B3+B4+B5+1", ("S!B3", "S!B4", "S!B5")),
+        ("=B3+B4+B5+B7", ("S!B3", "S!B4", "S!B5", "S!B7")),
+        ("=B3+B4+B5+B3", ("S!B3", "S!B4", "S!B5")),
+        ("=SUM(B2:B5)", ("S!B3", "S!B4", "S!B5")),
+        ("=IF(B2,B3+B4+B5,0)", ("S!B2", "S!B3", "S!B4", "S!B5")),
+        (None, ()),
+    ],
+)
 def test_never_claims_a_complete_explanation_for_unproven_arithmetic(formula, refs):
     result = _run(_input(formula, refs))
     assert [item.code for item in result.findings] == [UNCHECKED]
     assert not result.calculation_evidence
 
 
-@pytest.mark.parametrize(("target", "key", "value"), [
-    ("rows", "currency", "USD"), ("rows", "scale_factor", None), ("rows", "unit", "rate"),
-    ("rows", "block_id", "Other"), ("rows", "parent_label", "Standalone"),
-    ("facts", "axis_id", "another-axis"), ("facts", "period_id", "2024"),
-    ("bindings", "status", "ambiguous"), ("bindings", "stale", True),
-])
+@pytest.mark.parametrize(
+    ("target", "key", "value"),
+    [
+        ("rows", "currency", "USD"),
+        ("rows", "scale_factor", None),
+        ("rows", "unit", "rate"),
+        ("rows", "block_id", "Other"),
+        ("rows", "parent_label", "Standalone"),
+        ("facts", "axis_id", "another-axis"),
+        ("facts", "period_id", "2024"),
+        ("bindings", "status", "ambiguous"),
+        ("bindings", "stale", True),
+    ],
+)
 def test_does_not_mix_incompatible_or_ambiguous_rows(target, key, value):
     data = _input()
     getattr(data, target)[1][key] = value
@@ -94,7 +139,12 @@ def test_published_residual_beyond_tolerance_is_a_finding():
     [finding] = result.findings
     assert finding.code == BREAK
     assert finding.params["residual"] == "0.0051"
-    assert {location.cell_id for location in finding.locations} == {"S!B3", "S!B4", "S!B5", "S!B6"}
+    assert {location.cell_id for location in finding.locations} == {
+        "S!B3",
+        "S!B4",
+        "S!B5",
+        "S!B6",
+    }
 
 
 @pytest.mark.parametrize("field", ["period_basis", "scenario"])
@@ -118,7 +168,9 @@ def test_literal_depreciation_label_is_local_and_does_not_change_the_binding():
 def test_formula_cannot_choose_two_rows_of_one_bridge_role():
     data = _input(formula="=B3+B4+B5+B7", refs=("S!B3", "S!B4", "S!B5", "S!B7"))
     data.rows.append({**data.rows[1], "row_key": "S|7|S!r2", "binding_key": "bk-S-7"})
-    data.bindings.append({**data.bindings[1], "row_key": "S|7|S!r2", "binding_key": "bk-S-7"})
+    data.bindings.append(
+        {**data.bindings[1], "row_key": "S|7|S!r2", "binding_key": "bk-S-7"}
+    )
     data.facts.append(fact("S|7|S!r2", "S!B7", "2025", "5"))
     [finding] = _run(data).findings
     assert finding.params["issues"]["depreciation"] == "ambiguous_operand"
@@ -137,7 +189,12 @@ def test_blank_published_cfo_with_real_inputs_is_unchecked_but_no_empty_period_n
     result = _run(data)
     [finding] = result.findings
     assert finding.params["issues"]["operating_cash_flow"] == "missing_value"
-    assert {item.cell_id for item in finding.locations} == {"S!B3", "S!B4", "S!B5", "S!B6"}
+    assert {item.cell_id for item in finding.locations} == {
+        "S!B3",
+        "S!B4",
+        "S!B5",
+        "S!B6",
+    }
     assert not result.calculation_evidence
 
 
@@ -145,7 +202,9 @@ def test_blank_published_cfo_with_real_inputs_is_unchecked_but_no_empty_period_n
 def test_ambiguous_total_binding_is_reported_instead_of_disappearing(opposite):
     data = _input()
     binding = data.bindings[-1]
-    data.bindings.extend([{**binding, "effective_concept": opposite, "status": "bound"}])
+    data.bindings.extend(
+        [{**binding, "effective_concept": opposite, "status": "bound"}]
+    )
     result = _run(data)
     [finding] = result.findings
     assert finding.params["issues"]["operating_cash_flow"] == "ambiguous_total_binding"
@@ -186,15 +245,23 @@ def test_stale_total_binding_is_not_silently_omitted():
     data.bindings[-1]["stale"] = True
     result = _run(data)
     [finding] = result.findings
-    assert finding.params["issues"]["operating_cash_flow"] == "unavailable_total_binding"
+    assert (
+        finding.params["issues"]["operating_cash_flow"] == "unavailable_total_binding"
+    )
     assert not result.calculation_evidence
 
 
 def _bridge(formula, *, expected_value, operands=("100", "20", "-5")):
-    result = execute_rules(list(load_rules().values()), _input(formula, values=(*operands, expected_value)))
+    result = execute_rules(
+        list(load_rules().values()), _input(formula, values=(*operands, expected_value))
+    )
     return (
         [f for f in result.findings if f.code in {BREAK, UNCHECKED}],
-        [e for e in result.calculation_evidence if e.metric == "operating_cash_flow_bridge"],
+        [
+            e
+            for e in result.calculation_evidence
+            if e.metric == "operating_cash_flow_bridge"
+        ],
     )
 
 
@@ -219,7 +286,9 @@ def test_numeric_text_fallback_cannot_prove_cfo(formula):
     ['=IF(1,B3+B4-B5,"")', '=IFERROR(B3+B4-B5,"не применимо")'],
 )
 def test_nonnumeric_text_keeps_signed_cfo_and_cites_real_break(formula):
-    findings, evidence = _bridge(formula, expected_value="114", operands=("100", "20", "5"))
+    findings, evidence = _bridge(
+        formula, expected_value="114", operands=("100", "20", "5")
+    )
     [finding] = findings
     assert finding.code == BREAK
     assert finding.params["residual"] == "1"

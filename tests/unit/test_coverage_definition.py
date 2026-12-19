@@ -52,21 +52,32 @@ def _bind(concept: str, row: str) -> dict:
 
 
 def _fact(row: str, value: str) -> dict:
-    return {"row_key": row, "axis_id": "a", "period_id": "Y1", "normalized_value": value}
+    return {
+        "row_key": row,
+        "axis_id": "a",
+        "period_id": "Y1",
+        "normalized_value": value,
+    }
 
 
 def _calc(definition, bindings, facts, *, plan=None):
     if plan is None:
-        expressions = {definition.metric_id: _expr(
-            numerator_plus=definition.normalized_expression.numerator_plus,
-            numerator_minus=definition.normalized_expression.numerator_minus,
-            denominator_plus=definition.normalized_expression.denominator_plus,
-            denominator_minus=definition.normalized_expression.denominator_minus,
-            one_of=frozenset(definition.normalized_expression.one_of),
-            one_of_order=definition.normalized_expression.one_of,
-        )}
+        expressions = {
+            definition.metric_id: _expr(
+                numerator_plus=definition.normalized_expression.numerator_plus,
+                numerator_minus=definition.normalized_expression.numerator_minus,
+                denominator_plus=definition.normalized_expression.denominator_plus,
+                denominator_minus=definition.normalized_expression.denominator_minus,
+                one_of=frozenset(definition.normalized_expression.one_of),
+                one_of_order=definition.normalized_expression.one_of,
+            )
+        }
         if definition.variant:
-            expressions = {f"{definition.metric_id}.{definition.variant}": next(iter(expressions.values()))}
+            expressions = {
+                f"{definition.metric_id}.{definition.variant}": next(
+                    iter(expressions.values())
+                )
+            }
         plan = resolve_metric_plan(
             definition.metric_id,
             bindings,
@@ -79,7 +90,15 @@ def _calc(definition, bindings, facts, *, plan=None):
         plan,
         facts=facts,
         bindings=bindings,
-        periods=[{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+        periods=[
+            {
+                "axis_id": "a",
+                "period_id": "Y1",
+                "period_index": 1,
+                "grain": "year",
+                "timeline_id": "t",
+            }
+        ],
         period_phase={},
         explicit_phases=False,
     )
@@ -97,9 +116,15 @@ def test_changing_a_numerator_or_denominator_changes_the_quotient():
         _bind("debt_service", "d"),
         _bind("interest", "i"),
     ]
-    cfads = _definition("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
-    ebitda = _definition("dscr", _expr(numerator_plus=("ebitda",), denominator_plus=("debt_service",)))
-    interest = _definition("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("interest",)))
+    cfads = _definition(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
+    ebitda = _definition(
+        "dscr", _expr(numerator_plus=("ebitda",), denominator_plus=("debt_service",))
+    )
+    interest = _definition(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("interest",))
+    )
     assert _value(_calc(cfads, bindings, facts)) == Decimal("8.0000000000")
     assert _value(_calc(ebitda, bindings, facts)) == Decimal("4.0000000000")
     assert _value(_calc(interest, bindings, facts)) == Decimal("16.0000000000")
@@ -112,14 +137,22 @@ def test_changing_a_numerator_or_denominator_changes_the_quotient():
     assert _value(_calc(pf, bindings, facts)) == Decimal("4.0000000000")
     ebit_facts = [*facts, _fact("b", "20")]
     ebit_bindings = [*bindings, _bind("ebit", "b")]
-    by_ebit = _definition("icr_ebit", _expr(numerator_plus=("ebit",), denominator_plus=("interest",)))
-    by_ebitda = _definition("icr_ebit", _expr(numerator_plus=("ebitda",), denominator_plus=("interest",)))
+    by_ebit = _definition(
+        "icr_ebit", _expr(numerator_plus=("ebit",), denominator_plus=("interest",))
+    )
+    by_ebitda = _definition(
+        "icr_ebit", _expr(numerator_plus=("ebitda",), denominator_plus=("interest",))
+    )
     assert _value(_calc(by_ebit, ebit_bindings, ebit_facts)) == Decimal("4.0000000000")
-    assert _value(_calc(by_ebitda, ebit_bindings, ebit_facts)) == Decimal("8.0000000000")
+    assert _value(_calc(by_ebitda, ebit_bindings, ebit_facts)) == Decimal(
+        "8.0000000000"
+    )
 
 
 def test_an_undeclared_concept_refuses_instead_of_the_old_quotient():
-    definition = _definition("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    definition = _definition(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     facts = [_fact("c", "80"), _fact("e", "40"), _fact("d", "-10")]
     bindings = [_bind("cfads", "c"), _bind("ebitda", "e"), _bind("debt_service", "d")]
     foreign = seal(
@@ -133,7 +166,9 @@ def test_an_undeclared_concept_refuses_instead_of_the_old_quotient():
         status="resolved",
         inputs=(
             ResolvedInput("cfads", "all_of", "formula", "c", "c", None, False, True),
-            ResolvedInput("debt_service", "all_of", "formula", "d", "d", None, False, True),
+            ResolvedInput(
+                "debt_service", "all_of", "formula", "d", "d", None, False, True
+            ),
             ResolvedInput("ebitda", "all_of", "formula", "e", "e", None, False, True),
         ),
         diagnostic=(),
@@ -150,7 +185,15 @@ def test_an_undeclared_concept_refuses_instead_of_the_old_quotient():
             foreign,
             facts=facts,
             bindings=bindings,
-            periods=[{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+            periods=[
+                {
+                    "axis_id": "a",
+                    "period_id": "Y1",
+                    "period_index": 1,
+                    "grain": "year",
+                    "timeline_id": "t",
+                }
+            ],
             period_phase={},
             explicit_phases=False,
         )
@@ -163,10 +206,19 @@ def test_an_undeclared_concept_refuses_instead_of_the_old_quotient():
 def test_an_unsupported_formula_is_not_computed():
     definition = _definition(
         "dscr",
-        _expr(numerator_plus=("ebitda",), numerator_minus=("cash_taxes",), denominator_plus=("interest", "principal")),
+        _expr(
+            numerator_plus=("ebitda",),
+            numerator_minus=("cash_taxes",),
+            denominator_plus=("interest", "principal"),
+        ),
     )
     facts = [_fact("e", "80"), _fact("t", "-10"), _fact("i", "-10"), _fact("p", "-10")]
-    bindings = [_bind("ebitda", "e"), _bind("cash_taxes", "t"), _bind("interest", "i"), _bind("principal", "p")]
+    bindings = [
+        _bind("ebitda", "e"),
+        _bind("cash_taxes", "t"),
+        _bind("interest", "i"),
+        _bind("principal", "p"),
+    ]
     plan = seal(
         metric_id="dscr",
         variant=None,
@@ -193,7 +245,15 @@ def test_an_unsupported_formula_is_not_computed():
         plan,
         facts=facts,
         bindings=bindings,
-        periods=[{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+        periods=[
+            {
+                "axis_id": "a",
+                "period_id": "Y1",
+                "period_index": 1,
+                "grain": "year",
+                "timeline_id": "t",
+            }
+        ],
         period_phase={},
         explicit_phases=False,
     )
@@ -213,10 +273,20 @@ def test_profile_override_uses_the_profile_sides():
             executor_id="calculate_coverage",
             executor_version="calculate_coverage@1",
         ),
-        profile=ProfileDscrRecord(expression=override, profile_ref="profile@1", window="period", basis_ref="clause-4"),
+        profile=ProfileDscrRecord(
+            expression=override,
+            profile_ref="profile@1",
+            window="period",
+            basis_ref="clause-4",
+        ),
     )
     facts = [_fact("c", "80"), _fact("e", "40"), _fact("d", "-10"), _fact("i", "-4")]
-    bindings = [_bind("cfads", "c"), _bind("ebitda", "e"), _bind("debt_service", "d"), _bind("interest", "i")]
+    bindings = [
+        _bind("cfads", "c"),
+        _bind("ebitda", "e"),
+        _bind("debt_service", "d"),
+        _bind("interest", "i"),
+    ]
     result = _calc(definition, bindings, facts)
     assert definition.definition_source == "profile"
     assert definition.definition_ref["basis_ref"] == "clause-4"
@@ -250,7 +320,15 @@ def test_one_of_uses_the_slot_and_leaves_the_other_rejected():
         plan,
         facts=facts,
         bindings=bindings,
-        periods=[{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+        periods=[
+            {
+                "axis_id": "a",
+                "period_id": "Y1",
+                "period_index": 1,
+                "grain": "year",
+                "timeline_id": "t",
+            }
+        ],
         period_phase={},
         explicit_phases=False,
     )
@@ -261,8 +339,13 @@ def test_recorded_fallback_is_applied_once(monkeypatch):
     def chosen_again(*_args, **_kwargs):
         raise AssertionError("fallback chosen again")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.dscr_denominator_plan", chosen_again)
-    definition = _definition("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    monkeypatch.setattr(
+        "finance_analysis.domain.calculation.coverage.engine.metrics.dscr_denominator_plan",
+        chosen_again,
+    )
+    definition = _definition(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     plan = seal(
         metric_id="dscr",
         variant=None,
@@ -284,14 +367,30 @@ def test_recorded_fallback_is_applied_once(monkeypatch):
         shield=None,
         definition_hash=definition.definition_hash,
     )
-    facts = [_fact("cfads", "40"), _fact("interest", "-10"), _fact("interest_paid", "-2"), _fact("principal", "-4")]
-    bindings = [_bind(name, name) for name in ("cfads", "interest", "interest_paid", "principal")]
+    facts = [
+        _fact("cfads", "40"),
+        _fact("interest", "-10"),
+        _fact("interest_paid", "-2"),
+        _fact("principal", "-4"),
+    ]
+    bindings = [
+        _bind(name, name)
+        for name in ("cfads", "interest", "interest_paid", "principal")
+    ]
     result = coverage_from_definition(
         definition,
         plan,
         facts=facts,
         bindings=bindings,
-        periods=[{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+        periods=[
+            {
+                "axis_id": "a",
+                "period_id": "Y1",
+                "period_index": 1,
+                "grain": "year",
+                "timeline_id": "t",
+            }
+        ],
         period_phase={},
         explicit_phases=False,
         interest_order={"pf": ("interest_paid", "interest")},
@@ -301,7 +400,9 @@ def test_recorded_fallback_is_applied_once(monkeypatch):
 
 
 def test_missing_and_ambiguous_inputs_keep_their_status():
-    definition = _definition("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    definition = _definition(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     missing = resolve_metric_plan(
         "dscr",
         [_bind("cfads", "c")],
@@ -313,7 +414,15 @@ def test_missing_and_ambiguous_inputs_keep_their_status():
         missing,
         facts=[_fact("c", "80")],
         bindings=[_bind("cfads", "c")],
-        periods=[{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+        periods=[
+            {
+                "axis_id": "a",
+                "period_id": "Y1",
+                "period_index": 1,
+                "grain": "year",
+                "timeline_id": "t",
+            }
+        ],
         period_phase={},
         explicit_phases=False,
     )
@@ -335,7 +444,15 @@ def test_missing_and_ambiguous_inputs_keep_their_status():
         ambiguous,
         facts=[_fact("c1", "80"), _fact("c2", "70"), _fact("d", "-10")],
         bindings=ambiguous_bindings,
-        periods=[{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+        periods=[
+            {
+                "axis_id": "a",
+                "period_id": "Y1",
+                "period_index": 1,
+                "grain": "year",
+                "timeline_id": "t",
+            }
+        ],
         period_phase={},
         explicit_phases=False,
     )
@@ -348,7 +465,13 @@ def test_select_ratio_reads_the_four_definitions():
         select_ratio,
     )
 
-    facts = [_fact("c", "80"), _fact("e", "40"), _fact("b", "20"), _fact("d", "-10"), _fact("i", "-5")]
+    facts = [
+        _fact("c", "80"),
+        _fact("e", "40"),
+        _fact("b", "20"),
+        _fact("d", "-10"),
+        _fact("i", "-5"),
+    ]
     bindings = [
         _bind("cfads", "c"),
         _bind("ebitda", "e"),
@@ -359,7 +482,15 @@ def test_select_ratio_reads_the_four_definitions():
     common = {
         "facts": facts,
         "bindings": bindings,
-        "periods": [{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+        "periods": [
+            {
+                "axis_id": "a",
+                "period_id": "Y1",
+                "period_index": 1,
+                "grain": "year",
+                "timeline_id": "t",
+            }
+        ],
         "period_phase": {},
         "explicit_phases": False,
         "sign_convention": "outflow_negative",
@@ -367,13 +498,35 @@ def test_select_ratio_reads_the_four_definitions():
         "absent": frozenset(),
     }
     cases = (
-        ("dscr", None, _expr(numerator_plus=("ebitda",), denominator_plus=("interest",)), Decimal("8.0000000000")),
-        ("dscr", "pf", _expr(numerator_plus=("ebit",), denominator_plus=("debt_service",)), Decimal("2.0000000000")),
-        ("icr", None, _expr(numerator_plus=("ebit",), denominator_plus=("interest",)), Decimal("4.0000000000")),
-        ("icr_ebit", None, _expr(numerator_plus=("ebitda",), denominator_plus=("interest",)), Decimal("8.0000000000")),
+        (
+            "dscr",
+            None,
+            _expr(numerator_plus=("ebitda",), denominator_plus=("interest",)),
+            Decimal("8.0000000000"),
+        ),
+        (
+            "dscr",
+            "pf",
+            _expr(numerator_plus=("ebit",), denominator_plus=("debt_service",)),
+            Decimal("2.0000000000"),
+        ),
+        (
+            "icr",
+            None,
+            _expr(numerator_plus=("ebit",), denominator_plus=("interest",)),
+            Decimal("4.0000000000"),
+        ),
+        (
+            "icr_ebit",
+            None,
+            _expr(numerator_plus=("ebitda",), denominator_plus=("interest",)),
+            Decimal("8.0000000000"),
+        ),
     )
     for metric, variant, expression, expected in cases:
-        definition = _definition(metric, expression, **({} if variant is None else {"variant": variant}))
+        definition = _definition(
+            metric, expression, **({} if variant is None else {"variant": variant})
+        )
         got = select_ratio(
             metric,
             variant,
@@ -397,7 +550,11 @@ def _calc_plan(definition, bindings):
         one_of=frozenset(definition.normalized_expression.one_of),
         one_of_order=definition.normalized_expression.one_of,
     )
-    key = f"{definition.metric_id}.{definition.variant}" if definition.variant else definition.metric_id
+    key = (
+        f"{definition.metric_id}.{definition.variant}"
+        if definition.variant
+        else definition.metric_id
+    )
     return resolve_metric_plan(
         definition.metric_id,
         bindings,
@@ -439,8 +596,12 @@ def _definitions(
         variant_of={},
         profile=profile,
         profile_ref=profile_ref,
-        concepts=concepts if concepts is not None else frozenset({"cfads", "debt_service", "interest", "ebitda"}),
-        money=money if money is not None else frozenset({"cfads", "debt_service", "interest", "ebitda"}),
+        concepts=concepts
+        if concepts is not None
+        else frozenset({"cfads", "debt_service", "interest", "ebitda"}),
+        money=money
+        if money is not None
+        else frozenset({"cfads", "debt_service", "interest", "ebitda"}),
         warnings=warnings if warnings is not None else [],
         catalog=catalog,
         **kwargs,
@@ -450,7 +611,9 @@ def _definitions(
 
 def test_unknown_concept_is_not_compiled_into_the_profile():
     warnings: list[dict] = []
-    found = _definitions(_profile_body("not_a_concept", "interest", "period"), warnings=warnings)
+    found = _definitions(
+        _profile_body("not_a_concept", "interest", "period"), warnings=warnings
+    )
     assert found["dscr"].definition_source == "catalog"
     assert found["dscr"].normalized_expression.numerator_plus == ("cfads",)
     assert any(item["code"] == "dscr_definition_invalid" for item in warnings)
@@ -460,7 +623,9 @@ def test_non_monetary_concept_is_not_compiled_into_the_profile():
     warnings: list[dict] = []
     found = _definitions(
         _profile_body("headcount", "interest", "period"),
-        concepts=frozenset({"cfads", "debt_service", "interest", "ebitda", "headcount"}),
+        concepts=frozenset(
+            {"cfads", "debt_service", "interest", "ebitda", "headcount"}
+        ),
         money=frozenset({"cfads", "debt_service", "interest", "ebitda"}),
         warnings=warnings,
     )
@@ -471,7 +636,9 @@ def test_non_monetary_concept_is_not_compiled_into_the_profile():
 
 def test_invalid_window_is_not_compiled_into_the_profile():
     warnings: list[dict] = []
-    found = _definitions(_profile_body("ebitda", "interest", "quarter"), warnings=warnings)
+    found = _definitions(
+        _profile_body("ebitda", "interest", "quarter"), warnings=warnings
+    )
     assert found["dscr"].definition_source == "catalog"
     assert found["dscr"].normalized_expression.numerator_plus == ("cfads",)
     assert any(item["code"] == "dscr_definition_invalid" for item in warnings)
@@ -526,14 +693,20 @@ def test_same_sides_and_different_windows_change_the_hash_and_the_result():
             explicit_phases=False,
         )
 
-    period_values = {row["value"] for row in run(period)["rows"] if row.get("value") is not None}
-    ltm_values = {row["value"] for row in run(ltm)["rows"] if row.get("value") is not None}
+    period_values = {
+        row["value"] for row in run(period)["rows"] if row.get("value") is not None
+    }
+    ltm_values = {
+        row["value"] for row in run(ltm)["rows"] if row.get("value") is not None
+    }
     assert Decimal("40.0000000000") in period_values
     assert Decimal("40.0000000000") not in ltm_values
 
 
 def test_missing_profile_ref_is_not_replaced_with_a_placeholder():
-    found = _definitions(_profile_body("ebitda", "interest", "period"), profile_ref=None)
+    found = _definitions(
+        _profile_body("ebitda", "interest", "period"), profile_ref=None
+    )
     ref = found["dscr"].definition_ref
     assert found["dscr"].definition_source == "profile"
     assert ref["profile_version"] is None
@@ -600,10 +773,16 @@ def test_ltm_evidence_names_every_window_fact_and_the_steps():
                 "period_end": end,
             }
         )
-        facts.append({**_fact("c", "10"), "period_id": period_id, "cell_id": f"CFS!{period_id}"})
-        facts.append({**_fact("d", "-1"), "period_id": period_id, "cell_id": f"Debt!{period_id}"})
+        facts.append(
+            {**_fact("c", "10"), "period_id": period_id, "cell_id": f"CFS!{period_id}"}
+        )
+        facts.append(
+            {**_fact("d", "-1"), "period_id": period_id, "cell_id": f"Debt!{period_id}"}
+        )
     bindings = [_bind("cfads", "c"), _bind("debt_service", "d")]
-    plan = resolve_metric_plan("dscr", bindings, {"dscr": expression}, definition=definition)
+    plan = resolve_metric_plan(
+        "dscr", bindings, {"dscr": expression}, definition=definition
+    )
     outcome = calculate_coverage(
         metric="dscr",
         facts=facts,
@@ -620,30 +799,49 @@ def test_ltm_evidence_names_every_window_fact_and_the_steps():
     assert row["period_id"] == "M12"
     evidence = outcome.evidence
     assert evidence is not None
-    computed = next(item for item in evidence.period_results if item.status == "computed")
+    computed = next(
+        item for item in evidence.period_results if item.status == "computed"
+    )
     assert computed.window_periods == tuple(f"M{index + 1}" for index in range(12))
     uses = [item for item in evidence.fact_uses if item.result_period_id == "M12"]
-    assert {item.cell_id for item in uses if item.operand == "numerator"} == {f"CFS!M{index + 1}" for index in range(12)}
-    assert {item.cell_id for item in uses if item.operand == "denominator"} == {f"Debt!M{index + 1}" for index in range(12)}
+    assert {item.cell_id for item in uses if item.operand == "numerator"} == {
+        f"CFS!M{index + 1}" for index in range(12)
+    }
+    assert {item.cell_id for item in uses if item.operand == "denominator"} == {
+        f"Debt!M{index + 1}" for index in range(12)
+    }
     operations = [step.operation for step in computed.steps]
     assert "sign_conversion" in operations
     assert "division" in operations
-    sides = [step.parameters.get("side") for step in computed.steps if step.operation == "aggregation"]
+    sides = [
+        step.parameters.get("side")
+        for step in computed.steps
+        if step.operation == "aggregation"
+    ]
     assert "numerator" in sides
     assert "denominator" in sides
 
 
 def test_a_known_variant_is_accepted_and_an_unknown_one_is_not():
     known: list[dict] = []
-    found = _definitions({"dscr_definition": {"variant": "pf"}}, warnings=known, variants=frozenset({"pf"}))
+    found = _definitions(
+        {"dscr_definition": {"variant": "pf"}},
+        warnings=known,
+        variants=frozenset({"pf"}),
+    )
     assert found["dscr"].definition_source == "catalog"
     assert found["dscr"].normalized_expression.numerator_plus == ("cfads",)
     assert not any(item["code"] == "dscr_definition_invalid" for item in known)
     unknown: list[dict] = []
-    found = _definitions({"dscr_definition": {"variant": "no_such"}}, warnings=unknown, variants=frozenset({"pf"}))
+    found = _definitions(
+        {"dscr_definition": {"variant": "no_such"}},
+        warnings=unknown,
+        variants=frozenset({"pf"}),
+    )
     assert found["dscr"].definition_source == "catalog"
     assert any(
-        item["code"] == "dscr_definition_invalid" and item["params"]["reason"] == "dscr_definition: неизвестный вариант"
+        item["code"] == "dscr_definition_invalid"
+        and item["params"]["reason"] == "dscr_definition: неизвестный вариант"
         for item in unknown
     )
 
@@ -658,7 +856,9 @@ def test_a_subtraction_profile_is_not_compiled_into_an_executable_definition():
                 "window": "period",
             }
         },
-        concepts=frozenset({"cfads", "debt_service", "interest", "ebitda", "cash_taxes"}),
+        concepts=frozenset(
+            {"cfads", "debt_service", "interest", "ebitda", "cash_taxes"}
+        ),
         money=frozenset({"cfads", "debt_service", "interest", "ebitda", "cash_taxes"}),
         warnings=warnings,
     )

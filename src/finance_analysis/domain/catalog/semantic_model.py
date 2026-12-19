@@ -94,7 +94,9 @@ def semantic_model_components(
 def semantic_model_version_for(components: Mapping) -> str:
     """Воспроизводимый id: одинаковые components → одинаковый 16-hex."""
 
-    return hashlib.sha256(canonical_json(dict(components)).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(canonical_json(dict(components)).encode("utf-8")).hexdigest()[
+        :16
+    ]
 
 
 def manifest_body(version: str, components: Mapping, *, created_at_utc: str) -> dict:
@@ -129,7 +131,9 @@ def head_body(
     }
 
 
-def should_advance_head(current: Mapping | None, *, glossary: str, glossary_seq: int, version: str) -> bool:
+def should_advance_head(
+    current: Mapping | None, *, glossary: str, glossary_seq: int, version: str
+) -> bool:
     """Можно ли сменить указатель на эту публикацию (не откат к более старому глоссарию)."""
 
     if current is None:
@@ -162,11 +166,23 @@ def validate_manifest(body: Mapping) -> dict:
     taxonomy = components.get("taxonomy")
     dimensions = components.get("dimensions")
     metrics = components.get("metrics")
-    if not isinstance(taxonomy, Mapping) or not taxonomy.get("id") or not taxonomy.get("stamp"):
+    if (
+        not isinstance(taxonomy, Mapping)
+        or not taxonomy.get("id")
+        or not taxonomy.get("stamp")
+    ):
         raise ValueError("taxonomy манифеста SMV: нужны id и stamp")
-    if not isinstance(dimensions, Mapping) or not dimensions.get("id") or not dimensions.get("stamp"):
+    if (
+        not isinstance(dimensions, Mapping)
+        or not dimensions.get("id")
+        or not dimensions.get("stamp")
+    ):
         raise ValueError("dimensions манифеста SMV: нужны id и stamp")
-    if not isinstance(metrics, Mapping) or not metrics.get("version") or not metrics.get("stamp"):
+    if (
+        not isinstance(metrics, Mapping)
+        or not metrics.get("version")
+        or not metrics.get("stamp")
+    ):
         raise ValueError("metrics манифеста SMV: нужны version и stamp каталога")
     for name in ("glossary", "model_types", "rules", "schema"):
         value = components.get(name)
@@ -174,15 +190,25 @@ def validate_manifest(body: Mapping) -> dict:
             raise ValueError(f"компонент SMV {name} пуст")
     if "cash_corkscrew" in components:
         corkscrew = components.get("cash_corkscrew")
-        if not isinstance(corkscrew, str) or len(corkscrew) != 16 or set(corkscrew) - _HEX16:
+        if (
+            not isinstance(corkscrew, str)
+            or len(corkscrew) != 16
+            or set(corkscrew) - _HEX16
+        ):
             raise ValueError("cash_corkscrew манифеста SMV: нужен 16-hex stamp")
     if "identities" in components:
         identities = components.get("identities")
-        if not isinstance(identities, str) or len(identities) != 16 or set(identities) - _HEX16:
+        if (
+            not isinstance(identities, str)
+            or len(identities) != 16
+            or set(identities) - _HEX16
+        ):
             raise ValueError("identities манифеста SMV: нужен 16-hex stamp")
     expected = semantic_model_version_for(components)
     if version != expected:
-        raise ValueError(f"version манифеста SMV {version} != hash(components) {expected}")
+        raise ValueError(
+            f"version манифеста SMV {version} != hash(components) {expected}"
+        )
     return dict(body)
 
 
@@ -210,14 +236,26 @@ def live_components(
         dimensions_stamp=stamp_path(configs, "configs/dimensions.yaml")[:16],
         rules_stamp_value=rules_stamp(rules_versions)[:16],
         schema_version=schema_version,
-        cash_corkscrew_stamp=stamp_path(configs, "configs/identities/cash_corkscrew.yaml")[:16],
+        cash_corkscrew_stamp=stamp_path(
+            configs, "configs/identities/cash_corkscrew.yaml"
+        )[:16],
         identities_stamp=stamp_path(configs, "configs/identities")[:16],
     )
 
 
 def _catalog_ids(configs: Path) -> tuple[str, str]:
-    concepts = yaml.safe_load((configs / "configs" / "concepts" / "core.yaml").read_text(encoding="utf-8")) or {}
-    dimensions = yaml.safe_load((configs / "configs" / "dimensions.yaml").read_text(encoding="utf-8")) or {}
+    concepts = (
+        yaml.safe_load(
+            (configs / "configs" / "concepts" / "core.yaml").read_text(encoding="utf-8")
+        )
+        or {}
+    )
+    dimensions = (
+        yaml.safe_load(
+            (configs / "configs" / "dimensions.yaml").read_text(encoding="utf-8")
+        )
+        or {}
+    )
     taxonomy_id = str(concepts.get("taxonomy") or "none")
     dimensions_id = str(dimensions.get("taxonomy") or "none")
     return taxonomy_id, dimensions_id
@@ -226,10 +264,17 @@ def _catalog_ids(configs: Path) -> tuple[str, str]:
 def _read(root: Path, item: str) -> list[tuple[str, bytes]]:
     path = root / item
     if path.is_dir():
-        files = sorted(file for file in path.rglob("*") if file.is_file() and "__pycache__" not in file.parts)
+        files = sorted(
+            file
+            for file in path.rglob("*")
+            if file.is_file() and "__pycache__" not in file.parts
+        )
         if not files:
             raise FileNotFoundError(f"каталог SMV пуст: {item}")
-        return [(file.relative_to(root).as_posix(), _lf(file.read_bytes())) for file in files]
+        return [
+            (file.relative_to(root).as_posix(), _lf(file.read_bytes()))
+            for file in files
+        ]
     if not path.is_file():
         raise FileNotFoundError(f"файл SMV не найден: {item}")
     return [(item, _lf(path.read_bytes()))]

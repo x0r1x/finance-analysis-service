@@ -99,7 +99,9 @@ def _oom_cgroup() -> Path | None:
     if (OOM_CGROUP / "memory.max").is_file():
         return OOM_CGROUP
     try:
-        here = Path("/proc/self/cgroup").read_text(encoding="utf-8").strip().split(":")[-1]
+        here = (
+            Path("/proc/self/cgroup").read_text(encoding="utf-8").strip().split(":")[-1]
+        )
     except OSError:
         return None
     current = Path("/sys/fs/cgroup") / here.lstrip("/")
@@ -123,7 +125,9 @@ async def _kill_case(chaos, loaded: bool, label: str) -> dict:
     if loaded:
         for index in range(2):
             extras.append(
-                await submit(chaos, user=f"load-{label}-{index}", stage="sleep", seconds=0.05)
+                await submit(
+                    chaos, user=f"load-{label}-{index}", stage="sleep", seconds=0.05
+                )
             )
     killed = time.time()
     os.kill(worker.proc.pid, signal.SIGKILL)
@@ -147,7 +151,12 @@ async def _kill_case(chaos, loaded: bool, label: str) -> dict:
     for extra in extras:
         extra_final = await wait_status(chaos.jobs.store, extra["id"], timeout=20)
         assert extra_final["status"] == "succeeded", extra_final
-    return {"recovery_sec": round(recovery, 3), "exec": execs, "parallel": 0, "loaded": loaded}
+    return {
+        "recovery_sec": round(recovery, 3),
+        "exec": execs,
+        "parallel": 0,
+        "loaded": loaded,
+    }
 
 
 def _interactive_alive(chaos) -> bool:
@@ -216,7 +225,10 @@ async def test_kill_recovers_on_empty_and_loaded_queue(chaos):
     empty = await _kill_case(chaos, False, "empty")
     stop_all(chaos)
     loaded = await _kill_case(chaos, True, "loaded")
-    record("kill_empty_and_loaded", {"empty": empty, "loaded": loaded, "redis": chaos.version})
+    record(
+        "kill_empty_and_loaded",
+        {"empty": empty, "loaded": loaded, "redis": chaos.version},
+    )
 
 
 async def test_sigkill_then_oom_goes_to_dlq(chaos):
@@ -320,7 +332,9 @@ async def test_interactive_fairness_and_latency(chaos):
     operations = []
     for index in range(50):
         submitted.append(time.time())
-        operations.append(await submit(chaos, user=f"u{index:02d}", stage="sleep", seconds=0.01))
+        operations.append(
+            await submit(chaos, user=f"u{index:02d}", stage="sleep", seconds=0.01)
+        )
     rss_kb = 0
     deltas = []
     for moment, operation in zip(submitted, operations, strict=True):
@@ -414,7 +428,10 @@ async def test_locked_book_reschedule_is_once(chaos):
     assert final["status"] == "succeeded", final
     assert commits == 1
     assert attempt == 1
-    record("locked_book_reschedule", {"commits": commits, "attempt": attempt, "status": final["status"]})
+    record(
+        "locked_book_reschedule",
+        {"commits": commits, "attempt": attempt, "status": final["status"]},
+    )
 
 
 async def test_reclaim_resumes_after_lock_ttl(chaos):
@@ -447,7 +464,9 @@ async def test_reclaim_resumes_after_lock_ttl(chaos):
     os.kill(hold.proc.pid, signal.SIGKILL)
     hold.proc.wait(timeout=5)
     assert int(await chaos.redis.pttl(lock)) > 0
-    start_worker(chaos, "reclaim-next", max_async=1, extra={"TASKIQ_IDLE_TIMEOUT_MS": "0"})
+    start_worker(
+        chaos, "reclaim-next", max_async=1, extra={"TASKIQ_IDLE_TIMEOUT_MS": "0"}
+    )
     stamps: list[float] = []
     deadline = time.time() + 15
     while time.time() < deadline:
@@ -461,7 +480,14 @@ async def test_reclaim_resumes_after_lock_ttl(chaos):
     assert waited <= 10, waited
     final = await wait_status(chaos.jobs.store, operation["id"], timeout=15)
     assert final["status"] == "succeeded", final
-    record("reclaim_after_lock_ttl", {"wait_after_kill_sec": round(waited, 3), "lock_ttl_sec": 3, "status": final["status"]})
+    record(
+        "reclaim_after_lock_ttl",
+        {
+            "wait_after_kill_sec": round(waited, 3),
+            "lock_ttl_sec": 3,
+            "status": final["status"],
+        },
+    )
 
 
 async def test_redis_restart_keeps_operations(chaos):
@@ -517,7 +543,10 @@ async def test_redis_restart_keeps_operations(chaos):
             if counts["running"] == 0:
                 break
             await asyncio.sleep(0.2)
-        record("redis_restart", {"counts": counts, "reconcile": reconciled, "ops": len(operations)})
+        record(
+            "redis_restart",
+            {"counts": counts, "reconcile": reconciled, "ops": len(operations)},
+        )
         assert counts["running"] == 0, counts
         assert counts["succeeded"] + counts["failed"] + counts["cancelled"] == 4
     finally:

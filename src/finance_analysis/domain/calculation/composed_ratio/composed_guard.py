@@ -8,17 +8,21 @@ from .window_names import WINDOWS
 
 _WINDOWS = WINDOWS
 
+
 def _unplanned(metric: str, names: list[str]) -> dict:
     """Понятие формулы нет среди подтверждённых входов плана. Привязки не сканируются."""
 
     return {
         "metric": metric,
         "rows": [],
-        "needs_input": [{"kind": "concept", "reason": "concept_unknown", "subject": names[0]}],
+        "needs_input": [
+            {"kind": "concept", "reason": "concept_unknown", "subject": names[0]}
+        ],
         "missing_inputs": names,
         "warnings": [],
         "status": "missing_input",
     }
+
 
 def _definition_formula(definition) -> Composed | str | None:
     """Стороны определения. Форма вне плюс/минус/окно не считается прежней формулой."""
@@ -49,7 +53,9 @@ def _definition_formula(definition) -> Composed | str | None:
         expr.window,
     )
 
+
 definition_formula = _definition_formula
+
 
 def _composed_stop(metric: str, reason: str) -> dict:
     return {
@@ -62,6 +68,7 @@ def _composed_stop(metric: str, reason: str) -> dict:
         "reason": reason,
         "message": reason,
     }
+
 
 composed_stop = _composed_stop
 

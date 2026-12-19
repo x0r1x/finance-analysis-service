@@ -47,7 +47,9 @@ def evaluate_axes(ctx: dict) -> tuple[list, bool]:
     for axis in sorted(home_axes | ({earlier[0]} if earlier else set())):
         ordered = _ordered(periods, axis)
         axis_series = series
-        stock_binding_key = _binding_id(primaries[home_name]) if earlier is not None else None
+        stock_binding_key = (
+            _binding_id(primaries[home_name]) if earlier is not None else None
+        )
         opening_owners: dict = {}
         opening_values = None
         before_primary = None
@@ -57,22 +59,37 @@ def evaluate_axes(ctx: dict) -> tuple[list, bool]:
             axis_series = {
                 **series,
                 home_name: _sums(
-                    stock_facts, stock, aligned, ordered, sheet=sheet, book=book, concept=home_name,
+                    stock_facts,
+                    stock,
+                    aligned,
+                    ordered,
+                    sheet=sheet,
+                    book=book,
+                    concept=home_name,
                 ),
             }
             stock_binding_key = _binding_id(stock)
         elif borrowed_rows:
             opening_values = (borrowed_stock, borrowed_calendar)
-            opening_owners = {key: _binding_id(row) for key, row in borrowed_rows.items()}
+            opening_owners = {
+                key: _binding_id(row) for key, row in borrowed_rows.items()
+            }
             stock_binding_key = _binding_id(primaries[home_name])
-        axis_keys = [aligned.get((axis, item["period_id"]), (axis, item["period_id"])) for item in ordered]
+        axis_keys = [
+            aligned.get((axis, item["period_id"]), (axis, item["period_id"]))
+            for item in ordered
+        ]
         dated = numerator_stock and any(
             _stock_choice(item, periods, aligned, series.get(name) or {})[0] is not None
             for item in ordered
             for name in num_names
         )
-        on_axis = any(key in (series.get(name) or {}) for name in num_names for key in axis_keys)
-        debt_on_axis = not (numerator_stock and window_name == "LTM") or on_axis or dated
+        on_axis = any(
+            key in (series.get(name) or {}) for name in num_names for key in axis_keys
+        )
+        debt_on_axis = (
+            not (numerator_stock and window_name == "LTM") or on_axis or dated
+        )
         for period in ordered:
             row, scale_assumed = _evaluate_period(
                 ctx,
@@ -147,7 +164,9 @@ def _evaluate_period(
 
     marker = period.get("marker_class")
     if before_primary is not None and (
-        marker in {"plan", "estimate"} or not period.get("period_end") or period["period_end"] >= before_primary
+        marker in {"plan", "estimate"}
+        or not period.get("period_end")
+        or period["period_end"] >= before_primary
     ):
         return None, scale_assumed
     if unbound:
@@ -167,12 +186,27 @@ def _evaluate_period(
     if turnover:
         end = period.get("period_end")
         if end is None:
-            return _line(metric, period, None, "not_computed", "stock_boundaries_absent", inputs, None), scale_assumed
+            return _line(
+                metric,
+                period,
+                None,
+                "not_computed",
+                "stock_boundaries_absent",
+                inputs,
+                None,
+            ), scale_assumed
         opening_end = add_months(end + timedelta(days=1), -12) - timedelta(days=1)
     keys, window, problem = _span(span_name, ordered, period, aligned, axis)
     if problem and not debt_on_axis:
         return _line(
-            metric, period, None, "input_absent", "input_absent", inputs, window, message=absent_message
+            metric,
+            period,
+            None,
+            "input_absent",
+            "input_absent",
+            inputs,
+            window,
+            message=absent_message,
         ), scale_assumed
     held_problem = None
     held_message = None
@@ -180,15 +214,28 @@ def _evaluate_period(
         message = PARTIAL_DENOMINATOR if roll and problem == "partial_window" else None
         period_keys, period_window, period_problem = (None, None, problem)
         if single_average and num_names == ("cogs",):
-            period_keys, period_window, period_problem = _span("period", ordered, period, aligned, axis)
+            period_keys, period_window, period_problem = _span(
+                "period", ordered, period, aligned, axis
+            )
         if period_problem or not period_keys:
-            return _line(metric, period, None, "not_computed", problem, inputs, window, message=message), scale_assumed
+            return _line(
+                metric,
+                period,
+                None,
+                "not_computed",
+                problem,
+                inputs,
+                window,
+                message=message,
+            ), scale_assumed
         keys, window = period_keys, period_window
         held_problem = problem
         held_message = message
     numerator_series = series
     numerator_alias = None
-    numerator_binding = _binding_id(primaries["cogs"]) if num_names == ("cogs",) else None
+    numerator_binding = (
+        _binding_id(primaries["cogs"]) if num_names == ("cogs",) else None
+    )
     fold_basis = basis
     den_series = axis_series
     den_openings = opening_values

@@ -44,8 +44,12 @@ def register(app, settings, *, actor, limited, support, calc) -> None:
                     prefer_async=prefer_async(request),
                 )
             if isinstance(result, Accepted):
-                response = JSONResponse(result.operation, status_code=202, headers=op_headers(result))
-                await idem_finish(runtime, who, method, route, request, raw, result.operation, 202)
+                response = JSONResponse(
+                    result.operation, status_code=202, headers=op_headers(result)
+                )
+                await idem_finish(
+                    runtime, who, method, route, request, raw, result.operation, 202
+                )
                 pending = False
                 return response
             if isinstance(result, Freshness):
@@ -53,8 +57,12 @@ def register(app, settings, *, actor, limited, support, calc) -> None:
             else:
                 view = await service.describe(checked, result, fresh=False)
             if isinstance(view, Accepted):
-                response = JSONResponse(view.operation, status_code=202, headers=op_headers(view))
-                await idem_finish(runtime, who, method, route, request, raw, view.operation, 202)
+                response = JSONResponse(
+                    view.operation, status_code=202, headers=op_headers(view)
+                )
+                await idem_finish(
+                    runtime, who, method, route, request, raw, view.operation, 202
+                )
                 pending = False
                 return response
             await idem_finish(runtime, who, method, route, request, raw, view.body, 200)
@@ -82,12 +90,16 @@ def register(app, settings, *, actor, limited, support, calc) -> None:
             if page_size < 1 or page_size > 1000:
                 raise InvalidArgument("page_size должен быть от 1 до 1000")
             async with support().user_inflight(who):
-                return await service.list_builds(checked, page_size=page_size, page_token=page_token)
+                return await service.list_builds(
+                    checked, page_size=page_size, page_token=page_token
+                )
         finally:
             app.state.inflight -= 1
 
     @app.get("/v1/books/{job_id}/builds/{build_key}")
-    async def get_build(job_id: str, build_key: str, request: Request, service: ServiceDep):
+    async def get_build(
+        job_id: str, build_key: str, request: Request, service: ServiceDep
+    ):
         checked = check_job(job_id)
         build = check_build(build_key)
         who = actor(request)
@@ -100,7 +112,10 @@ def register(app, settings, *, actor, limited, support, calc) -> None:
 
     @app.get("/v1/books/{job_id}")
     async def get_book(
-        job_id: str, request: Request, service: ServiceDep, min_state_seq: int | None = None,
+        job_id: str,
+        request: Request,
+        service: ServiceDep,
+        min_state_seq: int | None = None,
     ):
         checked = check_job(job_id)
         who = actor(request)
@@ -108,12 +123,17 @@ def register(app, settings, *, actor, limited, support, calc) -> None:
         try:
             async with support().user_inflight(who):
                 view = await service.book_view(
-                    checked, who, wait_sec=settings.load_sync_sec, min_state_seq=min_state_seq,
+                    checked,
+                    who,
+                    wait_sec=settings.load_sync_sec,
+                    min_state_seq=min_state_seq,
                 )
         finally:
             app.state.inflight -= 1
         if isinstance(view, Accepted):
-            return JSONResponse(view.operation, status_code=202, headers=op_headers(view))
+            return JSONResponse(
+                view.operation, status_code=202, headers=op_headers(view)
+            )
         return view.body
 
     @app.post("/v1/books/{job_id}/series")
@@ -137,6 +157,8 @@ def register(app, settings, *, actor, limited, support, calc) -> None:
         header = request.headers.get("if-match")
 
         async def method(checked, body, who, *, wait_sec: float):
-            return await service.submit_decisions(checked, body, who, wait_sec=wait_sec, if_match=header)
+            return await service.submit_decisions(
+                checked, body, who, wait_sec=wait_sec, if_match=header
+            )
 
         return await calc(job_id, request, method, mutating=True, service=service)

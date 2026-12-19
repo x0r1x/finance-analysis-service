@@ -27,7 +27,10 @@ def build_report(
     gap: float,
     type_ids: tuple[str, ...],
 ) -> dict:
-    rows = [_row(case_id, expected, inference, accept=accept, gap=gap) for case_id, expected, inference in cases]
+    rows = [
+        _row(case_id, expected, inference, accept=accept, gap=gap)
+        for case_id, expected, inference in cases
+    ]
     return {
         "accept": accept,
         "gap": gap,
@@ -79,7 +82,14 @@ def render_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
-def _row(case_id: str, expected: Expectation, inference: Inference, *, accept: float, gap: float) -> dict:
+def _row(
+    case_id: str,
+    expected: Expectation,
+    inference: Inference,
+    *,
+    accept: float,
+    gap: float,
+) -> dict:
     ranked = decision_ranking(inference, accept=accept)
     top1 = ranked[0] if ranked else None
     top2 = ranked[1] if len(ranked) > 1 else None
@@ -88,7 +98,11 @@ def _row(case_id: str, expected: Expectation, inference: Inference, *, accept: f
     emitted = set(inference.labels) if inference.confident else set()
     primary_hit = None
     if expected.kind == "type":
-        primary_hit = inference.confident and inference.primary == expected.primary and inference.labels == expected.labels
+        primary_hit = (
+            inference.confident
+            and inference.primary == expected.primary
+            and inference.labels == expected.labels
+        )
     question_hit = None
     if expected.kind == "question":
         question_hit = (not inference.confident) and inference.reason == expected.reason
@@ -122,7 +136,9 @@ def _summary(rows: list[dict], type_ids: tuple[str, ...]) -> dict:
     typed = [row for row in rows if row["expected"]["kind"] == "type"]
     primary_correct = sum(row["primary_hit"] is True for row in typed)
     questions = sum(not row["confident"] for row in rows)
-    decisions = sum(row["primary_hit"] is True or row["question_hit"] is True for row in rows)
+    decisions = sum(
+        row["primary_hit"] is True or row["question_hit"] is True for row in rows
+    )
     n = len(rows)
     counts = {type_id: 0 for type_id in sorted(type_ids)}
     for row in rows:
@@ -137,7 +153,10 @@ def _summary(rows: list[dict], type_ids: tuple[str, ...]) -> dict:
         "question_rate": None if not n else questions / n,
         "decisions_correct": decisions,
         "decision_accuracy": None if not n else decisions / n,
-        "false_positives": {type_id: {"count": count, "rate": 0.0 if not n else count / n} for type_id, count in counts.items()},
+        "false_positives": {
+            type_id: {"count": count, "rate": 0.0 if not n else count / n}
+            for type_id, count in counts.items()
+        },
     }
 
 
@@ -145,12 +164,18 @@ def _threshold_facts(report: dict) -> str:
     singles = [
         row
         for row in report["cases"]
-        if row["primary_hit"] is True and len(row["expected"]["labels"]) == 1 and row["top1_score"] is not None
+        if row["primary_hit"] is True
+        and len(row["expected"]["labels"]) == 1
+        and row["top1_score"] is not None
     ]
     min_score = min(row["top1_score"] for row in singles) if singles else None
     gaps = [row["gap"] for row in singles if row["gap"] is not None]
     min_gap = min(gaps) if gaps else None
-    tight = [row["id"] for row in report["cases"] if row["confident"] and row["meets_gap"] is False]
+    tight = [
+        row["id"]
+        for row in report["cases"]
+        if row["confident"] and row["meets_gap"] is False
+    ]
     floor = report["accept"]
     opened = report["gap"]
     both = [

@@ -25,7 +25,9 @@ _DIFFERS = "Годовой FCFF не совпал с числом книги."
 _GUARDED = ("operating_cash_flow", "capex")
 
 
-def _book_mismatch(rows: list[dict], periods: list[dict], book: list[dict]) -> list[dict]:
+def _book_mismatch(
+    rows: list[dict], periods: list[dict], book: list[dict]
+) -> list[dict]:
     """Год сверки — сумма кварталов calendar_year. Нет годового числа — так и пишем."""
 
     if not book:

@@ -30,7 +30,10 @@ from finance_analysis.domain.kernel import (
 
 LOG = logging.getLogger("fas.service")
 
-async def materialize_derived(self, job_id: str, *, glossary_version: str, projected: dict | None = None) -> str:
+
+async def materialize_derived(
+    self, job_id: str, *, glossary_version: str, projected: dict | None = None
+) -> str:
     head, token = await self.books.read_head(job_id)
     if head is None:
         raise NotFound("книга не загружена")
@@ -38,9 +41,13 @@ async def materialize_derived(self, job_id: str, *, glossary_version: str, proje
     versions_dict = dict(head.versions)
     versions_dict["glossary"] = glossary_version
     events = await self.guard.read_all(job_id)
-    versions_dict["model_types"] = versions_dict.get("model_types") or self.model_types.version
+    versions_dict["model_types"] = (
+        versions_dict.get("model_types") or self.model_types.version
+    )
     versions_dict["model_type_seq"] = model_type_seq(events)
-    versions_dict["sheet_roles"] = versions_dict.get("sheet_roles") or self.sheet_roles_version
+    versions_dict["sheet_roles"] = (
+        versions_dict.get("sheet_roles") or self.sheet_roles_version
+    )
     versions_dict["semantic_model"] = await self.ensure_semantic_model(glossary_version)
     derive = Versions(
         glossary=glossary_version,
@@ -84,7 +91,9 @@ async def materialize_derived(self, job_id: str, *, glossary_version: str, proje
         "inputs": versions_dict,
     }
     try:
-        await self.store.put_if_absent(keys.derived_done(job_id, head.build_key, derive), dumps(done))
+        await self.store.put_if_absent(
+            keys.derived_done(job_id, head.build_key, derive), dumps(done)
+        )
     except AlreadyExists:
         pass
     new_head = {
@@ -95,6 +104,7 @@ async def materialize_derived(self, job_id: str, *, glossary_version: str, proje
     if token:
         await self.store.put_if_match(keys.head_key(job_id), dumps(new_head), token)
     return derive
+
 
 async def derive_for_build(self, job_id: str, head: Head, build: str) -> str:
     """Производное состояние прошлой сборки на текущем `state_seq` (§3.2 «Выбор сборки»).
@@ -123,7 +133,11 @@ async def derive_for_build(self, job_id: str, head: Head, build: str) -> str:
         links = []
     projected = attach_graph_links(projected, links)
     facts = await self.books.dataset_rows(job_id, past, "fact_observation")
-    events = [event for event in await self.guard.read_all(job_id) if int(event["seq"]) <= head.state_seq]
+    events = [
+        event
+        for event in await self.guard.read_all(job_id)
+        if int(event["seq"]) <= head.state_seq
+    ]
     derived = await self._derive(
         job_id,
         projected,
@@ -145,12 +159,20 @@ async def derive_for_build(self, job_id: str, head: Head, build: str) -> str:
         parquet=self.parquet,
         row_keys=frozenset(row["row_key"] for row in projected["dim_row"]),
     )
-    done = {"derive_key": head.derive_key, "state_seq": head.state_seq, "attempt": attempt, "files": files}
+    done = {
+        "derive_key": head.derive_key,
+        "state_seq": head.state_seq,
+        "attempt": attempt,
+        "files": files,
+    }
     try:
-        await self.store.put_if_absent(keys.derived_done(job_id, build, head.derive_key), dumps(done))
+        await self.store.put_if_absent(
+            keys.derived_done(job_id, build, head.derive_key), dumps(done)
+        )
     except AlreadyExists:
         pass
     return head.derive_key
+
 
 async def _derive(
     self,
@@ -212,7 +234,10 @@ async def _derive(
     nearest = {}
     if scored is not None:
         for key, found in scored.evidence.items():
-            ranked = sorted((c for c in found.candidates if c.recall_cos is not None), key=lambda c: -(c.recall_cos or 0))
+            ranked = sorted(
+                (c for c in found.candidates if c.recall_cos is not None),
+                key=lambda c: -(c.recall_cos or 0),
+            )
             nearest[key] = ranked[0].concept if ranked else None
     self.spawn(
         self._after_derive(
@@ -230,7 +255,10 @@ async def _derive(
     )
     return derived
 
-async def _after_derive(self, job_id: str, *, versions: dict, events: list[dict], **kwargs) -> None:
+
+async def _after_derive(
+    self, job_id: str, *, versions: dict, events: list[dict], **kwargs
+) -> None:
     try:
         await self.learning.after_derive(
             job_id,
@@ -242,17 +270,20 @@ async def _after_derive(self, job_id: str, *, versions: dict, events: list[dict]
     except Exception:
         LOG.exception("after_derive %s", job_id)
 
+
 async def _projected_from_store(self, job_id: str, build: str) -> dict[str, list[dict]]:
     """Повторная материализация derived читает уже записанные строки проекции через pyarrow в адаптере нет.
     Для смены глоссария проекцию пересобирают из тех же dict, которые передаёт вызывающий.
     """
     raise NotFound("проекция для повторного derive не передана")
 
+
 async def _current_derive(self, job_id: str, head: Head) -> str:
     events = await self.guard.read_all(job_id)
     versions = await self._versions_for(head, events, job_id)
     state_seq = int(events[-1]["seq"]) if events else head.state_seq
     return versions.derive(state_seq)
+
 
 async def _rederive_under_lock(self, job_id: str) -> Head:
     async def work(fence):
@@ -263,16 +294,23 @@ async def _rederive_under_lock(self, job_id: str) -> Head:
 
     return await self._under_book_lock(job_id, work)
 
+
 async def _fold_coalesced(self, job_id: str) -> Head:
     lock = self._fold_locks.setdefault(job_id, asyncio.Lock())
     await asyncio.sleep(0)
-    async with lock, self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as held:
+    async with (
+        lock,
+        self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as held,
+    ):
         head, token = await self.books.read_head(job_id)
         if head is None:
             raise NotFound("книга не загружена")
         return await self._fold_derived(job_id, head, token, held.fence)
 
-async def _fold_derived(self, job_id: str, head: Head, token: str | None, fence: int) -> Head:
+
+async def _fold_derived(
+    self, job_id: str, head: Head, token: str | None, fence: int
+) -> Head:
     await self._use_active_catalog()
     events = await self.guard.read_all(job_id)
     state_seq = int(events[-1]["seq"]) if events else head.state_seq
@@ -311,17 +349,30 @@ async def _fold_derived(self, job_id: str, head: Head, token: str | None, fence:
         parquet=self.parquet,
         row_keys=frozenset(row["row_key"] for row in projected["dim_row"]),
     )
-    done = {"derive_key": derive, "state_seq": state_seq, "attempt": attempt, "files": files}
+    done = {
+        "derive_key": derive,
+        "state_seq": state_seq,
+        "attempt": attempt,
+        "files": files,
+    }
     try:
-        await self.store.put_if_absent(keys.derived_done(job_id, head.build_key, derive), dumps(done))
+        await self.store.put_if_absent(
+            keys.derived_done(job_id, head.build_key, derive), dumps(done)
+        )
     except AlreadyExists:
         pass
-    body = {**head.as_dict(), "derive_key": derive, "state_seq": state_seq, "versions": versions_dict}
+    body = {
+        **head.as_dict(),
+        "derive_key": derive,
+        "state_seq": state_seq,
+        "versions": versions_dict,
+    }
     await self._publish_head(job_id, body, token, fence)
     await self.glossary.note_bindings(job_id, derived["bindings"])
     self.fold_runs += 1
     fresh, _token = await self.books.read_head(job_id)
     return fresh or head
+
 
 def _human_keys(events: list[dict]) -> frozenset[str]:
     found = set()
@@ -331,6 +382,7 @@ def _human_keys(events: list[dict]) -> frozenset[str]:
             if key and key != "book":
                 found.add(key)
     return frozenset(found)
+
 
 after_derive = _after_derive
 current_derive = _current_derive

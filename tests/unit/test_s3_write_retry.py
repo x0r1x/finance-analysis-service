@@ -49,7 +49,9 @@ class _Op:
         if key not in self.objects:
             raise OdalNotFound(key)
         data = self.objects[key]
-        return SimpleNamespace(etag='"abc"', content_length=len(data), last_modified=None)
+        return SimpleNamespace(
+            etag='"abc"', content_length=len(data), last_modified=None
+        )
 
 
 async def test_temporary_then_same_bytes_is_success():

@@ -59,7 +59,12 @@ def origin_view(
         for row_key in {loc.row_key for loc in item.locations if loc.row_key}:
             by_row[row_key].append(item)
     book = {
-        code: {severity: count for severity, count in sorted(counts.items(), key=lambda pair: severity_rank(pair[0]))}
+        code: {
+            severity: count
+            for severity, count in sorted(
+                counts.items(), key=lambda pair: severity_rank(pair[0])
+            )
+        }
         for code, counts in sorted(by_code.items())
     }
     metrics = []
@@ -106,20 +111,26 @@ def origin_view(
                         via=via.get(row_key),
                         input=seed.concept if seed else None,
                         source=seed.source if seed else None,
-                        cells=tuple(loc.cell_id for loc in item.locations if loc.cell_id),
+                        cells=tuple(
+                            loc.cell_id for loc in item.locations if loc.cell_id
+                        ),
                         confirmed=not seed.ambiguous if seed else True,
                     )
                 )
         if not counts:
             continue
         ordered = tuple(
-            sorted(counts.items(), key=lambda pair: (severity_rank(pair[0][1]), pair[0][0]))
+            sorted(
+                counts.items(), key=lambda pair: (severity_rank(pair[0][1]), pair[0][0])
+            )
         )
         origin = FormulaOrigin(
             metric=metric,
             closure=len(depth),
             inputs=seeded,
-            counts=tuple((code, severity, count) for (code, severity), count in ordered),
+            counts=tuple(
+                (code, severity, count) for (code, severity), count in ordered
+            ),
             direct=tuple(_direct(data, depth, by_row)),
         )
         metrics.append(origin.as_dict())
@@ -151,7 +162,9 @@ def _root(via: dict[str, str | None], row_key: str) -> str:
 
 
 def _inputs_of(data: AuditInput) -> dict[str, set[str]]:
-    cell_row = {link.cell: link.row_key for link in data.link_cells.values() if link.row_key}
+    cell_row = {
+        link.cell: link.row_key for link in data.link_cells.values() if link.row_key
+    }
     by_address: dict[tuple[str, int], str] = {}
     for row in data.rows:
         sheet = row.get("sheet")
@@ -174,7 +187,9 @@ def _inputs_of(data: AuditInput) -> dict[str, set[str]]:
     return edges
 
 
-def _closure(seeds: set[str], edges: dict[str, set[str]]) -> tuple[dict[str, int], dict[str, str | None]]:
+def _closure(
+    seeds: set[str], edges: dict[str, set[str]]
+) -> tuple[dict[str, int], dict[str, str | None]]:
     depth = {row: 0 for row in seeds}
     via: dict[str, str | None] = {row: None for row in seeds}
     queue = deque(seeds)
@@ -189,9 +204,20 @@ def _closure(seeds: set[str], edges: dict[str, set[str]]) -> tuple[dict[str, int
     return depth, via
 
 
-def _direct(data: AuditInput, depth: dict[str, int], by_row: dict[str, list[Finding]]) -> list[dict]:
-    rows = [row for row, distance in depth.items() if distance <= DIRECT_DEPTH and by_row.get(row)]
-    rows.sort(key=lambda row: (-max(severity_rank(item.severity) for item in by_row[row]), row))
+def _direct(
+    data: AuditInput, depth: dict[str, int], by_row: dict[str, list[Finding]]
+) -> list[dict]:
+    rows = [
+        row
+        for row, distance in depth.items()
+        if distance <= DIRECT_DEPTH and by_row.get(row)
+    ]
+    rows.sort(
+        key=lambda row: (
+            -max(severity_rank(item.severity) for item in by_row[row]),
+            row,
+        )
+    )
     shown = []
     for row_key in rows[:DIRECT_CAP]:
         row = data.rows_by_key.get(row_key) or {}
@@ -200,7 +226,10 @@ def _direct(data: AuditInput, depth: dict[str, int], by_row: dict[str, list[Find
             for loc in item.locations:
                 if not loc.cell_id:
                     continue
-                cell = cells.setdefault(loc.cell_id, {"cell_id": loc.cell_id, "period_id": loc.period_id, "codes": []})
+                cell = cells.setdefault(
+                    loc.cell_id,
+                    {"cell_id": loc.cell_id, "period_id": loc.period_id, "codes": []},
+                )
                 if item.code not in cell["codes"]:
                     cell["codes"].append(item.code)
         shown.append(

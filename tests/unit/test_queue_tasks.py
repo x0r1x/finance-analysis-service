@@ -58,6 +58,8 @@ def test_register_tasks_registers_exactly_those_eight_names() -> None:
             self.names.append(task_name)
 
     broker = Broker()
-    register_tasks(broker, schedules=False, cron="0 3 * * *", settings=SimpleNamespace())
+    register_tasks(
+        broker, schedules=False, cron="0 3 * * *", settings=SimpleNamespace()
+    )
     assert tuple(broker.names) == _EIGHT
     assert len(set(broker.names)) == 8

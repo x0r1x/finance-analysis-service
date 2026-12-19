@@ -47,13 +47,17 @@ from .ratios_periods import NO_YEAR as _NO_YEAR
 from .ratios_periods import iso_date as _iso_date
 from .ratios_periods import order as _order
 
-_STATEMENT_DIVERGENCE = "Строка модели расходится с отчётной формой на фактическом {grain}."
+_STATEMENT_DIVERGENCE = (
+    "Строка модели расходится с отчётной формой на фактическом {grain}."
+)
 
 
 _YTD_GAP = "для сверки нарастающего итога на {period} не хватает значения модели за {missing}, период пропущен"
 
 
-_YTD_NO_YEAR = "для сверки нарастающего итога на {period} год не определён, период пропущен"
+_YTD_NO_YEAR = (
+    "для сверки нарастающего итога на {period} год не определён, период пропущен"
+)
 
 
 _NO_OVERLAP = "факт заканчивается на {end}, форма начинается с {start}, общих периодов для сверки нет"
@@ -91,7 +95,11 @@ class StatementReference(Rule):
         if resolved[0] == "traced_ambiguous":
             if not _has_statement_pair(data):
                 return []
-            return [_traced_ambiguous(self, data, resolved[1], resolved[2] if len(resolved) > 2 else [])]
+            return [
+                _traced_ambiguous(
+                    self, data, resolved[1], resolved[2] if len(resolved) > 2 else []
+                )
+            ]
         _kind, actual, source, end, *extra = resolved
         traced = extra[0] if extra else []
         notes = extra[1] if len(extra) > 1 else []
@@ -116,7 +124,9 @@ class StatementReference(Rule):
                             "message": _AXIS_MISS,
                             "actuals_end": end,
                             "grain": grain or "",
-                            "axis_id": ",".join(sorted(_row_axes(data, primary.get("row_key") or ""))),
+                            "axis_id": ",".join(
+                                sorted(_row_axes(data, primary.get("row_key") or ""))
+                            ),
                         },
                     )
                 )
@@ -128,7 +138,9 @@ class StatementReference(Rule):
                 overlap = False
                 gaps = False
                 for period in comparable:
-                    left, right, missing = _aligned_values(data, primary, ref, period, model_values, reported)
+                    left, right, missing = _aligned_values(
+                        data, primary, ref, period, model_values, reported
+                    )
                     if missing:
                         unknown_year = missing == [_NO_YEAR]
                         findings.append(
@@ -143,13 +155,22 @@ class StatementReference(Rule):
                                     "message": (
                                         _YTD_NO_YEAR.format(period=period["period_id"])
                                         if unknown_year
-                                        else _YTD_GAP.format(period=period["period_id"], missing=", ".join(missing))
+                                        else _YTD_GAP.format(
+                                            period=period["period_id"],
+                                            missing=", ".join(missing),
+                                        )
                                     ),
                                     "missing": [] if unknown_year else missing,
                                     "actuals_source": source,
                                     "actuals_end": end,
-                                    **({"scale_source": scale_source} if scale_source else {}),
-                                    **({"traced_cells": list(traced)} if traced else {}),
+                                    **(
+                                        {"scale_source": scale_source}
+                                        if scale_source
+                                        else {}
+                                    ),
+                                    **(
+                                        {"traced_cells": list(traced)} if traced else {}
+                                    ),
                                     **noted,
                                 },
                             )
@@ -178,9 +199,17 @@ class StatementReference(Rule):
                                 "actuals_end": end,
                                 **({"traced_cells": list(traced)} if traced else {}),
                                 "cells": _named_cells(
-                                    data, primary["row_key"], ref["row_key"], [], period["period_id"]
+                                    data,
+                                    primary["row_key"],
+                                    ref["row_key"],
+                                    [],
+                                    period["period_id"],
                                 ),
-                                **({"scale_source": scale_source} if scale_source else {}),
+                                **(
+                                    {"scale_source": scale_source}
+                                    if scale_source
+                                    else {}
+                                ),
                                 **noted,
                             },
                         )
@@ -196,13 +225,16 @@ class StatementReference(Rule):
                                 params={
                                     "cause": "actuals_no_overlap",
                                     "message": _NO_OVERLAP.format(
-                                        end=finish.get("period_id"), start=start.get("period_id")
+                                        end=finish.get("period_id"),
+                                        start=start.get("period_id"),
                                     ),
                                     "actuals_source": source,
                                     "actuals_end": end,
                                     "fact_end": finish.get("period_id"),
                                     "form_start": start.get("period_id"),
-                                    **({"traced_cells": list(traced)} if traced else {}),
+                                    **(
+                                        {"traced_cells": list(traced)} if traced else {}
+                                    ),
                                     **noted,
                                 },
                             )
@@ -210,12 +242,16 @@ class StatementReference(Rule):
                         compared = True
         if axis_miss and not compared and _has_statement_pair(data):
             findings.append(
-                self.finding(data, params={"cause": "actual_unknown", "message": _ACTUAL_UNKNOWN})
+                self.finding(
+                    data, params={"cause": "actual_unknown", "message": _ACTUAL_UNKNOWN}
+                )
             )
         return findings
 
 
-def _reported_values(data: AuditInput, concept: str, ref: dict) -> tuple[dict[tuple[str, str], Decimal], str | None]:
+def _reported_values(
+    data: AuditInput, concept: str, ref: dict
+) -> tuple[dict[tuple[str, str], Decimal], str | None]:
     """Числа формы. Пустой масштаб строки берётся у строки-источника, если он один и тот же."""
 
     values = _cached(data, ref["row_key"])
@@ -225,7 +261,9 @@ def _reported_values(data: AuditInput, concept: str, ref: dict) -> tuple[dict[tu
     return {key: value * factor for key, value in values.items()}, source
 
 
-def _scale_for_form(data: AuditInput, concept: str, ref: dict) -> tuple[Decimal | None, str | None]:
+def _scale_for_form(
+    data: AuditInput, concept: str, ref: dict
+) -> tuple[Decimal | None, str | None]:
     if _has_scale_hint(data, ref["row_key"]):
         return None, "given"
     factor = _dependency_scale(data, ref["row_key"])
@@ -274,7 +312,9 @@ def _dependency_scale(data: AuditInput, row_key: str) -> Decimal | None:
     return dependency_measure(data, row_key, data.unit_dimensions)[0]
 
 
-def _scale_conflicts(data: AuditInput, concept: str, row_key: str, factor: Decimal) -> bool:
+def _scale_conflicts(
+    data: AuditInput, concept: str, row_key: str, factor: Decimal
+) -> bool:
     """Другой множитель того же понятия отвергает масштаб. Без конфликта масштаб принимается."""
 
     for binding in data.bindings:
@@ -302,7 +342,9 @@ def _aligned_values(
     key = (period.get("axis_id"), period.get("period_id"))
     right = _same_period(reported, key)
     if basis_of(ref)[0] == "ytd" and basis_of(primary)[0] == "period":
-        total, missing = _year_to_date(data, primary.get("row_key"), model_values, period)
+        total, missing = _year_to_date(
+            data, primary.get("row_key"), model_values, period
+        )
         if missing:
             return None, None, missing
         if total is not None:
@@ -311,7 +353,10 @@ def _aligned_values(
 
 
 def _year_to_date(
-    data: AuditInput, row_key: str | None, values: dict[tuple[str, str], Decimal], period: dict
+    data: AuditInput,
+    row_key: str | None,
+    values: dict[tuple[str, str], Decimal],
+    period: dict,
 ) -> tuple[Decimal | None, list[str]]:
     """Сумма модели с начала календарного года. Без года пара пропускается, а не сравнивается с кварталом."""
 
@@ -320,7 +365,8 @@ def _year_to_date(
         (
             item
             for item in data.periods
-            if item.get("axis_id") in axes and item.get("period_id") == period.get("period_id")
+            if item.get("axis_id") in axes
+            and item.get("period_id") == period.get("period_id")
         ),
         None,
     )
@@ -333,10 +379,18 @@ def _year_to_date(
         [
             item
             for item in data.periods
-            if item.get("axis_id") == home.get("axis_id") and _calendar_year(item) == year
+            if item.get("axis_id") == home.get("axis_id")
+            and _calendar_year(item) == year
         ]
     )
-    index = next((pos for pos, item in enumerate(ordered) if item.get("period_id") == home.get("period_id")), None)
+    index = next(
+        (
+            pos
+            for pos, item in enumerate(ordered)
+            if item.get("period_id") == home.get("period_id")
+        ),
+        None,
+    )
     if index is None:
         return None, []
     missing = []
@@ -370,13 +424,19 @@ def _calendar_year(period: dict) -> int | None:
 
 
 def _traced_ambiguous(
-    rule: StatementReference, data: AuditInput, cuts: list[tuple[str, list[str]]], notes: list[dict] | None = None
+    rule: StatementReference,
+    data: AuditInput,
+    cuts: list[tuple[str, list[str]]],
+    notes: list[dict] | None = None,
 ) -> Finding:
     """Несколько настоящих дат прослеженного ввода. Ни одну не выбираем и сверку не глушим общей фразой."""
 
     cells = [cell for _period, group in cuts for cell in group]
     if cuts:
-        labels = [f"{period} ({', '.join(group)})" if group else period for period, group in cuts]
+        labels = [
+            f"{period} ({', '.join(group)})" if group else period
+            for period, group in cuts
+        ]
         message = _TRACED_AMBIGUOUS.format(candidates=", ".join(labels))
     else:
         message = _NO_REPORTING
@@ -396,10 +456,14 @@ def _traced_ambiguous(
 
 def _cell_location(data: AuditInput, cell: str) -> Location:
     fact = data.facts_by_cell.get(cell) or {}
-    return Location(cell, fact.get("row_key"), fact.get("axis_id"), fact.get("period_id"))
+    return Location(
+        cell, fact.get("row_key"), fact.get("axis_id"), fact.get("period_id")
+    )
 
 
-def _ambiguous_boundary(rule: StatementReference, data: AuditInput, periods: list[dict], value: str) -> Finding:
+def _ambiguous_boundary(
+    rule: StatementReference, data: AuditInput, periods: list[dict], value: str
+) -> Finding:
     """Одна находка: база назвала несколько периодов, и фактический среди них не один."""
 
     labels = [_candidate_label(data, period) for period in periods]
@@ -409,7 +473,9 @@ def _ambiguous_boundary(rule: StatementReference, data: AuditInput, periods: lis
         locations=_candidate_locations(data, periods),
         params={
             "cause": "actuals_end_ambiguous",
-            "message": _ACTUAL_AMBIGUOUS.format(value=value, candidates=", ".join(labels)),
+            "message": _ACTUAL_AMBIGUOUS.format(
+                value=value, candidates=", ".join(labels)
+            ),
             "actuals_end": value,
             "candidates": [str(period.get("period_id")) for period in periods],
             "cells": cells,
@@ -450,7 +516,12 @@ def _candidate_locations(data: AuditInput, periods: list[dict]) -> list[Location
         for fact in data.facts:
             cell = fact.get("cell_id")
             key = (cell, fact.get("row_key"), axis, pid)
-            if fact.get("axis_id") != axis or fact.get("period_id") != pid or not cell or key in seen:
+            if (
+                fact.get("axis_id") != axis
+                or fact.get("period_id") != pid
+                or not cell
+                or key in seen
+            ):
                 continue
             seen.add(key)
             found.append(Location(cell, fact.get("row_key"), axis, pid))
@@ -465,7 +536,11 @@ def _same_grain(periods: list[dict], grain: str | None) -> list[dict]:
 
     if grain is None:
         return periods
-    return [period for period in periods if str(period.get("grain") or grain).lower() == grain]
+    return [
+        period
+        for period in periods
+        if str(period.get("grain") or grain).lower() == grain
+    ]
 
 
 def _on_row_axis(data: AuditInput, primary: dict, periods: list[dict]) -> list[dict]:
@@ -488,8 +563,14 @@ def _within(left: Decimal, right: Decimal) -> bool:
 
 
 STATEMENT_REFERENCE = StatementReference(
-    "statement_reference", "1", "quantitative", "low", ("actual quarter",),
-    "На факте строка модели сверена с отчётной формой", ROWS, 2,
+    "statement_reference",
+    "1",
+    "quantitative",
+    "low",
+    ("actual quarter",),
+    "На факте строка модели сверена с отчётной формой",
+    ROWS,
+    2,
 )
 
 

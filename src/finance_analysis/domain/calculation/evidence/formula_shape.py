@@ -24,7 +24,9 @@ _REF = re.compile(
     r"(?![A-Za-z0-9_(])"
 )
 _STRING = re.compile(r'"(?:[^"]|"")*"')
-_ADDR = re.compile(r"^(?:(?P<sheet>'[^']+'|[^!]+)!)?\$?(?P<col>[A-Za-z]{1,3})\$?(?P<row>\d+)$")
+_ADDR = re.compile(
+    r"^(?:(?P<sheet>'[^']+'|[^!]+)!)?\$?(?P<col>[A-Za-z]{1,3})\$?(?P<row>\d+)$"
+)
 _ZERO = re.compile(r"0+(?:\.0+)?%?")
 
 
@@ -53,9 +55,15 @@ def _sheet_name(raw: str | None, host: str) -> str:
     return raw
 
 
-def _piece(col: int, row: int, abs_col: bool, abs_row: bool, host_col: int, host_row: int) -> str:
-    column = f"C{col}" if abs_col else ("C" if col == host_col else f"C[{col - host_col}]")
-    line = f"R{row}" if abs_row else ("R" if row == host_row else f"R[{row - host_row}]")
+def _piece(
+    col: int, row: int, abs_col: bool, abs_row: bool, host_col: int, host_row: int
+) -> str:
+    column = (
+        f"C{col}" if abs_col else ("C" if col == host_col else f"C[{col - host_col}]")
+    )
+    line = (
+        f"R{row}" if abs_row else ("R" if row == host_row else f"R[{row - host_row}]")
+    )
     return line + column
 
 
@@ -83,24 +91,60 @@ def normalize(
         if match.group("col2"):
             right_col = column_number(match.group("col2"))
             right_row = int(match.group("row2"))
-            token = _year_token(sheet, left_col, right_col, left_row, right_row, year_at, host_year)
+            token = _year_token(
+                sheet, left_col, right_col, left_row, right_row, year_at, host_year
+            )
             if token:
                 parts.append(token)
             else:
-                left = _piece(left_col, left_row, bool(match.group("abscol")), bool(match.group("absrow")), host_col, host_row)
-                right = _piece(right_col, right_row, bool(match.group("abscol2")), bool(match.group("absrow2")), host_col, host_row)
+                left = _piece(
+                    left_col,
+                    left_row,
+                    bool(match.group("abscol")),
+                    bool(match.group("absrow")),
+                    host_col,
+                    host_row,
+                )
+                right = _piece(
+                    right_col,
+                    right_row,
+                    bool(match.group("abscol2")),
+                    bool(match.group("absrow2")),
+                    host_col,
+                    host_row,
+                )
                 parts.append(f"{prefix}{left}:{right}")
         else:
-            parts.append(prefix + _piece(left_col, left_row, bool(match.group("abscol")), bool(match.group("absrow")), host_col, host_row))
+            parts.append(
+                prefix
+                + _piece(
+                    left_col,
+                    left_row,
+                    bool(match.group("abscol")),
+                    bool(match.group("absrow")),
+                    host_col,
+                    host_row,
+                )
+            )
         last = match.end()
     parts.append(text[last:])
     return "".join(parts)
 
 
-def _year_token(sheet: str, left: int, right: int, row_a: int, row_b: int, year_at, host_year: int | None) -> str | None:
+def _year_token(
+    sheet: str,
+    left: int,
+    right: int,
+    row_a: int,
+    row_b: int,
+    year_at,
+    host_year: int | None,
+) -> str | None:
     if host_year is None or row_a != row_b or left == right:
         return None
-    years = [year_at(sheet, col) for col in range(min(left, right), max(left, right) + 1)]
+    years = [
+        year_at(sheet, col) for col in range(min(left, right), max(left, right) + 1)
+    ]
     if any(year is None for year in years):
         return None
     if all(year == host_year for year in years):
@@ -245,7 +289,13 @@ def _box(tokens: list[tuple]) -> tuple | None:
         and tokens[3] == ("op", ")")
     ):
         return ("box", tokens[2][1], tokens[2][1])
-    if len(tokens) == 6 and tokens[0] == ("fn", "SUM") and tokens[1] == ("op", "(") and tokens[5] == ("op", ")") and _is_span(tokens[2:5]):
+    if (
+        len(tokens) == 6
+        and tokens[0] == ("fn", "SUM")
+        and tokens[1] == ("op", "(")
+        and tokens[5] == ("op", ")")
+        and _is_span(tokens[2:5])
+    ):
         return ("box", tokens[2][1], tokens[4][1])
     return None
 
@@ -286,7 +336,12 @@ def term_total(term: str, host_sheet: str, value_at) -> object | None:
         return Decimal(0) if _ZERO.fullmatch(shape[1]) else None
     if shape[0] == "cell":
         ref = shape[1]
-        return value_at(_sheet_name(ref.group("sheet"), host_sheet), int(ref.group("row")), column_number(ref.group("col")), False)
+        return value_at(
+            _sheet_name(ref.group("sheet"), host_sheet),
+            int(ref.group("row")),
+            column_number(ref.group("col")),
+            False,
+        )
     start, end = shape[1], shape[2]
     sheet = _sheet_name(start.group("sheet"), host_sheet)
     other = _sheet_name(end.group("sheet"), host_sheet) if end.group("sheet") else sheet
@@ -319,7 +374,9 @@ def row_shapes(data: AuditInput) -> tuple[RowShape, ...]:
     if cached is not None:
         return cached
     built = tuple(_shapes(data))
-    data._formula_shapes = built  # shortcut: повтор правил на том же входе не пересчитывает R1C1
+    data._formula_shapes = (
+        built  # shortcut: повтор правил на том же входе не пересчитывает R1C1
+    )
     return built
 
 
@@ -387,7 +444,10 @@ def _shapes(data: AuditInput) -> list[RowShape]:
                     zeros.append((link.cell, term[:80]))
                     break
         kind = series_kind(pairs)
-        patterns = tuple((chr(ord("A") + index), tuple(by_pattern[pattern])) for index, pattern in enumerate(order))
+        patterns = tuple(
+            (chr(ord("A") + index), tuple(by_pattern[pattern]))
+            for index, pattern in enumerate(order)
+        )
         shapes.append(
             RowShape(
                 row_key=row_key,
@@ -408,7 +468,12 @@ def _column_years(periods: list[dict]) -> dict[tuple[str, int], int]:
         sheet = _axis_sheet(period.get("axis_id") or "")
         col = period.get("col")
         year = _year_of_period(period)
-        if sheet and isinstance(col, int) and year is not None and (sheet, col) not in found:
+        if (
+            sheet
+            and isinstance(col, int)
+            and year is not None
+            and (sheet, col) not in found
+        ):
             found[(sheet, col)] = year
     return found
 
@@ -428,11 +493,20 @@ def _year_of_period(period: dict) -> int | None:
     year = period.get("calendar_year")
     if isinstance(year, int):
         return year
-    match = _YEAR.search(str(period.get("header_text") or period.get("period_key_base") or period.get("period_id") or ""))
+    match = _YEAR.search(
+        str(
+            period.get("header_text")
+            or period.get("period_key_base")
+            or period.get("period_id")
+            or ""
+        )
+    )
     return int(match.group(0)) if match else None
 
 
-def _host_year(period_id: str | None, fact: dict | None, period_year: dict[tuple[str, str], int]) -> int | None:
+def _host_year(
+    period_id: str | None, fact: dict | None, period_year: dict[tuple[str, str], int]
+) -> int | None:
     match = _YEAR.search(str(period_id or ""))
     if match:
         return int(match.group(0))
@@ -441,7 +515,9 @@ def _host_year(period_id: str | None, fact: dict | None, period_year: dict[tuple
     return period_year.get((fact.get("axis_id"), fact.get("period_id")))
 
 
-def _caches(data: AuditInput) -> tuple[dict[tuple[str, int, int], object], set[tuple[str, int, int]]]:
+def _caches(
+    data: AuditInput,
+) -> tuple[dict[tuple[str, int, int], object], set[tuple[str, int, int]]]:
     """Числа кэша и пустые ячейки. Ключа нет — ячейка неизвестна, не ноль."""
 
     from decimal import Decimal, InvalidOperation

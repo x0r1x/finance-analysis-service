@@ -13,7 +13,14 @@ from finance_analysis.domain.mapping import resolve_operational_year
 from finance_analysis.domain.periods import check_phase_order, check_phase_value
 
 
-def _period(axis: str, period_id: str, index: int, *, timeline: str | None = None, kind: str = "time") -> dict:
+def _period(
+    axis: str,
+    period_id: str,
+    index: int,
+    *,
+    timeline: str | None = None,
+    kind: str = "time",
+) -> dict:
     return {
         "axis_id": axis,
         "timeline_id": timeline or axis,
@@ -32,13 +39,30 @@ def test_default_coverage_window_is_nonzero_debt_service():
         "llcr": "nonzero_debt_service",
         "adscr": "nonzero_debt_service",
     }
-    assert is_coverage_test_period(debt_service_nonzero=False, phase=None, explicit_phases=False) is False
-    assert is_coverage_test_period(debt_service_nonzero=True, phase=None, explicit_phases=False) is True
     assert (
-        is_coverage_test_period(debt_service_nonzero=True, phase="construction", explicit_phases=True)
+        is_coverage_test_period(
+            debt_service_nonzero=False, phase=None, explicit_phases=False
+        )
         is False
     )
-    assert is_coverage_test_period(debt_service_nonzero=True, phase="operation", explicit_phases=True) is True
+    assert (
+        is_coverage_test_period(
+            debt_service_nonzero=True, phase=None, explicit_phases=False
+        )
+        is True
+    )
+    assert (
+        is_coverage_test_period(
+            debt_service_nonzero=True, phase="construction", explicit_phases=True
+        )
+        is False
+    )
+    assert (
+        is_coverage_test_period(
+            debt_service_nonzero=True, phase="operation", explicit_phases=True
+        )
+        is True
+    )
 
 
 def test_phase_dictionary_has_no_flag_synonyms():
@@ -81,8 +105,18 @@ def test_nonzero_debt_service_picks_first_timeline_period():
         }
     ]
     facts = [
-        {"row_key": "debt", "axis_id": "Debt!r3", "period_id": "Y4", "value_dec": Decimal(0)},
-        {"row_key": "debt", "axis_id": "Debt!r3", "period_id": "Y5", "value_dec": Decimal(-1)},
+        {
+            "row_key": "debt",
+            "axis_id": "Debt!r3",
+            "period_id": "Y4",
+            "value_dec": Decimal(0),
+        },
+        {
+            "row_key": "debt",
+            "axis_id": "Debt!r3",
+            "period_id": "Y5",
+            "value_dec": Decimal(-1),
+        },
     ]
     resolved = resolve_operational_year(periods, [], bindings, facts)
     assert resolved["basis"] == "nonzero_debt_service"

@@ -54,9 +54,13 @@ def select_ratio(
     Без имени корпоративный тип остаётся на `corporate_covenant`, остальные — на своей формуле.
     """
 
-    if definition is not None and plan is not None and (
-        (getattr(plan, "semantic_model_version", None) or "")
-        != (getattr(definition, "semantic_model_version", None) or "")
+    if (
+        definition is not None
+        and plan is not None
+        and (
+            (getattr(plan, "semantic_model_version", None) or "")
+            != (getattr(definition, "semantic_model_version", None) or "")
+        )
     ):
         # Прямой вызов не обходит сверку версии. Составной путь сверяет её ещё раз.
         # https://www.w3.org/TR/skos-reference/#concepts

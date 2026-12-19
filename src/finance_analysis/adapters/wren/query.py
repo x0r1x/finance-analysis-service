@@ -45,13 +45,17 @@ def _mdl_template() -> str:
 
 
 def series_ref_sql(paths: dict[str, str]) -> str:
-    return _series_ref_template().removesuffix("\n").format(
-        fact=_q(paths["fact_observation"]),
-        dim_row=_q(paths["dim_row"]),
-        dim_period=_q(paths["dim_period"]),
-        bindings=_q(paths["bindings"]),
-        row_sem=_q(paths["row_semantics"]),
-        period_sem=_q(paths["period_semantics"]),
+    return (
+        _series_ref_template()
+        .removesuffix("\n")
+        .format(
+            fact=_q(paths["fact_observation"]),
+            dim_row=_q(paths["dim_row"]),
+            dim_period=_q(paths["dim_period"]),
+            bindings=_q(paths["bindings"]),
+            row_sem=_q(paths["row_semantics"]),
+            period_sem=_q(paths["period_semantics"]),
+        )
     )
 
 
@@ -166,11 +170,17 @@ class EnginePool:
                 if slot.waiters < self.settings.wren_engine_queue_max:
                     chosen = slot
                     break
-            if chosen is None and slots and len(slots) < self.settings.wren_engines_per_book:
+            if (
+                chosen is None
+                and slots
+                and len(slots) < self.settings.wren_engines_per_book
+            ):
                 if slots[0].waiters >= self.settings.wren_hot_queue:
                     chosen = None
                 else:
-                    raise BookBusy("очередь движка переполнена", extra={"retry_after": 1})
+                    raise BookBusy(
+                        "очередь движка переполнена", extra={"retry_after": 1}
+                    )
             elif chosen is None and slots:
                 raise BookBusy("очередь движка переполнена", extra={"retry_after": 1})
             if chosen is None:
@@ -209,7 +219,11 @@ class EnginePool:
                         async with self._guard:
                             self._inflight.pop(key, None)
                             if future is not None and not future.done():
-                                err = exc if isinstance(exc, Exception) else EngineStartInterrupted()
+                                err = (
+                                    exc
+                                    if isinstance(exc, Exception)
+                                    else EngineStartInterrupted()
+                                )
                                 future.set_exception(err)
                                 future.exception()
                     finally:
@@ -245,7 +259,9 @@ class EnginePool:
 
 
 class WrenQuery:
-    def __init__(self, settings: Settings, limiter: anyio.CapacityLimiter | None = None) -> None:
+    def __init__(
+        self, settings: Settings, limiter: anyio.CapacityLimiter | None = None
+    ) -> None:
         self.settings = settings
         self.pool = EnginePool(settings)
         self._limiter = limiter or anyio.CapacityLimiter(settings.wren_threads)
@@ -272,14 +288,18 @@ class WrenQuery:
 
         engine = await anyio.to_thread.run_sync(_build, limiter=self._limiter)
         try:
-            notes = await anyio.to_thread.run_sync(lambda: _apply_limits(engine, self.settings))
+            notes = await anyio.to_thread.run_sync(
+                lambda: _apply_limits(engine, self.settings)
+            )
         except Exception:
             await anyio.to_thread.run_sync(engine.close)
             raise
         self.limit_notes = notes
         return _Slot(engine=engine, mdl_json=json.dumps(mdl), limits=notes)
 
-    async def sql(self, job_id: str, sql: str, limit: int = 5000, pin: dict | None = None) -> pa.Table:
+    async def sql(
+        self, job_id: str, sql: str, limit: int = 5000, pin: dict | None = None
+    ) -> pa.Table:
         checked = check_job(job_id)
         if not pin or "paths" not in pin:
             raise InvalidArgument("запрос без закреплённой книги не планируется")
@@ -289,6 +309,7 @@ class WrenQuery:
             return await self._create(checked, pin["paths"])
 
         async with await self.pool.lease(key, factory) as slot:
+
             def _run() -> pa.Table:
                 return slot.engine.query(
                     sql,

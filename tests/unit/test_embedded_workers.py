@@ -32,7 +32,8 @@ def _stop_children() -> Iterator[None]:
 
 def _sleep_commands() -> list[tuple[str, list[str]]]:
     return [
-        (name, [sys.executable, "-c", f"import time; time.sleep(60)  # {name}"]) for name in _NAMES
+        (name, [sys.executable, "-c", f"import time; time.sleep(60)  # {name}"])
+        for name in _NAMES
     ]
 
 
@@ -84,7 +85,9 @@ def test_embedded_workers_start_and_stop(monkeypatch: pytest.MonkeyPatch) -> Non
     stop_for_serve(workers)
 
 
-def test_a_killed_child_is_down_until_the_backoff_restarts_it(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_killed_child_is_down_until_the_backoff_restarts_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(embedded, "child_commands", _sleep_commands)
     workers = start_for_serve(
         _settings(FAS_EMBEDDED_WORKERS=True, FAS_EMBEDDED_RESTART_BACKOFF_SEC=0.8)
@@ -98,7 +101,10 @@ def test_a_killed_child_is_down_until_the_backoff_restarts_it(monkeypatch: pytes
     assert _wait_until(lambda: workers.ready()[victim] == "down")
     assert workers.pids()[victim] in {None, old}
     assert _wait_until(
-        lambda: workers.ready()[victim] == "up" and workers.pids()[victim] not in {None, old},
+        lambda: (
+            workers.ready()[victim] == "up"
+            and workers.pids()[victim] not in {None, old}
+        ),
         timeout=5,
     )
     after = workers.pids()
@@ -120,16 +126,23 @@ time.sleep(60)
 """
 
 
-def test_stop_signals_every_child_before_the_grace(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_stop_signals_every_child_before_the_grace(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
     def commands() -> list[tuple[str, list[str]]]:
         return [
-            (name, [sys.executable, "-c", _HOLD_TERM, str(tmp_path / name)]) for name in _NAMES
+            (name, [sys.executable, "-c", _HOLD_TERM, str(tmp_path / name)])
+            for name in _NAMES
         ]
 
     monkeypatch.setattr(embedded, "child_commands", commands)
-    workers = start_for_serve(_settings(FAS_EMBEDDED_WORKERS=True, SHUTDOWN_GRACE_SEC=5))
+    workers = start_for_serve(
+        _settings(FAS_EMBEDDED_WORKERS=True, SHUTDOWN_GRACE_SEC=5)
+    )
     assert workers is not None
-    assert _wait_until(lambda: all((tmp_path / f"{name}.ready").exists() for name in _NAMES))
+    assert _wait_until(
+        lambda: all((tmp_path / f"{name}.ready").exists() for name in _NAMES)
+    )
     started = time.monotonic()
     done = threading.Event()
 
@@ -138,7 +151,9 @@ def test_stop_signals_every_child_before_the_grace(monkeypatch: pytest.MonkeyPat
         done.set()
 
     threading.Thread(target=halt).start()
-    assert _wait_until(lambda: all((tmp_path / name).exists() for name in _NAMES), timeout=1)
+    assert _wait_until(
+        lambda: all((tmp_path / name).exists() for name in _NAMES), timeout=1
+    )
     assert time.monotonic() - started < 1.5
     assert done.wait(timeout=15)
 
@@ -151,7 +166,13 @@ def test_arm_parent_death_exits_when_the_spawning_pid_is_gone() -> None:
         "from finance_analysis.adapters.queue.processes.embedded import arm_parent_death\n"
         "arm_parent_death()\n"
     )
-    proc = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=30)
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     if sys.platform == "linux":
         assert proc.returncode == 1, proc.stderr
     else:
@@ -166,7 +187,13 @@ def test_arm_parent_death_stays_when_the_parent_pid_matches() -> None:
         "from finance_analysis.adapters.queue.processes.embedded import arm_parent_death\n"
         "arm_parent_death()\n"
     )
-    proc = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=30)
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     assert proc.returncode == 0, proc.stderr
 
 

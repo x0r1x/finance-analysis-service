@@ -29,7 +29,10 @@ async def test_runtime_client_limits_health_checks_and_retries(settings):
         assert kwargs["health_check_interval"] == 30
         assert kwargs["socket_timeout"] == 1
         assert kwargs["socket_connect_timeout"] == 1
-        assert runtime.redis.connection_pool.max_connections == settings.redis_max_connections
+        assert (
+            runtime.redis.connection_pool.max_connections
+            == settings.redis_max_connections
+        )
         assert kwargs["retry"].get_retries() < 10
     finally:
         await runtime.close()
@@ -46,7 +49,9 @@ async def test_jobs_client_uses_the_same_timeouts(settings, monkeypatch):
         assert kwargs["socket_timeout"] is not None
         assert kwargs["socket_connect_timeout"] is not None
         assert kwargs["health_check_interval"] == 30
-        assert jobs.redis.connection_pool.max_connections == settings.redis_max_connections
+        assert (
+            jobs.redis.connection_pool.max_connections == settings.redis_max_connections
+        )
         assert kwargs["retry"].get_retries() < 10
         assert jobs.redis.auto_close_connection_pool is True
     finally:

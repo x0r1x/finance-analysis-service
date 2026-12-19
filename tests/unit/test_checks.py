@@ -32,8 +32,14 @@ def test_check_failure_is_nonzero_on_check_row():
 
 
 def test_no_master_check():
-    assert check("no_master_check", AuditInput(rows=[row("S|1|S!r2")]))[0].severity == "info"
-    assert check("no_master_check", AuditInput(rows=[row("S|1|S!r2", check_row=True)])) == []
+    assert (
+        check("no_master_check", AuditInput(rows=[row("S|1|S!r2")]))[0].severity
+        == "info"
+    )
+    assert (
+        check("no_master_check", AuditInput(rows=[row("S|1|S!r2", check_row=True)]))
+        == []
+    )
 
 
 def test_golden_check_failure():
@@ -43,4 +49,8 @@ def test_golden_check_failure():
 
 
 def test_golden_no_master_check():
-    assert golden_count("packt", "no_master_check") == golden_count("rvi", "no_master_check") == 0
+    assert (
+        golden_count("packt", "no_master_check")
+        == golden_count("rvi", "no_master_check")
+        == 0
+    )

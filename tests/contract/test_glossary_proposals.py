@@ -13,7 +13,9 @@ HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 RVI = job_id("rvi")
 
 
-async def test_accept_edits_text_and_reject_writes_no_release(app, local_service, task_workers):
+async def test_accept_edits_text_and_reject_writes_no_release(
+    app, local_service, task_workers
+):
     async with _client(app) as client:
         boot = await client.post("/v1/glossary/bootstrap", headers=HEADERS, json={})
         assert boot.status_code == 200, boot.text
@@ -31,7 +33,11 @@ async def test_accept_edits_text_and_reject_writes_no_release(app, local_service
         accepted = await client.post(
             "/v1/glossary/proposals:decide",
             headers=HEADERS,
-            json={"decisions": [{"id": proposal_id, "decision": "accept", "text": "принятая метка"}]},
+            json={
+                "decisions": [
+                    {"id": proposal_id, "decision": "accept", "text": "принятая метка"}
+                ]
+            },
         )
         assert accepted.status_code == 202, accepted.text
         done = await local_service.ops.wait_op(accepted.json()["id"], 120_000)
@@ -69,11 +75,21 @@ async def test_blocked_proposal_stays_open(local_service):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     await local_service.settle()
     proposal = await local_service.glossary.add_proposal(
-        {"concept": "debt_service", "kind": "alt", "lang": "en", "text": "Total uses of funds"}
+        {
+            "concept": "debt_service",
+            "kind": "alt",
+            "lang": "en",
+            "text": "Total uses of funds",
+        }
     )
-    decided = await local_service.glossary.decide_proposals([{"id": proposal["id"], "decision": "accept"}])
+    decided = await local_service.glossary.decide_proposals(
+        [{"id": proposal["id"], "decision": "accept"}]
+    )
     assert decided["release"]["activated"] is False
     assert decided["shadow"]["passed"] is False
     assert decided["results"][0]["status"] == "open"
     again = await local_service.glossary.proposal(proposal["id"])
-    assert again["status"] == "open" and again["blocked_release"] == decided["release"]["version"]
+    assert (
+        again["status"] == "open"
+        and again["blocked_release"] == decided["release"]["version"]
+    )

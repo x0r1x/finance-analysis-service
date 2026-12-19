@@ -37,9 +37,19 @@ def promote_needs_findings(needs: list[dict]) -> list[_Finding]:
         if not subject:
             continue
         if reason == "ambiguous":
-            code, kind, error_class, severity = "binding_ambiguity", "ambiguity", "qualitative", "low"
+            code, kind, error_class, severity = (
+                "binding_ambiguity",
+                "ambiguity",
+                "qualitative",
+                "low",
+            )
         elif reason in {"concept_unknown", "no_binding", "stale"}:
-            code, kind, error_class, severity = "insufficient_input", "insufficient_data", "omission", "medium"
+            code, kind, error_class, severity = (
+                "insufficient_input",
+                "insufficient_data",
+                "omission",
+                "medium",
+            )
         else:
             continue
         key = (code, subject)
@@ -47,14 +57,22 @@ def promote_needs_findings(needs: list[dict]) -> list[_Finding]:
             continue
         seen.add(key)
         raw_binding = item.get("binding_key")
-        binding = raw_binding.strip() if isinstance(raw_binding, str) and raw_binding.strip() else None
+        binding = (
+            raw_binding.strip()
+            if isinstance(raw_binding, str) and raw_binding.strip()
+            else None
+        )
         out.append(
             _Finding(
                 code=code,
                 version="1",
                 error_class=error_class,
                 severity=severity,
-                params={"reason": reason, "subject": subject, "source": item.get("kind")},
+                params={
+                    "reason": reason,
+                    "subject": subject,
+                    "source": item.get("kind"),
+                },
                 locations=(),
                 fingerprint=_fingerprint(code, binding or subject, "", "", ""),
                 binding_key=binding,
@@ -79,8 +97,12 @@ def group_cells(locations: Iterable[_Location]) -> dict[tuple, list[_Location]]:
     return grouped
 
 
-def grouped_finding(rule: Rule, data: _AuditInput, key: tuple, cells: list[_Location], **kwargs) -> _Finding:
+def grouped_finding(
+    rule: Rule, data: _AuditInput, key: tuple, cells: list[_Location], **kwargs
+) -> _Finding:
     ordered = sorted(cells, key=lambda item: item.cell_id or "")
     if key[0] == "cell":
         return rule.finding(data, locations=ordered, subject=f"cell:{key[1]}", **kwargs)
-    return rule.finding(data, locations=ordered, row_key=key[1], axis_id=key[2], **kwargs)
+    return rule.finding(
+        data, locations=ordered, row_key=key[1], axis_id=key[2], **kwargs
+    )

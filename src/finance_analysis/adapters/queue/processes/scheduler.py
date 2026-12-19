@@ -76,7 +76,13 @@ async def _resources():
         await stack.aclose()
 
 
-async def serve(settings: Settings, *, update_interval: float, loop_interval: float, ready_path: str | None) -> None:
+async def serve(
+    settings: Settings,
+    *,
+    update_interval: float,
+    loop_interval: float,
+    ready_path: str | None,
+) -> None:
     ready = Path(ready_path) if ready_path else None
     if ready:
         ready.unlink(missing_ok=True)
@@ -123,7 +129,9 @@ async def serve(settings: Settings, *, update_interval: float, loop_interval: fl
         )
         stopper = asyncio.create_task(stop.wait())
         try:
-            done, _ = await asyncio.wait({runner, stopper}, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(
+                {runner, stopper}, return_when=asyncio.FIRST_COMPLETED
+            )
             if runner in done:
                 await runner
         finally:

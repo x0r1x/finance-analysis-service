@@ -102,16 +102,12 @@ def test_pyi_stubs_match_package_all_and_exports():
             hits.append(f"{rel}: нет __all__")
             continue
         if exported != declared:
-            hits.append(
-                f"{rel}: pyi {sorted(exported)} != __all__ {sorted(declared)}"
-            )
+            hits.append(f"{rel}: pyi {sorted(exported)} != __all__ {sorted(declared)}")
         runtime = _exports_keys(_assign_value(init_tree, "_EXPORTS"))
         if runtime is not None and runtime != declared:
             hits.append(
                 f"{rel}: _EXPORTS {sorted(runtime)} != __all__ {sorted(declared)}"
             )
         if runtime is not None and exported != runtime:
-            hits.append(
-                f"{rel}: pyi {sorted(exported)} != _EXPORTS {sorted(runtime)}"
-            )
+            hits.append(f"{rel}: pyi {sorted(exported)} != _EXPORTS {sorted(runtime)}")
     assert hits == []

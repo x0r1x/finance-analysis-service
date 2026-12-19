@@ -116,7 +116,11 @@ def prepare_composed(
     numerator_stock = _all_last(num_names, aggregations, num_default)
     turnover = formula.window == "LTM" and metric in _AVERAGE_STOCK_METRICS
     absent_message = _stock_message(num_names)
-    home_name = formula.denominator.plus[0] if formula.denominator.plus else formula.denominator.minus[0]
+    home_name = (
+        formula.denominator.plus[0]
+        if formula.denominator.plus
+        else formula.denominator.minus[0]
+    )
     shared = frozenset(formula.numerator.plus) & frozenset(formula.denominator.plus)
     payment_terms = formula.payment_terms
     rows = []
@@ -137,21 +141,47 @@ def prepare_composed(
     if single_average:
         flow_name = num_names[0]
         opening_rows = _opening_rows(
-            metric, bindings, primaries, absent, plan, home_name, flow_name,
+            metric,
+            bindings,
+            primaries,
+            absent,
+            plan,
+            home_name,
+            flow_name,
         )
         earlier = _earlier_inventory(
-            facts, periods, opening_rows, primaries, home_axes, sheet, home_name, flow_name,
+            facts,
+            periods,
+            opening_rows,
+            primaries,
+            home_axes,
+            sheet,
+            home_name,
+            flow_name,
         )
         prepared, ambiguous = _usable_openings(
-            facts, opening_rows, primaries[flow_name], periods, aligned, sheet, book, home_name,
+            facts,
+            opening_rows,
+            primaries[flow_name],
+            periods,
+            aligned,
+            sheet,
+            book,
+            home_name,
         )
         borrowed_stock, borrowed_rows, borrowed_slots = _borrowed_openings(
-            series.get(home_name) or {}, prepared, ambiguous,
+            series.get(home_name) or {},
+            prepared,
+            ambiguous,
         )
         borrowed_calendar = [
-            item for item in periods if (item["axis_id"], item["period_id"]) in borrowed_slots
+            item
+            for item in periods
+            if (item["axis_id"], item["period_id"]) in borrowed_slots
         ]
-    selected_facts = _turnover_selected_facts(facts, aligned, sheet) if borrowed_rows else {}
+    selected_facts = (
+        _turnover_selected_facts(facts, aligned, sheet) if borrowed_rows else {}
+    )
     return {
         "ready": {
             "metric": metric,

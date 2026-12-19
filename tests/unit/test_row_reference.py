@@ -97,8 +97,16 @@ def test_lagged_column_on_the_same_row_is_not_a_reference():
         {"row_key": "open", "cell": "Debt!D8", "formula": "=C11", "refs": ["Debt!C11"]},
     ]
     periods = {
-        "close": {("ax", "1"): Decimal(100), ("ax", "2"): Decimal(80), ("ax", "3"): Decimal(60)},
-        "open": {("ax", "1"): Decimal(0), ("ax", "2"): Decimal(100), ("ax", "3"): Decimal(80)},
+        "close": {
+            ("ax", "1"): Decimal(100),
+            ("ax", "2"): Decimal(80),
+            ("ax", "3"): Decimal(60),
+        },
+        "open": {
+            ("ax", "1"): Decimal(0),
+            ("ax", "2"): Decimal(100),
+            ("ax", "3"): Decimal(80),
+        },
     }
     got = _assigned(rows, links=links, periods=periods)
     assert "role" not in got["open"].evidence
@@ -108,21 +116,35 @@ def test_lagged_column_on_the_same_row_is_not_a_reference():
         _row("echo", "Interest", sheet="P&L", row_num=19, has_formula=True),
     ]
     same_links = [
-        {"row_key": "echo", "cell": "P&L!AA19", "formula": "=Debt!AA14", "refs": ["Debt!AA14"]},
+        {
+            "row_key": "echo",
+            "cell": "P&L!AA19",
+            "formula": "=Debt!AA14",
+            "refs": ["Debt!AA14"],
+        },
     ]
     copied = _assigned(same, links=same_links)
     assert copied["echo"].evidence["role"] == "reference"
     assert copied["echo"].evidence["reference_of"] == "src"
     assert formula_reference("=R[3]C[-1]", default_sheet="Debt", origin_row=8) is None
-    assert formula_reference("=R[-5]C[0]", default_sheet="Debt", origin_row=16) == ("Debt", 11)
+    assert formula_reference("=R[-5]C[0]", default_sheet="Debt", origin_row=16) == (
+        "Debt",
+        11,
+    )
 
 
 def test_pasted_copy_matches_within_tolerance_and_scale():
     assert values_match({"a": Decimal(1000)}, {"a": Decimal("1000.05")})
-    assert values_match({"a": Decimal(1000), "b": Decimal(0)}, {"a": Decimal(1), "b": Decimal(0)})
+    assert values_match(
+        {"a": Decimal(1000), "b": Decimal(0)}, {"a": Decimal(1), "b": Decimal(0)}
+    )
     assert not values_match({"a": Decimal(1000)}, {"a": Decimal(1010)})
     periods = {
-        "src": {("ax", "1"): Decimal(10), ("ax", "2"): Decimal(20), ("ax", "3"): Decimal(30)},
+        "src": {
+            ("ax", "1"): Decimal(10),
+            ("ax", "2"): Decimal(20),
+            ("ax", "3"): Decimal(30),
+        },
         "copy": {("ax", "1"): Decimal(10), ("ax", "2"): Decimal(20)},
         "other": {("ax", "1"): Decimal(7)},
     }
@@ -186,7 +208,11 @@ def test_small_numbers_keep_the_relative_tolerance():
     assert values_match({"a": Decimal(1000)}, {"a": Decimal("1000.05")})
     periods = {
         "pnl": {("ax", "1"): Decimal(100), ("ax", "2"): Decimal(0)},
-        "model": {("ax", "1"): Decimal(100), ("ax", "2"): Decimal("0.00009"), ("ax", "3"): Decimal(50)},
+        "model": {
+            ("ax", "1"): Decimal(100),
+            ("ax", "2"): Decimal("0.00009"),
+            ("ax", "3"): Decimal(50),
+        },
     }
     rows = [
         _row("pnl", "Interest", sheet="P&L"),
@@ -207,9 +233,15 @@ def test_overlap_marks_only_the_shorter_row_and_rejects_an_empty_overlap():
     }
     assert values_match(forecast, history)
     assert not values_match(history, forecast)
-    assert not values_match({("ax", "2021"): Decimal(10)}, {("ax", "2025"): Decimal(10)})
+    assert not values_match(
+        {("ax", "2021"): Decimal(10)}, {("ax", "2025"): Decimal(10)}
+    )
     assert not values_match({}, {})
-    periods = {"history": history, "forecast": forecast, "other": {("ax", "2020"): Decimal(10)}}
+    periods = {
+        "history": history,
+        "forecast": forecast,
+        "other": {("ax", "2020"): Decimal(10)},
+    }
     rows = [
         _row("history", "Interest", sheet="Model"),
         _row("forecast", "Interest", sheet="Notes"),
@@ -279,8 +311,20 @@ def test_confirmed_row_keeps_primary():
         _row("other", "Interest", sheet="Debt"),
     ]
     events = [
-        {"seq": 1, "type": "concept.set", "target": "echo", "binding_key": "echo", "value": "interest"},
-        {"seq": 2, "type": "concept.set", "target": "other", "binding_key": "other", "value": "interest"},
+        {
+            "seq": 1,
+            "type": "concept.set",
+            "target": "echo",
+            "binding_key": "echo",
+            "value": "interest",
+        },
+        {
+            "seq": 2,
+            "type": "concept.set",
+            "target": "other",
+            "binding_key": "other",
+            "value": "interest",
+        },
     ]
     got = assign_rows(rows, events, catalog, roles=_ROLES)
     # Два подтверждения одной глобальной строки не оставляют обе основными.
@@ -296,7 +340,15 @@ def test_confirmed_row_keeps_primary():
     ]
     single = assign_rows(
         single_rows,
-        [{"seq": 1, "type": "concept.set", "target": "echo", "binding_key": "echo", "value": "interest"}],
+        [
+            {
+                "seq": 1,
+                "type": "concept.set",
+                "target": "echo",
+                "binding_key": "echo",
+                "value": "interest",
+            }
+        ],
         catalog,
         roles=_ROLES,
     )

@@ -60,7 +60,9 @@ class ObjectStorePort(Protocol):
 
 
 class ParquetPort(Protocol):
-    async def write(self, dataset: str, rows: list[dict], *, build_key: str) -> tuple[bytes, int]: ...
+    async def write(
+        self, dataset: str, rows: list[dict], *, build_key: str
+    ) -> tuple[bytes, int]: ...
 
     async def read(self, payload: bytes) -> list[dict]: ...
 
@@ -68,23 +70,33 @@ class ParquetPort(Protocol):
 
 
 class BuilderPort(Protocol):
-    async def summary(self, job_id: str, etag: str | None) -> Summary | NotModified | ReportNotReady: ...
+    async def summary(
+        self, job_id: str, etag: str | None
+    ) -> Summary | NotModified | ReportNotReady: ...
 
-    async def head_summary(self, job_id: str, etag: str) -> NotModified | Changed | ReportNotReady: ...
+    async def head_summary(
+        self, job_id: str, etag: str
+    ) -> NotModified | Changed | ReportNotReady: ...
 
     async def context(self, job_id: str) -> WorkbookSnapshot | ReportNotReady: ...
 
     async def graph(self, job_id: str) -> tuple[GraphLink, ...] | ReportNotReady: ...
 
-    async def trace(self, job_id: str, origin: str, *, direction: str, depth: int) -> dict | ReportNotReady: ...
+    async def trace(
+        self, job_id: str, origin: str, *, direction: str, depth: int
+    ) -> dict | ReportNotReady: ...
 
     async def breaker_state(self) -> str: ...
 
 
 class SemanticQueryPort(Protocol):
-    async def sql(self, job_id: str, sql: str, limit: int = 5000, pin: dict | None = None) -> pa.Table: ...
+    async def sql(
+        self, job_id: str, sql: str, limit: int = 5000, pin: dict | None = None
+    ) -> pa.Table: ...
 
-    async def cube(self, job_id: str, query: dict, pin: dict | None = None) -> pa.Table: ...
+    async def cube(
+        self, job_id: str, query: dict, pin: dict | None = None
+    ) -> pa.Table: ...
 
     async def mdl_for(self, job_id: str, head: dict, paths: dict[str, str]) -> dict: ...
 
@@ -98,19 +110,25 @@ class CachePort(Protocol):
 
 
 class LockPort(Protocol):
-    async def lock(self, name: str, ttl_ms: int) -> AbstractAsyncContextManager[Fence]: ...
+    async def lock(
+        self, name: str, ttl_ms: int
+    ) -> AbstractAsyncContextManager[Fence]: ...
 
     async def held(self, name: str) -> bool: ...
 
 
 class JobQueuePort(Protocol):
-    async def submit(self, kind: str, payload: dict, *, queue: str, actor: Actor) -> dict: ...
+    async def submit(
+        self, kind: str, payload: dict, *, queue: str, actor: Actor
+    ) -> dict: ...
 
 
 class OperationPort(Protocol):
     instance_id: str
 
-    async def create_op(self, kind: str, job_id: str | None, actor: Actor, payload: dict) -> dict: ...
+    async def create_op(
+        self, kind: str, job_id: str | None, actor: Actor, payload: dict
+    ) -> dict: ...
 
     async def get_op(self, op_id: str) -> dict: ...
 
@@ -120,7 +138,9 @@ class OperationPort(Protocol):
 
     async def cancel_op(self, op_id: str, actor: Actor) -> dict: ...
 
-    async def list_ops(self, *, kind: str | None, job_id: str | None, status: str | None) -> list[dict]: ...
+    async def list_ops(
+        self, *, kind: str | None, job_id: str | None, status: str | None
+    ) -> list[dict]: ...
 
     async def progress_op(self, op_id: str, stage: str) -> None: ...
 
@@ -135,7 +155,9 @@ class EmbedPort(Protocol):
 
     async def breaker_state(self) -> str: ...
 
-    async def embed(self, texts: list[str], *, deadline: Deadline) -> list[list[float]]: ...
+    async def embed(
+        self, texts: list[str], *, deadline: Deadline
+    ) -> list[list[float]]: ...
 
 
 class RerankPort(Protocol):
@@ -143,7 +165,9 @@ class RerankPort(Protocol):
 
     async def breaker_state(self) -> str: ...
 
-    async def rerank(self, query: str, documents: list[str], *, deadline: Deadline, top_n: int) -> list[tuple[int, float]]: ...
+    async def rerank(
+        self, query: str, documents: list[str], *, deadline: Deadline, top_n: int
+    ) -> list[tuple[int, float]]: ...
 
 
 BeforeSend = Callable[[], Awaitable[None]]
@@ -154,10 +178,17 @@ class ChoiceModelPort(Protocol):
 
     async def breaker_state(self) -> str: ...
 
-    async def choose(self, state: str, questions: dict, *, deadline: Deadline) -> dict[str, dict]: ...
+    async def choose(
+        self, state: str, questions: dict, *, deadline: Deadline
+    ) -> dict[str, dict]: ...
 
     async def choose_for_mapping(
-        self, state: str, questions: dict, *, deadline: Deadline, reserve: BeforeSend,
+        self,
+        state: str,
+        questions: dict,
+        *,
+        deadline: Deadline,
+        reserve: BeforeSend,
     ) -> dict[str, dict]:
         """Дождаться слота в пределах deadline, затем вызвать reserve перед отправкой."""
         ...
@@ -168,19 +199,27 @@ class LlmPort(Protocol):
 
     async def breaker_state(self) -> str: ...
 
-    async def complete(self, messages: list[dict], *, deadline: Deadline, max_tokens: int = 800) -> str: ...
+    async def complete(
+        self, messages: list[dict], *, deadline: Deadline, max_tokens: int = 800
+    ) -> str: ...
 
 
 class VectorIndexPort(Protocol):
-    async def replace(self, vectors: list[list[float]], payloads: list[dict]) -> None: ...
+    async def replace(
+        self, vectors: list[list[float]], payloads: list[dict]
+    ) -> None: ...
 
-    async def search(self, vectors: list[list[float]], k: int) -> list[list[tuple[float, dict]]]: ...
+    async def search(
+        self, vectors: list[list[float]], k: int
+    ) -> list[list[tuple[float, dict]]]: ...
 
     async def size(self) -> int: ...
 
 
 class ClusterPort(Protocol):
-    async def cluster(self, vectors: list[list[float]], *, min_cluster_size: int) -> list[int]: ...
+    async def cluster(
+        self, vectors: list[list[float]], *, min_cluster_size: int
+    ) -> list[int]: ...
 
 
 @dataclass

@@ -89,12 +89,18 @@ def _always_busy(real):
     return lock
 
 
-async def test_second_load_survives_acquire_timeout(http, local_service, redis_runtime, monkeypatch):
+async def test_second_load_survives_acquire_timeout(
+    http, local_service, redis_runtime, monkeypatch
+):
     script, started, finish = _install(local_service, redis_runtime, monkeypatch)
-    first = asyncio.create_task(http.post(f"{BOOK}:load", headers=_headers("holder-sync")))
+    first = asyncio.create_task(
+        http.post(f"{BOOK}:load", headers=_headers("holder-sync"))
+    )
     try:
         await asyncio.wait_for(started.wait(), 5)
-        second = asyncio.create_task(http.post(f"{BOOK}:load", headers=_headers("contender-sync")))
+        second = asyncio.create_task(
+            http.post(f"{BOOK}:load", headers=_headers("contender-sync"))
+        )
         await asyncio.wait_for(script.timed_out.wait(), 5)
         finish.set()
         holder = await first
@@ -109,10 +115,15 @@ async def test_second_load_survives_acquire_timeout(http, local_service, redis_r
 
 
 async def test_second_load_after_sync_budget_finishes_the_operation(
-    http, local_service, redis_runtime, monkeypatch,
+    http,
+    local_service,
+    redis_runtime,
+    monkeypatch,
 ):
     script, started, finish = _install(local_service, redis_runtime, monkeypatch)
-    first = asyncio.create_task(http.post(f"{BOOK}:load", headers=_headers("holder-budget")))
+    first = asyncio.create_task(
+        http.post(f"{BOOK}:load", headers=_headers("holder-budget"))
+    )
     try:
         await asyncio.wait_for(started.wait(), 5)
         second = asyncio.create_task(
@@ -136,14 +147,18 @@ async def test_second_load_after_sync_budget_finishes_the_operation(
     assert done["status"] == "succeeded", done
 
 
-async def test_ensure_for_read_retries_a_busy_book(local_service, redis_runtime, monkeypatch):
+async def test_ensure_for_read_retries_a_busy_book(
+    local_service, redis_runtime, monkeypatch
+):
     script, started, finish = _install(local_service, redis_runtime, monkeypatch)
     actor = Actor("alex", "desk")
     wait = local_service.settings.load_sync_sec
     first = asyncio.create_task(local_service.ensure(JOB, actor, wait_sec=wait))
     try:
         await asyncio.wait_for(started.wait(), 5)
-        second = asyncio.create_task(local_service.ensure_for_read(JOB, actor, wait_sec=wait))
+        second = asyncio.create_task(
+            local_service.ensure_for_read(JOB, actor, wait_sec=wait)
+        )
         await asyncio.wait_for(script.timed_out.wait(), 5)
         finish.set()
         await first
@@ -156,7 +171,9 @@ async def test_ensure_for_read_retries_a_busy_book(local_service, redis_runtime,
     assert isinstance(ensured, Head)
 
 
-async def test_timeout_inside_the_held_lock_is_the_work_error(local_service, monkeypatch):
+async def test_timeout_inside_the_held_lock_is_the_work_error(
+    local_service, monkeypatch
+):
     enters = 0
 
     @asynccontextmanager
@@ -204,8 +221,12 @@ async def test_acquire_timeout_is_retried(local_service, monkeypatch, entry):
     assert enters > 1
 
 
-async def test_exhausted_acquire_fails_the_operation_as_book_busy(http, local_service, monkeypatch):
-    monkeypatch.setattr(local_service.support, "lock", _always_busy(local_service.support.lock))
+async def test_exhausted_acquire_fails_the_operation_as_book_busy(
+    http, local_service, monkeypatch
+):
+    monkeypatch.setattr(
+        local_service.support, "lock", _always_busy(local_service.support.lock)
+    )
     accepted = await http.post(
         f"{BOOK}:load",
         headers=_headers("exhausted", Prefer="respond-async"),

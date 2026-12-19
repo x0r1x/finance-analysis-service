@@ -54,7 +54,9 @@ class LabelingInput:
     order: dict[tuple[str, str], int] = field(default_factory=dict)
     units: dict[str, UnitSpec] = field(default_factory=dict)
 
-    def consecutive(self, series: dict[tuple[str, str], Decimal]) -> list[tuple[tuple[str, str], tuple[str, str]]]:
+    def consecutive(
+        self, series: dict[tuple[str, str], Decimal]
+    ) -> list[tuple[tuple[str, str], tuple[str, str]]]:
         """Пары (предыдущий, текущий) период одной оси по порядку временной оси."""
 
         by_axis: dict[str, list[tuple[int, tuple[str, str]]]] = defaultdict(list)
@@ -67,7 +69,9 @@ class LabelingInput:
             pairs.extend((items[i - 1][1], items[i][1]) for i in range(1, len(items)))
         return pairs
 
-    def bound(self, concept: str, *, sources: frozenset[str] | None = None) -> str | None:
+    def bound(
+        self, concept: str, *, sources: frozenset[str] | None = None
+    ) -> str | None:
         """row_key основной строки понятия, если она одна."""
 
         found = [
@@ -105,7 +109,9 @@ def _distance(a: str, b: str, *, limit: int) -> int:
     for i, ca in enumerate(a, start=1):
         current = [i]
         for j, cb in enumerate(b, start=1):
-            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
+            current.append(
+                min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb))
+            )
         if min(current) > limit:
             return limit + 1
         previous = current
@@ -147,7 +153,9 @@ def mine(
         grouped[(label, signal["concept"])].append(signal)
     by_label: dict[str, set[str]] = defaultdict(set)
     for (label, concept), rows in grouped.items():
-        if any(row.get("polarity") == "+" and row.get("kind") in STRONG for row in rows):
+        if any(
+            row.get("polarity") == "+" and row.get("kind") in STRONG for row in rows
+        ):
             by_label[label].add(concept)
     out = []
     for (label, concept), rows in sorted(grouped.items()):
@@ -155,11 +163,19 @@ def mine(
         minus = [row for row in rows if row.get("polarity") == "-"]
         if not plus:
             continue
-        strong_or_lf = [row for row in plus if row.get("kind") in STRONG or str(row.get("kind") or "").startswith("lf.")]
+        strong_or_lf = [
+            row
+            for row in plus
+            if row.get("kind") in STRONG or str(row.get("kind") or "").startswith("lf.")
+        ]
         independent = {(row.get("profile_id") or row["job_id"]) for row in strong_or_lf}
         jobs = {row["job_id"] for row in strong_or_lf}
         profiles = {row.get("profile_id") for row in plus if row.get("profile_id")}
-        people = {row.get("actor") for row in plus if row.get("kind") in STRONG and row.get("actor")}
+        people = {
+            row.get("actor")
+            for row in plus
+            if row.get("kind") in STRONG and row.get("actor")
+        }
         lf_for = sum(1 for row in plus if row["kind"].startswith("lf."))
         lf_against = sum(1 for row in minus if row["kind"].startswith("lf."))
         conflicts = []
@@ -182,9 +198,16 @@ def mine(
             weight_sum += base
             votes += base if row.get("polarity") == "+" else 0.0
         p_weak = votes / weight_sum if weight_sum else None
-        enough = len(independent) >= thresholds.min_books and len(people) >= thresholds.min_confirmations
+        enough = (
+            len(independent) >= thresholds.min_books
+            and len(people) >= thresholds.min_confirmations
+        )
         # Книги одного профиля в `books` слиты в одну, но три книги одного профиля — уже авто в этот профиль.
-        profile_ready = len(profiles) == 1 and len(jobs) >= thresholds.min_books and len(people) >= thresholds.min_confirmations
+        profile_ready = (
+            len(profiles) == 1
+            and len(jobs) >= thresholds.min_books
+            and len(people) >= thresholds.min_confirmations
+        )
         if conflicts:
             decision = "review"
         elif enough or profile_ready:
@@ -194,8 +217,10 @@ def mine(
         else:
             decision = "hold"
         sample = next((row for row in plus if row.get("label_text")), plus[0])
-        scope = "global" if len(profiles) >= thresholds.min_profiles_global else (
-            f"profile:{min(profiles)}" if len(profiles) == 1 else "global"
+        scope = (
+            "global"
+            if len(profiles) >= thresholds.min_profiles_global
+            else (f"profile:{min(profiles)}" if len(profiles) == 1 else "global")
         )
         out.append(
             {
@@ -204,7 +229,9 @@ def mine(
                 "lang": sample.get("lang"),
                 "concept": concept,
                 "scope": scope,
-                "label_kind": lexical_relation(sample.get("label_text") or label, known_labels.get(concept, [])),
+                "label_kind": lexical_relation(
+                    sample.get("label_text") or label, known_labels.get(concept, [])
+                ),
                 "books": len(independent),
                 "profiles": len(profiles),
                 "confirmations": len(people),
@@ -223,7 +250,14 @@ def dedupe(signals: list[dict]) -> list[dict]:
 
     seen: dict[tuple, dict] = {}
     for row in sorted(signals, key=lambda item: str(item.get("signal_id") or "")):
-        key = (row.get("job_id"), row.get("binding_key"), row.get("kind"), row.get("concept"), row.get("polarity"), row.get("actor"))
+        key = (
+            row.get("job_id"),
+            row.get("binding_key"),
+            row.get("kind"),
+            row.get("concept"),
+            row.get("polarity"),
+            row.get("actor"),
+        )
         if row.get("binding_key") is None:
             key = (*key, row.get("signal_id"))
         seen[key] = row
@@ -235,7 +269,11 @@ def lf_accuracy(signals: list[dict]) -> dict[str, float]:
 
     truth: dict[tuple[str, str], str] = {}
     for row in signals:
-        if row.get("kind") in STRONG and row.get("polarity") == "+" and row.get("binding_key"):
+        if (
+            row.get("kind") in STRONG
+            and row.get("polarity") == "+"
+            and row.get("binding_key")
+        ):
             truth[(row["job_id"], row["binding_key"])] = row["concept"]
     hits: dict[str, list[int]] = defaultdict(list)
     for row in dedupe(signals):

@@ -127,9 +127,14 @@ def main() -> None:
             while time.time() < deadline:
                 if server.poll() is not None:
                     log.flush()
-                    raise SystemExit((work / "api.log").read_text(encoding="utf-8")[-4000:] or f"api exit {server.returncode}")
+                    raise SystemExit(
+                        (work / "api.log").read_text(encoding="utf-8")[-4000:]
+                        or f"api exit {server.returncode}"
+                    )
                 try:
-                    with urllib.request.urlopen("http://127.0.0.1:8080/health/ready", timeout=0.5) as response:
+                    with urllib.request.urlopen(
+                        "http://127.0.0.1:8080/health/ready", timeout=0.5
+                    ) as response:
                         if response.status == 200:
                             break
                 except OSError:
@@ -139,7 +144,11 @@ def main() -> None:
             reports = {}
             scenarios = (
                 ("s1", "s1.js", {"VUS": "50", "DURATION": DURATION, "JOB_ID": PRIMARY}),
-                ("s2", "s2.js", {"VUS": "16", "DURATION": DURATION, "JOB_IDS": ",".join(jobs)}),
+                (
+                    "s2",
+                    "s2.js",
+                    {"VUS": "16", "DURATION": DURATION, "JOB_IDS": ",".join(jobs)},
+                ),
             )
             for name, script, extra in scenarios:
                 summary = work / f"{name}.json"
@@ -156,7 +165,13 @@ def main() -> None:
                 k6_timeout = _duration_sec(extra["DURATION"]) + 420
                 try:
                     proc = subprocess.run(
-                        [k6, "run", "--summary-export", str(summary), str(Path(__file__).parent / script)],
+                        [
+                            k6,
+                            "run",
+                            "--summary-export",
+                            str(summary),
+                            str(Path(__file__).parent / script),
+                        ],
                         env=env_k6,
                         cwd=ROOT,
                         check=False,
@@ -206,11 +221,20 @@ def main() -> None:
                 "note": "прогон 60 с на копиях книги packt; цель §4.13.9 — тёплый p95 ≤ 500 мс; квота клиента на стенде 2000 rps",
                 "stand_rate_client_rps": 2000,
             }
-            OUT.write_text(json.dumps(reports, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            OUT.write_text(
+                json.dumps(reports, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
             print(OUT.read_text(encoding="utf-8"))
-            failed_runs = [name for name, item in reports.items() if isinstance(item, dict) and item.get("exit_code")]
+            failed_runs = [
+                name
+                for name, item in reports.items()
+                if isinstance(item, dict) and item.get("exit_code")
+            ]
             if failed_runs:
-                raise SystemExit(f"k6 завершился с ошибкой: {', '.join(failed_runs)}; лог API {work / 'api.log'}")
+                raise SystemExit(
+                    f"k6 завершился с ошибкой: {', '.join(failed_runs)}; лог API {work / 'api.log'}"
+                )
         finally:
             server.send_signal(signal.SIGTERM)
             try:

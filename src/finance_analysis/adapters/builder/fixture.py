@@ -75,7 +75,9 @@ class FixtureBuilder:
         if graph_version in (None, ""):
             missing.append("graph.json.schema_version")
         if missing:
-            raise UnsupportedBuilderShape("в публикации не хватает версии схемы", extra={"fields": missing})
+            raise UnsupportedBuilderShape(
+                "в публикации не хватает версии схемы", extra={"fields": missing}
+            )
         digest = hashlib.sha256(context_raw + b"\n" + graph_raw).hexdigest()
         tag = strong_etag(
             content_sha256=digest,
@@ -89,7 +91,9 @@ class FixtureBuilder:
             raw = await self._bytes(summary_path)
             body = await anyio.to_thread.run_sync(json.loads, raw)
             if not isinstance(body, dict):
-                raise UnsupportedBuilderShape("summary не объект", extra={"fields": ["summary"]})
+                raise UnsupportedBuilderShape(
+                    "summary не объект", extra={"fields": ["summary"]}
+                )
             body = dict(body)
         else:
             body = {
@@ -97,12 +101,16 @@ class FixtureBuilder:
                 "graph_schema_version": str(graph_version),
                 "warnings": [],
             }
-        body["status"] = self.status_override.get(job_id, body.get("status", "succeeded"))
+        body["status"] = self.status_override.get(
+            job_id, body.get("status", "succeeded")
+        )
         if job_id in self.warnings_override:
             body["warnings"] = list(self.warnings_override[job_id])
         return body, tag
 
-    async def summary(self, job_id: str, etag: str | None) -> Summary | NotModified | ReportNotReady:
+    async def summary(
+        self, job_id: str, etag: str | None
+    ) -> Summary | NotModified | ReportNotReady:
         self.calls.append(("GET", "/summary"))
         if job_id in self.rebuilding:
             return ReportNotReady()
@@ -112,7 +120,9 @@ class FixtureBuilder:
             return NotModified(tag)
         return parsed
 
-    async def head_summary(self, job_id: str, etag: str) -> NotModified | Changed | ReportNotReady:
+    async def head_summary(
+        self, job_id: str, etag: str
+    ) -> NotModified | Changed | ReportNotReady:
         self.calls.append(("HEAD", "/summary"))
         if job_id in self.rebuilding:
             return ReportNotReady()
@@ -146,7 +156,9 @@ class FixtureBuilder:
         payload = await anyio.to_thread.run_sync(json.loads, raw)
         return await anyio.to_thread.run_sync(parse_links, payload)
 
-    async def trace(self, job_id: str, origin: str, *, direction: str, depth: int) -> dict | ReportNotReady:
+    async def trace(
+        self, job_id: str, origin: str, *, direction: str, depth: int
+    ) -> dict | ReportNotReady:
         """Обход `graph.json` как у `GET …/graph/trace` builder: ячейки, диапазон — одна ссылка."""
 
         self.calls.append(("GET", "/graph/trace"))
@@ -154,7 +166,9 @@ class FixtureBuilder:
             return ReportNotReady()
         raw = await self._bytes(self._dir(job_id) / "graph.json")
         payload = await anyio.to_thread.run_sync(json.loads, raw)
-        return parse_trace(_walk(payload.get("links") or [], origin, direction, max(1, min(depth, 32))))
+        return parse_trace(
+            _walk(payload.get("links") or [], origin, direction, max(1, min(depth, 32)))
+        )
 
     async def aclose(self) -> None:
         return None
@@ -195,10 +209,19 @@ def _walk(links: list[dict], origin: str, direction: str, depth: int) -> dict:
             stopped = stopped or ("depth" if step.get(current) else None)
             continue
         for nxt in step.get(current, ()):
-            source, target = (current, nxt) if direction == "precedents" else (nxt, current)
+            source, target = (
+                (current, nxt) if direction == "precedents" else (nxt, current)
+            )
             edges.append({"source": source, "target": target})
             if nxt in seen:
                 stopped = "cycle"
                 continue
             queue.append((nxt, level + 1))
-    return {"origin": origin, "direction": direction, "depth": depth, "stopped": stopped, "nodes": nodes, "edges": edges}
+    return {
+        "origin": origin,
+        "direction": direction,
+        "depth": depth,
+        "stopped": stopped,
+        "nodes": nodes,
+        "edges": edges,
+    }

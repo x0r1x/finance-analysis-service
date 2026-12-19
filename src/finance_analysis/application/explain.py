@@ -62,11 +62,18 @@ async def narrate(llm, items: list[dict], deadline) -> dict[str, str]:
     Один вызов на пачку. Имена params уходят в промпт, значения — только в format.
     """
 
-    fallback = {item["id"]: template_text(item["code"], item.get("params"), item.get("title")) for item in items}
+    fallback = {
+        item["id"]: template_text(item["code"], item.get("params"), item.get("title"))
+        for item in items
+    }
     if llm is None or not items:
         return fallback
     brief = [
-        {"id": item["id"], "code": item["code"], "params": sorted(scalars(item.get("params")))}
+        {
+            "id": item["id"],
+            "code": item["code"],
+            "params": sorted(scalars(item.get("params"))),
+        }
         for item in items
     ]
     prompt = prompt_load("narrate")["user"] + json.dumps(brief, ensure_ascii=False)

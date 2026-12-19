@@ -59,7 +59,9 @@ def _module_aliases(tree: ast.AST, package: str) -> dict[str, str]:
                 if alias.asname:
                     aliases[alias.asname] = alias.name
                 else:
-                    aliases.setdefault(alias.name.split(".", 1)[0], alias.name.split(".", 1)[0])
+                    aliases.setdefault(
+                        alias.name.split(".", 1)[0], alias.name.split(".", 1)[0]
+                    )
             continue
         if not isinstance(node, ast.ImportFrom):
             continue
@@ -106,7 +108,9 @@ def _cross_module_private_uses(
                 continue
             for alias in node.names:
                 if alias.name != "*" and _is_private(alias.name):
-                    hits.append(f"{rel}:{node.lineno} from {module} import {alias.name}")
+                    hits.append(
+                        f"{rel}:{node.lineno} from {module} import {alias.name}"
+                    )
         if isinstance(node, ast.Attribute) and _is_private(node.attr):
             module = _resolve_module(node.value, aliases)
             if module is None or module == current:

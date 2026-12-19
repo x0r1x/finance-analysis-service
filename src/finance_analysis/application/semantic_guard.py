@@ -125,7 +125,9 @@ class SemanticWriteGuard:
         claimed_type: str | None = None,
     ) -> WriteResult:
         if event_type == "model_type.set":
-            problem = assignment_error(value, known=self._model_types, max_labels=self._max_labels)
+            problem = assignment_error(
+                value, known=self._model_types, max_labels=self._max_labels
+            )
             if problem:
                 return WriteResult(False, code=problem[0], detail=problem[1])
         if event_type == "phase.set":
@@ -136,8 +138,14 @@ class SemanticWriteGuard:
                 verdict = check_phase_order(phase_order)
                 if not verdict.accepted:
                     return WriteResult(False, code=verdict.code, detail=verdict.detail)
-        if event_type in {"concept.set", "concept.confirmed"} and concept_taken and not supersedes:
-            return WriteResult(False, code="supersede_required", detail="понятие уже привязано")
+        if (
+            event_type in {"concept.set", "concept.confirmed"}
+            and concept_taken
+            and not supersedes
+        ):
+            return WriteResult(
+                False, code="supersede_required", detail="понятие уже привязано"
+            )
         return await self.append(
             job_id,
             target=target,
@@ -158,7 +166,9 @@ class SemanticWriteGuard:
     def review_derived(self, tables: dict, *, row_keys: frozenset[str]) -> Verdict:
         return check_derived(tables, catalog=self._catalog, row_keys=row_keys)
 
-    def authorize_derived(self, tables: dict, *, row_keys: frozenset[str]) -> DerivedWrite:
+    def authorize_derived(
+        self, tables: dict, *, row_keys: frozenset[str]
+    ) -> DerivedWrite:
         verdict = self.review_derived(tables, row_keys=row_keys)
         if not verdict.accepted:
             raise SemanticRejected(verdict.code or "schema_invalid", verdict.detail)

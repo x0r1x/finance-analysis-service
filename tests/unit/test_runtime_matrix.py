@@ -49,7 +49,10 @@ def _loan(*, denominator: str = "debt_outstanding") -> MetricExpression:
 def test_runtime_matrix_marks_llcr_and_plcr_plan_incomplete():
     load_implementations()
     metrics = load_coverage_document()["metrics"]
-    rows = {(row.metric, row.implementation_version): row for row in runtime.runtime_matrix()}
+    rows = {
+        (row.metric, row.implementation_version): row
+        for row in runtime.runtime_matrix()
+    }
 
     for metric, version in (("llcr", "llcr@1"), ("plcr", "plcr@1")):
         row = rows[(metric, version)]
@@ -237,7 +240,16 @@ def test_evaluation_inventory_names_existing_tests_and_fixtures():
             if ref.module not in modules:
                 modules.append(ref.module)
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *modules],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            *modules,
+        ],
         check=False,
         capture_output=True,
         text=True,
@@ -260,4 +272,6 @@ def test_evaluation_inventory_names_existing_tests_and_fixtures():
     for row in rows:
         assert row.integration == "not_inventoried"
         assert (row.unit == "covered") is present(row.unit_refs)
-        assert (row.golden == "covered") is (present(row.golden_refs) and fixtures(row.golden_fixtures))
+        assert (row.golden == "covered") is (
+            present(row.golden_refs) and fixtures(row.golden_fixtures)
+        )

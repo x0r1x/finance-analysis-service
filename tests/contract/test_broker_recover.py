@@ -9,7 +9,9 @@ from finance_analysis.adapters.queue.broker import FasStreamBroker
 
 
 async def test_recover_keeps_inuse_ack_and_claim(settings, redis_runtime):
-    broker = FasStreamBroker(settings.fas_redis_url, settings=settings, queue_name="fas:recover")
+    broker = FasStreamBroker(
+        settings.fas_redis_url, settings=settings, queue_name="fas:recover"
+    )
     await broker._ensure_group()
     redis = redis_runtime.redis
     await redis.xadd(broker.queue_name, {"data": "one"})
@@ -33,7 +35,9 @@ async def test_recover_keeps_inuse_ack_and_claim(settings, redis_runtime):
 
     async def ack():
         async with Redis(connection_pool=broker.connection_pool) as client:
-            return await client.xack(broker.queue_name, broker.consumer_group_name, ids[0])
+            return await client.xack(
+                broker.queue_name, broker.consumer_group_name, ids[0]
+            )
 
     async def claim():
         async with Redis(connection_pool=broker.connection_pool) as client:
@@ -48,7 +52,9 @@ async def test_recover_keeps_inuse_ack_and_claim(settings, redis_runtime):
     waiter = asyncio.create_task(blocked())
     await asyncio.sleep(0.05)
     try:
-        acked, claimed, _recovered = await asyncio.gather(ack(), claim(), broker._recover())
+        acked, claimed, _recovered = await asyncio.gather(
+            ack(), claim(), broker._recover()
+        )
         await redis.xadd(broker.queue_name, {"data": "wake"})
         assert await asyncio.wait_for(waiter, 3)
     finally:
@@ -62,7 +68,9 @@ async def test_recover_keeps_inuse_ack_and_claim(settings, redis_runtime):
 
 
 async def test_reclaim_release_error_stays_inside_finally(settings, monkeypatch):
-    broker = FasStreamBroker(settings.fas_redis_url, settings=settings, queue_name="fas:reclaim-release")
+    broker = FasStreamBroker(
+        settings.fas_redis_url, settings=settings, queue_name="fas:reclaim-release"
+    )
     await broker._ensure_group()
 
     def boom(_redis, _name):
@@ -71,7 +79,9 @@ async def test_reclaim_release_error_stays_inside_finally(settings, monkeypatch)
 
         return _run
 
-    monkeypatch.setattr("finance_analysis.adapters.queue.broker.stream.redis_script", boom)
+    monkeypatch.setattr(
+        "finance_analysis.adapters.queue.broker.stream.redis_script", boom
+    )
     await broker._reclaim_once()
     await broker.connection_pool.disconnect()
 

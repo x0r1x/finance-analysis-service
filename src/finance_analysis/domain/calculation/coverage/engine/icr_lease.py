@@ -43,18 +43,27 @@ LEASE_OVERLAP = (
     "Строка процентов не подтверждает, что процентов по лизингу в ней нет. "
     "Добавка лизинга дала бы двойной счёт. Коэффициент не рассчитан."
 )
-NEGATIVE_LEASE_INTEREST = (
-    "Основной долг в составе лизингового платежа больше самого платежа. Коэффициент не рассчитан."
-)
+NEGATIVE_LEASE_INTEREST = "Основной долг в составе лизингового платежа больше самого платежа. Коэффициент не рассчитан."
 OPERATING_LEASE_NUMERATOR = (
     "Расход по операционной аренде входит в операционную прибыль. "
     "Числитель EBITDA на лизинговый платёж не увеличен."
 )
 
-ICR_LEASE_INPUTS = ("ebitda", "interest", "lease_interest", "lease_payment", "lease_principal")
+ICR_LEASE_INPUTS = (
+    "ebitda",
+    "interest",
+    "lease_interest",
+    "lease_payment",
+    "lease_principal",
+)
 
 
-@implements("icr_lease", "icr_lease", implementation_version="icr_lease@1", inputs=ICR_LEASE_INPUTS)
+@implements(
+    "icr_lease",
+    "icr_lease",
+    implementation_version="icr_lease@1",
+    inputs=ICR_LEASE_INPUTS,
+)
 def lease_interest_coverage(
     *,
     facts: list[dict],
@@ -84,17 +93,36 @@ def lease_interest_coverage(
     warnings: list[dict] = []
     if "ebitda" not in primaries or "interest" not in primaries:
         subject = "ebitda" if "ebitda" not in primaries else "interest"
-        return _lease_gap(metric, subject, [subject], bindings, absent, warnings, missing_input=True)
-    watched = {"ebitda", "interest", "lease_interest", "lease_payment", "lease_principal"}
-    ambiguous = [name for name, rows in _groups(bindings).items() if len(rows) > 1 and name in watched]
+        return _lease_gap(
+            metric, subject, [subject], bindings, absent, warnings, missing_input=True
+        )
+    watched = {
+        "ebitda",
+        "interest",
+        "lease_interest",
+        "lease_payment",
+        "lease_principal",
+    }
+    ambiguous = [
+        name
+        for name, rows in _groups(bindings).items()
+        if len(rows) > 1 and name in watched
+    ]
     if ambiguous:
         return _lease_ask(metric, "ambiguous", ambiguous[0], [ambiguous[0]], warnings)
     mode = _lease_mode(primaries, bindings, absent)
     if mode == "ambiguous":
-        return _lease_ask(metric, "ambiguous", "lease_interest", ["lease_interest"], warnings)
+        return _lease_ask(
+            metric, "ambiguous", "lease_interest", ["lease_interest"], warnings
+        )
     if mode == "none":
         return _lease_gap(
-            metric, "lease_payment", ["lease_payment", "lease_principal"], bindings, absent, warnings
+            metric,
+            "lease_payment",
+            ["lease_payment", "lease_principal"],
+            bindings,
+            absent,
+            warnings,
         )
     if mode == "half":
         subject = "lease_principal" if "lease_payment" in primaries else "lease_payment"
@@ -106,11 +134,33 @@ def lease_interest_coverage(
         named["lease_payment"] = primaries["lease_payment"]
         named["lease_principal"] = primaries["lease_principal"]
     return _lease_finish(
-        mode, named, facts, bindings, metric, periods, warnings, primaries, sign_convention, marker_class, annual
+        mode,
+        named,
+        facts,
+        bindings,
+        metric,
+        periods,
+        warnings,
+        primaries,
+        sign_convention,
+        marker_class,
+        annual,
     )
 
 
-def _lease_finish(mode, named, facts, bindings, metric, periods, warnings, primaries, sign_convention, marker_class, annual):
+def _lease_finish(
+    mode,
+    named,
+    facts,
+    bindings,
+    metric,
+    periods,
+    warnings,
+    primaries,
+    sign_convention,
+    marker_class,
+    annual,
+):
     from finance_analysis.domain.calculation.plan.execution_branches import (
         LEASE_DIRECT,
         LEASE_PAIR,
@@ -122,7 +172,16 @@ def _lease_finish(mode, named, facts, bindings, metric, periods, warnings, prima
         for name in named:
             claim(name)
         return _lease_body(
-            mode, named, facts, metric, periods, warnings, primaries, sign_convention, marker_class, annual
+            mode,
+            named,
+            facts,
+            metric,
+            periods,
+            warnings,
+            primaries,
+            sign_convention,
+            marker_class,
+            annual,
         )
 
     if mode not in {"direct", "pair"}:
@@ -131,7 +190,18 @@ def _lease_finish(mode, named, facts, bindings, metric, periods, warnings, prima
     return run_branch(branch, {}, facts, bindings, _body, periods=periods)
 
 
-def _lease_body(mode, named, facts, metric, periods, warnings, primaries, sign_convention, marker_class, annual):
+def _lease_body(
+    mode,
+    named,
+    facts,
+    metric,
+    periods,
+    warnings,
+    primaries,
+    sign_convention,
+    marker_class,
+    annual,
+):
     if unconfirmed_scale(facts, list(named.values())):
         components, scales = _scale_bundle(facts, named)
         return _explained(
@@ -153,15 +223,29 @@ def _lease_body(mode, named, facts, metric, periods, warnings, primaries, sign_c
         return _explained(metric, periods, "basis_mismatch", MIXED_BASIS, warnings)
     sheet = _assume_sheet_units(facts, list(named.values()), warnings)
     aligned = aligned_keys(periods)
-    series = {name: _sums(facts, row, aligned, periods, sheet=sheet) for name, row in named.items()}
+    series = {
+        name: _sums(facts, row, aligned, periods, sheet=sheet)
+        for name, row in named.items()
+    }
     home = _axes_of(facts, primaries["interest"])
-    points = _lease_points(periods, home, aligned, series, mode, sign_convention, marker_class)
+    points = _lease_points(
+        periods, home, aligned, series, mode, sign_convention, marker_class
+    )
     if any(addend is not None and addend < 0 for _period, _key, addend in points):
-        return _lease_stop(metric, periods, "not_computed", "negative_lease_interest", NEGATIVE_LEASE_INTEREST, warnings)
-    if any(addend is not None and addend > 0 for _period, _key, addend in points) and not _excludes_lease(
-        primaries["interest"]
-    ):
-        asked = _lease_ask(metric, "lease_interest_overlap", "interest", ["interest"], warnings)
+        return _lease_stop(
+            metric,
+            periods,
+            "not_computed",
+            "negative_lease_interest",
+            NEGATIVE_LEASE_INTEREST,
+            warnings,
+        )
+    if any(
+        addend is not None and addend > 0 for _period, _key, addend in points
+    ) and not _excludes_lease(primaries["interest"]):
+        asked = _lease_ask(
+            metric, "lease_interest_overlap", "interest", ["interest"], warnings
+        )
         asked["message"] = LEASE_OVERLAP
         asked["warnings"] = [
             *warnings,
@@ -169,30 +253,62 @@ def _lease_body(mode, named, facts, metric, periods, warnings, primaries, sign_c
         ]
         return asked
     if _lease_in_opex(named):
-        warnings.append({"code": "operating_lease_numerator", "params": {"message": OPERATING_LEASE_NUMERATOR}})
+        warnings.append(
+            {
+                "code": "operating_lease_numerator",
+                "params": {"message": OPERATING_LEASE_NUMERATOR},
+            }
+        )
     if allowed_ltm:
         rows, computed = _lease_ltm_rows(
-            metric, periods, series, home, facts, primaries, aligned, mode, sign_convention, marker_class
+            metric,
+            periods,
+            series,
+            home,
+            facts,
+            primaries,
+            aligned,
+            mode,
+            sign_convention,
+            marker_class,
         )
         status = "succeeded" if computed else "partial_window"
-        result = {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": status}
+        result = {
+            "metric": metric,
+            "rows": rows,
+            "needs_input": [],
+            "warnings": warnings,
+            "status": status,
+        }
         if not computed:
             result["message"] = PARTIAL_DENOMINATOR
         return result
     if annual:
-        rows = _lease_annual_rows(metric, points, series, sign_convention, facts, primaries, mode)
+        rows = _lease_annual_rows(
+            metric, points, series, sign_convention, facts, primaries, mode
+        )
     else:
-        rows = _lease_period_rows(metric, points, series, sign_convention, facts, primaries, mode)
+        rows = _lease_period_rows(
+            metric, points, series, sign_convention, facts, primaries, mode
+        )
     if any(row["status"] == "computed" for row in rows):
         status = "succeeded"
     elif any(row.get("reason") == "partial_window" for row in rows):
         status = "not_computed"
     else:
         status = "missing_input"
-    return {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": status}
+    return {
+        "metric": metric,
+        "rows": rows,
+        "needs_input": [],
+        "warnings": warnings,
+        "status": status,
+    }
 
 
-def lease_branch_mode(bindings: list[dict], absent: frozenset[str], *, plan=None) -> str | None:
+def lease_branch_mode(
+    bindings: list[dict], absent: frozenset[str], *, plan=None
+) -> str | None:
     """Режим, который выбирает ветвь. Широкий набор входов остаётся у самого расчёта."""
 
     if plan is not None:
@@ -224,7 +340,9 @@ def _lease_mode(primaries: dict, bindings: list[dict], absent: frozenset[str]) -
     return "none"
 
 
-def _lease_ask(metric: str, reason: str, subject: str, missing: list[str], warnings: list[dict]) -> dict:
+def _lease_ask(
+    metric: str, reason: str, subject: str, missing: list[str], warnings: list[dict]
+) -> dict:
     return {
         "metric": metric,
         "rows": [],
@@ -245,14 +363,25 @@ def _lease_gap(
     *,
     missing_input: bool = False,
 ) -> dict:
-    reason = "absent_in_book" if subject in absent_concepts(bindings, absent) else "concept_unknown"
+    reason = (
+        "absent_in_book"
+        if subject in absent_concepts(bindings, absent)
+        else "concept_unknown"
+    )
     result = _lease_ask(metric, reason, subject, missing, warnings)
     if missing_input:
         result["status"] = "missing_input"
     return result
 
 
-def _lease_stop(metric: str, periods: list[dict], status: str, reason: str, message: str, warnings: list[dict]) -> dict:
+def _lease_stop(
+    metric: str,
+    periods: list[dict],
+    status: str,
+    reason: str,
+    message: str,
+    warnings: list[dict],
+) -> dict:
     period = periods[0] if periods else None
     if period is None:
         rows: list[dict] = []
@@ -288,7 +417,10 @@ def _lease_in_opex(named: dict) -> bool:
         if row is None:
             continue
         evidence = _binding_evidence(row)
-        if evidence.get("operating_lease_in_opex") is True or evidence.get("lease_in_operating_expenses") is True:
+        if (
+            evidence.get("operating_lease_in_opex") is True
+            or evidence.get("lease_in_operating_expenses") is True
+        ):
             return True
     return False
 
@@ -312,7 +444,9 @@ def _grain_conflict(facts: list[dict], named: dict, periods: list[dict]) -> bool
     return len(lengths) >= 2 and any(item != lengths[0] for item in lengths[1:])
 
 
-def _lease_addend(mode: str, key: tuple, series: dict, convention: str) -> Decimal | None:
+def _lease_addend(
+    mode: str, key: tuple, series: dict, convention: str
+) -> Decimal | None:
     """Процент лизинга после приведения знака каждой части. None — части на ключе нет."""
 
     if mode == "zero":
@@ -360,16 +494,24 @@ def _divide(numerator: Decimal, denominator: Decimal) -> Decimal:
         return quantize_ratio(numerator / denominator)
 
 
-def _lease_components(facts: list[dict], primaries: dict, used: list[dict], mode: str) -> dict:
+def _lease_components(
+    facts: list[dict], primaries: dict, used: list[dict], mode: str
+) -> dict:
     parts = {
         "ebitda": _component_cells(facts, primaries["ebitda"], used),
         "interest": _component_cells(facts, primaries["interest"], used),
     }
     if mode == "pair":
-        parts["lease_payment"] = _component_cells(facts, primaries["lease_payment"], used)
-        parts["lease_principal"] = _component_cells(facts, primaries["lease_principal"], used)
+        parts["lease_payment"] = _component_cells(
+            facts, primaries["lease_payment"], used
+        )
+        parts["lease_principal"] = _component_cells(
+            facts, primaries["lease_principal"], used
+        )
     elif mode == "direct":
-        parts["lease_interest"] = _component_cells(facts, primaries["lease_interest"], used)
+        parts["lease_interest"] = _component_cells(
+            facts, primaries["lease_interest"], used
+        )
     return parts
 
 
@@ -390,7 +532,13 @@ def _lease_period_rows(
         if denominator == 0:
             rows.append(_row(metric, period, None, "missing_input", "zero_denominator"))
             continue
-        row = _row(metric, period, _divide(series["ebitda"][key], denominator), "computed", None)
+        row = _row(
+            metric,
+            period,
+            _divide(series["ebitda"][key], denominator),
+            "computed",
+            None,
+        )
         row["components"] = _lease_components(facts, primaries, [period], mode)
         rows.append(row)
     return rows
@@ -415,7 +563,9 @@ def _lease_annual_rows(
     for period, key, addend in points:
         grouped.setdefault(_year_of(period), []).append((period, key, addend))
     rows = []
-    for _year, items in sorted(grouped.items(), key=lambda item: (item[0] is None, item[0] or 0)):
+    for _year, items in sorted(
+        grouped.items(), key=lambda item: (item[0] is None, item[0] or 0)
+    ):
         spans = []
         for period, _key, _addend in items:
             span = GRAIN_MONTHS.get(str(period.get("grain") or ""))
@@ -424,13 +574,19 @@ def _lease_annual_rows(
                 break
             spans.append(span)
         last = max(items, key=lambda item: int(item[0].get("period_index") or 0))[0]
-        ready = [item for item in items if item[2] is not None and item[1] in series["ebitda"]]
+        ready = [
+            item
+            for item in items
+            if item[2] is not None and item[1] in series["ebitda"]
+        ]
         if not spans or sum(spans) != 12 or len(ready) != len(items):
             row = _row(metric, last, None, "not_computed", "partial_window")
             row["message"] = PARTIAL_DENOMINATOR
             rows.append(row)
             continue
-        numerator = sum((series["ebitda"][key] for _period, key, _addend in ready), Decimal(0))
+        numerator = sum(
+            (series["ebitda"][key] for _period, key, _addend in ready), Decimal(0)
+        )
         denominator = sum(
             (
                 _payment(series["interest"][key], convention) + addend
@@ -442,7 +598,9 @@ def _lease_annual_rows(
             rows.append(_row(metric, last, None, "missing_input", "zero_denominator"))
             continue
         row = _row(metric, last, _divide(numerator, denominator), "computed", None)
-        row["components"] = _lease_components(facts, primaries, [item[0] for item in ready], mode)
+        row["components"] = _lease_components(
+            facts, primaries, [item[0] for item in ready], mode
+        )
         rows.append(row)
     return rows
 
@@ -465,15 +623,22 @@ def _lease_ltm_rows(
         window as _window,
     )
 
-    ordered = _dated_periods([period for period in periods if period.get("axis_id") in home])
+    ordered = _dated_periods(
+        [period for period in periods if period.get("axis_id") in home]
+    )
     numerator_axes = _axes_of(facts, primaries["ebitda"])
     rows = []
     computed = False
-    for period in _dated_periods([item for item in periods if item.get("axis_id") in numerator_axes]):
+    for period in _dated_periods(
+        [item for item in periods if item.get("axis_id") in numerator_axes]
+    ):
         marker = period.get("marker_class")
         if marker_class and marker and marker != marker_class:
             continue
-        key = aligned.get((period["axis_id"], period["period_id"]), (period["axis_id"], period["period_id"]))
+        key = aligned.get(
+            (period["axis_id"], period["period_id"]),
+            (period["axis_id"], period["period_id"]),
+        )
         if key not in series["ebitda"]:
             continue
         window = _window(ordered, period, "lookback")
@@ -483,8 +648,15 @@ def _lease_ltm_rows(
         total = Decimal(0)
         hole = False
         for item in window:
-            dkey = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
-            addend = _lease_addend(mode, dkey, series, convention) if dkey in series["interest"] else None
+            dkey = aligned.get(
+                (item["axis_id"], item["period_id"]),
+                (item["axis_id"], item["period_id"]),
+            )
+            addend = (
+                _lease_addend(mode, dkey, series, convention)
+                if dkey in series["interest"]
+                else None
+            )
             if addend is None:
                 hole = True
                 break
@@ -495,11 +667,15 @@ def _lease_ltm_rows(
         if total == 0:
             rows.append(_row(metric, period, None, "missing_input", "zero_denominator"))
             continue
-        row = _row(metric, period, _divide(series["ebitda"][key], total), "computed", None)
+        row = _row(
+            metric, period, _divide(series["ebitda"][key], total), "computed", None
+        )
         row["window"] = [item["period_id"] for item in window]
         row["components"] = _lease_components(facts, primaries, window, mode)
         rows.append(row)
         computed = True
     if not rows:
-        return [_noted(metric, periods[0], "partial_window", PARTIAL_DENOMINATOR)] if periods else [], False
+        return [
+            _noted(metric, periods[0], "partial_window", PARTIAL_DENOMINATOR)
+        ] if periods else [], False
     return rows, computed

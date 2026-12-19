@@ -33,10 +33,19 @@ class CheckFailure(Rule):
             by_axis: dict[str, list[Location]] = {}
             for fact in data.facts_by_row.get(row["row_key"], ()):
                 value = fact.get("value_dec")
-                if fact["value_status"] not in _VALUED or value is None or Decimal(value) == 0:
+                if (
+                    fact["value_status"] not in _VALUED
+                    or value is None
+                    or Decimal(value) == 0
+                ):
                     continue
                 by_axis.setdefault(fact["axis_id"], []).append(
-                    Location(fact["cell_id"], row["row_key"], fact["axis_id"], fact["period_id"])
+                    Location(
+                        fact["cell_id"],
+                        row["row_key"],
+                        fact["axis_id"],
+                        fact["period_id"],
+                    )
                 )
             for axis_id, cells in by_axis.items():
                 findings.append(
@@ -60,10 +69,21 @@ class NoMasterCheck(Rule):
 
 
 CHECK_FAILURE = CheckFailure(
-    "check_failure", "1", "quantitative", "critical", ("ICAEW include checks",),
-    "Проверка книги не сходится", ROWS,
+    "check_failure",
+    "1",
+    "quantitative",
+    "critical",
+    ("ICAEW include checks",),
+    "Проверка книги не сходится",
+    ROWS,
 )
 NO_MASTER_CHECK = NoMasterCheck(
-    "no_master_check", "1", "qualitative", "info", ("ICAEW master check", "FAST 2.03-05"),
-    "В книге нет проверочных строк", ROWS, finding_kind="methodology",
+    "no_master_check",
+    "1",
+    "qualitative",
+    "info",
+    ("ICAEW master check", "FAST 2.03-05"),
+    "В книге нет проверочных строк",
+    ROWS,
+    finding_kind="methodology",
 )

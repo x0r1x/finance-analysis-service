@@ -73,8 +73,22 @@ def test_registry_covers_phase1_table():
     assert all(registry[code].phase == 3 for code in PHASE3)
     for rule in registry.values():
         assert rule.severity in {"info", "low", "medium", "high", "critical"}
-        assert rule.error_class in {"mechanical", "logic", "omission", "quantitative", "qualitative"}
-        assert rule.requires <= {"rows", "periods", "facts", "links", "counters", "semantics", "glossary"}
+        assert rule.error_class in {
+            "mechanical",
+            "logic",
+            "omission",
+            "quantitative",
+            "qualitative",
+        }
+        assert rule.requires <= {
+            "rows",
+            "periods",
+            "facts",
+            "links",
+            "counters",
+            "semantics",
+            "glossary",
+        }
         kind = rule.resolved_kind()
         assert kind in FINDING_KINDS
         if rule.finding_kind is None:
@@ -102,4 +116,6 @@ def test_registry_covers_phase1_table():
     with pytest.raises(InvalidArgument):
         select_rules(registry, ["no_such_rule"])
     assert "links" not in requirements(select_rules(registry, ["no_master_check"]))
-    assert {"links", "counters"} <= requirements(select_rules(registry, ["missing_cached_value"]))
+    assert {"links", "counters"} <= requirements(
+        select_rules(registry, ["missing_cached_value"])
+    )

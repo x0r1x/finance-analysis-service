@@ -26,7 +26,9 @@ def month_last(year: int, month: int) -> int:
 
 
 def dated(period: dict) -> bool:
-    return period.get("period_start") is not None and period.get("period_end") is not None
+    return (
+        period.get("period_start") is not None and period.get("period_end") is not None
+    )
 
 
 def window(ordered: list[dict], period: dict, direction: str) -> list[dict] | None:
@@ -36,8 +38,16 @@ def window(ordered: list[dict], period: dict, direction: str) -> list[dict] | No
     else:
         stop = period["period_end"]
         start = add_months(stop + timedelta(days=1), -WINDOW_MONTHS)
-    found = [item for item in ordered if dated(item) and item["period_start"] >= start and item["period_end"] <= stop]
-    if not found or found[0]["period_start"] != start or found[-1]["period_end"] != stop:
+    found = [
+        item
+        for item in ordered
+        if dated(item) and item["period_start"] >= start and item["period_end"] <= stop
+    ]
+    if (
+        not found
+        or found[0]["period_start"] != start
+        or found[-1]["period_end"] != stop
+    ):
         return None
     for before, after in pairwise(found):
         if before["period_end"] + timedelta(days=1) != after["period_start"]:

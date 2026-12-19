@@ -46,8 +46,14 @@ _BORROWING_SPLIT = frozenset({"borrowings_lt", "borrowings_st"})
 
 
 def _one_period(
-    period: dict, periods: list[dict], facts: list[dict], bindings: list[dict],
-    standard: str, flag: bool, *, historical_lease: bool = False,
+    period: dict,
+    periods: list[dict],
+    facts: list[dict],
+    bindings: list[dict],
+    standard: str,
+    flag: bool,
+    *,
+    historical_lease: bool = False,
 ) -> dict:
     form = _form_seen(bindings)
     missing: list[str] = []
@@ -57,9 +63,14 @@ def _one_period(
     total = Decimal(0)
     conflict = False
 
-    borrowings, borrow_missing, borrow_inferred, borrow_conflict, borrow_anomaly, borrow_parts = _borrowings(
-        period, periods, facts, bindings
-    )
+    (
+        borrowings,
+        borrow_missing,
+        borrow_inferred,
+        borrow_conflict,
+        borrow_anomaly,
+        borrow_parts,
+    ) = _borrowings(period, periods, facts, bindings)
     missing.extend(borrow_missing)
     inferred.extend(borrow_inferred)
     anomaly = anomaly or borrow_anomaly
@@ -69,7 +80,13 @@ def _one_period(
         total += borrowings
 
     lease, lease_missing, lease_anomaly, lease_part = _lease(
-        period, periods, facts, bindings, standard, flag, historical=historical_lease,
+        period,
+        periods,
+        facts,
+        bindings,
+        standard,
+        flag,
+        historical=historical_lease,
     )
     missing.extend(lease_missing)
     anomaly = anomaly or lease_anomaly
@@ -81,24 +98,114 @@ def _one_period(
         components.extend(lease_part["parts"])
     elif lease_part:
         components.append(
-            {key: value for key, value in lease_part.items() if key not in {"conflict", "missing_subaccounts"}}
+            {
+                key: value
+                for key, value in lease_part.items()
+                if key not in {"conflict", "missing_subaccounts"}
+            }
         )
 
-    engaged = form or any(item.get("value") is not None for item in components) or inferred
+    engaged = (
+        form or any(item.get("value") is not None for item in components) or inferred
+    )
     if lease_part.get("missing_subaccounts"):
-        return _row(period, None, "not_computed", "missing_subaccount", missing, standard, flag, components, inferred, anomaly, lease_part)
+        return _row(
+            period,
+            None,
+            "not_computed",
+            "missing_subaccount",
+            missing,
+            standard,
+            flag,
+            components,
+            inferred,
+            anomaly,
+            lease_part,
+        )
     if _mixed_units(components):
-        return _row(period, None, "not_computed", "unit_unknown", missing, standard, flag, components, inferred, anomaly, lease_part)
+        return _row(
+            period,
+            None,
+            "not_computed",
+            "unit_unknown",
+            missing,
+            standard,
+            flag,
+            components,
+            inferred,
+            anomaly,
+            lease_part,
+        )
     if conflict:
-        return _row(period, None, "not_computed", "source_conflict", missing, standard, flag, components, inferred, anomaly, lease_part)
+        return _row(
+            period,
+            None,
+            "not_computed",
+            "source_conflict",
+            missing,
+            standard,
+            flag,
+            components,
+            inferred,
+            anomaly,
+            lease_part,
+        )
     if missing and engaged:
-        return _row(period, None, "not_computed", "missing_component", missing, standard, flag, components, inferred, anomaly, lease_part)
+        return _row(
+            period,
+            None,
+            "not_computed",
+            "missing_component",
+            missing,
+            standard,
+            flag,
+            components,
+            inferred,
+            anomaly,
+            lease_part,
+        )
     if missing:
-        return _row(period, None, "missing_input", "no_binding", missing, standard, flag, components, inferred, anomaly, lease_part)
-    return _row(period, total, "computed", None, missing, standard, flag, components, inferred, anomaly, lease_part)
+        return _row(
+            period,
+            None,
+            "missing_input",
+            "no_binding",
+            missing,
+            standard,
+            flag,
+            components,
+            inferred,
+            anomaly,
+            lease_part,
+        )
+    return _row(
+        period,
+        total,
+        "computed",
+        None,
+        missing,
+        standard,
+        flag,
+        components,
+        inferred,
+        anomaly,
+        lease_part,
+    )
 
 
-def _row(period, value, status, reason, missing, standard, flag, components, inferred, anomaly, lease_part) -> dict:
+def _row(
+    period,
+    value,
+    status,
+    reason,
+    missing,
+    standard,
+    flag,
+    components,
+    inferred,
+    anomaly,
+    lease_part,
+) -> dict:
     item = {
         "metric": "total_debt",
         "period_id": period.get("period_id"),
@@ -127,39 +234,97 @@ def _message(status: str, reason: str | None, missing: list[str]) -> str:
     if reason == "source_conflict":
         return "На одну дату квартал и год дают разные числа. Долг не выпущен."
     if reason == "ambiguous_composition":
-        return "На одну дату есть несколько равноценных составов долга. Долг не рассчитан."
+        return (
+            "На одну дату есть несколько равноценных составов долга. Долг не рассчитан."
+        )
     if reason == "unit_unknown":
         return "Компоненты долга указаны в несопоставимых единицах."
     if reason == "missing_subaccount":
-        return "Нет субсчетов гипотезы 1С: " + ", ".join(missing) + ". Отсутствие в книге не считается нулём."
+        return (
+            "Нет субсчетов гипотезы 1С: "
+            + ", ".join(missing)
+            + ". Отсутствие в книге не считается нулём."
+        )
     if missing:
         return "Не хватает компонента: " + ", ".join(missing)
     return status
 
 
 def _planned_period(
-    period, periods, facts, planned, pool, active, standard, flag, currencies, *, complete_counts=None,
+    period,
+    periods,
+    facts,
+    planned,
+    pool,
+    active,
+    standard,
+    flag,
+    currencies,
+    *,
+    complete_counts=None,
 ):
     """Общий итог заимствований проверяется только в ветке его использования."""
 
     by_row, ends, pools = pool
-    if "borrowings_total" in pools or any(declared_concept(row) == "borrowings_total" for row in planned):
-        split_pool = by_row, ends, {concept: rows for concept, rows in pools.items() if concept != "borrowings_total"}
-        split_rows = [row for row in planned if declared_concept(row) != "borrowings_total"]
+    if "borrowings_total" in pools or any(
+        declared_concept(row) == "borrowings_total" for row in planned
+    ):
+        split_pool = (
+            by_row,
+            ends,
+            {
+                concept: rows
+                for concept, rows in pools.items()
+                if concept != "borrowings_total"
+            },
+        )
+        split_rows = [
+            row for row in planned if declared_concept(row) != "borrowings_total"
+        ]
         split = _evaluate_compositions(
-            period, periods, facts, split_rows, split_pool, active, standard, flag, currencies,
+            period,
+            periods,
+            facts,
+            split_rows,
+            split_pool,
+            active,
+            standard,
+            flag,
+            currencies,
             complete_counts=complete_counts,
         )
-        if split["reason"] not in {"missing_component", "no_binding"} or not _BORROWING_SPLIT.issubset(split["missing_inputs"]):
+        if split["reason"] not in {
+            "missing_component",
+            "no_binding",
+        } or not _BORROWING_SPLIT.issubset(split["missing_inputs"]):
             return split
     return _evaluate_compositions(
-        period, periods, facts, planned, pool, active, standard, flag, currencies,
+        period,
+        periods,
+        facts,
+        planned,
+        pool,
+        active,
+        standard,
+        flag,
+        currencies,
         complete_counts=complete_counts,
     )
 
 
 def _compatible_lanes(
-    period, periods, facts, planned, pool, active, standard, flag, currencies, lanes, *, complete_counts=None,
+    period,
+    periods,
+    facts,
+    planned,
+    pool,
+    active,
+    standard,
+    flag,
+    currencies,
+    lanes,
+    *,
+    complete_counts=None,
 ):
     """Один сценарий и одна основа периода на весь состав.
 
@@ -169,7 +334,9 @@ def _compatible_lanes(
     """
 
     def refused(reason):
-        return _row(period, None, "not_computed", reason, [], standard, flag, [], [], False, {})
+        return _row(
+            period, None, "not_computed", reason, [], standard, flag, [], [], False, {}
+        )
 
     def remember(count):
         if complete_counts is not None:
@@ -180,13 +347,24 @@ def _compatible_lanes(
     blocking = False
     for scenario, basis in lanes:
         lane_plan = [
-            row for row in planned
-            if declared_concept(row) not in active or (_scenario(row), _basis(row)) == (scenario, basis)
+            row
+            for row in planned
+            if declared_concept(row) not in active
+            or (_scenario(row), _basis(row)) == (scenario, basis)
         ]
         counts = []
         result = _evaluate_compositions(
-            period, periods, facts, lane_plan, pool, active, standard, flag, currencies,
-            lane=(scenario, basis), complete_counts=counts,
+            period,
+            periods,
+            facts,
+            lane_plan,
+            pool,
+            active,
+            standard,
+            flag,
+            currencies,
+            lane=(scenario, basis),
+            complete_counts=counts,
         )
         results.append(result)
         if result["status"] == "computed" and result not in computed:
@@ -207,8 +385,18 @@ def _compatible_lanes(
 
 
 def _evaluate_compositions(
-    period, periods, facts, planned, pool, active, standard, flag, currencies,
-    *, lane=None, complete_counts=None,
+    period,
+    periods,
+    facts,
+    planned,
+    pool,
+    active,
+    standard,
+    flag,
+    currencies,
+    *,
+    lane=None,
+    complete_counts=None,
 ):
     """На дату добирается один полный состав, не смесь разных отчётностей.
 
@@ -227,14 +415,25 @@ def _evaluate_compositions(
                 lanes.append(item)
         if len(lanes) > 1:
             return _compatible_lanes(
-                period, periods, facts, planned, pool, active, standard, flag, currencies, lanes,
+                period,
+                periods,
+                facts,
+                planned,
+                pool,
+                active,
+                standard,
+                flag,
+                currencies,
+                lanes,
                 complete_counts=complete_counts,
             )
         lane = lanes[0] if lanes else ("base", "period")
     scenario, basis = lane
 
     def refused(reason):
-        return _row(period, None, "not_computed", reason, [], standard, flag, [], [], False, {})
+        return _row(
+            period, None, "not_computed", reason, [], standard, flag, [], [], False, {}
+        )
 
     by_row, ends, pools = pool
     taken = {row.get("row_key") for row in planned}
@@ -263,33 +462,58 @@ def _evaluate_compositions(
         if any(row.get("source") in HUMAN_SOURCES for row in current):
             continue
         measured = [
-            (row, amount) for row in current
+            (row, amount)
+            for row in current
             if row.get("row_key") not in invalid
             and (amount := _dated_amount(row, period, by_row, ends)) is not None
         ]
         lease = concept == "lease_liability"
-        replacing_dash = lease and measured and all(
-            _dated_amount(row, period, by_row, ends, lease_dash=False) is None for row, _ in measured
+        replacing_dash = (
+            lease
+            and measured
+            and all(
+                _dated_amount(row, period, by_row, ends, lease_dash=False) is None
+                for row, _ in measured
+            )
         )
-        is_auto_maturity = lease and measured and all(
-            _historical_lease_kind(row) in _LEASE_MATURITIES for row, _ in measured
+        is_auto_maturity = (
+            lease
+            and measured
+            and all(
+                _historical_lease_kind(row) in _LEASE_MATURITIES for row, _ in measured
+            )
         )
-        is_auto_subaccount = lease and measured and all(
-            _historical_lease_kind(row) in _REQUIRED_SUBACCOUNTS for row, _ in measured
+        is_auto_subaccount = (
+            lease
+            and measured
+            and all(
+                _historical_lease_kind(row) in _REQUIRED_SUBACCOUNTS
+                for row, _ in measured
+            )
         )
         if measured and not (is_auto_maturity or is_auto_subaccount or replacing_dash):
-            if lease and _conflicting_planned_lease_total(measured, pools[concept], period, by_row, ends, currencies):
+            if lease and _conflicting_planned_lease_total(
+                measured, pools[concept], period, by_row, ends, currencies
+            ):
                 return refused("ambiguous_composition")
             continue
         if is_auto_maturity:
             require_lease_maturities = True
         present = [] if replacing_dash else list(measured)
         for row in pools[concept]:
-            if row.get("row_key") in taken or _scenario(row) != scenario or _basis(row) != basis:
+            if (
+                row.get("row_key") in taken
+                or _scenario(row) != scenario
+                or _basis(row) != basis
+            ):
                 continue
-            if replacing_dash and not all(_may_replace_lease_dash(old, row, currencies) for old, _ in measured):
+            if replacing_dash and not all(
+                _may_replace_lease_dash(old, row, currencies) for old, _ in measured
+            ):
                 continue
-            amount = _dated_amount(row, period, by_row, ends, lease_dash=not replacing_dash)
+            amount = _dated_amount(
+                row, period, by_row, ends, lease_dash=not replacing_dash
+            )
             if amount is not None:
                 present.append((row, amount))
         if present:
@@ -300,9 +524,13 @@ def _evaluate_compositions(
     # Конфликт закреплённых охватов ещё не значит, что собраны два полных состава.
     conflicted = False
     for index in range(2):
-        pinned = {scope[index] for row in anchor if (scope := _reporting_scope(row))[index]}
+        pinned = {
+            scope[index] for row in anchor if (scope := _reporting_scope(row))[index]
+        }
         available = {
-            scope[index] for present in candidates.values() for row, _ in present
+            scope[index]
+            for present in candidates.values()
+            for row, _ in present
             if (scope := _reporting_scope(row))[index]
         }
         if index == 0:
@@ -314,7 +542,9 @@ def _evaluate_compositions(
         scope_values.append(sorted(pinned or available or {""}))
 
     selected_plan = [row for row in planned if row.get("row_key") not in invalid]
-    invalid_concepts = {declared_concept(row) for row in planned if row.get("row_key") in invalid}
+    invalid_concepts = {
+        declared_concept(row) for row in planned if row.get("row_key") in invalid
+    }
     results = []
     computed = []
     for scope in product(*scope_values):
@@ -323,8 +553,13 @@ def _evaluate_compositions(
             plan_rows = [row for row in selected_plan if _scope_matches(row, scope)]
             anchor_rows = [row for row in anchor if _scope_matches(row, scope)]
         dated = _bindings_for_date(
-            plan_rows, candidates, anchor_rows, scope, currencies,
-            require_lease_maturities=require_lease_maturities, mixed_perimeters=mixed_perimeters,
+            plan_rows,
+            candidates,
+            anchor_rows,
+            scope,
+            currencies,
+            require_lease_maturities=require_lease_maturities,
+            mixed_perimeters=mixed_perimeters,
         )
         if isinstance(dated, str):
             results.append(refused(dated))
@@ -332,14 +567,22 @@ def _evaluate_compositions(
         selected, historical_lease = dated
         # Книжная привязка без значения на эту дату не доказывает конфликт состава.
         measured = [
-            row for row in selected
-            if declared_concept(row) in active and _dated_amount(row, period, by_row, ends) is not None
+            row
+            for row in selected
+            if declared_concept(row) in active
+            and _dated_amount(row, period, by_row, ends) is not None
         ]
         if reason := _unproven_mixed_composition_reason(measured, active):
             results.append(refused(reason))
             continue
         result = _one_period(
-            period, periods, facts, selected, standard, flag, historical_lease=historical_lease,
+            period,
+            periods,
+            facts,
+            selected,
+            standard,
+            flag,
+            historical_lease=historical_lease,
         )
         if invalid_concepts.intersection(result["missing_inputs"]):
             result = refused("unit_unknown")
@@ -353,7 +596,11 @@ def _evaluate_compositions(
 
     if len(computed) == 1:
         return computed[0]
-    if conflicted or len(computed) > 1 or (len(results) > 1 and any(item != results[0] for item in results[1:])):
+    if (
+        conflicted
+        or len(computed) > 1
+        or (len(results) > 1 and any(item != results[0] for item in results[1:]))
+    ):
         remember(len(computed))
         return refused("ambiguous_composition")
     return results[0]
@@ -385,7 +632,10 @@ def _may_replace_lease_dash(left: dict, right: dict, currencies) -> bool:
         bool(left_sheet and right_sheet)
         and any(_reporting_scope(left))
         and all(
-            any(source.get("currency") for source in (row, row.get("debt_row_metadata") or {}, _evidence(row)))
+            any(
+                source.get("currency")
+                for source in (row, row.get("debt_row_metadata") or {}, _evidence(row))
+            )
             for row in (left, right)
         )
         and _has_explicit_lease_scale(left)
@@ -393,7 +643,9 @@ def _may_replace_lease_dash(left: dict, right: dict, currencies) -> bool:
     )
 
 
-def _conflicting_planned_lease_total(measured, pool, period, by_row, ends, currencies) -> bool:
+def _conflicting_planned_lease_total(
+    measured, pool, period, by_row, ends, currencies
+) -> bool:
     """Полные сопоставимые раскрытия проверяют итог плана."""
 
     for primary, amount in measured:
@@ -402,7 +654,8 @@ def _conflicting_planned_lease_total(measured, pool, period, by_row, ends, curre
         alternatives = []
         for row in pool:
             if (
-                _historical_lease_kind(row) not in (*_LEASE_MATURITIES, *_REQUIRED_SUBACCOUNTS)
+                _historical_lease_kind(row)
+                not in (*_LEASE_MATURITIES, *_REQUIRED_SUBACCOUNTS)
                 or _scenario(row) != _scenario(primary)
                 or _basis(row) != _basis(primary)
                 or not _same_lease_disclosure(primary, row, currencies)
@@ -411,14 +664,23 @@ def _conflicting_planned_lease_total(measured, pool, period, by_row, ends, curre
             value = _dated_amount(row, period, by_row, ends, lease_dash=False)
             if value is not None and value is not _UNIT_CONFLICT:
                 alternatives.append((row, value))
-        if _historical_lease_rows([(primary, amount), *alternatives], currencies) is None:
+        if (
+            _historical_lease_rows([(primary, amount), *alternatives], currencies)
+            is None
+        ):
             return True
     return False
 
 
 def _bindings_for_date(
-    planned, candidates, original_anchor, scope, currencies, *,
-    require_lease_maturities=False, mixed_perimeters=False,
+    planned,
+    candidates,
+    original_anchor,
+    scope,
+    currencies,
+    *,
+    require_lease_maturities=False,
+    mixed_perimeters=False,
 ):
     """Основная строка с числом и явное закрепление имеют приоритет."""
 
@@ -428,18 +690,24 @@ def _bindings_for_date(
     unit_blocked = False
     historical_lease = False
     if mixed_perimeters and any(
-        declared_concept(row) in _BORROWING_SPLIT | {"borrowings_total"} and not _reporting_scope(row)[0]
+        declared_concept(row) in _BORROWING_SPLIT | {"borrowings_total"}
+        and not _reporting_scope(row)[0]
         and row.get("source") not in HUMAN_SOURCES
         for row in original_anchor
     ):
         return "ambiguous_composition"
     for concept, present in candidates.items():
         complete_lease = concept == "lease_liability" and require_lease_maturities
-        scoped = [(row, amount) for row, amount in present
-                  if (concept == "lease_liability" or row.get("row_key") not in taken)
-                  and _scope_matches(row, scope)]
+        scoped = [
+            (row, amount)
+            for row, amount in present
+            if (concept == "lease_liability" or row.get("row_key") not in taken)
+            and _scope_matches(row, scope)
+        ]
         if mixed_perimeters:
-            proven = [(row, amount) for row, amount in scoped if _reporting_scope(row)[0]]
+            proven = [
+                (row, amount) for row, amount in scoped if _reporting_scope(row)[0]
+            ]
             if scoped and not proven:
                 return "ambiguous_composition"
             scoped = proven
@@ -447,12 +715,18 @@ def _bindings_for_date(
             continue
         if any(amount is _UNIT_CONFLICT for _, amount in scoped):
             return "unit_unknown"
-        fitting = [(row, amount) for row, amount in scoped if _compatible_units([*anchor, row], currencies)]
+        fitting = [
+            (row, amount)
+            for row, amount in scoped
+            if _compatible_units([*anchor, row], currencies)
+        ]
         if not fitting:
             unit_blocked = True
             continue
         if concept == "lease_liability":
-            extra = _historical_lease_rows(fitting, currencies, require_maturities=complete_lease)
+            extra = _historical_lease_rows(
+                fitting, currencies, require_maturities=complete_lease
+            )
             if extra is None:
                 return "ambiguous_composition"
             # Пустой общий итог не должен заслонять заполненную разбивку.
@@ -467,7 +741,9 @@ def _bindings_for_date(
             return "unit_unknown"
         chosen.extend(extra)
         taken.update(row.get("row_key") for row in extra)
-        anchor.extend(row for row, amount in fitting if row in extra and amount is not _CONFLICT)
+        anchor.extend(
+            row for row, amount in fitting if row in extra and amount is not _CONFLICT
+        )
     if unit_blocked:
         return "unit_unknown"
     return chosen, historical_lease
@@ -488,18 +764,28 @@ def _historical_lease_rows(present, currencies, *, require_maturities=False):
     # Prefer a complete, scale-evidenced disclosure over a fallback with an
     # unknown denomination. Zero totals do not require a multiplier.
     measured = {
-        key: [(row, amount) for row, amount in options
-              if _has_known_amount_unit(row) or amount == 0]
+        key: [
+            (row, amount)
+            for row, amount in options
+            if _has_known_amount_unit(row) or amount == 0
+        ]
         for key, options in grouped.items()
     }
-    disclosure_keys = (_LEASE_MATURITIES,) if require_maturities else (
-        ("total",), _LEASE_MATURITIES, _REQUIRED_SUBACCOUNTS,
+    disclosure_keys = (
+        (_LEASE_MATURITIES,)
+        if require_maturities
+        else (
+            ("total",),
+            _LEASE_MATURITIES,
+            _REQUIRED_SUBACCOUNTS,
+        )
     )
     if any(all(measured.get(key) for key in keys) for keys in disclosure_keys):
         grouped = {key: rows for key, rows in measured.items() if rows}
 
     complete = [
-        keys for keys in (("total",), _LEASE_MATURITIES, _REQUIRED_SUBACCOUNTS)
+        keys
+        for keys in (("total",), _LEASE_MATURITIES, _REQUIRED_SUBACCOUNTS)
         if all(key in grouped for key in keys)
     ]
     if require_maturities and _LEASE_MATURITIES not in complete:
@@ -516,13 +802,19 @@ def _historical_lease_rows(present, currencies, *, require_maturities=False):
     amounts = set()
     for keys in complete or [selected]:
         disclosure = [(row, amount) for key in keys for row, amount in grouped[key]]
-        if keys != selected and not _compatible_units([*chosen, *(row for row, _ in disclosure)], currencies):
+        if keys != selected and not _compatible_units(
+            [*chosen, *(row for row, _ in disclosure)], currencies
+        ):
             continue
         values = [{amount for _, amount in grouped[key]} for key in keys]
         if any(len(items) != 1 or _CONFLICT in items for items in values):
             return None
         pieces = tuple(next(iter(items)) for items in values)
-        amounts.add(_lease_subaccount_net(pieces) if keys == _REQUIRED_SUBACCOUNTS else sum(pieces))
+        amounts.add(
+            _lease_subaccount_net(pieces)
+            if keys == _REQUIRED_SUBACCOUNTS
+            else sum(pieces)
+        )
     return chosen if len(amounts) == 1 else None
 
 

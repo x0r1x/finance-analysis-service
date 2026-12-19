@@ -58,7 +58,13 @@ def _dated_periods(periods: list[dict]) -> list[dict]:
         start = _as_date(period.get("period_start"))
         end = _as_date(period.get("period_end"))
         found.append({**period, "period_start": start, "period_end": end})
-    return sorted(found, key=lambda item: (item["period_end"] or date.min, int(item.get("period_index") or 0)))
+    return sorted(
+        found,
+        key=lambda item: (
+            item["period_end"] or date.min,
+            int(item.get("period_index") or 0),
+        ),
+    )
 
 
 def _as_date(value) -> date | None:
@@ -85,7 +91,9 @@ def _flow_basis(binding: dict) -> str:
     return basis
 
 
-def _primaries(bindings: list[dict], absent: frozenset[str] = frozenset()) -> dict[str, dict]:
+def _primaries(
+    bindings: list[dict], absent: frozenset[str] = frozenset()
+) -> dict[str, dict]:
     found = {}
     for row in bindings:
         concept = declared_concept(row)
@@ -100,15 +108,23 @@ def _primaries(bindings: list[dict], absent: frozenset[str] = frozenset()) -> di
     return found
 
 
-def absent_concepts(bindings: list[dict], absent: frozenset[str] = frozenset()) -> set[str]:
+def absent_concepts(
+    bindings: list[dict], absent: frozenset[str] = frozenset()
+) -> set[str]:
     """`concept.absent` из журнала и строки, которые человек снял с отсутствующего понятия."""
 
     marked = {
         declared_concept(row)
         for row in bindings
-        if row.get("source") == "confirmed" and row.get("status") == "unknown" and declared_concept(row)
+        if row.get("source") == "confirmed"
+        and row.get("status") == "unknown"
+        and declared_concept(row)
     }
-    restored = {concept for concept, row in _primaries(bindings).items() if row.get("source") in HUMAN_SOURCES}
+    restored = {
+        concept
+        for concept, row in _primaries(bindings).items()
+        if row.get("source") in HUMAN_SOURCES
+    }
     return (marked | set(absent)) - restored
 
 
@@ -134,10 +150,14 @@ def aligned_keys(periods: list[dict]) -> dict[tuple[str, str], tuple]:
 
 
 def _axes_of(facts: list[dict], binding: dict) -> set[str]:
-    return {fact["axis_id"] for fact in facts if fact.get("row_key") == binding["row_key"]}
+    return {
+        fact["axis_id"] for fact in facts if fact.get("row_key") == binding["row_key"]
+    }
 
 
-def _component_cells(facts: list[dict], binding: dict, periods: list[dict]) -> list[str]:
+def _component_cells(
+    facts: list[dict], binding: dict, periods: list[dict]
+) -> list[str]:
     """Ячейки строки понятия за указанные периоды. Пустой список, если ячеек нет."""
 
     wanted = {(item.get("axis_id"), item.get("period_id")) for item in periods}
@@ -163,7 +183,9 @@ def unconfirmed_scale(facts: list[dict], bindings: list[dict]) -> bool:
     return any(_scale_kind(facts, binding) == "unconfirmed" for binding in bindings)
 
 
-def _assume_sheet_units(facts: list[dict], bindings: list[dict], warnings: list[dict]) -> bool:
+def _assume_sheet_units(
+    facts: list[dict], bindings: list[dict], warnings: list[dict]
+) -> bool:
     """Масштаб умножает коэффициент, только если он есть у каждой стороны.
 
     Иначе стороны считаются в единицах книги. Предупреждение одно на расчёт.
@@ -185,7 +207,11 @@ def _scale_policy(facts: list[dict], bindings: list[dict]) -> str:
 def _home_period(facts: list[dict], binding: dict, periods: list[dict]) -> dict | None:
     """Первый период оси числителя. Чужая ось в начале списка периодов не годится."""
 
-    axes = {fact.get("axis_id") for fact in facts if fact.get("row_key") == binding.get("row_key")}
+    axes = {
+        fact.get("axis_id")
+        for fact in facts
+        if fact.get("row_key") == binding.get("row_key")
+    }
     for period in periods:
         if period.get("axis_id") in axes:
             return period
@@ -219,7 +245,11 @@ def _stored_scale(facts: list[dict], binding: dict):
 
 
 def _scale_kind(facts: list[dict], binding: dict) -> str:
-    kinds = {_one_scale(fact) for fact in facts if fact.get("row_key") == binding.get("row_key")}
+    kinds = {
+        _one_scale(fact)
+        for fact in facts
+        if fact.get("row_key") == binding.get("row_key")
+    }
     if not kinds:
         return "raw"
     if kinds == {"raw"} or kinds == {"base"}:
@@ -244,13 +274,19 @@ def _one_scale(fact: dict) -> str:
     return "unconfirmed"
 
 
-def _figure_taken(fact: dict, *, sheet: bool = False) -> tuple[Decimal | None, str | None, Decimal | None]:
+def _figure_taken(
+    fact: dict, *, sheet: bool = False
+) -> tuple[Decimal | None, str | None, Decimal | None]:
     """Эффективное значение, поле, из которого оно взято, и сырое значение этого поля."""
 
     raw_dec = _decimal(fact.get("value_dec"))
     raw_val = _decimal(fact.get("value"))
     norm = _decimal(fact.get("normalized_value"))
-    sheet_field = "value_dec" if raw_dec is not None else ("value" if raw_val is not None else None)
+    sheet_field = (
+        "value_dec"
+        if raw_dec is not None
+        else ("value" if raw_val is not None else None)
+    )
     sheet_raw = raw_dec if raw_dec is not None else raw_val
     if sheet:
         if sheet_raw is not None:

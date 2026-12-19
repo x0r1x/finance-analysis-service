@@ -123,7 +123,9 @@ def test_llcr_evidence_is_kept_when_the_analysis_is_unpacked():
     assert carried.plan_content_sha256 == plan.content_sha256
     assert "debt_service" in carried.actual_inputs
     _horizon_is_on(carried)
-    published = [item for item in got["evidences"] if getattr(item, "metric", None) == "llcr"]
+    published = [
+        item for item in got["evidences"] if getattr(item, "metric", None) == "llcr"
+    ]
     assert published
     assert {item.evidence_status for item in published} == {"evidence_not_supported"}
     assert ("llcr", "llcr@1", "evidence_not_supported") in evidence_matrix()
@@ -141,22 +143,35 @@ def test_scaled_sources_change_the_evidence_when_the_ratio_stays():
     plan = resolve_metric_plan("llcr", bindings, _LOAN)
     assert plan is not None and plan.status == "resolved"
     base = _execute(_common(periods, facts, bindings), plan)
-    scaled = _execute(_common(periods, _scaled(facts, ("cfads", "balance"), Decimal(2)), bindings), plan)
+    scaled = _execute(
+        _common(periods, _scaled(facts, ("cfads", "balance"), Decimal(2)), bindings),
+        plan,
+    )
     base_row = next(row for row in base.result["rows"] if row["status"] == "computed")
-    scaled_row = next(row for row in scaled.result["rows"] if row["status"] == "computed")
+    scaled_row = next(
+        row for row in scaled.result["rows"] if row["status"] == "computed"
+    )
 
     assert base.evidence.evidence_status == "evidence_available"
     assert scaled_row["value"] == base_row["value"]
     assert base.evidence.evidence_id != scaled.evidence.evidence_id
-    counted = next(item for item in base.evidence.period_results if item.status == "computed")
-    assert counted.numerator is not None and counted.denominator is not None and counted.steps
+    counted = next(
+        item for item in base.evidence.period_results if item.status == "computed"
+    )
+    assert (
+        counted.numerator is not None
+        and counted.denominator is not None
+        and counted.steps
+    )
     step = counted.steps[0]
     assert step.parameters["window_periods"]
     assert step.parameters["rates"]
     assert step.parameters["time_fractions"]
     assert step.parameters["discount_result"] == counted.numerator
     assert _values(base.evidence, "cfads")
-    assert _values(scaled.evidence, "cfads") == {item * 2 for item in _values(base.evidence, "cfads")}
+    assert _values(scaled.evidence, "cfads") == {
+        item * 2 for item in _values(base.evidence, "cfads")
+    }
     assert _values(scaled.evidence, "debt_outstanding") == {
         item * 2 for item in _values(base.evidence, "debt_outstanding")
     }
@@ -176,7 +191,9 @@ def test_horizon_debt_service_stays_in_the_evidence():
     assert window.window_periods == ("2026",)
     assert "2027" not in window.window_periods
     assert any(
-        item.cell_id == "debt-2027" and item.concept == "debt_service" and item.operand == "horizon_boundary"
+        item.cell_id == "debt-2027"
+        and item.concept == "debt_service"
+        and item.operand == "horizon_boundary"
         for item in evidence.fact_uses
     )
     assert "debt-2027" in evidence.actual_fact_uses
@@ -278,15 +295,21 @@ def _book():
     return periods, facts, bindings
 
 
-def _scaled(facts: list[dict], row_keys: tuple[str, ...], factor: Decimal) -> list[dict]:
+def _scaled(
+    facts: list[dict], row_keys: tuple[str, ...], factor: Decimal
+) -> list[dict]:
     return [
-        {**fact, "normalized_value": fact["normalized_value"] * factor} if fact["row_key"] in row_keys else fact
+        {**fact, "normalized_value": fact["normalized_value"] * factor}
+        if fact["row_key"] in row_keys
+        else fact
         for fact in facts
     ]
 
 
 def _values(evidence, concept: str) -> set[Decimal]:
-    return {item.effective_value for item in evidence.fact_uses if item.concept == concept}
+    return {
+        item.effective_value for item in evidence.fact_uses if item.concept == concept
+    }
 
 
 def _series(row_key: str, periods: list[dict], values: list[str]) -> list[dict]:

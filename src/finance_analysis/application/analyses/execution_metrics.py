@@ -72,9 +72,7 @@ def _metric_inputs(metric, common, bindings, dim_rows):
     if metric == "total_debt":
         # Bindings не хранят иерархию и меры строки проекции. Передаём
         # их отдельно: единицы расчёта уже учтены в фактах.
-        debt_rows = {
-            row["row_key"]: row for row in dim_rows if row.get("row_key")
-        }
+        debt_rows = {row["row_key"]: row for row in dim_rows if row.get("row_key")}
         return {
             **common,
             "bindings": [
@@ -145,9 +143,7 @@ def _accept_metric(
         "metric_mismatch",
         "variant_mismatch",
     }:
-        warnings.append(
-            {"code": result["reason"], "params": {"metric": metric}}
-        )
+        warnings.append({"code": result["reason"], "params": {"metric": metric}})
     if use == "optional" and result["status"] in {
         "needs_input",
         "missing_input",
@@ -197,15 +193,24 @@ def _accept_metric(
     uses.append(entry)
 
 
-def _metric_catalog(svc, metrics, body, verdict, named_dscr, variant_of, profile_ref, warnings, semantic_model_version):
+def _metric_catalog(
+    svc,
+    metrics,
+    body,
+    verdict,
+    named_dscr,
+    variant_of,
+    profile_ref,
+    warnings,
+    semantic_model_version,
+):
     """Каталог покрытия, определения и карты понятий для одного прогона."""
 
     money = frozenset(
         name for name, item in svc.catalog.concepts.items() if item.unit == "money"
     )
     aggregations = {
-        name: item.effective_aggregation
-        for name, item in svc.catalog.concepts.items()
+        name: item.effective_aggregation for name, item in svc.catalog.concepts.items()
     }
     outflows = frozenset(
         name
@@ -300,8 +305,23 @@ class MetricsMixin:
         profile_ref = target.head.versions.get("profile")
         variant_of = execution_mod.confirmed_variants(svc.model_types, verdict)
         named_dscr = dscr_variant(svc.model_types, verdict, body)
-        money, aggregations, outflows, cover_catalog, definitions, profile_expression = _metric_catalog(
-            svc, metrics, body, verdict, named_dscr, variant_of, profile_ref, warnings, target.semantic_model
+        (
+            money,
+            aggregations,
+            outflows,
+            cover_catalog,
+            definitions,
+            profile_expression,
+        ) = _metric_catalog(
+            svc,
+            metrics,
+            body,
+            verdict,
+            named_dscr,
+            variant_of,
+            profile_ref,
+            warnings,
+            target.semantic_model,
         )
         plans = execution_mod.plans_for(
             metrics,
@@ -514,4 +534,3 @@ class MetricsMixin:
             or item.params.get("concept") in absent_needed
         ]
         return _AttachedFindings(kept, publications)
-

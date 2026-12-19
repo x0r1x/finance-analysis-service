@@ -13,12 +13,16 @@ _SHEET = r"(?:'(?:[^']|'')+'|[\w.]+)!"
 _REF = re.compile(rf"(?:{_SHEET})?{_A1}(?::(?:{_SHEET})?{_A1})?")
 _TOKEN = re.compile(
     rf'"(?:[^"]|"")*"|{_REF.pattern}|'
-    r'(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?|[\w.]+|[^\s]'
+    r"(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?|[\w.]+|[^\s]"
 )
 
 
 def signed_refs(
-    formula: str | None, source: str, targets: set[str], *, complete: bool = False,
+    formula: str | None,
+    source: str,
+    targets: set[str],
+    *,
+    complete: bool = False,
 ) -> tuple[tuple[str, int], ...] | None:
     """Знаки и повторения целевых ссылок в числовой части формулы.
 
@@ -42,7 +46,9 @@ def signed_refs(
     return _signed(tokens, hits, complete=complete, sheet=sheet)
 
 
-def condition_only_refs(formula: str | None, source: str, targets: set[str]) -> set[str]:
+def condition_only_refs(
+    formula: str | None, source: str, targets: set[str]
+) -> set[str]:
     """Graph targets seen in IF predicates but never in any value expression."""
     tokens = _TOKEN.findall((formula or "").lstrip().removeprefix("="))
     if not any(token.upper() == "IF" for token in tokens):
@@ -96,8 +102,10 @@ def _matches(token: str, sheet: str, addresses: dict) -> set[str]:
     if end is None or start[0] != end[0]:
         return set()
     return {
-        cell for cell, address in addresses.items()
-        if address and address[0] == start[0]
+        cell
+        for cell, address in addresses.items()
+        if address
+        and address[0] == start[0]
         and min(start[1], end[1]) <= address[1] <= max(start[1], end[1])
         and min(start[2], end[2]) <= address[2] <= max(start[2], end[2])
     }
@@ -114,7 +122,9 @@ def _split(tokens: list[str], separators: set[str]) -> list[tuple[str, slice]] |
         elif token == ")":
             depth -= 1
         elif depth == 0 and token in separators:
-            if token in {"+", "-"} and (index == start or tokens[index - 1] in {"*", "/", "^", "+", "-"}):
+            if token in {"+", "-"} and (
+                index == start or tokens[index - 1] in {"*", "/", "^", "+", "-"}
+            ):
                 continue
             parts.append((operator, slice(start, index)))
             operator = token
@@ -125,7 +135,11 @@ def _split(tokens: list[str], separators: set[str]) -> list[tuple[str, slice]] |
 
 
 def _signed(
-    tokens: list[str], hits: list[set[str]], *, complete: bool = False, sheet: str = "",
+    tokens: list[str],
+    hits: list[set[str]],
+    *,
+    complete: bool = False,
+    sheet: str = "",
 ) -> tuple[tuple[str, int], ...] | None:
     if not any(hits) and not complete:
         return ()
@@ -140,11 +154,17 @@ def _signed(
             signed = _signed(tokens[part], hits[part], complete=complete, sheet=sheet)
             if signed is None:
                 return None
-            result.extend((cell, -sign if operator == "-" else sign) for cell, sign in signed)
+            result.extend(
+                (cell, -sign if operator == "-" else sign) for cell, sign in signed
+            )
         return tuple(result)
     head, *tail = tokens
     if not tail:
-        return tuple((cell, 1) for cell in sorted(hits[0])) if ":" not in head and (hits[0] or not complete) else None
+        return (
+            tuple((cell, 1) for cell in sorted(hits[0]))
+            if ":" not in head and (hits[0] or not complete)
+            else None
+        )
     if head in {"+", "-"}:
         signed = _signed(tail, hits[1:], complete=complete, sheet=sheet)
         if signed is None:
@@ -158,13 +178,19 @@ def _signed(
     if args is None:
         return None
     return _function(
-        head.upper(), [(tokens[2:-1][part], hits[2:-1][part]) for _, part in args],
-        complete=complete, sheet=sheet,
+        head.upper(),
+        [(tokens[2:-1][part], hits[2:-1][part]) for _, part in args],
+        complete=complete,
+        sheet=sheet,
     )
 
 
 def _function(
-    name: str, args: list[tuple[list[str], list[set[str]]]], *, complete: bool, sheet: str,
+    name: str,
+    args: list[tuple[list[str], list[set[str]]]],
+    *,
+    complete: bool,
+    sheet: str,
 ) -> tuple[tuple[str, int], ...] | None:
     if name == "SUM":
         terms = []
@@ -180,11 +206,19 @@ def _function(
             terms.extend(signed)
         return tuple(terms)
     if name == "IF" and len(args) == 3:
-        branches = [arg for arg in args[1:] if not _text_literal(arg[0], complete=complete)]
-        alternatives = [_signed(*arg, complete=complete, sheet=sheet) for arg in branches]
+        branches = [
+            arg for arg in args[1:] if not _text_literal(arg[0], complete=complete)
+        ]
+        alternatives = [
+            _signed(*arg, complete=complete, sheet=sheet) for arg in branches
+        ]
         if alternatives and all(value == alternatives[0] for value in alternatives):
             return alternatives[0]
-    if name == "IFERROR" and len(args) == 2 and _text_literal(args[1][0], complete=complete):
+    if (
+        name == "IFERROR"
+        and len(args) == 2
+        and _text_literal(args[1][0], complete=complete)
+    ):
         return _signed(*args[0], complete=complete, sheet=sheet)
     return None
 
@@ -195,7 +229,11 @@ def _text_literal(tokens: list[str], *, complete: bool) -> bool:
     if not complete:
         return True
     token = tokens[0]
-    return len(token) >= 2 and token.endswith('"') and parse_decimal_text(token[1:-1].replace('""', '"')) is None
+    return (
+        len(token) >= 2
+        and token.endswith('"')
+        and parse_decimal_text(token[1:-1].replace('""', '"')) is None
+    )
 
 
 def _range_size(token: str, sheet: str) -> int | None:

@@ -42,7 +42,9 @@ async def _backdate(local_service, op_id: str) -> None:
     await local_service.store.put(key, json.dumps(body).encode())
 
 
-async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(local_service, redis_runtime):
+async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(
+    local_service, redis_runtime
+):
     stuck = await create_op(
         local_service.store,
         "book.load",
@@ -100,7 +102,9 @@ async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(local_se
         assert broker.payloads[0]["op_id"] == replay["id"]
         assert broker.payloads[0]["stage"] == "marker"
         assert (await local_service.ops.get_op(replay["id"]))["status"] == "running"
-        await redis_runtime.cache_set(f"fas:op:{replay['id']}:hb", f"1:{time.time()}".encode(), 60)
+        await redis_runtime.cache_set(
+            f"fas:op:{replay['id']}:hb", f"1:{time.time()}".encode(), 60
+        )
 
         plain = await create_op(
             local_service.store,

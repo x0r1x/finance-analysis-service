@@ -27,6 +27,7 @@ EXPRESSIONS = {
     ),
 }
 
+
 def _binding(concept: str, row_key: str, **extra) -> dict:
     return {
         "row_key": row_key,
@@ -95,21 +96,29 @@ def test_ordinary_dscr_records_material_steps_once():
     assert result["warnings"] == []
     assert result["rows"][0]["reason"] is None
     assert result["rows"][0]["value"] == quantize_ratio(Decimal(10) / Decimal(3))
-    assert coverage_ratio(
-        metric="dscr",
-        facts=facts,
-        bindings=bindings,
-        periods=periods,
-        period_phase={},
-        explicit_phases=False,
-    ) == result
+    assert (
+        coverage_ratio(
+            metric="dscr",
+            facts=facts,
+            bindings=bindings,
+            periods=periods,
+            period_phase={},
+            explicit_phases=False,
+        )
+        == result
+    )
     evidence = outcome.evidence
     assert evidence is not None
     assert evidence.execution_status == "succeeded"
     assert evidence.implementation == "dscr@1"
     period = evidence.period_results[0]
     assert period.status == "computed"
-    assert _ops(period) == ["aggregation", "sign_conversion", "division", "quantization"]
+    assert _ops(period) == [
+        "aggregation",
+        "sign_conversion",
+        "division",
+        "quantization",
+    ]
     aggregation, sign, division, quantum = period.steps
     assert aggregation.output_value == Decimal(-3)
     assert {ref for ref in aggregation.input_refs} == {"cell:Debt!A", "cell:Debt!B"}
@@ -132,7 +141,11 @@ def test_fallback_denominator_signs_parts_and_skips_identity_payment():
         _fact("i", "2025", "-2", cell_id="Debt!I"),
         _fact("p", "2025", "-4", cell_id="Debt!P"),
     ]
-    bindings = [_binding("cfads", "c"), _binding("interest", "i"), _binding("principal", "p")]
+    bindings = [
+        _binding("cfads", "c"),
+        _binding("interest", "i"),
+        _binding("principal", "p"),
+    ]
     outcome = _call(
         facts=facts,
         bindings=bindings,
@@ -147,7 +160,9 @@ def test_fallback_denominator_signs_parts_and_skips_identity_payment():
         "division",
         "quantization",
     ]
-    assembled = next(step for step in period.steps if step.operation == "denominator_assembly")
+    assembled = next(
+        step for step in period.steps if step.operation == "denominator_assembly"
+    )
     signs = [step for step in period.steps if step.operation == "sign_conversion"]
     assert assembled.output_value == Decimal(6)
     payment = _payment(assembled.output_value, "outflow_negative")
@@ -157,7 +172,9 @@ def test_fallback_denominator_signs_parts_and_skips_identity_payment():
     else:
         assert signs[-1].step_id > assembled.step_id
         assert signs[-1].output_value == payment
-    assert outcome.result["rows"][0]["value"] == quantize_ratio(Decimal(10) / Decimal(6))
+    assert outcome.result["rows"][0]["value"] == quantize_ratio(
+        Decimal(10) / Decimal(6)
+    )
 
 
 def test_ytd_quarter_keeps_both_cells_and_the_difference():
@@ -173,10 +190,16 @@ def test_ytd_quarter_keeps_both_cells_and_the_difference():
     ]
     bindings = [
         _binding("cfads", "c"),
-        _binding("debt_service", "d", evidence={"period_basis": "ytd", "period_basis_source": "header"}),
+        _binding(
+            "debt_service",
+            "d",
+            evidence={"period_basis": "ytd", "period_basis_source": "header"},
+        ),
     ]
     outcome = _call(facts=facts, bindings=bindings, periods=periods)
-    second = next(item for item in outcome.evidence.period_results if item.period_id == "2026Q2")
+    second = next(
+        item for item in outcome.evidence.period_results if item.period_id == "2026Q2"
+    )
     step = next(item for item in second.steps if item.operation == "period_restatement")
     assert step.output_value == Decimal(150)
     assert step.parameters["current_cells"] == ("Debt!Q2",)
@@ -190,7 +213,9 @@ def test_ytd_quarter_keeps_both_cells_and_the_difference():
     assert step.parameters["reset_rule"] == "subtract_only_within_year"
     division = next(item for item in second.steps if item.operation == "division")
     assert division.parameters["denominator"] == Decimal(150)
-    assert outcome.result["rows"][1]["value"] == quantize_ratio(Decimal(30) / Decimal(150))
+    assert outcome.result["rows"][1]["value"] == quantize_ratio(
+        Decimal(30) / Decimal(150)
+    )
 
 
 def test_missing_previous_ytd_excludes_the_period():
@@ -204,11 +229,17 @@ def test_missing_previous_ytd_excludes_the_period():
     ]
     bindings = [
         _binding("cfads", "c"),
-        _binding("debt_service", "d", evidence={"period_basis": "ytd", "period_basis_source": "header"}),
+        _binding(
+            "debt_service",
+            "d",
+            evidence={"period_basis": "ytd", "period_basis_source": "header"},
+        ),
     ]
     outcome = _call(facts=facts, bindings=bindings, periods=periods)
     assert outcome.result["rows"] == []
-    excluded = next(item for item in outcome.evidence.period_results if item.period_id == "2026Q2")
+    excluded = next(
+        item for item in outcome.evidence.period_results if item.period_id == "2026Q2"
+    )
     assert excluded.status == "skipped"
     assert excluded.reason == "previous_ytd_missing"
     step = excluded.steps[0]
@@ -217,7 +248,11 @@ def test_missing_previous_ytd_excludes_the_period():
     assert step.parameters["reason"] == "previous_ytd_missing"
     assert step.parameters["year"] == 2026
     assert step.parameters["reset_rule"] == "subtract_only_within_year"
-    assert all(item.operation != "division" for item in outcome.evidence.period_results for item in item.steps)
+    assert all(
+        item.operation != "division"
+        for item in outcome.evidence.period_results
+        for item in item.steps
+    )
 
 
 def test_scale_assumed_uses_the_sheet_field_once():
@@ -256,7 +291,14 @@ def test_figure_names_the_field_that_entered_the_sum():
             scale_factor=Decimal(1000),
             cell_id="CFS!N",
         ),
-        _fact("d", "2025", "1000", value_dec=Decimal(1000), scale_factor=Decimal(1), cell_id="Debt!D"),
+        _fact(
+            "d",
+            "2025",
+            "1000",
+            value_dec=Decimal(1000),
+            scale_factor=Decimal(1),
+            cell_id="Debt!D",
+        ),
     ]
     applied = [
         _fact(
@@ -267,12 +309,21 @@ def test_figure_names_the_field_that_entered_the_sum():
             scale_factor=Decimal(1000),
             cell_id="CFS!R",
         ),
-        _fact("d", "2025", "500", value_dec=Decimal(500), scale_factor=Decimal(1), cell_id="Debt!R"),
+        _fact(
+            "d",
+            "2025",
+            "500",
+            value_dec=Decimal(500),
+            scale_factor=Decimal(1),
+            cell_id="Debt!R",
+        ),
     ]
     bindings = [_binding("cfads", "c"), _binding("debt_service", "d")]
     scaled = _call(facts=already, bindings=bindings, periods=periods)
     raw = _call(facts=applied, bindings=bindings, periods=periods)
-    scaled_use = next(item for item in scaled.evidence.fact_uses if item.concept == "cfads")
+    scaled_use = next(
+        item for item in scaled.evidence.fact_uses if item.concept == "cfads"
+    )
     raw_use = next(item for item in raw.evidence.fact_uses if item.concept == "cfads")
     assert scaled_use.field == "normalized_value"
     assert scaled_use.sheet is False
@@ -310,12 +361,17 @@ def test_ltm_numerator_is_one_period_and_window_keeps_the_other_axis():
         }
     )
     facts = [_fact("c", last, "120", cell_id="CFS!LTM")]
-    facts.extend(_fact("d", period["period_id"], "10", cell_id=f"Debt!{period['period_id']}") for period in periods[:12])
-    facts.append(
-        _fact("d", "other-0", "0", axis_id="Other!r1", cell_id="Other!M1")
+    facts.extend(
+        _fact("d", period["period_id"], "10", cell_id=f"Debt!{period['period_id']}")
+        for period in periods[:12]
     )
+    facts.append(_fact("d", "other-0", "0", axis_id="Other!r1", cell_id="Other!M1"))
     bindings = [
-        _binding("cfads", "c", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+        _binding(
+            "cfads",
+            "c",
+            evidence={"period_basis": "ltm", "period_basis_source": "header"},
+        ),
         _binding("debt_service", "d"),
     ]
     outcome = _call(facts=facts, bindings=bindings, periods=periods)
@@ -323,11 +379,15 @@ def test_ltm_numerator_is_one_period_and_window_keeps_the_other_axis():
     numerator = [item for item in outcome.evidence.fact_uses if item.concept == "cfads"]
     assert len(numerator) == 1
     assert numerator[0].period_id == last
-    other = next(item for item in outcome.evidence.fact_uses if item.cell_id == "Other!M1")
+    other = next(
+        item for item in outcome.evidence.fact_uses if item.cell_id == "Other!M1"
+    )
     assert other.axis_id == "Other!r1"
     assert other.timeline_id == AXIS
     assert other.period_index == 0
-    computed = next(item for item in outcome.evidence.period_results if item.status == "computed")
+    computed = next(
+        item for item in outcome.evidence.period_results if item.status == "computed"
+    )
     window = next(step for step in computed.steps if step.operation == "aggregation")
     assert "cell:Other!M1" in window.input_refs
     assert len(window.input_refs) > 1
@@ -346,7 +406,9 @@ def test_skipped_periods_stay_in_period_results():
         _fact("d", "2026", "-5"),
     ]
     bindings = [_binding("cfads", "c"), _binding("debt_service", "d")]
-    outcome = _call(facts=facts, bindings=bindings, periods=periods, marker_class="actual")
+    outcome = _call(
+        facts=facts, bindings=bindings, periods=periods, marker_class="actual"
+    )
     found = {item.period_id: item for item in outcome.evidence.period_results}
     assert found["2025"].status == "computed"
     assert found["2026"].status == "skipped"
@@ -390,8 +452,22 @@ def test_unresolved_plan_does_not_run_or_divide():
 def test_scale_unconfirmed_and_basis_mismatch_refuse_before_division():
     periods = [_period("2025", 0)]
     facts = [
-        _fact("c", "2025", "5", value_dec=Decimal(2), scale_factor=Decimal(1000), cell_id="CFS!A"),
-        _fact("d", "2025", "1", value_dec=Decimal(1), scale_factor=Decimal(1), cell_id="Debt!A"),
+        _fact(
+            "c",
+            "2025",
+            "5",
+            value_dec=Decimal(2),
+            scale_factor=Decimal(1000),
+            cell_id="CFS!A",
+        ),
+        _fact(
+            "d",
+            "2025",
+            "1",
+            value_dec=Decimal(1),
+            scale_factor=Decimal(1),
+            cell_id="Debt!A",
+        ),
     ]
     bindings = [_binding("cfads", "c"), _binding("debt_service", "d")]
     refused = _call(facts=facts, bindings=bindings, periods=periods)
@@ -399,12 +475,20 @@ def test_scale_unconfirmed_and_basis_mismatch_refuse_before_division():
     assert refused.evidence.execution_status == "refused"
     assert refused.evidence.period_results[0].status == "scale_unconfirmed"
     assert refused.evidence.period_results[0].status != "not_computed"
-    assert all(step.operation != "division" for period in refused.evidence.period_results for step in period.steps)
+    assert all(
+        step.operation != "division"
+        for period in refused.evidence.period_results
+        for step in period.steps
+    )
     mismatched = _call(
         facts=[_fact("c", "2025", "10"), _fact("d", "2025", "5")],
         bindings=[
             _binding("cfads", "c"),
-            _binding("debt_service", "d", evidence={"period_basis": "ytd", "period_basis_source": "label"}),
+            _binding(
+                "debt_service",
+                "d",
+                evidence={"period_basis": "ytd", "period_basis_source": "label"},
+            ),
         ],
         periods=periods,
     )
@@ -412,7 +496,11 @@ def test_scale_unconfirmed_and_basis_mismatch_refuse_before_division():
     assert mismatched.evidence.execution_status == "refused"
     assert mismatched.evidence.period_results[0].status == "basis_mismatch"
     assert mismatched.evidence.period_results[0].status != "not_computed"
-    assert all(step.operation != "division" for period in mismatched.evidence.period_results for step in period.steps)
+    assert all(
+        step.operation != "division"
+        for period in mismatched.evidence.period_results
+        for step in period.steps
+    )
 
 
 def test_icr_plan_inputs_are_the_facts_and_choice_is_not_repeated(monkeypatch):
@@ -424,23 +512,46 @@ def test_icr_plan_inputs_are_the_facts_and_choice_is_not_repeated(monkeypatch):
     periods = [_period("2025", 0)]
 
     def facts_for(bindings):
-        return [_fact(row["row_key"], "2025", "40", cell_id=f"S!{row['effective_concept']}") for row in bindings]
+        return [
+            _fact(row["row_key"], "2025", "40", cell_id=f"S!{row['effective_concept']}")
+            for row in bindings
+        ]
 
     plan = resolve_metric_plan("icr", both, EXPRESSIONS)
     only = resolve_metric_plan("icr", ebit_only, EXPRESSIONS)
     assert plan is not None and plan.status == "resolved"
     assert only is not None and only.status == "resolved"
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.interest_choice", boom)
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.choose_one_of", boom)
-    full = _call(metric="icr", facts=facts_for(both), bindings=both, periods=periods, plan=plan)
-    single = _call(metric="icr", facts=facts_for(ebit_only), bindings=ebit_only, periods=periods, plan=only)
-    assert {item.concept for item in full.evidence.fact_uses} == {item.concept for item in plan.inputs if item.row_key}
-    assert {item.concept for item in single.evidence.fact_uses} == {item.concept for item in only.inputs if item.row_key}
+    monkeypatch.setattr(
+        "finance_analysis.domain.calculation.coverage.engine.metrics.interest_choice",
+        boom,
+    )
+    monkeypatch.setattr(
+        "finance_analysis.domain.calculation.coverage.engine.metrics.choose_one_of",
+        boom,
+    )
+    full = _call(
+        metric="icr", facts=facts_for(both), bindings=both, periods=periods, plan=plan
+    )
+    single = _call(
+        metric="icr",
+        facts=facts_for(ebit_only),
+        bindings=ebit_only,
+        periods=periods,
+        plan=only,
+    )
+    assert {item.concept for item in full.evidence.fact_uses} == {
+        item.concept for item in plan.inputs if item.row_key
+    }
+    assert {item.concept for item in single.evidence.fact_uses} == {
+        item.concept for item in only.inputs if item.row_key
+    }
     assert "ebit" not in {item.concept for item in full.evidence.fact_uses}
     assert {item.concept for item in single.evidence.fact_uses} == {"ebit", "interest"}
 
 
-def _months(year: int = 2025, count: int = 12, *, skip: set[int] | None = None) -> list[dict]:
+def _months(
+    year: int = 2025, count: int = 12, *, skip: set[int] | None = None
+) -> list[dict]:
     found = []
     skipped = skip or set()
     for index in range(count):
@@ -479,8 +590,14 @@ def test_ytd_numerator_restates_and_several_facts_assemble():
         ],
         periods=periods,
     )
-    second = next(item for item in outcome.evidence.period_results if item.period_id == "2026Q2")
-    step = next(item for item in second.steps if item.operation == "period_restatement" and item.output_value == Decimal(30))
+    second = next(
+        item for item in outcome.evidence.period_results if item.period_id == "2026Q2"
+    )
+    step = next(
+        item
+        for item in second.steps
+        if item.operation == "period_restatement" and item.output_value == Decimal(30)
+    )
     assert step.parameters["current_cells"] == ("CFS!Q2",)
     assert step.parameters["previous_cells"] == ("CFS!Q1",)
     assert step.parameters["current_raw"] == Decimal(80)
@@ -492,7 +609,9 @@ def test_ytd_numerator_restates_and_several_facts_assemble():
     assert step.parameters["reset_rule"] == "subtract_only_within_year"
     division = next(item for item in second.steps if item.operation == "division")
     assert division.parameters["numerator"] == Decimal(30)
-    assert outcome.result["rows"][1]["value"] == quantize_ratio(Decimal(30) / Decimal(10))
+    assert outcome.result["rows"][1]["value"] == quantize_ratio(
+        Decimal(30) / Decimal(10)
+    )
     icr = _call(
         metric="icr",
         facts=[
@@ -509,7 +628,9 @@ def test_ytd_numerator_restates_and_several_facts_assemble():
     )
     icr_step = next(
         item
-        for item in next(row for row in icr.evidence.period_results if row.period_id == "2026Q2").steps
+        for item in next(
+            row for row in icr.evidence.period_results if row.period_id == "2026Q2"
+        ).steps
         if item.operation == "period_restatement"
     )
     assert icr_step.output_value == Decimal(30)
@@ -523,17 +644,30 @@ def test_ytd_numerator_restates_and_several_facts_assemble():
         bindings=[_binding("cfads", "c"), _binding("debt_service", "d")],
         periods=[_period("2025", 0)],
     )
-    built = next(item for item in assembled.evidence.period_results[0].steps if item.operation == "numerator_assembly")
+    built = next(
+        item
+        for item in assembled.evidence.period_results[0].steps
+        if item.operation == "numerator_assembly"
+    )
     assert built.output_value == Decimal(10)
     assert set(built.input_refs) == {"cell:CFS!A", "cell:CFS!B"}
-    assert assembled.result["rows"][0]["value"] == quantize_ratio(Decimal(10) / Decimal(5))
+    assert assembled.result["rows"][0]["value"] == quantize_ratio(
+        Decimal(10) / Decimal(5)
+    )
 
 
 def test_ltm_keeps_numerator_scale_ytd_and_the_window():
     periods = _months()
     last = periods[-1]["period_id"]
     facts = [
-        _fact("c", last, "120", value_dec=Decimal(120), scale_factor=Decimal(1), cell_id="CFS!LTM"),
+        _fact(
+            "c",
+            last,
+            "120",
+            value_dec=Decimal(120),
+            scale_factor=Decimal(1),
+            cell_id="CFS!LTM",
+        ),
     ]
     for period in periods:
         if period["period_id"] == "2025-01":
@@ -559,18 +693,28 @@ def test_ltm_keeps_numerator_scale_ytd_and_the_window():
                 )
             )
     bindings = [
-        _binding("cfads", "c", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+        _binding(
+            "cfads",
+            "c",
+            evidence={"period_basis": "ltm", "period_basis_source": "header"},
+        ),
         _binding("debt_service", "d"),
     ]
     outcome = _call(facts=facts, bindings=bindings, periods=periods)
-    computed = next(item for item in outcome.evidence.period_results if item.status == "computed")
+    computed = next(
+        item for item in outcome.evidence.period_results if item.status == "computed"
+    )
     division = next(item for item in computed.steps if item.operation == "division")
-    aggregation = next(item for item in computed.steps if item.operation == "aggregation")
+    aggregation = next(
+        item for item in computed.steps if item.operation == "aggregation"
+    )
     assert "cell:CFS!LTM" in division.input_refs
     assert f"step:{aggregation.step_id}" in division.input_refs
     assert "cell:Debt!2025-12" not in division.input_refs
     assert "cell:Debt!2025-12" in aggregation.input_refs
-    scaled = next(item for item in computed.steps if item.operation == "scale_normalization")
+    scaled = next(
+        item for item in computed.steps if item.operation == "scale_normalization"
+    )
     assert f"step:{scaled.step_id}" in aggregation.input_refs
     assert scaled.output_value == Decimal(1000)
     assert scaled.parameters["raw"] == Decimal(1)
@@ -578,33 +722,63 @@ def test_ltm_keeps_numerator_scale_ytd_and_the_window():
     assert computed.window_missing == ()
     ytd_facts = [_fact("c", last, "120", cell_id="CFS!LTM")]
     for index, period in enumerate(periods):
-        ytd_facts.append(_fact("d", period["period_id"], str(10 * (index + 1)), cell_id=f"Debt!{period['period_id']}"))
+        ytd_facts.append(
+            _fact(
+                "d",
+                period["period_id"],
+                str(10 * (index + 1)),
+                cell_id=f"Debt!{period['period_id']}",
+            )
+        )
     ytd = _call(
         facts=ytd_facts,
         bindings=[
-            _binding("cfads", "c", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
-            _binding("debt_service", "d", evidence={"period_basis": "ytd", "period_basis_source": "header"}),
+            _binding(
+                "cfads",
+                "c",
+                evidence={"period_basis": "ltm", "period_basis_source": "header"},
+            ),
+            _binding(
+                "debt_service",
+                "d",
+                evidence={"period_basis": "ytd", "period_basis_source": "header"},
+            ),
         ],
         periods=periods,
     )
-    ytd_period = next(item for item in ytd.evidence.period_results if item.status == "computed")
-    restated = [item for item in ytd_period.steps if item.operation == "period_restatement"]
+    ytd_period = next(
+        item for item in ytd.evidence.period_results if item.status == "computed"
+    )
+    restated = [
+        item for item in ytd_period.steps if item.operation == "period_restatement"
+    ]
     assert restated
     assert restated[-1].output_value == Decimal(10)
     assert restated[-1].parameters["difference"] == Decimal(10)
-    ytd_division = next(item for item in ytd_period.steps if item.operation == "division")
-    ytd_total = next(item for item in ytd_period.steps if item.operation == "aggregation")
+    ytd_division = next(
+        item for item in ytd_period.steps if item.operation == "division"
+    )
+    ytd_total = next(
+        item for item in ytd_period.steps if item.operation == "aggregation"
+    )
     assert "cell:CFS!LTM" in ytd_division.input_refs
     assert f"step:{ytd_total.step_id}" in ytd_division.input_refs
     assert f"step:{restated[-1].step_id}" in ytd_total.input_refs
     partial_periods = _months(skip={5})
     partial = _call(
         facts=[_fact("c", "2025-12", "120", cell_id="CFS!LTM")]
-        + [_fact("d", item["period_id"], "10", cell_id=f"Debt!{item['period_id']}") for item in partial_periods],
+        + [
+            _fact("d", item["period_id"], "10", cell_id=f"Debt!{item['period_id']}")
+            for item in partial_periods
+        ],
         bindings=bindings,
         periods=partial_periods,
     )
-    gap = next(item for item in partial.evidence.period_results if item.status == "partial_window")
+    gap = next(
+        item
+        for item in partial.evidence.period_results
+        if item.status == "partial_window"
+    )
     assert gap.steps == ()
     assert "2025-06" not in gap.window_periods
     assert "2025-06-01" in gap.window_missing
@@ -621,7 +795,9 @@ def test_ltm_keeps_numerator_scale_ytd_and_the_window():
         bindings=bindings,
         periods=hole_periods,
     )
-    missing_value = next(item for item in hole.evidence.period_results if item.status == "partial_window")
+    missing_value = next(
+        item for item in hole.evidence.period_results if item.status == "partial_window"
+    )
     assert "2025-06" in missing_value.window_periods
     assert "2025-06" in missing_value.window_missing
     assert ("2025-06", ("debt_service",)) in missing_value.missing_concepts
@@ -633,8 +809,22 @@ def test_scale_decision_is_stored_when_no_step_is_written():
     bindings = [_binding("cfads", "c"), _binding("debt_service", "d")]
     already = _call(
         facts=[
-            _fact("c", "2025", "2000", value_dec=Decimal(2), scale_factor=Decimal(1000), cell_id="CFS!N"),
-            _fact("d", "2025", "1000", value_dec=Decimal(1000), scale_factor=Decimal(1), cell_id="Debt!D"),
+            _fact(
+                "c",
+                "2025",
+                "2000",
+                value_dec=Decimal(2),
+                scale_factor=Decimal(1000),
+                cell_id="CFS!N",
+            ),
+            _fact(
+                "d",
+                "2025",
+                "1000",
+                value_dec=Decimal(1000),
+                scale_factor=Decimal(1),
+                cell_id="Debt!D",
+            ),
         ],
         bindings=bindings,
         periods=periods,
@@ -644,9 +834,15 @@ def test_scale_decision_is_stored_when_no_step_is_written():
     assert used.scale_policy == "apply"
     assert used.scale_applied is True
     assert used.normalization_source == "normalized_value"
-    assert all(step.operation != "scale_normalization" for step in already.evidence.period_results[0].steps)
+    assert all(
+        step.operation != "scale_normalization"
+        for step in already.evidence.period_results[0].steps
+    )
     plain = _call(
-        facts=[_fact("c", "2025", "10", cell_id="CFS!P"), _fact("d", "2025", "5", cell_id="Debt!P")],
+        facts=[
+            _fact("c", "2025", "10", cell_id="CFS!P"),
+            _fact("d", "2025", "5", cell_id="Debt!P"),
+        ],
         bindings=bindings,
         periods=periods,
     )
@@ -657,13 +853,29 @@ def test_scale_decision_is_stored_when_no_step_is_written():
     assert bare.normalization_source == "unset"
     multiplied = _call(
         facts=[
-            _fact("c", "2025", "2", value_dec=Decimal(2), scale_factor=Decimal(1000), cell_id="CFS!R"),
-            _fact("d", "2025", "500", value_dec=Decimal(500), scale_factor=Decimal(1), cell_id="Debt!R"),
+            _fact(
+                "c",
+                "2025",
+                "2",
+                value_dec=Decimal(2),
+                scale_factor=Decimal(1000),
+                cell_id="CFS!R",
+            ),
+            _fact(
+                "d",
+                "2025",
+                "500",
+                value_dec=Decimal(500),
+                scale_factor=Decimal(1),
+                cell_id="Debt!R",
+            ),
         ],
         bindings=bindings,
         periods=periods,
     )
-    grown = next(item for item in multiplied.evidence.fact_uses if item.concept == "cfads")
+    grown = next(
+        item for item in multiplied.evidence.fact_uses if item.concept == "cfads"
+    )
     assert grown.scale_factor == Decimal(1000)
     assert grown.scale_policy == "apply"
     assert grown.scale_applied is True
@@ -674,7 +886,14 @@ def test_scale_decision_is_stored_when_no_step_is_written():
     )
     sheet = _call(
         facts=[
-            _fact("c", "2025", "2000", value_dec=Decimal(2), scale_factor=Decimal(1000), cell_id="CFS!S"),
+            _fact(
+                "c",
+                "2025",
+                "2000",
+                value_dec=Decimal(2),
+                scale_factor=Decimal(1000),
+                cell_id="CFS!S",
+            ),
             _fact("d", "2025", "1", cell_id="Debt!S"),
         ],
         bindings=bindings,
@@ -685,7 +904,10 @@ def test_scale_decision_is_stored_when_no_step_is_written():
     assert assumed.scale_policy == "sheet"
     assert assumed.scale_applied is False
     assert assumed.normalization_source == "sheet"
-    assert all(step.operation != "scale_normalization" for step in sheet.evidence.period_results[0].steps)
+    assert all(
+        step.operation != "scale_normalization"
+        for step in sheet.evidence.period_results[0].steps
+    )
 
 
 def test_fact_read_is_not_a_use_until_it_enters_a_period():
@@ -710,7 +932,10 @@ def test_fact_read_is_not_a_use_until_it_enters_a_period():
         "CFS!2026",
         "Debt!2026",
     }
-    assert {item.cell_id for item in outcome.evidence.fact_uses} == {"CFS!2025", "Debt!2025"}
+    assert {item.cell_id for item in outcome.evidence.fact_uses} == {
+        "CFS!2025",
+        "Debt!2025",
+    }
     assert {item.result_period_id for item in outcome.evidence.fact_uses} == {"2025"}
     operands = {item.cell_id: item.operand for item in outcome.evidence.fact_uses}
     assert operands == {"CFS!2025": "numerator", "Debt!2025": "denominator"}
@@ -877,13 +1102,21 @@ def test_division_cites_the_terminal_of_each_side():
             _fact("d", "2026Q2", "10", cell_id="Debt!Q2"),
         ],
         bindings=[
-            _binding("cfads", "c", evidence={"period_basis": "ytd", "period_basis_source": "header"}),
+            _binding(
+                "cfads",
+                "c",
+                evidence={"period_basis": "ytd", "period_basis_source": "header"},
+            ),
             _binding("debt_service", "d"),
         ],
         periods=quarters,
     )
-    second = next(item for item in ytd.evidence.period_results if item.period_id == "2026Q2")
-    restated = next(item for item in second.steps if item.operation == "period_restatement")
+    second = next(
+        item for item in ytd.evidence.period_results if item.period_id == "2026Q2"
+    )
+    restated = next(
+        item for item in second.steps if item.operation == "period_restatement"
+    )
     ytd_division = next(item for item in second.steps if item.operation == "division")
     assert set(restated.input_refs) == {"cell:CFS!Q1", "cell:CFS!Q2"}
     assert set(ytd_division.input_refs) == {f"step:{restated.step_id}", "cell:Debt!Q2"}
@@ -900,7 +1133,11 @@ def test_division_cites_the_terminal_of_each_side():
             _fact("i", "2025", "-2", cell_id="Debt!I"),
             _fact("p", "2025", "-4", cell_id="Debt!P"),
         ],
-        bindings=[_binding("cfads", "c"), _binding("interest", "i"), _binding("principal", "p")],
+        bindings=[
+            _binding("cfads", "c"),
+            _binding("interest", "i"),
+            _binding("principal", "p"),
+        ],
         periods=periods,
         period_phase={},
         explicit_phases=False,
@@ -910,7 +1147,10 @@ def test_division_cites_the_terminal_of_each_side():
     signs = [item for item in pf if item.operation == "sign_conversion"]
     assembly = next(item for item in pf if item.operation == "denominator_assembly")
     pf_division = next(item for item in pf if item.operation == "division")
-    assert {ref for step in signs for ref in step.input_refs} == {"cell:Debt!I", "cell:Debt!P"}
+    assert {ref for step in signs for ref in step.input_refs} == {
+        "cell:Debt!I",
+        "cell:Debt!P",
+    }
     assert set(assembly.input_refs) == {f"step:{item.step_id}" for item in signs}
     assert set(pf_division.input_refs) == {"cell:CFS!N", f"step:{assembly.step_id}"}
     assert "cell:Debt!P" not in pf_division.input_refs
@@ -921,45 +1161,95 @@ def test_preflight_refusal_observes_the_facts_it_read():
     periods = [_period("2025", 0)]
     refused = _call(
         facts=[
-            _fact("c", "2025", "5", value_dec=Decimal(2), scale_factor=Decimal(1000), cell_id="CFS!A"),
-            _fact("d", "2025", "1", value_dec=Decimal(1), scale_factor=Decimal(1), cell_id="Debt!A"),
+            _fact(
+                "c",
+                "2025",
+                "5",
+                value_dec=Decimal(2),
+                scale_factor=Decimal(1000),
+                cell_id="CFS!A",
+            ),
+            _fact(
+                "d",
+                "2025",
+                "1",
+                value_dec=Decimal(1),
+                scale_factor=Decimal(1),
+                cell_id="Debt!A",
+            ),
         ],
         bindings=[_binding("cfads", "c"), _binding("debt_service", "d")],
         periods=periods,
     )
     assert refused.result["status"] == "scale_unconfirmed"
     assert refused.evidence.fact_uses == ()
-    assert {item.cell_id for item in refused.evidence.fact_observations} == {"CFS!A", "Debt!A"}
+    assert {item.cell_id for item in refused.evidence.fact_observations} == {
+        "CFS!A",
+        "Debt!A",
+    }
     assert {item.considered for item in refused.evidence.fact_observations} == {"scale"}
 
     mismatched = _call(
-        facts=[_fact("c", "2025", "10", cell_id="CFS!B"), _fact("d", "2025", "5", cell_id="Debt!B")],
+        facts=[
+            _fact("c", "2025", "10", cell_id="CFS!B"),
+            _fact("d", "2025", "5", cell_id="Debt!B"),
+        ],
         bindings=[
-            _binding("cfads", "c", evidence={"period_basis": "period", "period_basis_source": "header"}),
-            _binding("debt_service", "d", evidence={"period_basis": "ytd", "period_basis_source": "label"}),
+            _binding(
+                "cfads",
+                "c",
+                evidence={"period_basis": "period", "period_basis_source": "header"},
+            ),
+            _binding(
+                "debt_service",
+                "d",
+                evidence={"period_basis": "ytd", "period_basis_source": "label"},
+            ),
         ],
         periods=periods,
     )
     assert mismatched.result["status"] == "basis_mismatch"
     assert mismatched.evidence.fact_uses == ()
-    assert {item.considered for item in mismatched.evidence.fact_observations} == {"basis"}
+    assert {item.considered for item in mismatched.evidence.fact_observations} == {
+        "basis"
+    }
     sides = {item.concept: item for item in mismatched.evidence.basis_sides}
     assert (sides["cfads"].period_basis, sides["cfads"].source) == ("period", "header")
-    assert (sides["debt_service"].period_basis, sides["debt_service"].source) == ("ytd", "label")
+    assert (sides["debt_service"].period_basis, sides["debt_service"].source) == (
+        "ytd",
+        "label",
+    )
 
     formula = _call(
         metric="icr",
-        facts=[_fact("e", "2025", "10", cell_id="PL!E"), _fact("i", "2025", "4", cell_id="PL!I")],
+        facts=[
+            _fact("e", "2025", "10", cell_id="PL!E"),
+            _fact("i", "2025", "4", cell_id="PL!I"),
+        ],
         bindings=[
-            _binding("ebitda", "e", evidence={"period_basis": "period", "period_basis_source": "formula"}),
-            _binding("interest", "i", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+            _binding(
+                "ebitda",
+                "e",
+                evidence={"period_basis": "period", "period_basis_source": "formula"},
+            ),
+            _binding(
+                "interest",
+                "i",
+                evidence={"period_basis": "ltm", "period_basis_source": "header"},
+            ),
         ],
         periods=periods,
     )
     assert formula.result["status"] == "basis_mismatch"
     formula_sides = {item.concept: item for item in formula.evidence.basis_sides}
-    assert (formula_sides["ebitda"].period_basis, formula_sides["ebitda"].source) == ("period", "formula")
-    assert (formula_sides["interest"].period_basis, formula_sides["interest"].source) == ("ltm", "header")
+    assert (formula_sides["ebitda"].period_basis, formula_sides["ebitda"].source) == (
+        "period",
+        "formula",
+    )
+    assert (
+        formula_sides["interest"].period_basis,
+        formula_sides["interest"].source,
+    ) == ("ltm", "header")
 
     principal = _call(
         facts=[
@@ -968,9 +1258,21 @@ def test_preflight_refusal_observes_the_facts_it_read():
             _fact("p", "2025", "4", cell_id="Debt!P"),
         ],
         bindings=[
-            _binding("cfads", "c", evidence={"period_basis": "period", "period_basis_source": "header"}),
-            _binding("interest", "i", evidence={"period_basis": "period", "period_basis_source": "header"}),
-            _binding("principal", "p", evidence={"period_basis": "ytd", "period_basis_source": "label"}),
+            _binding(
+                "cfads",
+                "c",
+                evidence={"period_basis": "period", "period_basis_source": "header"},
+            ),
+            _binding(
+                "interest",
+                "i",
+                evidence={"period_basis": "period", "period_basis_source": "header"},
+            ),
+            _binding(
+                "principal",
+                "p",
+                evidence={"period_basis": "ytd", "period_basis_source": "label"},
+            ),
         ],
         periods=periods,
         interest_order={"pf": ("interest",)},
@@ -980,7 +1282,10 @@ def test_preflight_refusal_observes_the_facts_it_read():
     assert project_sides["principal"].period_basis == "ytd"
     assert project_sides["principal"].source == "label"
     assert project_sides["interest"].period_basis == "period"
-    assert {item.concept for item in principal.evidence.fact_observations} >= {"interest", "principal"}
+    assert {item.concept for item in principal.evidence.fact_observations} >= {
+        "interest",
+        "principal",
+    }
     assert principal.evidence.fact_uses == ()
 
     missing = _call(
@@ -1008,18 +1313,35 @@ def test_zero_denominator_uses_only_the_denominator():
     )
     assert ordinary.result["rows"][0]["period_id"] == "2025"
     assert [row["period_id"] for row in ordinary.result["rows"]] == ["2025"]
-    zero = next(item for item in ordinary.evidence.period_results if item.period_id == "2026")
+    zero = next(
+        item for item in ordinary.evidence.period_results if item.period_id == "2026"
+    )
     assert zero.reason == "not_coverage_test_period"
-    assert {item.cell_id for item in ordinary.evidence.fact_uses if item.result_period_id == "2026"} == {"Debt!2026"}
-    assert {item.operand for item in ordinary.evidence.fact_uses if item.result_period_id == "2026"} == {"denominator"}
-    assert {item.cell_id for item in ordinary.evidence.fact_uses if item.result_period_id == "2025"} == {
+    assert {
+        item.cell_id
+        for item in ordinary.evidence.fact_uses
+        if item.result_period_id == "2026"
+    } == {"Debt!2026"}
+    assert {
+        item.operand
+        for item in ordinary.evidence.fact_uses
+        if item.result_period_id == "2026"
+    } == {"denominator"}
+    assert {
+        item.cell_id
+        for item in ordinary.evidence.fact_uses
+        if item.result_period_id == "2025"
+    } == {
         "CFS!2025",
         "Debt!2025",
     }
 
     icr = _call(
         metric="icr",
-        facts=[_fact("e", "2025", "10", cell_id="PL!N"), _fact("i", "2025", "0", cell_id="PL!D")],
+        facts=[
+            _fact("e", "2025", "10", cell_id="PL!N"),
+            _fact("i", "2025", "0", cell_id="PL!D"),
+        ],
         bindings=[_binding("ebitda", "e"), _binding("interest", "i")],
         periods=[_period("2025", 0)],
     )
@@ -1032,20 +1354,40 @@ def test_zero_denominator_uses_only_the_denominator():
     last = months[-1]["period_id"]
     ltm = _call(
         metric="icr",
-        facts=[_fact("e", last, "120", cell_id="PL!LTM"), _fact("e", "2025-01", "4", cell_id="PL!JAN")]
-        + [_fact("i", item["period_id"], "0", cell_id=f"PL!{item['period_id']}") for item in months],
+        facts=[
+            _fact("e", last, "120", cell_id="PL!LTM"),
+            _fact("e", "2025-01", "4", cell_id="PL!JAN"),
+        ]
+        + [
+            _fact("i", item["period_id"], "0", cell_id=f"PL!{item['period_id']}")
+            for item in months
+        ],
         bindings=[
-            _binding("ebitda", "e", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+            _binding(
+                "ebitda",
+                "e",
+                evidence={"period_basis": "ltm", "period_basis_source": "header"},
+            ),
             _binding("interest", "i"),
         ],
         periods=months,
     )
-    ltm_zero = next(item for item in ltm.evidence.period_results if item.reason == "zero_denominator")
-    used = {item.cell_id for item in ltm.evidence.fact_uses if item.result_period_id == ltm_zero.period_id}
+    ltm_zero = next(
+        item
+        for item in ltm.evidence.period_results
+        if item.reason == "zero_denominator"
+    )
+    used = {
+        item.cell_id
+        for item in ltm.evidence.fact_uses
+        if item.result_period_id == ltm_zero.period_id
+    }
     assert used == {f"PL!{item['period_id']}" for item in months}
     assert "PL!LTM" not in used and "PL!JAN" not in used
     assert {item.operand for item in ltm.evidence.fact_uses} == {"denominator"}
-    assert {"PL!LTM", "PL!JAN"} <= {item.cell_id for item in ltm.evidence.fact_observations}
+    assert {"PL!LTM", "PL!JAN"} <= {
+        item.cell_id for item in ltm.evidence.fact_observations
+    }
 
 
 def test_evidence_names_the_registered_implementation():
@@ -1060,7 +1402,8 @@ def test_evidence_names_the_registered_implementation():
 
     load_implementations()
     before = tuple(
-        (key, item.implementation_version, item.function.__name__) for key, item in sorted(REGISTRY.items())
+        (key, item.implementation_version, item.function.__name__)
+        for key, item in sorted(REGISTRY.items())
     )
     periods = [_period("2025", 0)]
     shared = {"periods": periods, "period_phase": {}, "explicit_phases": False}
@@ -1086,11 +1429,25 @@ def test_evidence_names_the_registered_implementation():
         bindings=[_binding("ebit", "b"), _binding("interest", "i")],
         **shared,
     )
-    assert dscr.evidence.implementation == REGISTRY[("dscr", "dscr")].implementation_version
-    assert project.evidence.implementation == REGISTRY[("dscr", "dscr.pf")].implementation_version
-    assert icr.evidence.implementation == REGISTRY[("icr", "icr")].implementation_version
-    assert ebit.evidence.implementation == REGISTRY[("icr_ebit", "icr_ebit")].implementation_version
-    after = tuple((key, item.implementation_version, item.function.__name__) for key, item in sorted(REGISTRY.items()))
+    assert (
+        dscr.evidence.implementation
+        == REGISTRY[("dscr", "dscr")].implementation_version
+    )
+    assert (
+        project.evidence.implementation
+        == REGISTRY[("dscr", "dscr.pf")].implementation_version
+    )
+    assert (
+        icr.evidence.implementation == REGISTRY[("icr", "icr")].implementation_version
+    )
+    assert (
+        ebit.evidence.implementation
+        == REGISTRY[("icr_ebit", "icr_ebit")].implementation_version
+    )
+    after = tuple(
+        (key, item.implementation_version, item.function.__name__)
+        for key, item in sorted(REGISTRY.items())
+    )
     assert before == after
     assert "_IMPLEMENTATION" not in inspect.getsource(metrics)
     source = inspect.getsource(metrics.calculate_dscr_pf)
@@ -1102,23 +1459,37 @@ def test_ltm_gap_names_the_missing_concept():
     periods = _months()
     facts = [_fact("c", "2025-12", "120", cell_id="CFS!LTM")]
     for period in periods:
-        facts.append(_fact("i", period["period_id"], "1", cell_id=f"I!{period['period_id']}"))
+        facts.append(
+            _fact("i", period["period_id"], "1", cell_id=f"I!{period['period_id']}")
+        )
         if period["period_id"] != "2025-06":
-            facts.append(_fact("p", period["period_id"], "1", cell_id=f"P!{period['period_id']}"))
+            facts.append(
+                _fact("p", period["period_id"], "1", cell_id=f"P!{period['period_id']}")
+            )
     outcome = _call(
         facts=facts,
         bindings=[
-            _binding("cfads", "c", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+            _binding(
+                "cfads",
+                "c",
+                evidence={"period_basis": "ltm", "period_basis_source": "header"},
+            ),
             _binding("interest", "i"),
             _binding("principal", "p"),
         ],
         periods=periods,
         interest_order={"pf": ("interest",)},
     )
-    gap = next(item for item in outcome.evidence.period_results if item.status == "partial_window")
+    gap = next(
+        item
+        for item in outcome.evidence.period_results
+        if item.status == "partial_window"
+    )
     assert ("2025-06", ("principal",)) in gap.missing_concepts
     assert "interest" not in dict(gap.missing_concepts)["2025-06"]
-    assert any(item.cell_id == "I!2025-06" for item in outcome.evidence.fact_observations)
+    assert any(
+        item.cell_id == "I!2025-06" for item in outcome.evidence.fact_observations
+    )
     assert all(item.cell_id != "I!2025-06" for item in outcome.evidence.fact_uses)
     assert outcome.evidence.fact_uses == ()
 
@@ -1142,11 +1513,14 @@ def test_ytd_restatement_cites_the_scale_of_both_periods():
         ],
         periods=quarters,
     )
-    second = next(item for item in outcome.evidence.period_results if item.period_id == "2026Q2")
+    second = next(
+        item for item in outcome.evidence.period_results if item.period_id == "2026Q2"
+    )
     restated = [
         item
         for item in second.steps
-        if item.operation == "period_restatement" and item.parameters.get("current_cells") == ("Debt!Q2",)
+        if item.operation == "period_restatement"
+        and item.parameters.get("current_cells") == ("Debt!Q2",)
     ]
     assert len(restated) == 1
     step = restated[0]
@@ -1154,11 +1528,15 @@ def test_ytd_restatement_cites_the_scale_of_both_periods():
     scales = {
         item.input_refs[0]: item
         for item in second.steps
-        if item.operation == "scale_normalization" and item.input_refs[0] in {"cell:Debt!Q1", "cell:Debt!Q2"}
+        if item.operation == "scale_normalization"
+        and item.input_refs[0] in {"cell:Debt!Q1", "cell:Debt!Q2"}
     }
     assert scales["cell:Debt!Q1"].output_value == Decimal(10_000_000)
     assert scales["cell:Debt!Q2"].output_value == Decimal(15_000_000)
-    assert set(step.input_refs) == {f"step:{scales['cell:Debt!Q1'].step_id}", f"step:{scales['cell:Debt!Q2'].step_id}"}
+    assert set(step.input_refs) == {
+        f"step:{scales['cell:Debt!Q1'].step_id}",
+        f"step:{scales['cell:Debt!Q2'].step_id}",
+    }
     assert "cell:Debt!Q1" not in step.input_refs
     assert "cell:Debt!Q2" not in step.input_refs
     for period in outcome.evidence.period_results:
@@ -1168,20 +1546,35 @@ def test_ytd_restatement_cites_the_scale_of_both_periods():
     last = months[-1]["period_id"]
     ltm_facts = [_raw_fact("c", last, "120", "1", "CFS!LTM")]
     for index, period in enumerate(months):
-        ltm_facts.append(_raw_fact("d", period["period_id"], str(1000 * (index + 1)), "1000", f"Debt!{period['period_id']}"))
+        ltm_facts.append(
+            _raw_fact(
+                "d",
+                period["period_id"],
+                str(1000 * (index + 1)),
+                "1000",
+                f"Debt!{period['period_id']}",
+            )
+        )
     ltm = _call(
         facts=ltm_facts,
         bindings=[
-            _binding("cfads", "c", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+            _binding(
+                "cfads",
+                "c",
+                evidence={"period_basis": "ltm", "period_basis_source": "header"},
+            ),
             _binding("debt_service", "d", evidence=ytd),
         ],
         periods=months,
     )
-    computed = next(item for item in ltm.evidence.period_results if item.status == "computed")
+    computed = next(
+        item for item in ltm.evidence.period_results if item.status == "computed"
+    )
     window_restated = [
         item
         for item in computed.steps
-        if item.operation == "period_restatement" and item.parameters.get("current_cells") == (f"Debt!{last}",)
+        if item.operation == "period_restatement"
+        and item.parameters.get("current_cells") == (f"Debt!{last}",)
     ]
     assert len(window_restated) == 1
     window_scales = {
@@ -1208,10 +1601,16 @@ def test_ytd_restatement_cites_the_scale_of_both_periods():
         ],
         periods=quarters,
     )
-    excluded = next(item for item in missing.evidence.period_results if item.period_id == "2026Q2")
+    excluded = next(
+        item for item in missing.evidence.period_results if item.period_id == "2026Q2"
+    )
     assert excluded.reason == "previous_ytd_missing"
-    excluded_scale = next(item for item in excluded.steps if item.operation == "scale_normalization")
-    excluded_note = next(item for item in excluded.steps if item.operation == "period_restatement")
+    excluded_scale = next(
+        item for item in excluded.steps if item.operation == "scale_normalization"
+    )
+    excluded_note = next(
+        item for item in excluded.steps if item.operation == "period_restatement"
+    )
     assert excluded_scale.input_refs == ("cell:Debt!Q2",)
     assert excluded_note.input_refs == (f"step:{excluded_scale.step_id}",)
     _assert_transformed_cell_is_cited_once(excluded.steps)
@@ -1251,9 +1650,16 @@ def test_phase_exclusion_uses_the_denominator_for_eligibility():
     last = months[-1]["period_id"]
     ltm = _call(
         facts=[_fact("c", last, "120", cell_id="CFS!LTM")]
-        + [_fact("d", item["period_id"], "1", cell_id=f"Debt!{item['period_id']}") for item in months],
+        + [
+            _fact("d", item["period_id"], "1", cell_id=f"Debt!{item['period_id']}")
+            for item in months
+        ],
         bindings=[
-            _binding("cfads", "c", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+            _binding(
+                "cfads",
+                "c",
+                evidence={"period_basis": "ltm", "period_basis_source": "header"},
+            ),
             _binding("debt_service", "d"),
         ],
         periods=months,
@@ -1261,23 +1667,35 @@ def test_phase_exclusion_uses_the_denominator_for_eligibility():
         period_phase={(AXIS, last): "construction"},
     )
     assert ltm.result["status"] == "partial_window"
-    assert [row["period_id"] for row in ltm.result["rows"] if row.get("status") == "computed"] == []
-    skipped = next(item for item in ltm.evidence.period_results if item.period_id == last)
+    assert [
+        row["period_id"]
+        for row in ltm.result["rows"]
+        if row.get("status") == "computed"
+    ] == []
+    skipped = next(
+        item for item in ltm.evidence.period_results if item.period_id == last
+    )
     assert skipped.reason == "not_coverage_test_period"
     uses = [item for item in ltm.evidence.fact_uses if item.result_period_id == last]
     assert {item.operand for item in uses} == {"eligibility"}
-    assert {item.cell_id for item in uses} == {f"Debt!{item['period_id']}" for item in months}
+    assert {item.cell_id for item in uses} == {
+        f"Debt!{item['period_id']}" for item in months
+    }
     assert all(item.concept != "cfads" for item in ltm.evidence.fact_uses)
 
     icr = _call(
         metric="icr",
-        facts=[_fact("e", "2025", "10", cell_id="PL!N"), _fact("i", "2025", "-2", cell_id="PL!D")],
+        facts=[
+            _fact("e", "2025", "10", cell_id="PL!N"),
+            _fact("i", "2025", "-2", cell_id="PL!D"),
+        ],
         bindings=[_binding("ebitda", "e"), _binding("interest", "i")],
         periods=[_period("2025", 0)],
         explicit_phases=True,
         period_phase={(AXIS, "2025"): "construction"},
     )
     assert icr.result["rows"][0]["status"] == "computed"
-    assert {item.operand for item in icr.evidence.fact_uses} == {"numerator", "denominator"}
-
-
+    assert {item.operand for item in icr.evidence.fact_uses} == {
+        "numerator",
+        "denominator",
+    }

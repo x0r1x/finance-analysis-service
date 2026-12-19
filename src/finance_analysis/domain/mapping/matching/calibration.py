@@ -48,7 +48,9 @@ class Thresholds:
         base = cls()
         if not raw:
             return base
-        return cls(**{key: float(raw.get(key, getattr(base, key))) for key in base.as_dict()})
+        return cls(
+            **{key: float(raw.get(key, getattr(base, key))) for key in base.as_dict()}
+        )
 
 
 def heuristic_probability(candidate: Candidate) -> float:
@@ -109,10 +111,20 @@ class Calibrator:
             "method": self.method,
             "features": list(FEATURES),
             "scorer": {"w": list(self.scorer_w), "b": self.scorer_b},
-            "platt": None if self.platt is None else {"a": self.platt[0], "b": self.platt[1]},
-            "isotonic": None if self.isotonic is None else {"x": list(self.isotonic[0]), "y": list(self.isotonic[1])},
+            "platt": None
+            if self.platt is None
+            else {"a": self.platt[0], "b": self.platt[1]},
+            "isotonic": None
+            if self.isotonic is None
+            else {"x": list(self.isotonic[0]), "y": list(self.isotonic[1])},
             "temperature": self.temperature,
-            "nil": None if self.nil_w is None else {"features": list(NIL_FEATURES), "w": list(self.nil_w), "b": self.nil_b},
+            "nil": None
+            if self.nil_w is None
+            else {
+                "features": list(NIL_FEATURES),
+                "w": list(self.nil_w),
+                "b": self.nil_b,
+            },
             "thresholds": self.thresholds.as_dict(),
             "metrics": self.metrics,
         }
@@ -130,7 +142,9 @@ class Calibrator:
             scorer_w=tuple(float(x) for x in raw["scorer"]["w"]),
             scorer_b=float(raw["scorer"]["b"]),
             platt=None if not platt else (float(platt["a"]), float(platt["b"])),
-            isotonic=None if not iso else (tuple(map(float, iso["x"])), tuple(map(float, iso["y"]))),
+            isotonic=None
+            if not iso
+            else (tuple(map(float, iso["x"])), tuple(map(float, iso["y"]))),
             temperature=float(raw.get("temperature") or 1.0),
             nil_w=None if not nil else tuple(float(x) for x in nil["w"]),
             nil_b=0.0 if not nil else float(nil["b"]),
@@ -160,7 +174,9 @@ def _sigmoid(value):
     return 1.0 / (1.0 + np.exp(-np.clip(value, -40, 40)))
 
 
-def fit_logistic(x: np.ndarray, y: np.ndarray, *, l2: float = 1.0, iterations: int = 60) -> tuple[np.ndarray, float]:
+def fit_logistic(
+    x: np.ndarray, y: np.ndarray, *, l2: float = 1.0, iterations: int = 60
+) -> tuple[np.ndarray, float]:
     """Логистическая регрессия Ньютоном (IRLS) с L2 на весах, свободный член без штрафа."""
 
     rows, cols = x.shape
@@ -185,7 +201,9 @@ def fit_platt(scores: np.ndarray, y: np.ndarray) -> tuple[float, float]:
     return float(w[0]), b
 
 
-def fit_isotonic(scores: np.ndarray, y: np.ndarray) -> tuple[tuple[float, ...], tuple[float, ...]]:
+def fit_isotonic(
+    scores: np.ndarray, y: np.ndarray
+) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Pool adjacent violators. Возвращает узлы для np.interp."""
 
     order = np.argsort(scores, kind="mergesort")
@@ -194,7 +212,10 @@ def fit_isotonic(scores: np.ndarray, y: np.ndarray) -> tuple[tuple[float, ...], 
     blocks: list[list[float]] = []  # [sum_y, count, x_min, x_max]
     for xv, yv in zip(xs, ys, strict=True):
         blocks.append([yv, 1.0, xv, xv])
-        while len(blocks) > 1 and blocks[-2][0] / blocks[-2][1] > blocks[-1][0] / blocks[-1][1]:
+        while (
+            len(blocks) > 1
+            and blocks[-2][0] / blocks[-2][1] > blocks[-1][0] / blocks[-1][1]
+        ):
             last = blocks.pop()
             prev = blocks[-1]
             prev[0] += last[0]
@@ -212,14 +233,20 @@ def fit_isotonic(scores: np.ndarray, y: np.ndarray) -> tuple[tuple[float, ...], 
 def fit_temperature(probabilities: list[dict[str, float]], chosen: list[str]) -> float:
     """Temperature scaling вероятностей CLM: один параметр, accuracy не меняется (Guo et al. 2017)."""
 
-    pairs = [(row, label) for row, label in zip(probabilities, chosen, strict=True) if label in row and len(row) > 1]
+    pairs = [
+        (row, label)
+        for row, label in zip(probabilities, chosen, strict=True)
+        if label in row and len(row) > 1
+    ]
     if not pairs:
         return 1.0
 
     def nll(temp: float) -> float:
         total = 0.0
         for row, label in pairs:
-            logits = {key: math.log(max(value, 1e-9)) / temp for key, value in row.items()}
+            logits = {
+                key: math.log(max(value, 1e-9)) / temp for key, value in row.items()
+            }
             top = max(logits.values())
             norm = top + math.log(sum(math.exp(v - top) for v in logits.values()))
             total -= logits[label] - norm
@@ -238,17 +265,24 @@ def fit_temperature(probabilities: list[dict[str, float]], chosen: list[str]) ->
     return float(math.exp((a + b) / 2))
 
 
-def apply_temperature(probabilities: dict[str, float], temperature: float) -> dict[str, float]:
+def apply_temperature(
+    probabilities: dict[str, float], temperature: float
+) -> dict[str, float]:
     if not probabilities or temperature == 1.0:
         return dict(probabilities)
-    logits = {key: math.log(max(float(value), 1e-9)) / temperature for key, value in probabilities.items()}
+    logits = {
+        key: math.log(max(float(value), 1e-9)) / temperature
+        for key, value in probabilities.items()
+    }
     top = max(logits.values())
     exp = {key: math.exp(value - top) for key, value in logits.items()}
     total = sum(exp.values())
     return {key: value / total for key, value in exp.items()}
 
 
-def expected_calibration_error(p: np.ndarray, y: np.ndarray, *, bins: int = 10) -> float:
+def expected_calibration_error(
+    p: np.ndarray, y: np.ndarray, *, bins: int = 10
+) -> float:
     if len(p) == 0:
         return 0.0
     edges = np.linspace(0.0, 1.0, bins + 1)
@@ -268,7 +302,9 @@ def brier(p: np.ndarray, y: np.ndarray) -> float:
     return float(np.mean((p - y) ** 2))
 
 
-def risk_coverage_threshold(p: np.ndarray, correct: np.ndarray, *, max_risk: float) -> tuple[float, float]:
+def risk_coverage_threshold(
+    p: np.ndarray, correct: np.ndarray, *, max_risk: float
+) -> tuple[float, float]:
     """Наименьший порог, при котором ошибка среди принятых ≤ max_risk; возвращает (порог, покрытие)."""
 
     if len(p) == 0:

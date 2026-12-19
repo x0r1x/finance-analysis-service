@@ -52,7 +52,9 @@ def _one(
     if key in (automatic or {}):
         concept = automatic[key]
         if concept in absent:
-            return Assignment(concept, "unknown", "auto_confirmed", False, None, "normal")
+            return Assignment(
+                concept, "unknown", "auto_confirmed", False, None, "normal"
+            )
         return Assignment(concept, "bound", "auto_confirmed", True, None, "normal")
     if row.get("excluded"):
         return Assignment(None, "not_applicable", "inferred", False, None, "normal")
@@ -67,7 +69,11 @@ def _one(
         scheduled = _schedule_assignment(row, glossary, home=False)
         if scheduled is not None:
             return scheduled
-        digits = None if _needs_page_mark(row.get("line_code")) else _registry_digits(row.get("line_code"))
+        digits = (
+            None
+            if _needs_page_mark(row.get("line_code"))
+            else _registry_digits(row.get("line_code"))
+        )
         if digits and len(glossary.concepts_for_code(digits)) > 1:
             return Assignment(
                 None,
@@ -85,7 +91,11 @@ def _one(
     warning = concept.sign_conflict(row.get("sign"))
     status = "bound_with_warning" if warning else "bound"
     evidence = {
-        "label": {"id": label_id(hit.concept, hit.kind, hit.text), "kind": hit.kind, "text": hit.text},
+        "label": {
+            "id": label_id(hit.concept, hit.kind, hit.text),
+            "kind": hit.kind,
+            "text": hit.text,
+        },
         "match_strength": strength,
     }
     code = marked_line_code(row.get("line_code"))
@@ -97,7 +107,9 @@ def _one(
         elif origin == "row_label":
             label = hit.text.strip()
             evidence["depreciation_match"] = (
-                "code_alias" if label.isdecimal() or marked_line_code(label) else "disclosure_label"
+                "code_alias"
+                if label.isdecimal() or marked_line_code(label)
+                else "disclosure_label"
             )
     if hit.concept == "borrowings_total":
         evidence["granularity"] = "total"
@@ -111,9 +123,17 @@ def _one(
         evidence["price_terms"] = terms
         evidence["price_terms_source"] = source
     evidence = _stamp_compatibility(
-        row, glossary, hit.concept, evidence, probability=None, lexical=True, notes=notes
+        row,
+        glossary,
+        hit.concept,
+        evidence,
+        probability=None,
+        lexical=True,
+        notes=notes,
     )
-    return Assignment(hit.concept, status, "inferred", True, hit.text, "normal", None, evidence)
+    return Assignment(
+        hit.concept, status, "inferred", True, hit.text, "normal", None, evidence
+    )
 
 
 one = _one

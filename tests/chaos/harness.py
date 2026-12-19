@@ -108,7 +108,9 @@ class WorkerProc:
             if self.ready.is_file() and self.ready.read_text(encoding="utf-8").strip():
                 return
             if self.proc.poll() is not None:
-                raise RuntimeError(self.tail() or f"worker завершился с {self.proc.returncode}")
+                raise RuntimeError(
+                    self.tail() or f"worker завершился с {self.proc.returncode}"
+                )
             time.sleep(0.05)
         raise TimeoutError(self.tail() or "worker не записал ready")
 

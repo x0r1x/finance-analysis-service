@@ -123,7 +123,9 @@ async def test_worker_service_uses_its_own_runtime(monkeypatch):
         service_factory=_unused_factory,
     )
     monkeypatch.setattr(runtime_mod, "RUNTIME", other)
-    monkeypatch.setattr(runtime_mod, "build_models", lambda settings: ("models", settings.name))
+    monkeypatch.setattr(
+        runtime_mod, "build_models", lambda settings: ("models", settings.name)
+    )
     previous_service = dict(runtime_mod._SERVICE)
     previous_cpu = dict(runtime_mod._CPU)
     previous_models = dict(runtime_mod._MODELS)

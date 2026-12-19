@@ -14,6 +14,7 @@ from finance_analysis.domain.mapping import output_sheet as _output_sheet
 
 _PAID_INTEREST_CODE = "4123"
 
+
 def confirm_paid_interest(
     primaries: dict, bindings: list[dict], absent: frozenset[str] = frozenset()
 ) -> dict | None:
@@ -32,6 +33,7 @@ def confirm_paid_interest(
     primaries["interest_paid"] = injected
     return injected
 
+
 def paid_interest_row(row: dict, absent: frozenset[str]) -> bool:
     """Строка interest с явной подписью 4123. Основную interest эта функция не меняет."""
 
@@ -42,6 +44,7 @@ def paid_interest_row(row: dict, absent: frozenset[str]) -> bool:
     if _output_sheet(row):
         return False
     return _stated_digits(row) == _PAID_INTEREST_CODE
+
 
 def _stated_digits(row: dict) -> str | None:
     raw = row.get("line_code")
@@ -60,6 +63,7 @@ def _stated_digits(row: dict) -> str | None:
         return None
     digits = code.removeprefix("стр. ")
     return digits if digits.isdigit() else None
+
 
 stated_digits = _stated_digits
 
@@ -81,12 +85,14 @@ _IFRS_UNPUBLISHED = (
     "Строка EBITDA из модели сюда не подставляется."
 )
 
+
 def ebitda_definition_error(value) -> str | None:
     """None — значение можно сохранить. Чисел и свободной формулы нет."""
 
     if isinstance(value, str) and value in _EBITDA_DEFINITION:
         return None
     return "ebitda_definition: book, ras, ifrs или gaap"
+
 
 def ebitda_definition(profile: dict | None) -> str:
     """Пустая пометка равна book. Чужое значение не читается как книжная строка."""
@@ -97,6 +103,7 @@ def ebitda_definition(profile: dict | None) -> str:
     if isinstance(raw, str) and raw in _EBITDA_DEFINITION:
         return raw
     return "invalid"
+
 
 def methodology_block(
     profile: dict | None,
@@ -124,15 +131,19 @@ def methodology_block(
         "rows": [],
         "needs_input": [],
         "missing_inputs": [],
-        "warnings": [{"code": "ebitda_methodology_unpublished", "params": {"message": message}}],
+        "warnings": [
+            {"code": "ebitda_methodology_unpublished", "params": {"message": message}}
+        ],
         "status": "not_computed",
         "message": message,
     }
+
 
 _GAAP_UNPUBLISHED = (
     "Коэффициент не посчитан: выбрана отчётность GAAP, а отдельная методика расчёта EBITDA ещё не утверждена. "
     "Методика МСФО сюда не подставляется."
 )
+
 
 def _methodology_message(kind: str) -> str:
     if kind == "ras":
@@ -142,6 +153,7 @@ def _methodology_message(kind: str) -> str:
     if kind == "gaap":
         return _GAAP_UNPUBLISHED
     return "Пометка определения: book, ras, ifrs или gaap."
+
 
 EBITDA_DEFINITION = _EBITDA_DEFINITION
 

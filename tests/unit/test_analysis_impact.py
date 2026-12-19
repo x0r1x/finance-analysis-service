@@ -18,7 +18,13 @@ def test_impact_uses_cached_values_and_does_not_invent_external():
                 "origin": "S!A1",
                 "nodes": [
                     {"node_id": "S!A1", "depth": 0, "formula": "=B1"},
-                    {"node_id": "S!B1", "depth": 1, "formula": "1", "cached_value": "5", "row_key": "row"},
+                    {
+                        "node_id": "S!B1",
+                        "depth": 1,
+                        "formula": "1",
+                        "cached_value": "5",
+                        "row_key": "row",
+                    },
                 ],
                 "edges": [{"source": "S!A1", "target": "S!B1"}],
             }
@@ -26,7 +32,13 @@ def test_impact_uses_cached_values_and_does_not_invent_external():
     }
     bare = impact_view(chain, {}, [], "S!A1")
     assert bare["drivers"] == [
-        {"node_id": "S!B1", "row_key": "row", "formula": "1", "cached_value": "5", "depth": 1}
+        {
+            "node_id": "S!B1",
+            "row_key": "row",
+            "formula": "1",
+            "cached_value": "5",
+            "depth": 1,
+        }
     ]
     assert bare["external"] == []
     assert bare["warnings"] == [{"code": "external_not_in_trace", "params": {}}]
@@ -35,9 +47,16 @@ def test_impact_uses_cached_values_and_does_not_invent_external():
         "source": "graph_links",
         "direction": "precedents",
         "depth": 1,
-        "items": [{"cell_id": "S!A1", "precedents": [{"cell_id": "S!B1", "value": "9", "row_key": "row"}]}],
+        "items": [
+            {
+                "cell_id": "S!A1",
+                "precedents": [{"cell_id": "S!B1", "value": "9", "row_key": "row"}],
+            }
+        ],
     }
-    fallback = impact_view(linked, {}, [{"fingerprint": "fp", "locations": [{"cell_id": "S!B1"}]}], "row")
+    fallback = impact_view(
+        linked, {}, [{"fingerprint": "fp", "locations": [{"cell_id": "S!B1"}]}], "row"
+    )
     assert fallback["drivers"][0]["cached_value"] == "9"
     assert fallback["findings"] == ["fp"]
     assert fallback["warnings"] == [{"code": "external_not_in_trace", "params": {}}]
@@ -46,7 +65,17 @@ def test_impact_uses_cached_values_and_does_not_invent_external():
         "source": "builder",
         "direction": "precedents",
         "depth": 1,
-        "items": [{"edges": [{"kind": "external_workbook", "source": "S!A1", "target": "Other!A1"}]}],
+        "items": [
+            {
+                "edges": [
+                    {
+                        "kind": "external_workbook",
+                        "source": "S!A1",
+                        "target": "Other!A1",
+                    }
+                ]
+            }
+        ],
     }
     external = impact_view(marked, {}, [], "S!A1")
     assert external["external"][0]["kind"] == "external_workbook"
@@ -67,7 +96,9 @@ def test_impact_uses_cached_values_and_does_not_invent_external():
             }
         ],
     }
-    named = impact_view(quoted, {"S!A1": Link()}, [], "S!A1", {"S!B1": {"value_raw": "5"}})
+    named = impact_view(
+        quoted, {"S!A1": Link()}, [], "S!A1", {"S!B1": {"value_raw": "5"}}
+    )
     assert named["drivers"][0]["cached_value"] == "5"
     assert named["external"] == [{"cell_id": "S!A1", "ref": "[Other]Sheet!A1"}]
     assert named["warnings"] == []

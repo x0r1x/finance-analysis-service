@@ -71,6 +71,7 @@ async def begin_glossary_transition(
         },
     )
 
+
 async def perform_glossary_transition(
     self,
     version: str,
@@ -129,6 +130,7 @@ async def perform_glossary_transition(
     ref = remap.get("operation")
     return {**result, "remap": ref.get("id") if isinstance(ref, dict) else ref}
 
+
 async def _transition_already_applied(self, version: str, status: str) -> dict | None:
     """Возвращает текущую голову, если запрошенный переход уже записан.
 
@@ -154,9 +156,17 @@ async def _transition_already_applied(self, version: str, status: str) -> dict |
         applied = found == "rejected"
     if not applied:
         return None
-    return {"version": version, "status": status, "state": state_of(head), "etag": f"h-{head['seq']}"}
+    return {
+        "version": version,
+        "status": status,
+        "state": state_of(head),
+        "etag": f"h-{head['seq']}",
+    }
 
-async def begin_proposal_decision(self, decisions: list, actor: Actor, *, queue: str) -> Accepted:
+
+async def begin_proposal_decision(
+    self, decisions: list, actor: Actor, *, queue: str
+) -> Accepted:
     """Ставит принятие пакета предложений в ту же очередь, что и переход релиза.
 
     `decisions` — список решений. В каждом элементе указаны идентификатор
@@ -189,7 +199,10 @@ async def begin_proposal_decision(self, decisions: list, actor: Actor, *, queue:
         {"stage": "glossary.decide", "stage_args": {"decisions": decisions}},
     )
 
-async def perform_proposal_decision(self, decisions: list, *, op_id: str | None = None) -> dict:
+
+async def perform_proposal_decision(
+    self, decisions: list, *, op_id: str | None = None
+) -> dict:
     """Решает пакет предложений. Этот метод вызывает воркер, не HTTP-запрос.
 
     `decisions` — тот же список, что принял запрос. `op_id` — идентификатор
@@ -221,6 +234,7 @@ async def perform_proposal_decision(self, decisions: list, *, op_id: str | None 
         result = {**result, "remap": ref.get("id") if isinstance(ref, dict) else ref}
     return result
 
+
 async def reject_glossary_busy(self) -> None:
     """Не пускает второй переход, пока идёт операция по глоссарию.
 
@@ -233,5 +247,6 @@ async def reject_glossary_busy(self) -> None:
     for kind in ("glossary.validate", "glossary.remap"):
         if await self.ops.list_ops(kind=kind, job_id=None, status="running"):
             raise GlossaryBusy("уже идёт операция по глоссарию")
+
 
 transition_already_applied = _transition_already_applied

@@ -59,6 +59,7 @@ async def begin_analysis_full(
         },
     )
 
+
 async def perform_analysis_full(
     self,
     job_id: str,
@@ -118,6 +119,7 @@ async def perform_analysis_full(
         op_id or "",
     )
 
+
 async def begin_analysis_stage(
     self,
     kind: str,
@@ -167,6 +169,7 @@ async def begin_analysis_stage(
         },
     )
 
+
 async def perform_analysis_audit(
     self,
     job_id: str,
@@ -190,6 +193,7 @@ async def perform_analysis_audit(
         analysis_semantic_model=analysis_semantic_model,
         op_id=op_id,
     )
+
 
 async def perform_analysis_ratios(
     self,
@@ -217,6 +221,7 @@ async def perform_analysis_ratios(
         op_id=op_id,
     )
 
+
 async def perform_analysis_impact(
     self,
     job_id: str,
@@ -240,6 +245,7 @@ async def perform_analysis_impact(
         analysis_semantic_model=analysis_semantic_model,
         op_id=op_id,
     )
+
 
 async def _perform_analysis_once(
     self,
@@ -271,7 +277,9 @@ async def _perform_analysis_once(
             user_id=str(info.get("user_id") or "system"),
             client_id=str(info.get("client_id") or "worker"),
         )
-    repaired = await self.analyses.repair_published(job_id, build_key, analysis_id, actor)
+    repaired = await self.analyses.repair_published(
+        job_id, build_key, analysis_id, actor
+    )
     if repaired is not None:
         return repaired
     target = await self.analyses.target_pinned(
@@ -319,6 +327,10 @@ async def _perform_analysis_once(
         )
     if isinstance(value, dict) and value.get("skipped"):
         return {"skipped": True}
-    return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
+    return {
+        "analysis_id": analysis_id,
+        "resource": f"/v1/books/{job_id}/analyses/{analysis_id}",
+    }
+
 
 perform_analysis_once = _perform_analysis_once

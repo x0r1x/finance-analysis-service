@@ -47,13 +47,21 @@ from .bank_score import bank_scored as _bank_scored
 _BANK_DYNAMIC = DynamicInputs(
     groups=(ConceptGroup("отчёт", ("ebitda", "interest")),),
     dependencies=(
-        ConceptDependency("standard", "ras", ("profit_from_sales", "depreciation_notes", "depreciation_rou")),
+        ConceptDependency(
+            "standard",
+            "ras",
+            ("profit_from_sales", "depreciation_notes", "depreciation_rou"),
+        ),
         ConceptDependency(
             "standard",
             "ifrs",
             ("ifrs_operating_profit", "depreciation_notes", "depreciation_rou"),
         ),
-        ConceptDependency("profile", "lease_mode", ("lease_interest", "lease_payments", "lease_principal")),
+        ConceptDependency(
+            "profile",
+            "lease_mode",
+            ("lease_interest", "lease_payments", "lease_principal"),
+        ),
         ConceptDependency("profile", "finance_costs_confirmed", ("finance_costs",)),
     ),
 )
@@ -154,7 +162,9 @@ def _bank_icr(
             return _held("statement_basis_mismatch", _BASIS_MISMATCH)
         if _lease_double_counts(mode, profile):
             return _held("lease_ebitda_double_count", _LEASE_DOUBLE)
-        dep_names = [name for name in (*plus, *minus) if name.startswith("depreciation_")]
+        dep_names = [
+            name for name in (*plus, *minus) if name.startswith("depreciation_")
+        ]
         dep_grains = []
         for name in dep_names:
             basis = _value_basis(primaries[name])
@@ -170,7 +180,9 @@ def _bank_icr(
                 return _held("depreciation_missing", _DEPRECIATION_MISSING)
             dep_grains.append(grains)
     if mode == "in_interest":
-        blocked_mode = _require_interest_expense(profile, primaries, periods, formula.denominator.plus[0])
+        blocked_mode = _require_interest_expense(
+            profile, primaries, periods, formula.denominator.plus[0]
+        )
         if blocked_mode:
             return blocked_mode
     names = [
@@ -208,7 +220,14 @@ def _bank_icr(
     branch = branch_for("icr", variant="bank", profile=profile)
     if branch is None:
         return _tail()
-    return run_branch(branch, bank_values(profile, kind, mode), facts, bindings, _tail, periods=periods)
+    return run_branch(
+        branch,
+        bank_values(profile, kind, mode),
+        facts,
+        bindings,
+        _tail,
+        periods=periods,
+    )
 
 
 __all__ = [

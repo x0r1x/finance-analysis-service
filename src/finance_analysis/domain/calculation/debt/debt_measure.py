@@ -16,14 +16,28 @@ from finance_analysis.domain.mapping import as_decimal as _decimal
 
 from .debt_text import evidence as _evidence
 
-_CURRENCIES = frozenset({"rub", "usd", "eur", "gbp", "cny", "jpy", "chf", "kzt", "byn", "uah"})
+_CURRENCIES = frozenset(
+    {"rub", "usd", "eur", "gbp", "cny", "jpy", "chf", "kzt", "byn", "uah"}
+)
 
 
 _RUB_SCALES = {
-    "руб": 1, "рублей": 1, "₽": 1, "ruble": 1, "rur": 1,
-    "384": 1_000, "тысруб": 1_000, "тысрублей": 1_000, "тысячрублей": 1_000, "thousand_rub": 1_000,
-    "385": 1_000_000, "млнруб": 1_000_000, "млнрублей": 1_000_000, "million_rub": 1_000_000,
-    "млрдруб": 1_000_000_000, "млрдрублей": 1_000_000_000,
+    "руб": 1,
+    "рублей": 1,
+    "₽": 1,
+    "ruble": 1,
+    "rur": 1,
+    "384": 1_000,
+    "тысруб": 1_000,
+    "тысрублей": 1_000,
+    "тысячрублей": 1_000,
+    "thousand_rub": 1_000,
+    "385": 1_000_000,
+    "млнруб": 1_000_000,
+    "млнрублей": 1_000_000,
+    "million_rub": 1_000_000,
+    "млрдруб": 1_000_000_000,
+    "млрдрублей": 1_000_000_000,
 }
 
 
@@ -41,7 +55,10 @@ def _basis(row: dict) -> str:
 
 
 def _row_measure(
-    row: dict, fact: dict | None = None, *, explicit_currency: bool = False,
+    row: dict,
+    fact: dict | None = None,
+    *,
+    explicit_currency: bool = False,
 ) -> tuple[set[str], set[Decimal], bool]:
     """Explicit units must agree; missing metadata is not evidence against money."""
 
@@ -50,7 +67,9 @@ def _row_measure(
     valid = True
     for source in (row, row.get("debt_row_metadata") or {}, _evidence(row), fact or {}):
         currency = str(source.get("currency") or "").strip().casefold()
-        if currency and not (explicit_currency and source.get("currency_source") == "book_single"):
+        if currency and not (
+            explicit_currency and source.get("currency_source") == "book_single"
+        ):
             currencies.add("rub" if currency == "rur" else currency)
         if source.get("unit_per"):
             valid = False
@@ -75,7 +94,9 @@ def _currencies(rows: list[dict]) -> set[str]:
     return {currency for row in rows for currency in _row_measure(row)[0]}
 
 
-def _compatible_units(rows: list[dict], disclosed: dict[str, set[str]] | None = None) -> bool:
+def _compatible_units(
+    rows: list[dict], disclosed: dict[str, set[str]] | None = None
+) -> bool:
     """Сумма только из денежных остатков одной валюты, включая единицы из dim_row."""
 
     currencies: set[str] = set()
@@ -99,7 +120,12 @@ def _disclosure_raw(fact):
 def _raw_for_normalization(fact: dict) -> Decimal | None:
     saved = _disclosure_raw(fact)
     original = parse_decimal_text(fact.get("value_raw"))
-    if saved is None or original is None or not saved.is_finite() or not original.is_finite():
+    if (
+        saved is None
+        or original is None
+        or not saved.is_finite()
+        or not original.is_finite()
+    ):
         return saved
     if original == saved:
         # No precision was lost; preserve the typed value's published exponent.
@@ -110,7 +136,12 @@ def _raw_for_normalization(fact: dict) -> Decimal | None:
     with localcontext() as context:
         context.prec = 38
         try:
-            return original if original.quantize(Decimal("0.0000000001"), rounding=ROUND_HALF_EVEN) == saved else saved
+            return (
+                original
+                if original.quantize(Decimal("0.0000000001"), rounding=ROUND_HALF_EVEN)
+                == saved
+                else saved
+            )
         except InvalidOperation:
             return saved
 
@@ -124,7 +155,8 @@ def _normalized_amount_agrees(raw, factor, normalized) -> bool:
         try:
             expected = raw * factor
             return normalized == expected or normalized == expected.quantize(
-                Decimal("0.000001"), rounding=ROUND_HALF_EVEN,
+                Decimal("0.000001"),
+                rounding=ROUND_HALF_EVEN,
             )
         except InvalidOperation:
             return False
@@ -143,11 +175,21 @@ def _verified_disclosure_amount(fact, factor, *, locally_unscaled=False):
     factor = factor or Decimal(1)
     # FCB also publishes an identity value for a row with no denomination.
     # It becomes a normalized amount only once this copy proves a factor.
-    identity = locally_unscaled and normalized is not None and _normalized_amount_agrees(
-        raw, Decimal(1), normalized,
+    identity = (
+        locally_unscaled
+        and normalized is not None
+        and _normalized_amount_agrees(
+            raw,
+            Decimal(1),
+            normalized,
+        )
     )
-    if (normalized is not None and not identity and not _is_raw_fallback(fact, _disclosure_raw(fact), normalized)
-            and not _normalized_amount_agrees(raw, factor, normalized)):
+    if (
+        normalized is not None
+        and not identity
+        and not _is_raw_fallback(fact, _disclosure_raw(fact), normalized)
+        and not _normalized_amount_agrees(raw, factor, normalized)
+    ):
         return None
     if normalized is None and fact.get("normalized_value_supplied") is True:
         return None
@@ -160,8 +202,10 @@ def _mixed_units(components: list[dict]) -> bool:
     flags = [
         part["scaled"]
         for part in components
-        if "scaled" in part and part.get("included", True) is not False
-        and part.get("value") is not None and Decimal(part["value"]) != 0
+        if "scaled" in part
+        and part.get("included", True) is not False
+        and part.get("value") is not None
+        and Decimal(part["value"]) != 0
         and part.get("source") not in {"inferred_zero", "confirmed_zero"}
     ]
     return bool(flags) and any(flags) and not all(flags)
@@ -192,7 +236,8 @@ def _explicit_base_money(row: dict) -> bool:
     # identity used when no scale is known. Do not rely on book-wide currency.
     return any(
         source.get("unit") == "money"
-        and str(source.get("currency") or "").strip().casefold() in (_CURRENCIES | {"rur"})
+        and str(source.get("currency") or "").strip().casefold()
+        in (_CURRENCIES | {"rur"})
         and source.get("currency_source") != "book_single"
         and source.get("scale") == "unit"
         and (factor := metadata_factor(source)) is not None
@@ -216,10 +261,14 @@ def _invalid_normalized_amount(row: dict, fact: dict) -> bool:
     # projection declares the supplied normalization, missing raw is not proof.
     if raw is None or normalized is None:
         return fact.get("normalized_value_supplied") is True
-    return not (raw.is_finite() and normalized.is_finite() and (
-        _is_raw_fallback(fact, _disclosure_raw(fact), normalized)
-        or _normalized_amount_agrees(raw, next(iter(scales)), normalized)
-    ))
+    return not (
+        raw.is_finite()
+        and normalized.is_finite()
+        and (
+            _is_raw_fallback(fact, _disclosure_raw(fact), normalized)
+            or _normalized_amount_agrees(raw, next(iter(scales)), normalized)
+        )
+    )
 
 
 def _any_unit(rows: list[dict]) -> bool:
@@ -236,13 +285,25 @@ def _measurement_fact(fact: dict, scale: Decimal | None) -> dict:
 
     if scale is None:
         return fact
-    if fact.get("normalized_value_supplied") is False and (raw := _raw_for_normalization(fact)) is not None:
-        return {**fact, "scale_factor": scale, "value_dec": raw, "normalized_value": None}
+    if (
+        fact.get("normalized_value_supplied") is False
+        and (raw := _raw_for_normalization(fact)) is not None
+    ):
+        return {
+            **fact,
+            "scale_factor": scale,
+            "value_dec": raw,
+            "normalized_value": None,
+        }
     if fact.get("scale_factor") not in (None, ""):
         return fact
     if fact.get("value_dec") in (None, "") and fact.get("value") in (None, ""):
         # Historical direct inputs may supply only the number on the sheet.
-        return {**fact, "scale_factor": scale, "value_dec": fact.get("normalized_value")}
+        return {
+            **fact,
+            "scale_factor": scale,
+            "value_dec": fact.get("normalized_value"),
+        }
     return {**fact, "scale_factor": scale}
 
 

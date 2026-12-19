@@ -78,7 +78,11 @@ as_date = _as_date
 
 def _ordered(periods: list[dict], axis: str) -> list[dict]:
     found = [
-        {**period, "period_start": _as_date(period.get("period_start")), "period_end": _as_date(period.get("period_end"))}
+        {
+            **period,
+            "period_start": _as_date(period.get("period_start")),
+            "period_end": _as_date(period.get("period_end")),
+        }
         for period in periods
         if period["axis_id"] == axis
     ]
@@ -88,11 +92,21 @@ def _ordered(periods: list[dict], axis: str) -> list[dict]:
 ordered = _ordered
 
 
-def _result(metric: str, rows: list[dict], *, needs=None, warnings=None, status="succeeded") -> dict:
-    return {"metric": metric, "rows": rows, "needs_input": needs or [], "warnings": warnings or [], "status": status}
+def _result(
+    metric: str, rows: list[dict], *, needs=None, warnings=None, status="succeeded"
+) -> dict:
+    return {
+        "metric": metric,
+        "rows": rows,
+        "needs_input": needs or [],
+        "warnings": warnings or [],
+        "status": status,
+    }
 
 
-def _row(metric: str, period: dict | None, value, status: str, reason: str | None, **extra) -> dict:
+def _row(
+    metric: str, period: dict | None, value, status: str, reason: str | None, **extra
+) -> dict:
     return {
         "metric": metric,
         "axis_id": None if period is None else period["axis_id"],

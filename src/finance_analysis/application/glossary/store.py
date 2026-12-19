@@ -71,7 +71,9 @@ class GlossaryStore:
         source: str = "api",
         document: dict | None = None,
     ) -> dict:
-        return await releases.release(self, ops, if_match, dry_run=dry_run, source=source, document=document)
+        return await releases.release(
+            self, ops, if_match, dry_run=dry_run, source=source, document=document
+        )
 
     async def require_match(self, if_match: str | None) -> None:
         """Сверяет If-Match с головой глоссария, не дожидаясь теневой проверки.
@@ -96,7 +98,15 @@ class GlossaryStore:
         reason: str | None = None,
         may_commit: Callable[[], Awaitable[bool]] | None = None,
     ) -> dict:
-        return await releases.transition(self, version, status, if_match, force=force, reason=reason, may_commit=may_commit)
+        return await releases.transition(
+            self,
+            version,
+            status,
+            if_match,
+            force=force,
+            reason=reason,
+            may_commit=may_commit,
+        )
 
     async def _shadow(self, version: str) -> dict | None:
         return await releases.shadow(self, version)
@@ -131,7 +141,9 @@ class GlossaryStore:
         """
         return await reads.composed_of(self, version)
 
-    async def semantic_targets(self, concept_id: str, kind: str, version: str | None = None) -> tuple[str, ...]:
+    async def semantic_targets(
+        self, concept_id: str, kind: str, version: str | None = None
+    ) -> tuple[str, ...]:
         """Семантические цели понятия в релизе. Записанные рёбра не меняются.
 
         То же чтение, что `GlossaryPackage.semantic_targets`. В сверку и
@@ -143,7 +155,9 @@ class GlossaryStore:
         """Размерность каждого понятия релиза, с которым построено состояние книги."""
         return await reads.concept_dimensions(self, version)
 
-    async def concept_price_facts(self, version: str | None) -> tuple[dict[str, str], dict[str, str]]:
+    async def concept_price_facts(
+        self, version: str | None
+    ) -> tuple[dict[str, str], dict[str, str]]:
         """Основа тарифа и расчётный период мощности. Пусто, если у понятия их нет."""
         return await reads.concept_price_facts(self, version)
 
@@ -176,8 +190,17 @@ class GlossaryStore:
     async def document(self, version: str) -> dict:
         return await reads.document(self, version)
 
-    async def put_profile(self, profile: str, body: dict, *, if_match: str | None, if_none_match: str | None) -> dict:
-        return await profiles.put_profile(self, profile, body, if_match=if_match, if_none_match=if_none_match)
+    async def put_profile(
+        self,
+        profile: str,
+        body: dict,
+        *,
+        if_match: str | None,
+        if_none_match: str | None,
+    ) -> dict:
+        return await profiles.put_profile(
+            self, profile, body, if_match=if_match, if_none_match=if_none_match
+        )
 
     async def profile_ref(self, profile: str) -> str | None:
         return await profiles.profile_ref(self, profile)
@@ -189,13 +212,20 @@ class GlossaryStore:
         """Предложение в очередь ревью (§5.10.4). Открытое с тем же ключом обновляется, а не дублируется."""
         return await proposals.add_proposal(self, body)
 
-    async def proposals(self, *, status: str | None = None, order_by: str | None = None) -> dict:
+    async def proposals(
+        self, *, status: str | None = None, order_by: str | None = None
+    ) -> dict:
         return await proposals.proposals(self, status=status, order_by=order_by)
 
     async def proposal(self, proposal_id: str) -> dict:
         return await proposals.proposal(self, proposal_id)
 
-    async def decide_proposals(self, decisions: list, *, may_commit: Callable[[], Awaitable[bool]] | None = None) -> dict:
+    async def decide_proposals(
+        self,
+        decisions: list,
+        *,
+        may_commit: Callable[[], Awaitable[bool]] | None = None,
+    ) -> dict:
         return await proposals.decide_proposals(self, decisions, may_commit=may_commit)
 
     async def note_bindings(self, job_id: str, bindings: list[dict]) -> None:
@@ -228,7 +258,19 @@ class GlossaryStore:
         origin: str | None = None,
         proposals: list[str] | None = None,
     ) -> dict:
-        return await releases.commit(self, head, etag, document, ops, parent=parent, source=source, diff=diff, activate=activate, origin=origin, proposals=proposals)
+        return await releases.commit(
+            self,
+            head,
+            etag,
+            document,
+            ops,
+            parent=parent,
+            source=source,
+            diff=diff,
+            activate=activate,
+            origin=origin,
+            proposals=proposals,
+        )
 
     def _status(self, head: dict, version: str) -> str | None:
         return releases.status(self, head, version)
@@ -243,15 +285,27 @@ class GlossaryStore:
         reason: str | None,
         may_commit: Callable[[], Awaitable[bool]] | None = None,
     ) -> dict:
-        return await releases.to_canary(self, head, etag, version, force=force, reason=reason, may_commit=may_commit)
+        return await releases.to_canary(
+            self, head, etag, version, force=force, reason=reason, may_commit=may_commit
+        )
 
-    async def _reject(self, head: dict, etag: str | None, version: str, *, reason: str | None) -> dict:
+    async def _reject(
+        self, head: dict, etag: str | None, version: str, *, reason: str | None
+    ) -> dict:
         return await releases.reject(self, head, etag, version, reason=reason)
 
     async def _activate(
-        self, head: dict, etag: str | None, version: str, *, source: str = "activate", forced: dict | None = None
+        self,
+        head: dict,
+        etag: str | None,
+        version: str,
+        *,
+        source: str = "activate",
+        forced: dict | None = None,
     ) -> dict:
-        return await releases.activate(self, head, etag, version, source=source, forced=forced)
+        return await releases.activate(
+            self, head, etag, version, source=source, forced=forced
+        )
 
     def _match(self, head: dict, if_match: str | None) -> None:
         return releases.match(self, head, if_match)
@@ -291,7 +345,9 @@ class GlossaryStore:
     async def _profile(self, profile: str) -> tuple[dict | None, str | None]:
         return await persistence.profile(self, profile)
 
-    async def _write_profile(self, profile: str, seq: int, body: dict, etag: str | None) -> dict:
+    async def _write_profile(
+        self, profile: str, seq: int, body: dict, etag: str | None
+    ) -> dict:
         return await persistence.write_profile(self, profile, seq, body, etag)
 
     async def _proposals(self) -> tuple[dict, str | None]:
@@ -299,4 +355,3 @@ class GlossaryStore:
 
     async def _write_json(self, key: str, payload: dict, etag: str | None) -> None:
         return await persistence.write_json(self, key, payload, etag)
-

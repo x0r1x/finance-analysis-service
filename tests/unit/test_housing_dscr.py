@@ -95,7 +95,9 @@ def _run(bindings, facts, periods, profile=None, variant="housing"):
     }
     types = load_model_types()
     package = load_catalog()
-    money = frozenset(name for name, item in package.concepts.items() if item.unit == "money")
+    money = frozenset(
+        name for name, item in package.concepts.items() if item.unit == "money"
+    )
     return select_ratio(
         "dscr",
         variant,
@@ -111,7 +113,9 @@ def _run(bindings, facts, periods, profile=None, variant="housing"):
 def _base_bindings() -> list[dict]:
     return [
         _bind("cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"),
-        _bind("cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"),
+        _bind(
+            "cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"
+        ),
         _bind(
             "financing_inflows",
             "in",
@@ -131,7 +135,9 @@ def _base_bindings() -> list[dict]:
     ]
 
 
-def _base_facts(cfo="10", cfi="-30", inflow="40", principal="4", interest="6", period="Q1") -> list[dict]:
+def _base_facts(
+    cfo="10", cfi="-30", inflow="40", principal="4", interest="6", period="Q1"
+) -> list[dict]:
     return [
         _fact("cfo", period, cfo),
         _fact("cfi", period, cfi),
@@ -156,7 +162,11 @@ def test_line_codes_bind_statement_balances_and_leave_net_financing():
             _row("cfi", "Сальдо инвестиционных", line_code="4200"),
             _row("in", "Поступления - всего", line_code="4310"),
             _row("loan", "Получение кредитов и займов", line_code="4311"),
-            _row("net", "Сальдо денежных потоков от финансовых операций", line_code="4300"),
+            _row(
+                "net",
+                "Сальдо денежных потоков от финансовых операций",
+                line_code="4300",
+            ),
             _row("pay", "Платежи - всего", line_code="4320"),
             _row("body", "Возврат кредитов и займов", line_code="4323"),
             _row("cap", "Проценты по долговым обязательствам", line_code="4224"),
@@ -188,7 +198,20 @@ def test_line_codes_bind_statement_balances_and_leave_net_financing():
     assert got["escrow"].concept == "escrow_balance"
     assert got["release"].concept == "escrow_disclosure"
     paid = {}
-    confirm_paid_interest(paid, [{"effective_concept": "interest", "is_primary": True, "status": "bound", "label": "4224", "evidence": {"line_code": "4224"}, "source": "inferred"}], frozenset())
+    confirm_paid_interest(
+        paid,
+        [
+            {
+                "effective_concept": "interest",
+                "is_primary": True,
+                "status": "bound",
+                "label": "4224",
+                "evidence": {"line_code": "4224"},
+                "source": "inferred",
+            }
+        ],
+        frozenset(),
+    )
     assert "interest_paid" not in paid
 
 
@@ -263,7 +286,13 @@ def test_each_missing_component_is_named_and_explicit_zero_is_kept():
         assert row["value"] is None
         assert row["reason"] == "missing_component"
         assert concept in row["missing"]
-    present = {"cfo": "10", "cfi": "0", "inflow": "40", "principal": "4", "interest": "6"}
+    present = {
+        "cfo": "10",
+        "cfi": "0",
+        "inflow": "40",
+        "principal": "4",
+        "interest": "6",
+    }
     zero_cfi = _run(_base_bindings(), _base_facts(**present), periods)
     assert zero_cfi["rows"][0]["status"] == "computed"
     assert zero_cfi["rows"][0]["value"] == Decimal("5.0000000000")
@@ -271,7 +300,9 @@ def test_each_missing_component_is_named_and_explicit_zero_is_kept():
 
 def test_zero_denominator_stays_in_the_series_and_pf_still_drops_it():
     bindings = _base_bindings()
-    facts = _base_facts(period="Q1", principal="0", interest="0") + _base_facts(period="Q2")
+    facts = _base_facts(period="Q1", principal="0", interest="0") + _base_facts(
+        period="Q2"
+    )
     got = _run(bindings, facts, [_period("Q1", 0), _period("Q2", 1)])
     by_period = {row["period_id"]: row for row in got["rows"]}
     assert by_period["Q1"]["status"] == "no_debt_service"
@@ -309,11 +340,27 @@ def test_negative_numerator_stays_a_negative_ratio():
 def test_unmarked_debt_service_is_not_the_housing_denominator():
     bindings = [
         _bind("cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"),
-        _bind("cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"),
-        _bind("financing_inflows", "in", "Поступления по финансовой деятельности", evidence={"line_code": "4310", "flow_role": "total"}),
+        _bind(
+            "cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"
+        ),
+        _bind(
+            "financing_inflows",
+            "in",
+            "Поступления по финансовой деятельности",
+            evidence={"line_code": "4310", "flow_role": "total"},
+        ),
         _bind("debt_service", "debt", "Обслуживание долга"),
     ]
-    got = _run(bindings, [_fact("cfo", "Q1", "10"), _fact("cfi", "Q1", "-30"), _fact("in", "Q1", "40"), _fact("debt", "Q1", "10")], [_period("Q1")])
+    got = _run(
+        bindings,
+        [
+            _fact("cfo", "Q1", "10"),
+            _fact("cfi", "Q1", "-30"),
+            _fact("in", "Q1", "40"),
+            _fact("debt", "Q1", "10"),
+        ],
+        [_period("Q1")],
+    )
     row = got["rows"][0]
     assert row["status"] == "not_computed"
     assert row["reason"] == "seniority_unknown"
@@ -323,15 +370,31 @@ def test_unmarked_debt_service_is_not_the_housing_denominator():
 def test_senior_total_parts_and_participant_loan():
     numerator = [
         _bind("cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"),
-        _bind("cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"),
-        _bind("financing_inflows", "in", "Поступления по финансовой деятельности", evidence={"line_code": "4310", "flow_role": "total"}),
+        _bind(
+            "cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"
+        ),
+        _bind(
+            "financing_inflows",
+            "in",
+            "Поступления по финансовой деятельности",
+            evidence={"line_code": "4310", "flow_role": "total"},
+        ),
     ]
-    facts = [_fact("cfo", "Q1", "10"), _fact("cfi", "Q1", "-30"), _fact("in", "Q1", "40")]
+    facts = [
+        _fact("cfo", "Q1", "10"),
+        _fact("cfi", "Q1", "-30"),
+        _fact("in", "Q1", "40"),
+    ]
     periods = [_period("Q1")]
     total_only = _run(
         [
             *numerator,
-            _bind("debt_service", "total", "Total debt service", label_path_text="Senior Debt › Total debt service"),
+            _bind(
+                "debt_service",
+                "total",
+                "Total debt service",
+                label_path_text="Senior Debt › Total debt service",
+            ),
         ],
         [*facts, _fact("total", "Q1", "10")],
         periods,
@@ -340,24 +403,74 @@ def test_senior_total_parts_and_participant_loan():
     parts = _run(
         [
             *numerator,
-            _bind("senior_principal", "a", "Погашение основного долга по несубординированным кредитам", label_path_text="Senior Debt › Транш 1"),
-            _bind("senior_principal", "b", "Погашение основного долга по несубординированным кредитам", label_path_text="Senior Debt › Транш 2"),
-            _bind("principal", "member", "Погашение займа участника", label_path_text="Заём участника › Погашение займа участника"),
-            _bind("senior_interest_paid", "intr", "Уплаченные проценты по несубординированным кредитам"),
+            _bind(
+                "senior_principal",
+                "a",
+                "Погашение основного долга по несубординированным кредитам",
+                label_path_text="Senior Debt › Транш 1",
+            ),
+            _bind(
+                "senior_principal",
+                "b",
+                "Погашение основного долга по несубординированным кредитам",
+                label_path_text="Senior Debt › Транш 2",
+            ),
+            _bind(
+                "principal",
+                "member",
+                "Погашение займа участника",
+                label_path_text="Заём участника › Погашение займа участника",
+            ),
+            _bind(
+                "senior_interest_paid",
+                "intr",
+                "Уплаченные проценты по несубординированным кредитам",
+            ),
         ],
-        [*facts, _fact("a", "Q1", "4"), _fact("b", "Q1", "6"), _fact("member", "Q1", "100"), _fact("intr", "Q1", "0")],
+        [
+            *facts,
+            _fact("a", "Q1", "4"),
+            _fact("b", "Q1", "6"),
+            _fact("member", "Q1", "100"),
+            _fact("intr", "Q1", "0"),
+        ],
         periods,
     )
     assert parts["rows"][0]["value"] == Decimal("2.0000000000")
     once = _run(
         [
             *numerator,
-            _bind("debt_service", "total", "Total debt service", label_path_text="Senior Debt › Total debt service"),
-            _bind("senior_principal", "a", "Погашение основного долга по несубординированным кредитам", label_path_text="Senior Debt › Транш 1"),
-            _bind("senior_principal", "b", "Погашение основного долга по несубординированным кредитам", label_path_text="Senior Debt › Транш 2"),
-            _bind("senior_interest_paid", "intr", "Уплаченные проценты по несубординированным кредитам"),
+            _bind(
+                "debt_service",
+                "total",
+                "Total debt service",
+                label_path_text="Senior Debt › Total debt service",
+            ),
+            _bind(
+                "senior_principal",
+                "a",
+                "Погашение основного долга по несубординированным кредитам",
+                label_path_text="Senior Debt › Транш 1",
+            ),
+            _bind(
+                "senior_principal",
+                "b",
+                "Погашение основного долга по несубординированным кредитам",
+                label_path_text="Senior Debt › Транш 2",
+            ),
+            _bind(
+                "senior_interest_paid",
+                "intr",
+                "Уплаченные проценты по несубординированным кредитам",
+            ),
         ],
-        [*facts, _fact("total", "Q1", "10"), _fact("a", "Q1", "4"), _fact("b", "Q1", "6"), _fact("intr", "Q1", "0")],
+        [
+            *facts,
+            _fact("total", "Q1", "10"),
+            _fact("a", "Q1", "4"),
+            _fact("b", "Q1", "6"),
+            _fact("intr", "Q1", "0"),
+        ],
         periods,
     )
     assert once["rows"][0]["value"] == Decimal("2.0000000000")
@@ -378,11 +491,30 @@ def test_interest_addback_defaults_off_and_draws_are_marked():
     assert "interest_addback" not in on["rows"][0]["components"]
     draw = _run(
         [
-            _bind("cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"),
-            _bind("cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"),
-            _bind("financing_inflows", "draw", "Получение кредитов и займов", evidence={"line_code": "4311", "flow_role": "part"}),
-            _bind("senior_principal", "prin", "Погашение основного долга по несубординированным кредитам"),
-            _bind("senior_interest_paid", "intr", "Уплаченные проценты по несубординированным кредитам"),
+            _bind(
+                "cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"
+            ),
+            _bind(
+                "cfi_statement",
+                "cfi",
+                "Сальдо денежных потоков от инвестиционных операций",
+            ),
+            _bind(
+                "financing_inflows",
+                "draw",
+                "Получение кредитов и займов",
+                evidence={"line_code": "4311", "flow_role": "part"},
+            ),
+            _bind(
+                "senior_principal",
+                "prin",
+                "Погашение основного долга по несубординированным кредитам",
+            ),
+            _bind(
+                "senior_interest_paid",
+                "intr",
+                "Уплаченные проценты по несубординированным кредитам",
+            ),
         ],
         [
             _fact("cfo", "Q1", "10"),
@@ -401,12 +533,34 @@ def test_interest_addback_defaults_off_and_draws_are_marked():
 def test_capitalized_interest_without_a_cash_line_is_a_confirmed_zero():
     bindings = [
         _bind("cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"),
-        _bind("cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"),
-        _bind("financing_inflows", "in", "Поступления по финансовой деятельности", evidence={"line_code": "4310", "flow_role": "total"}),
-        _bind("senior_principal", "prin", "Погашение основного долга по несубординированным кредитам"),
-        _bind("interest", "cap", "Капитализация процентов", label_path_text="Senior Debt › Капитализация процентов"),
+        _bind(
+            "cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"
+        ),
+        _bind(
+            "financing_inflows",
+            "in",
+            "Поступления по финансовой деятельности",
+            evidence={"line_code": "4310", "flow_role": "total"},
+        ),
+        _bind(
+            "senior_principal",
+            "prin",
+            "Погашение основного долга по несубординированным кредитам",
+        ),
+        _bind(
+            "interest",
+            "cap",
+            "Капитализация процентов",
+            label_path_text="Senior Debt › Капитализация процентов",
+        ),
     ]
-    facts = [_fact("cfo", "Q1", "8"), _fact("cfi", "Q1", "0"), _fact("in", "Q1", "0"), _fact("prin", "Q1", "4"), _fact("cap", "Q1", "9")]
+    facts = [
+        _fact("cfo", "Q1", "8"),
+        _fact("cfi", "Q1", "0"),
+        _fact("in", "Q1", "0"),
+        _fact("prin", "Q1", "4"),
+        _fact("cap", "Q1", "9"),
+    ]
     proved = _run(bindings, facts, [_period("Q1")])
     assert proved["rows"][0]["status"] == "computed"
     assert proved["rows"][0]["value"] == Decimal("2.0000000000")
@@ -424,7 +578,13 @@ def test_book_rows_are_compared_and_escrow_stays_out_of_the_numerator():
     ]
     same = _run(
         bindings,
-        _base_facts() + [_fact("book_cfads", "Q1", "20"), _fact("book_dscr", "Q1", "2"), _fact("escrow", "Q1", "100"), _fact("release", "Q1", "0")],
+        _base_facts()
+        + [
+            _fact("book_cfads", "Q1", "20"),
+            _fact("book_dscr", "Q1", "2"),
+            _fact("escrow", "Q1", "100"),
+            _fact("release", "Q1", "0"),
+        ],
         [_period("Q1")],
     )
     assert same["rows"][0]["value"] == Decimal("2.0000000000")
@@ -432,7 +592,13 @@ def test_book_rows_are_compared_and_escrow_stays_out_of_the_numerator():
     assert "escrow_outside_cfads" not in same["rows"][0]["warnings"]
     other = _run(
         bindings,
-        _base_facts(cfo="0") + [_fact("book_cfads", "Q1", "999"), _fact("book_dscr", "Q1", "9"), _fact("escrow", "Q1", "100"), _fact("release", "Q1", "50")],
+        _base_facts(cfo="0")
+        + [
+            _fact("book_cfads", "Q1", "999"),
+            _fact("book_dscr", "Q1", "9"),
+            _fact("escrow", "Q1", "100"),
+            _fact("release", "Q1", "50"),
+        ],
         [_period("Q1")],
     )
     assert other["rows"][0]["value"] == Decimal("1.0000000000")
@@ -502,7 +668,13 @@ def test_escrow_type_requires_housing_and_other_types_do_not():
     assert catalog.types["development_escrow"].variants["dscr_min"] == "housing"
     assert catalog.types["development_escrow"].metrics["adscr"] == "optional"
     assert catalog.types["development_escrow"].variants["adscr"] == "housing"
-    escrow = infer(catalog, bound=frozenset({"escrow_balance"}), sheets=frozenset(), accept=0.6, gap=0.15)
+    escrow = infer(
+        catalog,
+        bound=frozenset({"escrow_balance"}),
+        sheets=frozenset(),
+        accept=0.6,
+        gap=0.15,
+    )
     assert escrow.confident is True and escrow.primary == "development_escrow"
     verdict = Effective(
         labels=escrow.labels,
@@ -516,7 +688,13 @@ def test_escrow_type_requires_housing_and_other_types_do_not():
         candidates=escrow.candidates,
     )
     assert confirmed_variants(catalog, verdict)["dscr"] == "housing"
-    project = infer(catalog, bound=frozenset({"cfads", "debt_service"}), sheets=frozenset({"Debt"}), accept=0.6, gap=0.15)
+    project = infer(
+        catalog,
+        bound=frozenset({"cfads", "debt_service"}),
+        sheets=frozenset({"Debt"}),
+        accept=0.6,
+        gap=0.15,
+    )
     assert project.primary == "project_finance"
     project_verdict = Effective(
         labels=project.labels,
@@ -605,7 +783,14 @@ def test_adscr_does_not_invent_debt_service_after_the_pf_fallback():
             _bind("interest", "i", "Interest"),
             _bind("principal", "p", "Principal"),
         ],
-        periods=[{**_period("Y"), "grain": "year", "period_start": "2025-01-01", "period_end": "2025-12-31"}],
+        periods=[
+            {
+                **_period("Y"),
+                "grain": "year",
+                "period_start": "2025-01-01",
+                "period_end": "2025-12-31",
+            }
+        ],
         period_phase={},
         explicit_phases=False,
     )
@@ -616,7 +801,9 @@ def test_adscr_does_not_invent_debt_service_after_the_pf_fallback():
 def _numerator() -> list[dict]:
     return [
         _bind("cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"),
-        _bind("cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"),
+        _bind(
+            "cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"
+        ),
         _bind(
             "financing_inflows",
             "in",
@@ -626,7 +813,9 @@ def _numerator() -> list[dict]:
     ]
 
 
-def _cash_line(concept: str, row: str, label: str, code: str, path: str, **extra) -> dict:
+def _cash_line(
+    concept: str, row: str, label: str, code: str, path: str, **extra
+) -> dict:
     return _bind(
         concept,
         row,
@@ -638,7 +827,11 @@ def _cash_line(concept: str, row: str, label: str, code: str, path: str, **extra
 
 
 def _facts_20() -> list[dict]:
-    return [_fact("cfo", "Q1", "10"), _fact("cfi", "Q1", "-30"), _fact("in", "Q1", "40")]
+    return [
+        _fact("cfo", "Q1", "10"),
+        _fact("cfi", "Q1", "-30"),
+        _fact("in", "Q1", "40"),
+    ]
 
 
 def test_addback_adds_primary_senior_interest_and_leaves_subordinated_out():
@@ -667,7 +860,12 @@ def test_addback_adds_primary_senior_interest_and_leaves_subordinated_out():
         senior,
         junior,
     ]
-    facts = [*_facts_20(), _fact("prin", "Q1", "4"), _fact("intr", "Q1", "6"), _fact("sub", "Q1", "100")]
+    facts = [
+        *_facts_20(),
+        _fact("prin", "Q1", "4"),
+        _fact("intr", "Q1", "6"),
+        _fact("sub", "Q1", "100"),
+    ]
     off = _run(bindings, facts, [_period("Q1")])
     assert off["rows"][0]["value"] == Decimal("2.0000000000")
     assert "interest_inside_numerator" in off["rows"][0]["warnings"]
@@ -681,8 +879,16 @@ def test_addback_adds_primary_senior_interest_and_leaves_subordinated_out():
 def test_addback_refuses_an_aggregate_cash_interest_line():
     bindings = [
         *_numerator(),
-        _bind("senior_principal", "prin", "Погашение основного долга по несубординированным кредитам"),
-        _bind("senior_interest_paid", "intr", "Уплаченные проценты по несубординированным кредитам"),
+        _bind(
+            "senior_principal",
+            "prin",
+            "Погашение основного долга по несубординированным кредитам",
+        ),
+        _bind(
+            "senior_interest_paid",
+            "intr",
+            "Уплаченные проценты по несубординированным кредитам",
+        ),
         _cash_line(
             "interest",
             "agg",
@@ -691,7 +897,12 @@ def test_addback_refuses_an_aggregate_cash_interest_line():
             "ОДДС › Проценты по старшим и субординированным кредитам",
         ),
     ]
-    facts = [*_facts_20(), _fact("prin", "Q1", "4"), _fact("intr", "Q1", "6"), _fact("agg", "Q1", "15")]
+    facts = [
+        *_facts_20(),
+        _fact("prin", "Q1", "4"),
+        _fact("intr", "Q1", "6"),
+        _fact("agg", "Q1", "15"),
+    ]
     off = _run(bindings, facts, [_period("Q1")])
     assert off["rows"][0]["status"] == "computed"
     assert off["rows"][0]["value"] == Decimal("2.0000000000")
@@ -704,7 +915,11 @@ def test_addback_refuses_an_aggregate_cash_interest_line():
     only = _run(
         [
             *_numerator(),
-            _bind("senior_principal", "prin", "Погашение основного долга по несубординированным кредитам"),
+            _bind(
+                "senior_principal",
+                "prin",
+                "Погашение основного долга по несубординированным кредитам",
+            ),
             _cash_line(
                 "interest",
                 "agg",
@@ -765,7 +980,12 @@ def test_addback_ignores_a_non_primary_cash_interest_line():
     ]
     summed = _run(
         both,
-        [*_facts_20(), _fact("prin", "Q1", "4"), _fact("intr", "Q1", "6"), _fact("copy", "Q1", "50")],
+        [
+            *_facts_20(),
+            _fact("prin", "Q1", "4"),
+            _fact("intr", "Q1", "6"),
+            _fact("copy", "Q1", "50"),
+        ],
         [_period("Q1")],
         profile={"interest_addback": True},
     )
@@ -776,7 +996,12 @@ def test_addback_ignores_a_non_primary_cash_interest_line():
 
 def _tranche_principal(row: str, token: str) -> dict:
     label = "Погашение основного долга по несубординированным кредитам"
-    return _bind("senior_principal", row, label, label_path_text=f"Senior Debt › Транш {token} › {label}")
+    return _bind(
+        "senior_principal",
+        row,
+        label,
+        label_path_text=f"Senior Debt › Транш {token} › {label}",
+    )
 
 
 def _cap(row: str, token: str) -> dict:
@@ -801,7 +1026,12 @@ def test_missing_cash_interest_of_another_tranche_stays_missing():
             label_path_text="Senior Debt › Транш B › Уплаченные проценты",
         ),
     ]
-    facts = [*_facts_20(), _fact("prin_a", "Q1", "4"), _fact("prin_b", "Q1", "6"), _fact("cap_a", "Q1", "9")]
+    facts = [
+        *_facts_20(),
+        _fact("prin_a", "Q1", "4"),
+        _fact("prin_b", "Q1", "6"),
+        _fact("cap_a", "Q1", "9"),
+    ]
     got = _run(bindings, facts, [_period("Q1")])
     assert got["rows"][0]["status"] == "not_computed"
     assert got["rows"][0]["reason"] == "missing_component"
@@ -883,7 +1113,11 @@ def test_capitalization_in_another_period_does_not_confirm_zero():
 def test_shareholder_capitalization_does_not_confirm_senior_interest():
     bindings = [
         *_numerator(),
-        _bind("senior_principal", "prin", "Погашение основного долга по несубординированным кредитам"),
+        _bind(
+            "senior_principal",
+            "prin",
+            "Погашение основного долга по несубординированным кредитам",
+        ),
         _bind(
             "interest",
             "cap",
@@ -902,21 +1136,82 @@ def _book_rows() -> list[dict]:
     """Синтетический ОДДС застройщика. Это не живая книга и не выгрузка 1С."""
 
     def path(sheet: str, *parts: str) -> dict:
-        return {"label_path": [sheet, *parts], "label_path_text": " › ".join((sheet, *parts))}
+        return {
+            "label_path": [sheet, *parts],
+            "label_path_text": " › ".join((sheet, *parts)),
+        }
 
     return [
-        _row("cfo", "Сальдо денежных потоков от текущих операций", line_code="4100", **path("ОДДС", "Текущие операции", "Сальдо")),
-        _row("ocf", "Операционный денежный поток", **path("Модель", "Операционный денежный поток")),
-        _row("cfi", "Сальдо денежных потоков от инвестиционных операций", line_code="4200", **path("ОДДС", "Инвестиционные операции", "Сальдо")),
-        _row("spend", "Приобретение внеоборотных активов", **path("ОДДС", "Инвестиционные операции", "Приобретение")),
-        _row("in", "Поступления - всего", line_code="4310", **path("ОДДС", "Финансовые операции", "Поступления")),
-        _row("draw", "Получение кредитов и займов", line_code="4311", **path("ОДДС", "Финансовые операции", "Кредиты")),
-        _row("equity", "Денежные вклады собственников", line_code="4312", **path("ОДДС", "Финансовые операции", "Вклады")),
-        _row("shares", "Поступления от выпуска акций", line_code="4313", **path("ОДДС", "Финансовые операции", "Акции")),
-        _row("bonds", "Поступления от выпуска облигаций", line_code="4314", **path("ОДДС", "Финансовые операции", "Облигации")),
-        _row("other_in", "Прочие поступления по финансовой деятельности", line_code="4319", **path("ОДДС", "Финансовые операции", "Прочие")),
-        _row("net", "Сальдо денежных потоков от финансовых операций", line_code="4300", **path("ОДДС", "Финансовые операции", "Сальдо")),
-        _row("pay", "Платежи - всего", line_code="4320", **path("ОДДС", "Финансовые операции", "Платежи")),
+        _row(
+            "cfo",
+            "Сальдо денежных потоков от текущих операций",
+            line_code="4100",
+            **path("ОДДС", "Текущие операции", "Сальдо"),
+        ),
+        _row(
+            "ocf",
+            "Операционный денежный поток",
+            **path("Модель", "Операционный денежный поток"),
+        ),
+        _row(
+            "cfi",
+            "Сальдо денежных потоков от инвестиционных операций",
+            line_code="4200",
+            **path("ОДДС", "Инвестиционные операции", "Сальдо"),
+        ),
+        _row(
+            "spend",
+            "Приобретение внеоборотных активов",
+            **path("ОДДС", "Инвестиционные операции", "Приобретение"),
+        ),
+        _row(
+            "in",
+            "Поступления - всего",
+            line_code="4310",
+            **path("ОДДС", "Финансовые операции", "Поступления"),
+        ),
+        _row(
+            "draw",
+            "Получение кредитов и займов",
+            line_code="4311",
+            **path("ОДДС", "Финансовые операции", "Кредиты"),
+        ),
+        _row(
+            "equity",
+            "Денежные вклады собственников",
+            line_code="4312",
+            **path("ОДДС", "Финансовые операции", "Вклады"),
+        ),
+        _row(
+            "shares",
+            "Поступления от выпуска акций",
+            line_code="4313",
+            **path("ОДДС", "Финансовые операции", "Акции"),
+        ),
+        _row(
+            "bonds",
+            "Поступления от выпуска облигаций",
+            line_code="4314",
+            **path("ОДДС", "Финансовые операции", "Облигации"),
+        ),
+        _row(
+            "other_in",
+            "Прочие поступления по финансовой деятельности",
+            line_code="4319",
+            **path("ОДДС", "Финансовые операции", "Прочие"),
+        ),
+        _row(
+            "net",
+            "Сальдо денежных потоков от финансовых операций",
+            line_code="4300",
+            **path("ОДДС", "Финансовые операции", "Сальдо"),
+        ),
+        _row(
+            "pay",
+            "Платежи - всего",
+            line_code="4320",
+            **path("ОДДС", "Финансовые операции", "Платежи"),
+        ),
         _row(
             "prin_a",
             "Возврат кредитов и займов",
@@ -1102,6 +1397,8 @@ def test_synthetic_developer_statement_is_not_a_live_book():
     for row in by_period.values():
         assert row["variant"] == "housing"
         assert "не универсальный DSCR" in row["methodology"]
-        amounts = {value for value in row["components"].values() if isinstance(value, str)}
+        amounts = {
+            value for value in row["components"].values() if isinstance(value, str)
+        }
         leaked = {"999", "100", "80", "50", "500", "7", "5", "11", "9"}
         assert leaked.isdisjoint(amounts)

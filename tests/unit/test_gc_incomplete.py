@@ -20,9 +20,13 @@ async def test_gc_keeps_committed_and_repairs_index(tmp_path):
     data_key = f"books/{job}/{build}/a/{attempt}/projection/fact_observation.parquet"
     manifest_key = f"books/{job}/{build}/manifest.json"
     head_key = f"books/{job}/_head.json"
-    orphan = f"books/{job}/{build}/a/01HZZZZZZZZZZZZZZZZZZZZZZZ/projection/orphan.parquet"
+    orphan = (
+        f"books/{job}/{build}/a/01HZZZZZZZZZZZZZZZZZZZZZZZ/projection/orphan.parquet"
+    )
     derived = f"books/{job}/{build}/derived/abcdefabcdefabce/_done.json"
-    dangling = f"books/{job}/{build}/derived/abcdefabcdefabcf/a/{attempt}/bindings.parquet"
+    dangling = (
+        f"books/{job}/{build}/derived/abcdefabcdefabcf/a/{attempt}/bindings.parquet"
+    )
     result = f"books/{job}/{build}/results/01ARZ3NDEKTSV4RRFFQ69G5FAV/partial.parquet"
     index_orphan = f"books/{job}/_builds/1234567890abcdef.json"
     manifest = {
@@ -30,13 +34,21 @@ async def test_gc_keeps_committed_and_repairs_index(tmp_path):
         "loaded_at": "2026-10-21T00:00:00Z",
         "fas_schema_version": "1.0",
         "builder_ref": {"job_id": job},
-        "files": {f"a/{attempt}/projection/fact_observation.parquet": {"sha256": "x", "rows": 3, "bytes": 4}},
+        "files": {
+            f"a/{attempt}/projection/fact_observation.parquet": {
+                "sha256": "x",
+                "rows": 3,
+                "bytes": 4,
+            }
+        },
     }
     await store.put(data_key, b"data")
     await store.put(manifest_key, json.dumps(manifest).encode())
     await store.put(head_key, b"{}")
     await store.put(orphan, b"orphan")
-    await store.put(derived, json.dumps({"derive_key": "abcdefabcdefabce", "files": {}}).encode())
+    await store.put(
+        derived, json.dumps({"derive_key": "abcdefabcdefabce", "files": {}}).encode()
+    )
     await store.put(dangling, b"old")
     await store.put(result, b"partial")
     await store.put(index_orphan, b"{}")

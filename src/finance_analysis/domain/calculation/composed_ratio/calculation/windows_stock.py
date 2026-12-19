@@ -19,7 +19,8 @@ def _stock_rank(facts, period):
     def rank(item):
         row = item[0]
         same = any(
-            fact.get("row_key") == row.get("row_key") and fact.get("axis_id") == period.get("axis_id")
+            fact.get("row_key") == row.get("row_key")
+            and fact.get("axis_id") == period.get("axis_id")
             for fact in facts
         )
         return 0 if same else 1, str(row.get("row_key") or "")
@@ -47,8 +48,23 @@ def _other_stock_window(facts, located, row, opening_end, period) -> bool:
 
 
 def _select_stock_window(
-    facts, periods, aligned, period, opening_end, active_values, candidates, flow_row, flow_alias, *,
-    active_key, primary_key, active_binding, allow_opening, sheet, book, concept,
+    facts,
+    periods,
+    aligned,
+    period,
+    opening_end,
+    active_values,
+    candidates,
+    flow_row,
+    flow_alias,
+    *,
+    active_key,
+    primary_key,
+    active_binding,
+    allow_opening,
+    sheet,
+    book,
+    concept,
 ):
     """Ряд остатка, который закрывает обе границы окна. Свой ряд, если он уже закрывает.
 
@@ -67,7 +83,9 @@ def _select_stock_window(
         return None, None
     located = {(item.get("axis_id"), item.get("period_id")): item for item in periods}
     ends = {opening_end, period.get("period_end")}
-    flow_facts = _facts_on_keys(facts, flow_row.get("row_key"), aligned, set(flow_alias.values()))
+    flow_facts = _facts_on_keys(
+        facts, flow_row.get("row_key"), aligned, set(flow_alias.values())
+    )
     covers = []
     blocked = None
     for row in candidates:
@@ -86,7 +104,10 @@ def _select_stock_window(
             if item is not None and item.get("period_end") in ends:
                 stock_facts.append(fact)
         pair = [flow_row, row]
-        if unconfirmed_scale([*flow_facts, *stock_facts], pair) or _scale_policy([*flow_facts, *stock_facts], pair) == "sheet":
+        if (
+            unconfirmed_scale([*flow_facts, *stock_facts], pair)
+            or _scale_policy([*flow_facts, *stock_facts], pair) == "sheet"
+        ):
             blocked = blocked or "scale_unconfirmed"
             continue
         flow_codes = _named_currencies(flow_row, flow_facts)
@@ -105,12 +126,18 @@ def _select_stock_window(
         own_open = _stock_choice(period, periods, aligned, own, as_of=opening_end)
         own_close = _stock_choice(period, periods, aligned, own)
         row_open, row_close = covers[0][2], covers[0][3]
-        if (own_open[1] is None and own_open[0] is not None and row_open != own_open[0]) or (
-            own_close[1] is None and own_close[0] is not None and row_close != own_close[0]
+        if (
+            own_open[1] is None and own_open[0] is not None and row_open != own_open[0]
+        ) or (
+            own_close[1] is None
+            and own_close[0] is not None
+            and row_close != own_close[0]
         ):
             return None, "incomparable_inputs"
         row = min(covers, key=_stock_rank(facts, period))[0]
-        values = _sums(facts, row, aligned, periods, sheet=sheet, book=book, concept=concept)
+        values = _sums(
+            facts, row, aligned, periods, sheet=sheet, book=book, concept=concept
+        )
         return (values, _binding_id(row), {}, {}), None
     if not allow_opening or closing[0] is None or opening[0] is not None:
         return None, blocked
@@ -118,22 +145,38 @@ def _select_stock_window(
     seen_keys: dict[tuple, int] = {}
     planned = {
         (item.get("axis_id"), item.get("period_id"))
-        for item in periods if item.get("marker_class") in {"plan", "estimate"}
+        for item in periods
+        if item.get("marker_class") in {"plan", "estimate"}
     }
     for row in candidates:
-        if row.get("row_key") == active_key or _other_stock_window(facts, located, row, opening_end, period):
+        if row.get("row_key") == active_key or _other_stock_window(
+            facts, located, row, opening_end, period
+        ):
             continue
-        if unconfirmed_scale(facts, [flow_row, row]) or _assume_sheet_units(facts, [flow_row, row], []) != sheet:
+        if (
+            unconfirmed_scale(facts, [flow_row, row])
+            or _assume_sheet_units(facts, [flow_row, row], []) != sheet
+        ):
             continue
         values = _sums(facts, row, aligned, periods, sheet=sheet)
         row_open = _stock_choice(period, periods, aligned, values, as_of=opening_end)
         row_close = _stock_choice(period, periods, aligned, values)
-        if row_open[1] or row_close[1] or row_open[0] is None or row_open[2] is None or row_close[0] is not None:
+        if (
+            row_open[1]
+            or row_close[1]
+            or row_open[0] is None
+            or row_open[2] is None
+            or row_close[0] is not None
+        ):
             continue
         if any(
             fact.get("row_key") == row.get("row_key")
             and (fact.get("axis_id"), fact.get("period_id")) in planned
-            and aligned.get((fact.get("axis_id"), fact.get("period_id")), (fact.get("axis_id"), fact.get("period_id"))) == row_open[2]
+            and aligned.get(
+                (fact.get("axis_id"), fact.get("period_id")),
+                (fact.get("axis_id"), fact.get("period_id")),
+            )
+            == row_open[2]
             for fact in facts
         ):
             continue

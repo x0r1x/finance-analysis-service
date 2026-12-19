@@ -25,7 +25,9 @@ def build_tls_context(cert_path: str | None) -> ssl.SSLContext | None:
     try:
         return ssl.create_default_context(cafile=cert_path)
     except (OSError, ValueError) as exc:
-        raise ValueError("TLS_CERT_PATH: не удалось загрузить PEM-файл доверенных CA для моделей") from exc
+        raise ValueError(
+            "TLS_CERT_PATH: не удалось загрузить PEM-файл доверенных CA для моделей"
+        ) from exc
 
 
 def _retry_after(header: str | None) -> float | None:
@@ -65,7 +67,9 @@ def open_endpoint(
     headers: dict | None,
     tls_context: ssl.SSLContext | None,
 ) -> Endpoint:
-    breaker = CircuitBreaker(stage, failures=failures, window_sec=window_sec, open_sec=open_sec)
+    breaker = CircuitBreaker(
+        stage, failures=failures, window_sec=window_sec, open_sec=open_sec
+    )
     return Endpoint(
         stage,
         url,
@@ -146,7 +150,9 @@ class Endpoint:
             if owns_probe:
                 self.breaker.release_probe()
 
-    async def post_admitted(self, path: str, payload: dict, *, deadline: Deadline, reserve) -> dict:
+    async def post_admitted(
+        self, path: str, payload: dict, *, deadline: Deadline, reserve
+    ) -> dict:
         """Очередь привязок живёт до дедлайна книги, HTTP-таймаут начинается в _attempts."""
 
         wait = deadline.budget(deadline.remaining())
@@ -229,7 +235,11 @@ class Endpoint:
                 raise ModelDegraded(self.stage, reason)
             if self._budget is None or not self._budget.take():
                 raise ModelDegraded(self.stage, f"{reason}_no_retry_budget")
-            header = response.headers.get("Retry-After") if response is not None and response.status_code in {408, 429} else None
+            header = (
+                response.headers.get("Retry-After")
+                if response is not None and response.status_code in {408, 429}
+                else None
+            )
             delay = _retry_after(header)
             if delay is None:
                 delay = random.random() * min(1.0, 0.05 * (2**attempt))

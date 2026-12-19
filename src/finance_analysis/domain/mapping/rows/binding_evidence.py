@@ -20,7 +20,9 @@ def depreciation_evidence_error(concept: str, evidence: dict | None) -> str | No
         if not isinstance(evidence.get("includes_rou"), bool):
             return "includes_rou — да или нет"
         source = evidence.get("includes_rou_source")
-        if evidence.get("includes_rou") is True and (not isinstance(source, str) or not source.strip()):
+        if evidence.get("includes_rou") is True and (
+            not isinstance(source, str) or not source.strip()
+        ):
             return "includes_rou требует источник подтверждения"
     elif evidence.get("includes_rou_source"):
         return "includes_rou_source без includes_rou"

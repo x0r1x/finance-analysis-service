@@ -163,7 +163,10 @@ def _compatible_units(data: LabelingInput, row_keys: list[str]) -> bool:
     specs = [spec for _, spec in found]
     if len({spec.dimension for spec in specs}) != 1:
         return False
-    if any(spec.scale is None for spec in specs) or len({spec.scale for spec in specs}) != 1:
+    if (
+        any(spec.scale is None for spec in specs)
+        or len({spec.scale for spec in specs}) != 1
+    ):
         return False
     if not _factors_agree([row for row, _ in found]):
         return False
@@ -229,13 +232,20 @@ def rollforward(data: LabelingInput) -> list[Vote]:
     repaid = data.values.get(principal, {})
     votes = []
     for row_key, refs in sorted(data.precedents.items()):
-        if row_key == principal or principal not in refs or row_key not in refs or row_key not in keys:
+        if (
+            row_key == principal
+            or principal not in refs
+            or row_key not in refs
+            or row_key not in keys
+        ):
             continue
         balance = data.values.get(row_key, {})
         others = sorted(refs - {row_key, principal})
         pairs = []
         for before, now in data.consecutive(balance):
-            if now not in repaid or any(now not in data.values.get(other, {}) for other in others):
+            if now not in repaid or any(
+                now not in data.values.get(other, {}) for other in others
+            ):
                 continue
             inflow = sum((data.values[other][now] for other in others), Decimal(0))
             pairs.append((balance[now], balance[before] + inflow - abs(repaid[now])))
@@ -275,10 +285,20 @@ def unit_sign(data: LabelingInput) -> list[Vote]:
         if concept is None or row is None or binding.get("source") in HUMAN:
             continue
         unit = str(row.get("unit") or "").lower()
-        money_vs_rate = concept.unit == "money" and unit in {"%", "percent", "rate", "ratio", "x"}
+        money_vs_rate = concept.unit == "money" and unit in {
+            "%",
+            "percent",
+            "rate",
+            "ratio",
+            "x",
+        }
         rate_vs_money = concept.unit == "ratio" and unit in {"money", "price"}
         sign = row.get("sign")
-        wrong_sign = concept.expected_sign in {"inflow", "outflow"} and sign in {"inflow", "outflow"} and sign != concept.expected_sign
+        wrong_sign = (
+            concept.expected_sign in {"inflow", "outflow"}
+            and sign in {"inflow", "outflow"}
+            and sign != concept.expected_sign
+        )
         if money_vs_rate or rate_vs_money or wrong_sign:
             votes.append(Vote(key, concept.id, "-", "lf.unit_sign"))
     return votes

@@ -16,7 +16,9 @@ CATALOG = load_catalog()
 
 def test_few_shot_appends_path_text_only():
     assert few_shot_state("row", [(0.9, {"concept": "cfads"})]) == "row"
-    state = few_shot_state("row", [(0.9, {"path_text": "CF › CFADS", "concept": "cfads"})])
+    state = few_shot_state(
+        "row", [(0.9, {"path_text": "CF › CFADS", "concept": "cfads"})]
+    )
     assert state.startswith("row\nПримеры:\n")
     assert "CF › CFADS → cfads" in state
 
@@ -31,12 +33,25 @@ async def test_clm_shots_stay_with_the_call_that_found_them():
         async def choose_for_mapping(self, state, questions, *, deadline, reserve):
             await reserve()
             self.states.append(state)
-            return {"concept": {"choice": "cfads", "probabilities": {"cfads": 0.6, "debt_service": 0.3, "none": 0.1}}}
+            return {
+                "concept": {
+                    "choice": "cfads",
+                    "probabilities": {"cfads": 0.6, "debt_service": 0.3, "none": 0.1},
+                }
+            }
 
     clm = Clm()
-    pipeline = MappingPipeline(Models(embed=object(), clm=clm), settings=Settings(FAS_REDIS_URL="redis://unused"))
+    pipeline = MappingPipeline(
+        Models(embed=object(), clm=clm),
+        settings=Settings(FAS_REDIS_URL="redis://unused"),
+    )
     evidence = {
-        "k": RowEvidence(candidates=(Candidate("cfads", recall_cos=0.9), Candidate("debt_service", recall_cos=0.9)))
+        "k": RowEvidence(
+            candidates=(
+                Candidate("cfads", recall_cos=0.9),
+                Candidate("debt_service", recall_cos=0.9),
+            )
+        )
     }
     hits = {"k": [(0.9, {"path_text": "PATH-A", "concept": "cfads"})]}
     await pipeline._adjudicate(

@@ -32,13 +32,19 @@ def _escrow(got, expect: dict, kind, *, accept: float) -> None:
         assert got.scores["development_escrow"] >= accept
         return
     if kind == "candidate":
-        assert leader is not None and leader.type_id == "development_escrow" and leader.score >= accept
+        assert (
+            leader is not None
+            and leader.type_id == "development_escrow"
+            and leader.score >= accept
+        )
         return
     raise AssertionError("escrow: в .local.yaml ожидается kind type или candidate")
 
 
 def _ddy(got, expect: dict, kind, *, accept: float) -> None:
-    assert kind == "question" and expect.get("reason") == "unknown", "ddy остаётся вопросом, не типом и не гибридом"
+    assert kind == "question" and expect.get("reason") == "unknown", (
+        "ddy остаётся вопросом, не типом и не гибридом"
+    )
     assert got.confident is False and got.reason == "unknown"
     assert got.scores["development_escrow"] < accept
     assert "development_escrow" not in got.labels

@@ -27,11 +27,20 @@ def app(settings, local_service, redis_runtime):
 def _client(app, *, timeout: float | None = None) -> AsyncClient:
     if timeout is None:
         return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas")
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://fas", timeout=timeout)
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas", timeout=timeout
+    )
 
 
 async def _service(settings, redis_runtime, builder, models: Models) -> FasService:
     store = await open_storage(settings)
     return FasService(
-        settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime, models=models, vector_index=NumpyIndex()
+        settings,
+        store,
+        PyarrowParquet(),
+        builder,
+        WrenQuery(settings),
+        redis_runtime,
+        models=models,
+        vector_index=NumpyIndex(),
     )

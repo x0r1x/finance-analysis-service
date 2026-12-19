@@ -16,7 +16,10 @@ from tests.unit.rule_inputs import PERIODS, check, fact, link, row
 A = "S|5|S!r2"
 B = "S|6|S!r2"
 C = "S|7|S!r2"
-_DICTS = {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}}
+_DICTS = {
+    "flows": {"inflow": ["приток"]},
+    "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]},
+}
 
 
 def _glossary(name: str = "cfads") -> dict:
@@ -24,19 +27,29 @@ def _glossary(name: str = "cfads") -> dict:
 
 
 def _package(body: dict, name: str = "cfads"):
-    return build_package({"taxonomy": "core-1", "concepts": {name: body}}, _glossary(name), _DICTS)
+    return build_package(
+        {"taxonomy": "core-1", "concepts": {name: body}}, _glossary(name), _DICTS
+    )
 
 
 def test_catalog_migrates_energy_payback_and_keeps_coarse_aliases():
     package = load_catalog()
     generation = package.concepts["energy_generation"]
-    assert (generation.semantic_role, generation.dimension, generation.temporal_nature) == ("measure", "energy", "flow")
+    assert (
+        generation.semantic_role,
+        generation.dimension,
+        generation.temporal_nature,
+    ) == ("measure", "energy", "flow")
     assert generation.kind == "measure"
     assert generation.unit == "energy"
     assert generation.form == "amount"
     assert generation.effective_aggregation == "sum"
     capacity = package.concepts["installed_capacity"]
-    assert (capacity.dimension, capacity.temporal_nature, capacity.effective_aggregation) == ("power", "stock", "last")
+    assert (
+        capacity.dimension,
+        capacity.temporal_nature,
+        capacity.effective_aggregation,
+    ) == ("power", "stock", "last")
     payback = package.concepts["payback"]
     assert (payback.dimension, payback.temporal_nature, payback.kind, payback.unit) == (
         "duration",
@@ -46,7 +59,13 @@ def test_catalog_migrates_energy_payback_and_keeps_coarse_aliases():
     )
     assert payback.effective_aggregation == "last"
     tariff = package.concepts["energy_tariff"]
-    assert (tariff.semantic_role, tariff.dimension, tariff.kind, tariff.unit, tariff.pricing_basis) == (
+    assert (
+        tariff.semantic_role,
+        tariff.dimension,
+        tariff.kind,
+        tariff.unit,
+        tariff.pricing_basis,
+    ) == (
         "parameter",
         "currency_per_energy",
         "parameter",
@@ -56,13 +75,25 @@ def test_catalog_migrates_energy_payback_and_keeps_coarse_aliases():
     assert tariff.billing_period is None
     assert tariff.object_aggregation is None
     capacity_tariff = package.concepts["capacity_tariff"]
-    assert (capacity_tariff.semantic_role, capacity_tariff.dimension, capacity_tariff.pricing_basis, capacity_tariff.billing_period) == (
+    assert (
+        capacity_tariff.semantic_role,
+        capacity_tariff.dimension,
+        capacity_tariff.pricing_basis,
+        capacity_tariff.billing_period,
+    ) == (
         "parameter",
         "currency_per_power_time",
         "capacity",
         "year",
     )
-    for name in ("discount_rate", "wacc", "cap_rate", "vacancy", "capacity_factor", "degradation"):
+    for name in (
+        "discount_rate",
+        "wacc",
+        "cap_rate",
+        "vacancy",
+        "capacity_factor",
+        "degradation",
+    ):
         assert package.concepts[name].semantic_role == "assumption", name
         assert package.concepts[name].effective_aggregation == "none"
     for name in ("dscr_lockup", "dscr_default", "target_dscr"):
@@ -104,11 +135,16 @@ def test_catalog_migrates_energy_payback_and_keeps_coarse_aliases():
     assert package.concepts["investing_cash_flow"].dimension == "money"
     assert package.concepts["financing_cash_flow"].dimension == "money"
     assert len(package.concepts) == 175
-    assert all(item.object_aggregation is None and item.weight is None for item in package.concepts.values())
+    assert all(
+        item.object_aggregation is None and item.weight is None
+        for item in package.concepts.values()
+    )
 
 
 def test_old_kind_and_unit_map_to_axes_and_conflicts_fail():
-    stock = _package({"kind": "measure", "unit": "money", "expected_sign": "stock"}).concepts["cfads"]
+    stock = _package(
+        {"kind": "measure", "unit": "money", "expected_sign": "stock"}
+    ).concepts["cfads"]
     assert stock.temporal_nature == "stock"
     assert stock.expected_sign is None
     assert stock.kind == "measure"
@@ -116,7 +152,13 @@ def test_old_kind_and_unit_map_to_axes_and_conflicts_fail():
     assert stock.sign_conflict("inflow") is True
     assert stock.sign_conflict("stock") is False
     ratio = _package({"kind": "ratio", "unit": "ratio"}).concepts["cfads"]
-    assert (ratio.semantic_role, ratio.dimension, ratio.temporal_nature, ratio.kind, ratio.unit) == (
+    assert (
+        ratio.semantic_role,
+        ratio.dimension,
+        ratio.temporal_nature,
+        ratio.kind,
+        ratio.unit,
+    ) == (
         "measure",
         "ratio",
         "rate",
@@ -125,16 +167,35 @@ def test_old_kind_and_unit_map_to_axes_and_conflicts_fail():
     )
     assert ratio.effective_aggregation == "none"
     assumption = _package(
-        {"kind": "parameter", "unit": "ratio", "semantic_role": "assumption", "dimension": "ratio"}
+        {
+            "kind": "parameter",
+            "unit": "ratio",
+            "semantic_role": "assumption",
+            "dimension": "ratio",
+        }
     ).concepts["cfads"]
     assert assumption.semantic_role == "assumption"
     assert assumption.kind == "parameter"
     with pytest.raises(GlossaryInvalid):
         _package({"kind": "ratio", "semantic_role": "parameter", "dimension": "ratio"})
     with pytest.raises(GlossaryInvalid):
-        _package({"kind": "measure", "unit": "count", "dimension": "duration", "temporal_nature": "point_in_time"})
+        _package(
+            {
+                "kind": "measure",
+                "unit": "count",
+                "dimension": "duration",
+                "temporal_nature": "point_in_time",
+            }
+        )
     with pytest.raises(GlossaryInvalid):
-        _package({"semantic_role": "measure", "dimension": "money", "temporal_nature": "stock", "expected_sign": "inflow"})
+        _package(
+            {
+                "semantic_role": "measure",
+                "dimension": "money",
+                "temporal_nature": "stock",
+                "expected_sign": "inflow",
+            }
+        )
 
 
 def test_dimension_algebra_covers_ratio_energy_and_tariff():
@@ -163,7 +224,9 @@ def test_dimension_algebra_covers_ratio_energy_and_tariff():
     factor = catalog.combine("ratio", "energy", "energy")
     assert factor == {}
     assert catalog.combine("product", "currency_per_energy", "energy") == {"money": 1}
-    assert catalog.matches("money", catalog.combine("product", "energy", "currency_per_energy"))
+    assert catalog.matches(
+        "money", catalog.combine("product", "energy", "currency_per_energy")
+    )
 
 
 def _exponents() -> dict[str, dict[str, int]]:
@@ -193,9 +256,18 @@ def test_rule_flags_mismatched_sum_and_accepts_dscr_ratio():
         "payback": "duration",
         "installed_capacity": "power",
     }
-    units = {"MWh": "energy", "years": "duration", "RUB/MWh": "currency_per_energy", "шт": "count"}
+    units = {
+        "MWh": "energy",
+        "years": "duration",
+        "RUB/MWh": "currency_per_energy",
+        "шт": "count",
+    }
     rows = [row(A, unit="money"), row(B, unit="MWh"), row(C, unit="")]
-    facts = [fact(A, "S!C5", "2024", "1"), fact(B, "S!C6", "2024", "2"), fact(C, "S!C7", "2024", "3")]
+    facts = [
+        fact(A, "S!C5", "2024", "1"),
+        fact(B, "S!C6", "2024", "2"),
+        fact(C, "S!C7", "2024", "3"),
+    ]
     summed = AuditInput(
         rows=rows,
         periods=PERIODS,
@@ -227,7 +299,11 @@ def test_rule_flags_mismatched_sum_and_accepts_dscr_ratio():
         periods=PERIODS,
         facts=facts,
         links=link("S!C7", "=C5/C6", C, "2024", ("S!C5", "S!C6")),
-        bindings=[_bound(A, "energy_generation"), _bound(B, "installed_capacity"), _bound(C, "payback")],
+        bindings=[
+            _bound(A, "energy_generation"),
+            _bound(B, "installed_capacity"),
+            _bound(C, "payback"),
+        ],
         concept_dimensions=concepts,
         dimension_exponents=exponents,
         unit_dimensions={**units, "MW": "power"},
@@ -238,31 +314,50 @@ def test_rule_flags_mismatched_sum_and_accepts_dscr_ratio():
         periods=PERIODS,
         facts=facts,
         links=link("S!C7", "=C5/C6", C, "2024", ("S!C5", "S!C6")),
-        bindings=[_bound(A, "energy_generation"), _bound(B, "installed_capacity"), _bound(C, "dscr")],
+        bindings=[
+            _bound(A, "energy_generation"),
+            _bound(B, "installed_capacity"),
+            _bound(C, "dscr"),
+        ],
         concept_dimensions=concepts,
         dimension_exponents=exponents,
         unit_dimensions={**units, "MW": "power"},
     )
-    assert [item.params["op"] for item in check("dimension_mismatch", bad_ratio)] == ["ratio"]
+    assert [item.params["op"] for item in check("dimension_mismatch", bad_ratio)] == [
+        "ratio"
+    ]
     same = AuditInput(
-        rows=[row(A, unit="RUB/MWh"), row(B, unit="RUB/MW/year"), row(C, unit="RUB/MWh")],
+        rows=[
+            row(A, unit="RUB/MWh"),
+            row(B, unit="RUB/MW/year"),
+            row(C, unit="RUB/MWh"),
+        ],
         periods=PERIODS,
         facts=facts,
         links=link("S!C7", "=C5+C6", C, "2024", ("S!C5", "S!C6")),
-        bindings=[_bound(A, "energy_tariff"), _bound(B, "capacity_payment"), _bound(C, "energy_tariff")],
+        bindings=[
+            _bound(A, "energy_tariff"),
+            _bound(B, "capacity_payment"),
+            _bound(C, "energy_tariff"),
+        ],
         concept_dimensions={**concepts, "capacity_payment": "currency_per_power_time"},
         dimension_exponents={
             **exponents,
             "currency_per_power_time": {"money": 1, "power": -1, "duration": -1},
         },
         unit_dimensions={**units, "RUB/MW/year": "currency_per_power_time"},
-        dimension_pricing={"currency_per_energy": "energy", "currency_per_power_time": "capacity"},
+        dimension_pricing={
+            "currency_per_energy": "energy",
+            "currency_per_power_time": "capacity",
+        },
         concept_pricing={"energy_tariff": "energy", "capacity_payment": "capacity"},
         unit_currency={"RUB/MWh": "RUB", "RUB/MW/year": "RUB"},
         unit_billing={"RUB/MW/year": "year"},
     )
     assert check("dimension_mismatch", same) == []
-    assert [item.params["reason"] for item in check("pricing_basis_mismatch", same)] == ["pricing_basis"]
+    assert [
+        item.params["reason"] for item in check("pricing_basis_mismatch", same)
+    ] == ["pricing_basis"]
 
 
 def test_unbound_quotient_does_not_inherit_the_source_unit():
@@ -273,7 +368,11 @@ def test_unbound_quotient_does_not_inherit_the_source_unit():
             row(C),
         ],
         periods=PERIODS,
-        facts=[fact(A, "S!C5", "2024", "1000"), fact(B, "S!C6", "2024", "10"), fact(C, "S!C7", "2024", "100")],
+        facts=[
+            fact(A, "S!C5", "2024", "1000"),
+            fact(B, "S!C6", "2024", "10"),
+            fact(C, "S!C7", "2024", "100"),
+        ],
         links=link("S!C7", "=C5/C6", C, "2024", ("S!C5", "S!C6")),
         concept_dimensions={"revenue": "money"},
         dimension_exponents=_exponents(),
@@ -284,9 +383,17 @@ def test_unbound_quotient_does_not_inherit_the_source_unit():
 
 def test_capacity_over_generation_is_not_a_duration():
     exponents = _exponents()
-    concepts = {"energy_generation": "energy", "installed_capacity": "power", "payback": "duration"}
+    concepts = {
+        "energy_generation": "energy",
+        "installed_capacity": "power",
+        "payback": "duration",
+    }
     units = {"MWh": "energy", "MW": "power", "years": "duration"}
-    facts = [fact(A, "S!C5", "2024", "1"), fact(B, "S!C6", "2024", "2"), fact(C, "S!C7", "2024", "3")]
+    facts = [
+        fact(A, "S!C5", "2024", "1"),
+        fact(B, "S!C6", "2024", "2"),
+        fact(C, "S!C7", "2024", "3"),
+    ]
     shared = {
         "periods": PERIODS,
         "facts": facts,
@@ -297,13 +404,21 @@ def test_capacity_over_generation_is_not_a_duration():
     }
     correct = AuditInput(
         rows=[row(A, unit="MWh"), row(B, unit="MW"), row(C, unit="years")],
-        bindings=[_bound(A, "energy_generation"), _bound(B, "installed_capacity"), _bound(C, "payback")],
+        bindings=[
+            _bound(A, "energy_generation"),
+            _bound(B, "installed_capacity"),
+            _bound(C, "payback"),
+        ],
         **shared,
     )
     assert check("dimension_mismatch", correct) == []
     inverted = AuditInput(
         rows=[row(A, unit="MW"), row(B, unit="MWh"), row(C, unit="years")],
-        bindings=[_bound(A, "installed_capacity"), _bound(B, "energy_generation"), _bound(C, "payback")],
+        bindings=[
+            _bound(A, "installed_capacity"),
+            _bound(B, "energy_generation"),
+            _bound(C, "payback"),
+        ],
         **shared,
     )
     found = check("dimension_mismatch", inverted)
@@ -317,7 +432,11 @@ def _priced(rows, formula_refs, bindings, concepts, **extra) -> AuditInput:
     return AuditInput(
         rows=rows,
         periods=PERIODS,
-        facts=[fact(A, "S!C5", "2024", "1"), fact(B, "S!C6", "2024", "2"), fact(C, "S!C7", "2024", "3")],
+        facts=[
+            fact(A, "S!C5", "2024", "1"),
+            fact(B, "S!C6", "2024", "2"),
+            fact(C, "S!C7", "2024", "3"),
+        ],
         links=link("S!C7", formula_refs[0], C, "2024", formula_refs[1]),
         bindings=bindings,
         concept_dimensions=concepts,
@@ -334,8 +453,16 @@ def _priced(rows, formula_refs, bindings, concepts, **extra) -> AuditInput:
         },
         concept_pricing=extra.get("concept_pricing", {}),
         concept_billing=extra.get("concept_billing", {}),
-        dimension_pricing={"currency_per_energy": "energy", "currency_per_power_time": "capacity"},
-        unit_currency={"RUB/MWh": "RUB", "USD/MWh": "USD", "RUB/MW/year": "RUB", "RUB/MW/month": "RUB"},
+        dimension_pricing={
+            "currency_per_energy": "energy",
+            "currency_per_power_time": "capacity",
+        },
+        unit_currency={
+            "RUB/MWh": "RUB",
+            "USD/MWh": "USD",
+            "RUB/MW/year": "RUB",
+            "RUB/MW/month": "RUB",
+        },
         unit_billing={"RUB/MW/year": "year", "RUB/MW/month": "month"},
     )
 
@@ -361,17 +488,29 @@ def test_tariff_basis_is_not_the_physical_dimension():
     same_energy = _priced(
         energy,
         ("=C5+C6", ("S!C5", "S!C6")),
-        [_bound(A, "energy_tariff"), _bound(B, "energy_tariff"), _bound(C, "energy_tariff")],
+        [
+            _bound(A, "energy_tariff"),
+            _bound(B, "energy_tariff"),
+            _bound(C, "energy_tariff"),
+        ],
         concepts,
         concept_pricing=pricing,
     )
     assert check("dimension_mismatch", same_energy) == []
     assert check("pricing_basis_mismatch", same_energy) == []
-    capacity = [row(A, unit="RUB/MW/year"), row(B, unit="RUB/MW/year"), row(C, unit="RUB/MW/year")]
+    capacity = [
+        row(A, unit="RUB/MW/year"),
+        row(B, unit="RUB/MW/year"),
+        row(C, unit="RUB/MW/year"),
+    ]
     same_capacity = _priced(
         capacity,
         ("=C5+C6", ("S!C5", "S!C6")),
-        [_bound(A, "capacity_tariff"), _bound(B, "capacity_tariff"), _bound(C, "capacity_tariff")],
+        [
+            _bound(A, "capacity_tariff"),
+            _bound(B, "capacity_tariff"),
+            _bound(C, "capacity_tariff"),
+        ],
         concepts,
         concept_pricing=pricing,
         concept_billing=billing,
@@ -381,31 +520,53 @@ def test_tariff_basis_is_not_the_physical_dimension():
     mixed = _priced(
         [row(A, unit="RUB/MWh"), row(B, unit="RUB/MW/year"), row(C, unit="RUB/MWh")],
         ("=C5+C6", ("S!C5", "S!C6")),
-        [_bound(A, "energy_tariff"), _bound(B, "capacity_tariff"), _bound(C, "energy_tariff")],
+        [
+            _bound(A, "energy_tariff"),
+            _bound(B, "capacity_tariff"),
+            _bound(C, "energy_tariff"),
+        ],
         concepts,
         concept_pricing=pricing,
         concept_billing=billing,
     )
     assert check("dimension_mismatch", mixed) == []
-    assert [item.params["reason"] for item in check("pricing_basis_mismatch", mixed)] == ["pricing_basis"]
+    assert [
+        item.params["reason"] for item in check("pricing_basis_mismatch", mixed)
+    ] == ["pricing_basis"]
     months = _priced(
-        [row(A, unit="RUB/MW/year"), row(B, unit="RUB/MW/month"), row(C, unit="RUB/MW/year")],
+        [
+            row(A, unit="RUB/MW/year"),
+            row(B, unit="RUB/MW/month"),
+            row(C, unit="RUB/MW/year"),
+        ],
         ("=C5+C6", ("S!C5", "S!C6")),
-        [_bound(A, "capacity_tariff"), _bound(B, "capacity_month"), _bound(C, "capacity_tariff")],
+        [
+            _bound(A, "capacity_tariff"),
+            _bound(B, "capacity_month"),
+            _bound(C, "capacity_tariff"),
+        ],
         concepts,
         concept_pricing=pricing,
         concept_billing=billing,
     )
-    assert [item.params["reason"] for item in check("pricing_basis_mismatch", months)] == ["billing_period"]
+    assert [
+        item.params["reason"] for item in check("pricing_basis_mismatch", months)
+    ] == ["billing_period"]
     currencies = _priced(
         [row(A, unit="RUB/MWh"), row(B, unit="USD/MWh"), row(C, unit="RUB/MWh")],
         ("=C5+C6", ("S!C5", "S!C6")),
-        [_bound(A, "energy_tariff"), _bound(B, "energy_tariff"), _bound(C, "energy_tariff")],
+        [
+            _bound(A, "energy_tariff"),
+            _bound(B, "energy_tariff"),
+            _bound(C, "energy_tariff"),
+        ],
         concepts,
         concept_pricing=pricing,
     )
     assert check("dimension_mismatch", currencies) == []
-    assert [item.params["reason"] for item in check("pricing_basis_mismatch", currencies)] == ["currency"]
+    assert [
+        item.params["reason"] for item in check("pricing_basis_mismatch", currencies)
+    ] == ["currency"]
     copied = _priced(
         [row(A, unit="RUB/MW/year"), row(B, unit="years"), row(C, unit="RUB/MWh")],
         ("=C5", ("S!C5",)),
@@ -414,11 +575,17 @@ def test_tariff_basis_is_not_the_physical_dimension():
         concept_pricing=pricing,
         concept_billing=billing,
     )
-    assert [item.params["reason"] for item in check("pricing_basis_mismatch", copied)] == ["conversion"]
+    assert [
+        item.params["reason"] for item in check("pricing_basis_mismatch", copied)
+    ] == ["conversion"]
     bridged = _priced(
         [row(A, unit="RUB/MW/year"), row(B, unit="%"), row(C, unit="RUB/MWh")],
         ("=C5*C6", ("S!C5", "S!C6")),
-        [_bound(A, "capacity_tariff"), _bound(B, "capacity_factor"), _bound(C, "energy_tariff")],
+        [
+            _bound(A, "capacity_tariff"),
+            _bound(B, "capacity_factor"),
+            _bound(C, "energy_tariff"),
+        ],
         concepts,
         concept_pricing=pricing,
         concept_billing=billing,
@@ -433,15 +600,23 @@ def test_price_currency_stays_on_the_tariff_rule():
     currencies = _priced(
         [row(A, unit="RUB/MWh"), row(B, unit="USD/MWh"), row(C, unit="RUB/MWh")],
         ("=C5+C6", ("S!C5", "S!C6")),
-        [_bound(A, "energy_tariff"), _bound(B, "energy_tariff"), _bound(C, "energy_tariff")],
+        [
+            _bound(A, "energy_tariff"),
+            _bound(B, "energy_tariff"),
+            _bound(C, "energy_tariff"),
+        ],
         concepts,
         concept_pricing=pricing,
     )
     assert check("unit_mismatch", currencies) == []
-    assert [item.params["reason"] for item in check("pricing_basis_mismatch", currencies)] == ["currency"]
+    assert [
+        item.params["reason"] for item in check("pricing_basis_mismatch", currencies)
+    ] == ["currency"]
 
 
-def _weighted(concept_dimension: str, weight_dimension: str, *, weight_id: str = "weight_concept"):
+def _weighted(
+    concept_dimension: str, weight_dimension: str, *, weight_id: str = "weight_concept"
+):
     rate = {
         "semantic_role": "measure",
         "dimension": concept_dimension,
@@ -450,30 +625,56 @@ def _weighted(concept_dimension: str, weight_dimension: str, *, weight_id: str =
         "weight": weight_id,
     }
     concepts = {"portfolio_rate": rate}
-    glossaries = {"portfolio_rate": {"concept": "portfolio_rate", "pref": {"ru": "Ставка", "en": "Rate"}}}
+    glossaries = {
+        "portfolio_rate": {
+            "concept": "portfolio_rate",
+            "pref": {"ru": "Ставка", "en": "Rate"},
+        }
+    }
     if weight_id != "portfolio_rate":
         concepts[weight_id] = {
             "semantic_role": "measure",
             "dimension": weight_dimension,
             "temporal_nature": "stock",
         }
-        glossaries[weight_id] = {"concept": weight_id, "pref": {"ru": "Вес", "en": "Weight"}}
-    return build_package({"taxonomy": "core-1", "concepts": concepts}, glossaries, _DICTS).concepts["portfolio_rate"]
+        glossaries[weight_id] = {
+            "concept": weight_id,
+            "pref": {"ru": "Вес", "en": "Weight"},
+        }
+    return build_package(
+        {"taxonomy": "core-1", "concepts": concepts}, glossaries, _DICTS
+    ).concepts["portfolio_rate"]
 
 
 def test_role_is_written_and_rates_are_not_averaged():
     kept = _package(
-        {"semantic_role": "parameter", "dimension": "ratio", "temporal_nature": "rate", "input": True}
+        {
+            "semantic_role": "parameter",
+            "dimension": "ratio",
+            "temporal_nature": "rate",
+            "input": True,
+        }
     ).concepts["cfads"]
     assert kept.semantic_role == "parameter"
     assert kept.effective_aggregation == "none"
     assert kept.object_aggregation is None
     explicit = _package(
-        {"semantic_role": "assumption", "dimension": "ratio", "temporal_nature": "rate", "aggregation": "average"}
+        {
+            "semantic_role": "assumption",
+            "dimension": "ratio",
+            "temporal_nature": "rate",
+            "aggregation": "average",
+        }
     ).concepts["cfads"]
     assert explicit.effective_aggregation == "average"
     with pytest.raises(GlossaryInvalid):
-        _package({"semantic_role": "assumption", "dimension": "ratio", "object_aggregation": "weighted_average"})
+        _package(
+            {
+                "semantic_role": "assumption",
+                "dimension": "ratio",
+                "object_aggregation": "weighted_average",
+            }
+        )
     with pytest.raises(GlossaryInvalid):
         _package(
             {
@@ -495,12 +696,22 @@ def test_role_is_written_and_rates_are_not_averaged():
                     "object_aggregation": "weighted_average",
                     "weight": "debt_outstanding",
                 },
-                "debt_outstanding": {"semantic_role": "measure", "dimension": "money", "temporal_nature": "stock"},
+                "debt_outstanding": {
+                    "semantic_role": "measure",
+                    "dimension": "money",
+                    "temporal_nature": "stock",
+                },
             },
         },
         {
-            "portfolio_rate": {"concept": "portfolio_rate", "pref": {"ru": "Ставка", "en": "Rate"}},
-            "debt_outstanding": {"concept": "debt_outstanding", "pref": {"ru": "Долг", "en": "Debt"}},
+            "portfolio_rate": {
+                "concept": "portfolio_rate",
+                "pref": {"ru": "Ставка", "en": "Rate"},
+            },
+            "debt_outstanding": {
+                "concept": "debt_outstanding",
+                "pref": {"ru": "Долг", "en": "Debt"},
+            },
         },
         _DICTS,
     ).concepts["portfolio_rate"]
@@ -547,17 +758,32 @@ def test_unit_catalog_rejects_unknown_dimension_currency_and_scale():
         parse_catalog({"dimensions": {"energy": {"exponents": {"nope": 1}}}})
     with pytest.raises(ValueError, match="неизвестная размерность: Bad-Name"):
         parse_catalog({"dimensions": {"Bad-Name": {"base": True}}})
-    with pytest.raises(ValueError, match="валюта у единицы MW: размерность power не денежная"):
-        parse_catalog({"dimensions": {"power": {"base": True, "units": [{"unit": "MW", "currency": "USD"}]}}})
+    with pytest.raises(
+        ValueError, match="валюта у единицы MW: размерность power не денежная"
+    ):
+        parse_catalog(
+            {
+                "dimensions": {
+                    "power": {
+                        "base": True,
+                        "units": [{"unit": "MW", "currency": "USD"}],
+                    }
+                }
+            }
+        )
     with pytest.raises(ValueError, match="денежная единица RUB без валюты"):
         parse_catalog({"dimensions": {"money": {"base": True, "units": ["RUB"]}}})
-    with pytest.raises(ValueError, match="масштаб единицы thousand_rub должен быть больше нуля"):
+    with pytest.raises(
+        ValueError, match="масштаб единицы thousand_rub должен быть больше нуля"
+    ):
         parse_catalog(
             {
                 "dimensions": {
                     "money": {
                         "base": True,
-                        "units": [{"unit": "thousand_rub", "currency": "RUB", "scale": 0}],
+                        "units": [
+                            {"unit": "thousand_rub", "currency": "RUB", "scale": 0}
+                        ],
                     }
                 }
             }
@@ -608,7 +834,9 @@ def test_money_units_name_their_currency():
     assert catalog.unit_currency["thousand_rub"] == "RUB"
     assert catalog.unit_specs["thousand_rub"].scale == 1000
     assert catalog.units["thousand_rub"] == "money"
-    text = (Path(__file__).resolve().parents[2] / "docs" / "dimensions.md").read_text(encoding="utf-8")
+    text = (Path(__file__).resolve().parents[2] / "docs" / "dimensions.md").read_text(
+        encoding="utf-8"
+    )
     sentence = (
         "У денежной единицы каталога валюта пишется так же, как у ценовой, "
         "а правило конвертации в каталог не входит."
@@ -642,7 +870,9 @@ def test_scale_accepts_a_fraction_and_calendar_units_stay_unscaled():
     )
     assert catalog.unit_specs["kW"].scale == Decimal("0.001")
     assert catalog.unit_specs["mW"].scale == Decimal("0.001")
-    with pytest.raises(ValueError, match="масштаб единицы tiny должен быть больше нуля"):
+    with pytest.raises(
+        ValueError, match="масштаб единицы tiny должен быть больше нуля"
+    ):
         parse_catalog(
             {
                 "dimensions": {

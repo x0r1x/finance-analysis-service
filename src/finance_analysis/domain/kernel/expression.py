@@ -90,7 +90,9 @@ class _Parser:
         if ch.isalpha() or ch == "_":
             start = self.i
             self.i += 1
-            while self.i < len(self.text) and (self.text[self.i].isalnum() or self.text[self.i] == "_"):
+            while self.i < len(self.text) and (
+                self.text[self.i].isalnum() or self.text[self.i] == "_"
+            ):
                 self.i += 1
             return Name(self.text[start : self.i])
         if ch.isdigit():

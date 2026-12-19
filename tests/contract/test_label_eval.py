@@ -15,7 +15,9 @@ RVI = job_id("rvi")
 PATH = "Senior Debt › Debt Service Coverage Ratio (DSCR) › CFADS during debt term"
 
 
-async def test_eval_and_pruned_concept_on_golden_book(settings, local_service, tmp_path):
+async def test_eval_and_pruned_concept_on_golden_book(
+    settings, local_service, tmp_path
+):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     folder = tmp_path / "eval" / "labels"
     folder.mkdir(parents=True)
@@ -23,7 +25,10 @@ async def test_eval_and_pruned_concept_on_golden_book(settings, local_service, t
         json.dumps(
             {
                 "job_id": RVI,
-                "by_path": {f"{PATH} › CFADS": "cfads", f"{PATH} › Total debt service": "debt_service"},
+                "by_path": {
+                    f"{PATH} › CFADS": "cfads",
+                    f"{PATH} › Total debt service": "debt_service",
+                },
                 "critical_paths": [f"{PATH} › Total debt service"],
             }
         ),

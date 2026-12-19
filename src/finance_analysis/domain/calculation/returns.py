@@ -26,7 +26,12 @@ _IRR_TOL = Decimal("1e-9")
 _IDENTITY = frozenset({"vk477", "fcff_after_interest"})
 
 
-@implements("npv", "npv", implementation_version="npv@1", inputs=("project_fcf", "discount_rate"))
+@implements(
+    "npv",
+    "npv",
+    implementation_version="npv@1",
+    inputs=("project_fcf", "discount_rate"),
+)
 @implements("irr", "irr", implementation_version="irr@1", inputs=("project_fcf",))
 def project_return(
     metric: str,
@@ -105,7 +110,10 @@ def project_return(
         changes = _sign_changes(points)
         if changes > 1:
             warnings.append(
-                {"code": "irr_multiple_roots", "params": {"metric": "irr", "sign_changes": changes}}
+                {
+                    "code": "irr_multiple_roots",
+                    "params": {"metric": "irr", "sign_changes": changes},
+                }
             )
     return {
         "metric": metric,
@@ -119,7 +127,9 @@ def project_return(
                 "value": shown,
                 "status": "computed",
                 "reason": None,
-                "inputs": ["project_fcf", "discount_rate"] if metric == "npv" else ["project_fcf"],
+                "inputs": ["project_fcf", "discount_rate"]
+                if metric == "npv"
+                else ["project_fcf"],
                 "window": [period["period_id"] for _index, _flow, period in points],
             }
         ],
@@ -136,7 +146,9 @@ def project_return(
     reason="без названного варианта ряд не читается",
     implementation_version="fcf_identity@1",
     dynamic_inputs=DynamicInputs(
-        groups=(ConceptGroup("сверка", ("project_fcf", "operating_cash_flow", "capex")),),
+        groups=(
+            ConceptGroup("сверка", ("project_fcf", "operating_cash_flow", "capex")),
+        ),
     ),
 )
 @implements(
@@ -235,7 +247,13 @@ def fcf_identity(
                     },
                 }
             )
-    return {"metric": metric, "rows": [], "needs_input": [], "warnings": warnings, "status": "succeeded"}
+    return {
+        "metric": metric,
+        "rows": [],
+        "needs_input": [],
+        "warnings": warnings,
+        "status": "succeeded",
+    }
 
 
 def _points(
@@ -264,12 +282,18 @@ def _points(
     low, high = min(filled), max(filled)
     if any(index not in filled for index in range(low, high + 1)):
         return None, "series_gap"
-    return [(index, filled[index][0], filled[index][1]) for index in range(low, high + 1)], None
+    return [
+        (index, filled[index][0], filled[index][1]) for index in range(low, high + 1)
+    ], None
 
 
 def _at(facts: list[dict], row: str, period: dict) -> Decimal | None:
     for fact in facts:
-        if fact.get("row_key") != row or fact.get("axis_id") != period["axis_id"] or fact.get("period_id") != period["period_id"]:
+        if (
+            fact.get("row_key") != row
+            or fact.get("axis_id") != period["axis_id"]
+            or fact.get("period_id") != period["period_id"]
+        ):
             continue
         number = fact.get("normalized_value")
         if number is None:
@@ -285,7 +309,8 @@ def _unique(facts: list[dict], binding: dict) -> Decimal | None | str:
     found = [
         Decimal(str(fact["normalized_value"]))
         for fact in facts
-        if fact.get("row_key") == binding["row_key"] and fact.get("normalized_value") is not None
+        if fact.get("row_key") == binding["row_key"]
+        and fact.get("normalized_value") is not None
     ]
     if not found or found[0] <= -1:
         return None
@@ -338,32 +363,48 @@ def _irr(points: list[tuple[int, Decimal, dict]]) -> Decimal | None:
     return (low + high) / 2
 
 
-def _book(metric: str, shown: Decimal, facts: list[dict], binding: dict | None) -> list[dict]:
+def _book(
+    metric: str, shown: Decimal, facts: list[dict], binding: dict | None
+) -> list[dict]:
     if binding is None:
         return []
     tol = _NPV_TOL if metric == "npv" else _IRR_TOL
     cells = [
         Decimal(str(fact["normalized_value"]))
         for fact in facts
-        if fact.get("row_key") == binding["row_key"] and fact.get("normalized_value") is not None
+        if fact.get("row_key") == binding["row_key"]
+        and fact.get("normalized_value") is not None
     ]
     if not cells or any(abs(shown - other) <= tol for other in cells):
         return []
-    return [{"code": f"{metric}_book_mismatch", "params": {"metric": metric, "fas": str(shown), "model": str(cells[0])}}]
+    return [
+        {
+            "code": f"{metric}_book_mismatch",
+            "params": {"metric": metric, "fas": str(shown), "model": str(cells[0])},
+        }
+    ]
 
 
 def _missing(metric: str, subject: str) -> dict:
     return {
         "metric": metric,
         "rows": [],
-        "needs_input": [{"kind": "concept", "reason": "concept_unknown", "subject": subject}],
+        "needs_input": [
+            {"kind": "concept", "reason": "concept_unknown", "subject": subject}
+        ],
         "warnings": [],
         "status": "missing_input",
     }
 
 
 def _empty(metric: str, status: str) -> dict:
-    return {"metric": metric, "rows": [], "needs_input": [], "warnings": [], "status": status}
+    return {
+        "metric": metric,
+        "rows": [],
+        "needs_input": [],
+        "warnings": [],
+        "status": status,
+    }
 
 
 def _warned(metric: str, code: str) -> dict:
@@ -391,7 +432,8 @@ def _one_rate(facts: list[dict], binding: dict) -> Decimal | str | None:
     found = [
         Decimal(str(fact["normalized_value"]))
         for fact in facts
-        if fact.get("row_key") == binding["row_key"] and fact.get("normalized_value") is not None
+        if fact.get("row_key") == binding["row_key"]
+        and fact.get("normalized_value") is not None
     ]
     if not found:
         return None

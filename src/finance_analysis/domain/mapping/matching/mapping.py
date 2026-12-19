@@ -112,10 +112,17 @@ def assign_rows(
         if missed:
             filtered.setdefault(missed, []).append(row)
         found = (evidence or {}).get(row["binding_key"])
-        if item.source == "inferred" and item.status == "unknown" and found is not None and not row.get("excluded"):
+        if (
+            item.source == "inferred"
+            and item.status == "unknown"
+            and found is not None
+            and not row.get("excluded")
+        ):
             item = decide(row, found, glossary, calibrator)
         elif found is not None and found.degraded:
-            item = replace(item, evidence={**item.evidence, "degraded": list(found.degraded)})
+            item = replace(
+                item, evidence={**item.evidence, "degraded": list(found.degraded)}
+            )
         if item.concept == "financing_inflows" and "flow_role" not in item.evidence:
             flow = _financing_role_evidence(row)
             if flow:
@@ -155,12 +162,18 @@ def decide(
             continue
         passed = item.structure_pass and structure_pass(row, concept, label=label)
         candidate = replace(item, structure_pass=passed)
-        p = calibrator.probability(candidate) if calibrator else heuristic_probability(candidate)
+        p = (
+            calibrator.probability(candidate)
+            if calibrator
+            else heuristic_probability(candidate)
+        )
         scored.append((p, candidate))
     scored.sort(key=lambda pair: (-pair[0], pair[1].concept))
     evidence = {
         **found.as_dict(),
-        "candidates": [{**candidate.as_dict(), "p": round(p, 6)} for p, candidate in scored],
+        "candidates": [
+            {**candidate.as_dict(), "p": round(p, 6)} for p, candidate in scored
+        ],
         "calibrator_version": calibrator.version if calibrator else "none",
     }
     alive = [(p, candidate) for p, candidate in scored if candidate.structure_pass]
@@ -169,25 +182,75 @@ def decide(
         if scored:
             dropped_p, dropped = scored[0]
             evidence = _stamp_compatibility(
-                row, glossary, dropped.concept, evidence, probability=dropped_p, candidate=dropped
+                row,
+                glossary,
+                dropped.concept,
+                evidence,
+                probability=dropped_p,
+                candidate=dropped,
             )
-        return Assignment(None, "unknown", "inferred", False, None, "peripheral", None, {**evidence, "nil": reason})
+        return Assignment(
+            None,
+            "unknown",
+            "inferred",
+            False,
+            None,
+            "peripheral",
+            None,
+            {**evidence, "nil": reason},
+        )
     top_p, top = alive[0]
     second_p = alive[1][0] if len(alive) > 1 else 0.0
-    evidence = _stamp_compatibility(row, glossary, top.concept, evidence, probability=top_p, candidate=top)
-    if found.clm_choice == "none" and (found.clm_none_prob or 0.0) >= thresholds.clm_none:
-        return Assignment(None, "unknown", "inferred", False, None, "peripheral", top_p, {**evidence, "nil": "clm_none"})
+    evidence = _stamp_compatibility(
+        row, glossary, top.concept, evidence, probability=top_p, candidate=top
+    )
+    if (
+        found.clm_choice == "none"
+        and (found.clm_none_prob or 0.0) >= thresholds.clm_none
+    ):
+        return Assignment(
+            None,
+            "unknown",
+            "inferred",
+            False,
+            None,
+            "peripheral",
+            top_p,
+            {**evidence, "nil": "clm_none"},
+        )
     nil_p = calibrator.nil_probability(found, top_p) if calibrator else None
     if nil_p is not None:
         if nil_p >= 0.5:
-            return Assignment(None, "unknown", "inferred", False, None, "peripheral", top_p, {**evidence, "nil": "classifier", "nil_p": round(nil_p, 6)})
+            return Assignment(
+                None,
+                "unknown",
+                "inferred",
+                False,
+                None,
+                "peripheral",
+                top_p,
+                {**evidence, "nil": "classifier", "nil_p": round(nil_p, 6)},
+            )
     else:
-        nearest = max(found.nearest_concept_cos or 0.0, found.nearest_example_cos or 0.0)
+        nearest = max(
+            found.nearest_concept_cos or 0.0, found.nearest_example_cos or 0.0
+        )
         if top_p < thresholds.tau_nil and nearest < thresholds.delta_nil:
-            return Assignment(None, "unknown", "inferred", False, None, "peripheral", top_p, {**evidence, "nil": "threshold"})
+            return Assignment(
+                None,
+                "unknown",
+                "inferred",
+                False,
+                None,
+                "peripheral",
+                top_p,
+                {**evidence, "nil": "threshold"},
+            )
     gap = top_p - second_p
     if top_p < thresholds.accept or gap < thresholds.gap:
-        return Assignment(top.concept, "ambiguous", "inferred", False, None, "normal", top_p, evidence)
+        return Assignment(
+            top.concept, "ambiguous", "inferred", False, None, "normal", top_p, evidence
+        )
     concept = glossary.concepts[top.concept]
     warnings = []
     if concept.sign_conflict(row.get("sign")):
@@ -200,7 +263,9 @@ def decide(
     # Модельная привязка тоже попадает в индекс меток: при правке понятия её найдёт glossary.remap.
     matched = f"{MODEL_LABEL}{top.concept}"
     evidence["label"] = {"id": matched, "kind": "model", "text": None}
-    return Assignment(top.concept, status, "inferred", True, matched, "normal", top_p, evidence)
+    return Assignment(
+        top.concept, status, "inferred", True, matched, "normal", top_p, evidence
+    )
 
 
 __all__ = [

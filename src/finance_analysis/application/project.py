@@ -49,7 +49,8 @@ def project(
     dim_periods: list[dict] = []
     facts: list[dict] = []
     value_sources = {
-        link.cell: link.value_source_cell for link in snapshot.links
+        link.cell: link.value_source_cell
+        for link in snapshot.links
         if link.value_source_cell and link.value_source_cell in link.refs
     }
     seen_periods: set[tuple[str, str]] = set()
@@ -74,7 +75,9 @@ def project(
             if (axis.id, period.period_key) in seen_periods:
                 continue
             seen_periods.add((axis.id, period.period_key))
-            flags, flags_source = copied.get((axis.id, period.index), (period.flags, "own" if period.flags else None))
+            flags, flags_source = copied.get(
+                (axis.id, period.index), (period.flags, "own" if period.flags else None)
+            )
             dim_periods.append(
                 {
                     "model_id": model_id,
@@ -91,7 +94,9 @@ def project(
                     "period_marker": marker,
                     "marker_class": marker_class(marker),
                     "calendar_year": period.calendar_year,
-                    "flags_json": __import__("json").dumps(flags, ensure_ascii=False, sort_keys=True),
+                    "flags_json": __import__("json").dumps(
+                        flags, ensure_ascii=False, sort_keys=True
+                    ),
                     "flags_source": flags_source,
                     "hidden": period.hidden,
                     "period_start": start,
@@ -134,7 +139,9 @@ def project(
                 "scale_factor": row.scale_factor,
                 "has_formula": bool(row.formula),
                 "formula": row.formula,
-                "formula_exceptions_json": __import__("json").dumps(_exceptions(row), ensure_ascii=False),
+                "formula_exceptions_json": __import__("json").dumps(
+                    _exceptions(row), ensure_ascii=False
+                ),
                 "formula_exceptions_truncated": _exceptions_truncated(row),
                 "line_code": row.line_code,
             }
@@ -148,8 +155,10 @@ def project(
                 SnapshotSeries(
                     axis_id=axis_id,
                     values=row.values,
-                    value_statuses=row.value_statuses or tuple("cached" for _ in row.values),
-                    normalized_values=row.normalized_values or tuple(None for _ in row.values),
+                    value_statuses=row.value_statuses
+                    or tuple("cached" for _ in row.values),
+                    normalized_values=row.normalized_values
+                    or tuple(None for _ in row.values),
                     formula=row.formula,
                 )
             ]
@@ -166,10 +175,14 @@ def project(
                     else "empty"
                 )
                 normalized_raw = (
-                    series.normalized_values[index] if index < len(series.normalized_values) else None
+                    series.normalized_values[index]
+                    if index < len(series.normalized_values)
+                    else None
                 )
                 value_dec = parse_decimal_text(None if raw is None else str(raw))
-                normalized = parse_decimal_text(None if normalized_raw is None else str(normalized_raw))
+                normalized = parse_decimal_text(
+                    None if normalized_raw is None else str(normalized_raw)
+                )
                 # scale_factor остаётся на dim_row. В число факта он не входит:
                 # нет normalized_values — в поле копируется value_dec.
                 cell = _fact_cell(row, axis, period)
@@ -186,7 +199,9 @@ def project(
                         "value_raw": None if raw is None else str(raw),
                         "value": value_dec,
                         "value_dec": value_dec,
-                        "normalized_value": normalized if normalized is not None else value_dec,
+                        "normalized_value": normalized
+                        if normalized is not None
+                        else value_dec,
                         "normalized_value_supplied": normalized_raw is not None,
                         "value_status": status or "empty",
                     }
@@ -228,7 +243,10 @@ def _exceptions(row) -> list[str]:
 
 
 def _exceptions_truncated(row) -> bool:
-    lists = [row.formula_exceptions, *(series.formula_exceptions for series in row.series)]
+    lists = [
+        row.formula_exceptions,
+        *(series.formula_exceptions for series in row.series),
+    ]
     return any(len(items) >= EXCEPTIONS_LIMIT for items in lists)
 
 
@@ -240,7 +258,9 @@ def _timeline_flags(
     canonical: dict[str, dict[int, SnapshotPeriod]] = {}
     for axis in axes.values():
         if axis.timeline_id and axis.id == axis.timeline_id:
-            canonical[axis.timeline_id] = {period.index: period for period in axis.periods}
+            canonical[axis.timeline_id] = {
+                period.index: period for period in axis.periods
+            }
     copied: dict[tuple[str, int], tuple[dict, str | None]] = {}
     warnings: list[dict] = []
     for axis in axes.values():
@@ -325,7 +345,9 @@ def _links(snapshot: WorkbookSnapshot, model_id: str, build: str) -> list[dict]:
     return out
 
 
-def _decision_maps(events: list[dict]) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
+def _decision_maps(
+    events: list[dict],
+) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
     phases: dict[tuple[str, str], str] = {}
     concepts: dict[str, str] = {}
     for event in sorted(fold(events).values(), key=lambda item: int(item["seq"])):
@@ -349,7 +371,9 @@ def _by_type(events: list[dict], kind: str) -> dict[str, str]:
     for event in fold(events).values():
         if event.get("type") != kind or not isinstance(event.get("value"), str):
             continue
-        found[str(event.get("binding_key") or event.get("target") or "")] = event["value"]
+        found[str(event.get("binding_key") or event.get("target") or "")] = event[
+            "value"
+        ]
     return found
 
 
@@ -377,7 +401,9 @@ def _calendar(periods: list[dict] | None) -> dict[tuple[str, str], dict]:
     return found
 
 
-def _values_by_row(facts: list[dict] | None) -> dict[str, dict[tuple[str, str], Decimal]]:
+def _values_by_row(
+    facts: list[dict] | None,
+) -> dict[str, dict[tuple[str, str], Decimal]]:
     values: dict[str, dict[tuple[str, str], Decimal]] = {}
     for fact in facts or []:
         number = fact.get("normalized_value")
@@ -385,7 +411,9 @@ def _values_by_row(facts: list[dict] | None) -> dict[str, dict[tuple[str, str], 
             number = fact.get("value_dec")
         if number is None or not fact.get("row_key"):
             continue
-        values.setdefault(fact["row_key"], {})[(fact["axis_id"], fact["period_id"])] = Decimal(str(number))
+        values.setdefault(fact["row_key"], {})[(fact["axis_id"], fact["period_id"])] = (
+            Decimal(str(number))
+        )
     return values
 
 
@@ -402,16 +430,25 @@ def _abs_by_row(facts: list[dict] | None) -> dict[str, Decimal]:
     return totals
 
 
-def prepare_rows(projected: dict[str, list[dict]], events: list[dict], glossary, facts: list[dict] | None) -> list[dict]:
+def prepare_rows(
+    projected: dict[str, list[dict]],
+    events: list[dict],
+    glossary,
+    facts: list[dict] | None,
+) -> list[dict]:
     """Строки с исключением, знаком, природой и единицей из журнала — вход конвейера привязки."""
 
     signs = _sign_map(events)
     units = _unit_map(events)
     by_row = facts_by_row(facts)
-    accumulated = accumulated_quarter_sources(projected["dim_row"], by_row, projected.get("dim_period"))
+    accumulated = accumulated_quarter_sources(
+        projected["dim_row"], by_row, projected.get("dim_period")
+    )
     prepared = []
     for row in projected["dim_row"]:
-        excluded, reason = exclusion(row, empty_series=series_is_empty(row["row_key"], by_row))
+        excluded, reason = exclusion(
+            row, empty_series=series_is_empty(row["row_key"], by_row)
+        )
         inferred = infer_row(row, glossary.flows)
         sign = signs.get(row["binding_key"], inferred["sign"])
         inferred_row = {
@@ -526,13 +563,21 @@ def derive_rows(
             continue
         if assigned is None:
             chosen = concepts.get(row["binding_key"])
-            concept, status, source = chosen, "bound" if chosen else "unknown", "confirmed" if chosen else "inferred"
+            concept, status, source = (
+                chosen,
+                "bound" if chosen else "unknown",
+                "confirmed" if chosen else "inferred",
+            )
             primary, label, importance = chosen is not None, None, "normal"
             confidence, binding_evidence = None, {}
         else:
             item = assigned[row["binding_key"]]
             concept, status, source = item.concept, item.status, item.source
-            primary, label, importance = item.is_primary, item.matched_label, item.importance
+            primary, label, importance = (
+                item.is_primary,
+                item.matched_label,
+                item.importance,
+            )
             confidence, binding_evidence = item.confidence, item.evidence
         bindings.append(
             {
@@ -550,7 +595,9 @@ def derive_rows(
                 "label_path_text": row["label_path_text"],
                 "source": source,
                 "confidence": None if confidence is None else float(confidence),
-                "evidence_json": json.dumps(binding_evidence, ensure_ascii=False, sort_keys=True),
+                "evidence_json": json.dumps(
+                    binding_evidence, ensure_ascii=False, sort_keys=True
+                ),
                 "calibrator_version": calibrator_version,
                 "glossary_version": glossary_version,
                 "taxonomy_version": taxonomy,
@@ -563,10 +610,18 @@ def derive_rows(
     # Фаза только из phase.set. Флаги в dim_period остаются для отображения и здесь не читаются.
     period_semantics = []
     counted: dict[tuple[str, str], int] = {}
-    for period in sorted(projected["dim_period"], key=lambda item: (item["axis_id"], item["period_index"])):
+    for period in sorted(
+        projected["dim_period"],
+        key=lambda item: (item["axis_id"], item["period_index"]),
+    ):
         phase = None
         if period.get("axis_kind") != "params":
-            phase = phases.get((period["axis_id"], period.get("period_key_base") or period["period_id"]))
+            phase = phases.get(
+                (
+                    period["axis_id"],
+                    period.get("period_key_base") or period["period_id"],
+                )
+            )
         phase_year = None
         source = "inferred"
         if phase:
@@ -595,7 +650,9 @@ def derive_rows(
     amounts = _abs_by_row(facts) if facts is not None else {}
     coverage = [
         {
-            "model_id": projected["dim_row"][0]["model_id"] if projected["dim_row"] else "",
+            "model_id": projected["dim_row"][0]["model_id"]
+            if projected["dim_row"]
+            else "",
             "build_key": build_of(projected),
             "state_seq": state_seq,
             "derive_key": derive,
@@ -603,7 +660,11 @@ def derive_rows(
             "status": status,
             "importance": importance,
             "rows": len(keys),
-            "value_abs_sum": sum((amounts.get(key, Decimal(0)) for key in keys), Decimal(0)) if facts is not None else Decimal(0),
+            "value_abs_sum": sum(
+                (amounts.get(key, Decimal(0)) for key in keys), Decimal(0)
+            )
+            if facts is not None
+            else Decimal(0),
         }
         for (status, importance), keys in sorted(coverage_map.items())
     ]

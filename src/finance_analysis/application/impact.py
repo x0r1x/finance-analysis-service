@@ -26,7 +26,11 @@ def _cached(value, cell_id: str | None, facts: dict) -> object:
         return None
     if fact.get("value_raw") is not None:
         return fact["value_raw"]
-    number = fact.get("value_dec") if fact.get("value_dec") is not None else fact.get("value")
+    number = (
+        fact.get("value_dec")
+        if fact.get("value_dec") is not None
+        else fact.get("value")
+    )
     return None if number is None else str(number)
 
 
@@ -41,7 +45,9 @@ def _drivers(trace: dict, facts: dict) -> list[dict]:
                     "node_id": node.get("node_id"),
                     "row_key": node.get("row_key"),
                     "formula": node.get("formula"),
-                    "cached_value": _cached(node.get("cached_value"), node.get("node_id"), facts),
+                    "cached_value": _cached(
+                        node.get("cached_value"), node.get("node_id"), facts
+                    ),
                     "depth": node.get("depth"),
                 }
             )
@@ -52,7 +58,9 @@ def _drivers(trace: dict, facts: dict) -> list[dict]:
                         "node_id": precedent.get("cell_id"),
                         "row_key": precedent.get("row_key"),
                         "formula": None,
-                        "cached_value": _cached(precedent.get("value"), precedent.get("cell_id"), facts),
+                        "cached_value": _cached(
+                            precedent.get("value"), precedent.get("cell_id"), facts
+                        ),
                         "depth": 1,
                     }
                 )
@@ -71,14 +79,26 @@ def _hardcodes(trace: dict, link_cells: dict) -> list[dict]:
         if "hardcoded" not in klass and not bare:
             continue
         seen.add(cell)
-        found.append({"cell_id": cell, "formula": link.formula, "formula_class": link.formula_class})
+        found.append(
+            {
+                "cell_id": cell,
+                "formula": link.formula,
+                "formula_class": link.formula_class,
+            }
+        )
     for item in trace.get("items") or []:
         cell = item.get("cell_id")
         if not cell or cell in seen:
             continue
         klass = item.get("formula_class") or ""
         if "hardcoded" in klass or (item.get("formula") and not item.get("precedents")):
-            found.append({"cell_id": cell, "formula": item.get("formula"), "formula_class": item.get("formula_class")})
+            found.append(
+                {
+                    "cell_id": cell,
+                    "formula": item.get("formula"),
+                    "formula_class": item.get("formula_class"),
+                }
+            )
     return found
 
 
@@ -91,7 +111,9 @@ def _outside(ref: str) -> bool:
 def _external(trace: dict, link_cells: dict) -> tuple[list[dict], bool]:
     """Рёбра есть, а внешних ссылок нет — след их не классифицировал."""
 
-    edges = [edge for item in trace.get("items") or [] for edge in item.get("edges") or []]
+    edges = [
+        edge for item in trace.get("items") or [] for edge in item.get("edges") or []
+    ]
     found: list[dict] = []
     seen: set[tuple[str, str]] = set()
     for cell in sorted(_cells_of(trace)):
@@ -102,7 +124,9 @@ def _external(trace: dict, link_cells: dict) -> tuple[list[dict], bool]:
             if _outside(ref) and (cell, ref) not in seen:
                 seen.add((cell, ref))
                 found.append({"cell_id": cell, "ref": ref})
-    found.extend(edge for edge in edges if "external" in str(edge.get("kind") or "").lower())
+    found.extend(
+        edge for edge in edges if "external" in str(edge.get("kind") or "").lower()
+    )
     if found:
         return found, False
     if not edges:
@@ -119,7 +143,13 @@ def _findings(findings: list[dict], cells: set[str]) -> list[str]:
     return found
 
 
-def impact_view(trace: dict, link_cells: dict, findings: list[dict], origin: str, facts: dict | None = None) -> dict:
+def impact_view(
+    trace: dict,
+    link_cells: dict,
+    findings: list[dict],
+    origin: str,
+    facts: dict | None = None,
+) -> dict:
     cells = _cells_of(trace)
     values = facts or {}
     external, unclassified = _external(trace, link_cells)

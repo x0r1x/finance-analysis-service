@@ -60,7 +60,10 @@ class ScaleMismatch(UnitRule):
         mine, theirs = own.get("scale_factor"), other.get("scale_factor")
         if mine is None or theirs is None or mine == theirs:
             return None
-        if str(own.get("unit") or "") not in _MONEY_UNITS or str(other.get("unit") or "") not in _MONEY_UNITS:
+        if (
+            str(own.get("unit") or "") not in _MONEY_UNITS
+            or str(other.get("unit") or "") not in _MONEY_UNITS
+        ):
             return None
         return {"scale": mine, "ref_scale": theirs, "ref_row": other["row_key"]}
 
@@ -86,7 +89,9 @@ def _catalog_currency(data: AuditInput, own: dict, other: dict) -> dict | None:
     return None
 
 
-def _opened_currencies(data: AuditInput, ref: str, trail: frozenset[str]) -> list[tuple[str, str]]:
+def _opened_currencies(
+    data: AuditInput, ref: str, trail: frozenset[str]
+) -> list[tuple[str, str]]:
     """Валюта строки. Аддитивная формула открывается только без конкретной единицы."""
 
     if ref in trail:
@@ -126,12 +131,24 @@ def _operand_currencies(data: AuditInput, refs: tuple | list) -> dict | None:
 @dataclass(frozen=True)
 class UnitMismatch(UnitRule):
     def mismatch(self, own: dict, other: dict) -> dict | None:
-        mine, theirs = str(own.get("unit") or "").lower(), str(other.get("unit") or "").lower()
-        if mine and theirs and (mine in _MONEY_UNITS) != (theirs in _MONEY_UNITS) and {mine, theirs} & _RATE_UNITS:
+        mine, theirs = (
+            str(own.get("unit") or "").lower(),
+            str(other.get("unit") or "").lower(),
+        )
+        if (
+            mine
+            and theirs
+            and (mine in _MONEY_UNITS) != (theirs in _MONEY_UNITS)
+            and {mine, theirs} & _RATE_UNITS
+        ):
             return {"unit": mine, "ref_unit": theirs, "ref_row": other["row_key"]}
         left, right = own.get("currency"), other.get("currency")
         if left and right and left != right:
-            return {"currency": left, "ref_currency": right, "ref_row": other["row_key"]}
+            return {
+                "currency": left,
+                "ref_currency": right,
+                "ref_row": other["row_key"],
+            }
         return None
 
     def cells(self, data: AuditInput) -> dict[str, dict]:
@@ -162,7 +179,10 @@ class UnitMismatch(UnitRule):
 
 def _bound_dimension(data: AuditInput, row_key: str) -> str | None:
     for binding in data.bindings:
-        if binding.get("row_key") != row_key or binding.get("status") not in {"bound", "bound_with_warning"}:
+        if binding.get("row_key") != row_key or binding.get("status") not in {
+            "bound",
+            "bound_with_warning",
+        }:
             continue
         concept = declared_concept(binding)
         dimension = data.concept_dimensions.get(concept)
@@ -182,7 +202,10 @@ def _binary_result_rows(data: AuditInput) -> frozenset[str]:
 
 
 def _row_dimension(
-    data: AuditInput, row_key: str, cache: dict[str, str | None], binary_rows: frozenset[str]
+    data: AuditInput,
+    row_key: str,
+    cache: dict[str, str | None],
+    binary_rows: frozenset[str],
 ) -> str | None:
     """Размерность привязки или собственной единицы строки.
 
@@ -221,7 +244,9 @@ def _binary(formula: str | None, refs: tuple[str, ...]) -> str | None:
     return None
 
 
-def _signature(data: AuditInput, name: str | None) -> tuple[tuple[str, int], ...] | None:
+def _signature(
+    data: AuditInput, name: str | None
+) -> tuple[tuple[str, int], ...] | None:
     """Показатели размерности. Совпадающие показатели — одна размерность, даже если имена разные."""
 
     if name is None:
@@ -284,20 +309,32 @@ class DimensionMismatch(Rule):
                 if dimension is not None:
                     sides.append((dimension, other["row_key"]))
             if operation is None:
-                signatures = {sign for item in sides if (sign := _signature(data, item[0])) is not None}
+                signatures = {
+                    sign
+                    for item in sides
+                    if (sign := _signature(data, item[0])) is not None
+                }
                 if len(signatures) < 2:
                     result = _row_dimension(data, own["row_key"], cache, binary_rows)
                     result_sign = _signature(data, result)
-                    if result_sign is None or not signatures or result_sign in signatures:
+                    if (
+                        result_sign is None
+                        or not signatures
+                        or result_sign in signatures
+                    ):
                         continue
                     dimension, ref_row = sides[0]
                 else:
                     first = _signature(data, sides[0][0])
-                    dimension, ref_row = next(item for item in sides if _signature(data, item[0]) != first)
+                    dimension, ref_row = next(
+                        item for item in sides if _signature(data, item[0]) != first
+                    )
                 found[cell] = {
                     "op": "add",
                     "dimension": dimension,
-                    "ref_dimension": sides[0][0] if dimension != sides[0][0] else result,
+                    "ref_dimension": sides[0][0]
+                    if dimension != sides[0][0]
+                    else result,
                     "ref_row": ref_row,
                 }
                 continue
@@ -320,7 +357,12 @@ class DimensionMismatch(Rule):
                 "ref_row": sides[1][1],
             }
         return [
-            self.finding(data, locations=[data.placed(cell)], row_key=_row_of_cell(data, cell)["row_key"], params=params)
+            self.finding(
+                data,
+                locations=[data.placed(cell)],
+                row_key=_row_of_cell(data, cell)["row_key"],
+                params=params,
+            )
             for cell, params in sorted(found.items())
             if _row_of_cell(data, cell) is not None
         ]

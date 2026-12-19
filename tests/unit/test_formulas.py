@@ -11,35 +11,71 @@ def test_hardcoded_formula_flags_constant_in_formula_row():
     data = AuditInput(
         rows=[row(key)],
         periods=PERIODS,
-        facts=[fact(key, "S!C10", "2024", "5"), fact(key, "S!D10", "2025", "6"), fact(key, "S!E10", "2026@план", "7")],
-        links=link("S!D10", "C10+1", key, "2025") + link("S!E10", "D10+1", key, "2026@план"),
+        facts=[
+            fact(key, "S!C10", "2024", "5"),
+            fact(key, "S!D10", "2025", "6"),
+            fact(key, "S!E10", "2026@план", "7"),
+        ],
+        links=link("S!D10", "C10+1", key, "2025")
+        + link("S!E10", "D10+1", key, "2026@план"),
     )
     found = check("hardcoded_formula", data)
     assert [item.locations[0].cell_id for item in found] == ["S!C10"]
     assert found[0].binding_key == "bk-S-10"
-    assert found[0].fingerprint == fingerprint("hardcoded_formula", "bk-S-10", "2024", "", "0")
+    assert found[0].fingerprint == fingerprint(
+        "hardcoded_formula", "bk-S-10", "2024", "", "0"
+    )
     assert found[0].params["formula_class"] == "same_period"
     # Без formula_class на оси строка — не строка формул.
-    assert check("hardcoded_formula", AuditInput(rows=data.rows, periods=PERIODS, facts=data.facts)) == []
+    assert (
+        check(
+            "hardcoded_formula",
+            AuditInput(rows=data.rows, periods=PERIODS, facts=data.facts),
+        )
+        == []
+    )
     # Ячейка из formula_exceptions — формула другого шаблона, не константа.
-    excepted = AuditInput(rows=[row(key, formula_exceptions=["S!C10"])], periods=PERIODS, facts=data.facts, links=data.links)
+    excepted = AuditInput(
+        rows=[row(key, formula_exceptions=["S!C10"])],
+        periods=PERIODS,
+        facts=data.facts,
+        links=data.links,
+    )
     assert check("hardcoded_formula", excepted) == []
 
 
 def test_hardcoded_counts_uncached_formulas():
     key = "S|41|S!r2"
-    facts = [fact(key, f"S!{col}41", period, None, "empty") for col, period in (("C", "2024"), ("D", "2025"))]
+    facts = [
+        fact(key, f"S!{col}41", period, None, "empty")
+        for col, period in (("C", "2024"), ("D", "2025"))
+    ]
     facts.append(fact(key, "S!E41", "2026@план", "5"))
     links = link("S!C41", "B41+1", key, "2024") + link("S!D41", "C41+1", key, "2025")
-    [found] = check("hardcoded_formula", AuditInput(rows=[row(key)], periods=PERIODS, facts=facts, links=links))
+    [found] = check(
+        "hardcoded_formula",
+        AuditInput(rows=[row(key)], periods=PERIODS, facts=facts, links=links),
+    )
     assert found.locations[0].cell_id == "S!E41"
 
 
 def test_literal_severity_rises_when_literal_changes_along_row():
     key = "S|11|S!r2"
     facts = [fact(key, "S!C11", "2024", "1"), fact(key, "S!D11", "2025", "1")]
-    same = AuditInput(rows=[row(key)], periods=PERIODS, facts=facts, links=link("S!C11", "A1*1.1", key, "2024") + link("S!D11", "B1*1.1", key, "2025"))
-    varied = AuditInput(rows=[row(key)], periods=PERIODS, facts=facts, links=link("S!C11", "A1*1.1", key, "2024") + link("S!D11", "B1*1.2", key, "2025"))
+    same = AuditInput(
+        rows=[row(key)],
+        periods=PERIODS,
+        facts=facts,
+        links=link("S!C11", "A1*1.1", key, "2024")
+        + link("S!D11", "B1*1.1", key, "2025"),
+    )
+    varied = AuditInput(
+        rows=[row(key)],
+        periods=PERIODS,
+        facts=facts,
+        links=link("S!C11", "A1*1.1", key, "2024")
+        + link("S!D11", "B1*1.2", key, "2025"),
+    )
     [low] = check("literal_in_formula", same)
     [medium] = check("literal_in_formula", varied)
     assert (low.severity, low.params["literals"]) == ("low", ["1.1"])
@@ -49,12 +85,18 @@ def test_literal_severity_rises_when_literal_changes_along_row():
 
 def test_pattern_break_on_unbound_row_and_opening_is_quiet():
     key = "S|12|S!r2"
-    facts = [fact(key, "S!C12", "2024", "1"), fact(key, "S!D12", "2025", "1"), fact(key, "S!E12", "2026@план", "1")]
+    facts = [
+        fact(key, "S!C12", "2024", "1"),
+        fact(key, "S!D12", "2025", "1"),
+        fact(key, "S!E12", "2026@план", "1"),
+    ]
     broken = AuditInput(
         rows=[row(key)],
         periods=PERIODS,
         facts=facts,
-        links=link("S!C12", "C11+1", key, "2024") + link("S!D12", "D11+2", key, "2025") + link("S!E12", "E11+3", key, "2026@план"),
+        links=link("S!C12", "C11+1", key, "2024")
+        + link("S!D12", "D11+2", key, "2025")
+        + link("S!E12", "E11+3", key, "2026@план"),
     )
     [found] = check("formula_pattern_break", broken)
     assert found.params["patterns"][0]["id"] == "A"
@@ -64,7 +106,9 @@ def test_pattern_break_on_unbound_row_and_opening_is_quiet():
         rows=[row(key)],
         periods=PERIODS,
         facts=facts,
-        links=link("S!C12", "B12", key, "2024") + link("S!D12", "D11+1", key, "2025") + link("S!E12", "E11+1", key, "2026@план"),
+        links=link("S!C12", "B12", key, "2024")
+        + link("S!D12", "D11+1", key, "2025")
+        + link("S!E12", "E11+1", key, "2026@план"),
     )
     assert check("formula_pattern_break", opening) == []
     assert check("formula_segment", opening) == []
@@ -84,7 +128,15 @@ def test_two_axes_of_one_row_are_not_a_false_break():
     ]
     data = AuditInput(
         rows=[row(key)],
-        periods=[*PERIODS, {"axis_id": year, "period_id": "2024", "period_key_base": "2024", "period_marker": None}],
+        periods=[
+            *PERIODS,
+            {
+                "axis_id": year,
+                "period_id": "2024",
+                "period_key_base": "2024",
+                "period_marker": None,
+            },
+        ],
         facts=facts,
         links=link("S!C10", "SUM(C10:F10)", key, "2024")
         + link("S!D10", "SUM(D10:G10)", key, "2025")
@@ -97,7 +149,10 @@ def test_two_axes_of_one_row_are_not_a_false_break():
 
     shapes = row_shapes(data)
     assert len(shapes) == 2
-    assert {shape.axis_id: shape.kind for shape in shapes} == {year: "uniform", quarter: "uniform"}
+    assert {shape.axis_id: shape.kind for shape in shapes} == {
+        year: "uniform",
+        quarter: "uniform",
+    }
     assert check("formula_pattern_break", data) == []
     assert check("formula_segment", data) == []
 
@@ -115,7 +170,15 @@ def test_break_stays_on_its_axis():
     ]
     data = AuditInput(
         rows=[row(key)],
-        periods=[*PERIODS, {"axis_id": year, "period_id": "2024", "period_key_base": "2024", "period_marker": None}],
+        periods=[
+            *PERIODS,
+            {
+                "axis_id": year,
+                "period_id": "2024",
+                "period_key_base": "2024",
+                "period_marker": None,
+            },
+        ],
         facts=facts,
         links=link("S!C10", "B10+1", key, "2024")
         + link("S!D10", "C10+1", key, "2025")
@@ -127,7 +190,9 @@ def test_break_stays_on_its_axis():
     [found] = check("formula_pattern_break", data)
     assert {item.cell_id for item in found.locations} == {"S!U10", "S!V10", "S!W10"}
     assert {item.axis_id for item in found.locations} == {year}
-    assert found.fingerprint == fingerprint("formula_pattern_break", "bk-S-10", "", "", "1")
+    assert found.fingerprint == fingerprint(
+        "formula_pattern_break", "bk-S-10", "", "", "1"
+    )
     assert check("formula_segment", data) == []
 
 
@@ -141,7 +206,15 @@ def test_row_total_off_the_period_axis_is_not_a_pattern_break():
     ]
     data = AuditInput(
         rows=[row(key)],
-        periods=[*PERIODS, {"axis_id": total, "period_id": "2025", "period_key_base": "2025", "period_marker": None}],
+        periods=[
+            *PERIODS,
+            {
+                "axis_id": total,
+                "period_id": "2025",
+                "period_key_base": "2025",
+                "period_marker": None,
+            },
+        ],
         facts=facts,
         links=link("S!C16", "B16+1", key, "2024")
         + link("S!E16", "D16+1", key, "2026@план")
@@ -184,12 +257,17 @@ def test_zero_addend_skips_if_and_a_partial_range():
 
 def test_two_segments_are_info_not_a_break():
     key = "S|13|S!r2"
-    facts = [fact(key, f"S!{col}13", period, "1") for col, period in (("C", "2024"), ("D", "2025"), ("E", "2026@план"))]
+    facts = [
+        fact(key, f"S!{col}13", period, "1")
+        for col, period in (("C", "2024"), ("D", "2025"), ("E", "2026@план"))
+    ]
     data = AuditInput(
         rows=[row(key)],
         periods=PERIODS,
         facts=facts,
-        links=link("S!C13", "C12+1", key, "2024") + link("S!D13", "D12+1", key, "2025") + link("S!E13", "E12+5", key, "2026@план"),
+        links=link("S!C13", "C12+1", key, "2024")
+        + link("S!D13", "D12+1", key, "2025")
+        + link("S!E13", "E12+5", key, "2026@план"),
     )
     assert check("formula_pattern_break", data) == []
     [found] = check("formula_segment", data)
@@ -209,8 +287,17 @@ def test_cross_period_prior_column_and_zero_addend():
         rows=[row(key), row(other)],
         periods=PERIODS,
         facts=facts,
-        links=link("S!D14", "D13+D2", key, "2025", refs=("S!D13", "S!D2"), formula_class="cross_period")
-        + link("S!C14", "B14", key, "2024", refs=("S!B14",), formula_class="rollforward"),
+        links=link(
+            "S!D14",
+            "D13+D2",
+            key,
+            "2025",
+            refs=("S!D13", "S!D2"),
+            formula_class="cross_period",
+        )
+        + link(
+            "S!C14", "B14", key, "2024", refs=("S!B14",), formula_class="rollforward"
+        ),
     )
     [cross] = check("cross_period_ref", data)
     assert cross.locations[0].cell_id == "S!D14"
@@ -222,8 +309,18 @@ def test_cross_period_prior_column_and_zero_addend():
 
 def test_missing_cached_value_counter_only():
     # Счётчик R1 есть, а ячеек без кэша в проекции нет — одна находка книги с truncated.
-    [missing] = check("missing_cached_value", AuditInput(rows=[row("S|1|S!r2")], periods=PERIODS, counters={"missing_cached_values": 3}))
-    assert missing.params == {"count": 3, "located": 0, "unlocated": 3} and missing.truncated
+    [missing] = check(
+        "missing_cached_value",
+        AuditInput(
+            rows=[row("S|1|S!r2")],
+            periods=PERIODS,
+            counters={"missing_cached_values": 3},
+        ),
+    )
+    assert (
+        missing.params == {"count": 3, "located": 0, "unlocated": 3}
+        and missing.truncated
+    )
     assert check("missing_cached_value", AuditInput()) == []
 
 
@@ -237,7 +334,9 @@ def test_missing_cached_value_keeps_counter_remainder():
         counters={"missing_cached_values": 20},
     )
     found = check("missing_cached_value", data)
-    assert [item.locations[0].cell_id if item.locations else None for item in found] == ["S!C40", None]
+    assert [
+        item.locations[0].cell_id if item.locations else None for item in found
+    ] == ["S!C40", None]
     assert found[1].params == {"count": 20, "located": 1, "unlocated": 19}
     assert found[1].truncated
     data.counters["missing_cached_values"] = 1
@@ -250,8 +349,10 @@ def test_text_rules_group_by_row_and_axis():
         rows=[row(key)],
         periods=PERIODS,
         facts=[fact(key, "S!C30", "2024", "1"), fact(key, "S!D30", "2025", "1")],
-        links=link("S!C30", "OFFSET(A1,0,1)+NPV(r,B1:B3)+IF(a,IF(b,1,2),3)", key, "2024")
-        + link("S!D30", "INDIRECT(\"A1\")", key, "2025")
+        links=link(
+            "S!C30", "OFFSET(A1,0,1)+NPV(r,B1:B3)+IF(a,IF(b,1,2),3)", key, "2024"
+        )
+        + link("S!D30", 'INDIRECT("A1")', key, "2025")
         + link("X!Z9", "NPV(r,A1:A3)", None, None),
     )
     [offset] = check("offset_indirect_used", data)
@@ -260,13 +361,22 @@ def test_text_rules_group_by_row_and_axis():
     # Ячейка вне строк книги — своя находка с отпечатком по ячейке.
     assert len(npv) == 2 and {item.binding_key for item in npv} == {"bk-S-30", None}
     assert check("nested_if", data)[0].params["depth"] == 2
-    long = AuditInput(rows=[row(key)], periods=PERIODS, facts=data.facts, links=link("S!C30", "+".join(["A1"] * 13), key, "2024"))
+    long = AuditInput(
+        rows=[row(key)],
+        periods=PERIODS,
+        facts=data.facts,
+        links=link("S!C30", "+".join(["A1"] * 13), key, "2024"),
+    )
     assert check("long_formula", long)[0].params["operands"] == 13
 
 
 def test_golden_missing_cached_value():
     # В RVI 20 формул без кэша — ровно как в счётчике R1, остатка нет.
-    assert golden_count("rvi", "missing_cached_value") == golden("rvi").counters["missing_cached_values"] == 20
+    assert (
+        golden_count("rvi", "missing_cached_value")
+        == golden("rvi").counters["missing_cached_values"]
+        == 20
+    )
     assert golden_count("packt", "missing_cached_value") == 0
 
 

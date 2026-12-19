@@ -43,15 +43,23 @@ def _write_dicts(path: Path, *, markers: dict, flows: dict | None = None) -> Non
 
 def test_marker_sets_match_catalog_package():
     package = load_catalog()
-    assert periods.MARKER_ACTUAL == frozenset(token.casefold() for token in package.markers["actual"])
-    assert periods.MARKER_PLAN == frozenset(token.casefold() for token in package.markers["plan"])
-    assert periods.MARKER_ESTIMATE == frozenset(token.casefold() for token in package.markers["estimate"])
+    assert periods.MARKER_ACTUAL == frozenset(
+        token.casefold() for token in package.markers["actual"]
+    )
+    assert periods.MARKER_PLAN == frozenset(
+        token.casefold() for token in package.markers["plan"]
+    )
+    assert periods.MARKER_ESTIMATE == frozenset(
+        token.casefold() for token in package.markers["estimate"]
+    )
     for klass, tokens in package.markers.items():
         for token in tokens:
             assert marker_class(token) == klass
 
 
-def test_yaml_only_marker_via_default_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_yaml_only_marker_via_default_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """Новый токен только в temp YAML → marker_class(token) без markers=."""
 
     novel = "neon_actual_marker"
@@ -88,9 +96,13 @@ def test_default_marker_class_reads_repo_dictionaries_yaml():
     assert marker_class(None) is None
 
 
-def test_yaml_change_recognized_after_cache_invalidation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_yaml_change_recognized_after_cache_invalidation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     path = tmp_path / "dictionaries.yaml"
-    _write_dicts(path, markers={"actual": ["факт"], "plan": ["план"], "estimate": ["e"]})
+    _write_dicts(
+        path, markers={"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}
+    )
     calls = {"n": 0}
 
     def dictionaries_file():
@@ -135,15 +147,21 @@ def test_alt_catalog_markers_require_explicit_markers_arg(tmp_path: Path):
 
 def test_invalid_dictionary_entries_raise_without_silent_drop(tmp_path: Path):
     with pytest.raises(GlossaryInvalid) as bad_int:
-        parse_dictionary_groups({"actual": ["факт", 123], "plan": ["план"], "estimate": ["e"]}, "markers")
+        parse_dictionary_groups(
+            {"actual": ["факт", 123], "plan": ["план"], "estimate": ["e"]}, "markers"
+        )
     assert "actual" in bad_int.value.labels
 
     with pytest.raises(GlossaryInvalid) as bad_empty:
-        parse_dictionary_groups({"actual": ["факт", ""], "plan": ["план"], "estimate": ["e"]}, "markers")
+        parse_dictionary_groups(
+            {"actual": ["факт", ""], "plan": ["план"], "estimate": ["e"]}, "markers"
+        )
     assert "actual" in bad_empty.value.labels
 
     with pytest.raises(GlossaryInvalid) as bad_null:
-        parse_dictionary_groups({"actual": ["факт", None], "plan": ["план"], "estimate": ["e"]}, "markers")
+        parse_dictionary_groups(
+            {"actual": ["факт", None], "plan": ["план"], "estimate": ["e"]}, "markers"
+        )
     assert "actual" in bad_null.value.labels
 
     with pytest.raises(GlossaryInvalid) as missing:
@@ -151,7 +169,9 @@ def test_invalid_dictionary_entries_raise_without_silent_drop(tmp_path: Path):
     assert "actual" in missing.value.labels
 
     with pytest.raises(GlossaryInvalid) as blank:
-        parse_dictionary_groups({"actual": ["  "], "plan": ["план"], "estimate": ["e"]}, "markers")
+        parse_dictionary_groups(
+            {"actual": ["  "], "plan": ["план"], "estimate": ["e"]}, "markers"
+        )
     assert "actual" in blank.value.labels
 
     with pytest.raises(GlossaryInvalid) as dup:
@@ -197,7 +217,9 @@ def test_projection_version_includes_the_dictionary_file(tmp_path: Path):
     original.write_bytes(b"markers:\n  actual: [fact]\n")
     changed = tmp_path / "dictionaries-changed.yaml"
     changed.write_bytes(b"markers:\n  actual: [fact, extra]\n")
-    assert book_keys._dictionaries_stamp(original) != book_keys._dictionaries_stamp(changed)
+    assert book_keys._dictionaries_stamp(original) != book_keys._dictionaries_stamp(
+        changed
+    )
 
 
 def test_period_keys_classify_through_project_path():
@@ -218,9 +240,24 @@ def test_period_keys_classify_through_project_path():
                 "id": "years",
                 "sheet": "Model",
                 "periods": [
-                    {"col": 8, "text": "2026Q1 actual", "period_key": "2026Q1@actual", "index": 1},
-                    {"col": 9, "text": "2026Q1 plan", "period_key": "2026Q1@plan", "index": 2},
-                    {"col": 10, "text": "2026Q1 forecast", "period_key": "2026Q1@forecast", "index": 3},
+                    {
+                        "col": 8,
+                        "text": "2026Q1 actual",
+                        "period_key": "2026Q1@actual",
+                        "index": 1,
+                    },
+                    {
+                        "col": 9,
+                        "text": "2026Q1 plan",
+                        "period_key": "2026Q1@plan",
+                        "index": 2,
+                    },
+                    {
+                        "col": 10,
+                        "text": "2026Q1 forecast",
+                        "period_key": "2026Q1@forecast",
+                        "index": 3,
+                    },
                 ],
             }
         },
@@ -248,7 +285,9 @@ def test_period_keys_classify_through_project_path():
             }
         ],
     }
-    tables, _warnings = project(parse_context(context), model_id=JOB, build="0123456789abcdef")
+    tables, _warnings = project(
+        parse_context(context), model_id=JOB, build="0123456789abcdef"
+    )
     by_id = {row["period_id"]: row for row in tables["dim_period"]}
     assert by_id["2026Q1@actual"]["marker_class"] == "actual"
     assert by_id["2026Q1@plan"]["marker_class"] == "plan"

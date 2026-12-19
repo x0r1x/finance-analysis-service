@@ -49,7 +49,10 @@ def assemble_coverage(
     formula_window = None
     if definition is not None:
         formula_window = definition.normalized_expression.window
-    named = {numerator_name: primaries[numerator_name], denominator_name: primaries[denominator_name]}
+    named = {
+        numerator_name: primaries[numerator_name],
+        denominator_name: primaries[denominator_name],
+    }
     if fallback_parts is not None:
         named["principal"] = primaries["principal"]
     if unconfirmed_scale(facts, list(named.values())):
@@ -68,15 +71,31 @@ def assemble_coverage(
                 scales=scales,
             ),
         )
-    if fallback_parts is not None and _flow_basis(primaries["principal"]) != denominator_basis:
+    if (
+        fallback_parts is not None
+        and _flow_basis(primaries["principal"]) != denominator_basis
+    ):
         _consider(book, facts, named, periods, "basis")
-        return _finish(book, _explained(metric, periods, "basis_mismatch", MIXED_BASIS, warnings))
-    if numerator_basis != denominator_basis and not (numerator_basis == "ltm" and denominator_basis == "period"):
+        return _finish(
+            book, _explained(metric, periods, "basis_mismatch", MIXED_BASIS, warnings)
+        )
+    if numerator_basis != denominator_basis and not (
+        numerator_basis == "ltm" and denominator_basis == "period"
+    ):
         message = MIXED_BASIS
         if metric in {"icr", "icr_ebit"}:
-            message = _basis_message(numerator_name, primaries[numerator_name], primaries[denominator_name]) or MIXED_BASIS
+            message = (
+                _basis_message(
+                    numerator_name,
+                    primaries[numerator_name],
+                    primaries[denominator_name],
+                )
+                or MIXED_BASIS
+            )
         _consider(book, facts, named, periods, "basis")
-        return _finish(book, _explained(metric, periods, "basis_mismatch", message, warnings))
+        return _finish(
+            book, _explained(metric, periods, "basis_mismatch", message, warnings)
+        )
     sheet = _assume_sheet_units(facts, list(named.values()), warnings)
     scale_policy = "sheet" if sheet else _scale_policy(facts, list(named.values()))
     if book is not None:
@@ -165,13 +184,21 @@ def assemble_coverage(
             if book is not None:
                 book.fallback[key] = {
                     "parts": (
-                        {"concept": fallback_parts[0], "before": paid[key], "after": left},
+                        {
+                            "concept": fallback_parts[0],
+                            "before": paid[key],
+                            "after": left,
+                        },
                         {"concept": "principal", "before": repaid[key], "after": right},
                     ),
                     "assembled": left + right,
                 }
-        home = _axes_of(facts, primaries[fallback_parts[0]]) | _axes_of(facts, primaries["principal"])
-    if metric in {"icr", "icr_ebit"} and _numerator_misses_axis(numerator, denominator, periods, aligned, home):
+        home = _axes_of(facts, primaries[fallback_parts[0]]) | _axes_of(
+            facts, primaries["principal"]
+        )
+    if metric in {"icr", "icr_ebit"} and _numerator_misses_axis(
+        numerator, denominator, periods, aligned, home
+    ):
         raw = sums(facts, primaries[numerator_name], aligned, None, sheet=sheet)
         if not _numerator_misses_axis(raw, denominator, periods, aligned, home):
             message = (
@@ -180,7 +207,9 @@ def assemble_coverage(
             )
         else:
             message = "Числитель ICR не содержит значений на оси процентов. Коэффициент не рассчитан."
-        return _finish(book, _explained(metric, periods, "input_absent", message, warnings))
+        return _finish(
+            book, _explained(metric, periods, "input_absent", message, warnings)
+        )
     if formula_window == "LTM":
         return _finish(
             book,
@@ -220,4 +249,13 @@ def assemble_coverage(
         marker_class=marker_class,
         book=book,
     )
-    return _finish(book, {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": "succeeded"})
+    return _finish(
+        book,
+        {
+            "metric": metric,
+            "rows": rows,
+            "needs_input": [],
+            "warnings": warnings,
+            "status": "succeeded",
+        },
+    )

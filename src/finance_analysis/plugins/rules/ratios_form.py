@@ -68,7 +68,11 @@ def _on_statement_sheet(data: AuditInput, row_key: str) -> bool:
 def _primary_grain(data: AuditInput, primary: dict) -> str | None:
     """Зернистость основной строки. Несколько зерён или их отсутствие не угадываются."""
 
-    axes = {fact.get("axis_id") for fact in data.facts if fact.get("row_key") == primary.get("row_key")}
+    axes = {
+        fact.get("axis_id")
+        for fact in data.facts
+        if fact.get("row_key") == primary.get("row_key")
+    }
     grains = {
         str(period.get("grain")).lower()
         for period in data.periods

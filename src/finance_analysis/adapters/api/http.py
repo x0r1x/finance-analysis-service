@@ -47,11 +47,19 @@ def accept_ok(path: str, accept: str) -> bool:
         return True
     if _analysis_trace_item(path):
         return chosen_trace_media(accept) is not None
-    if "application/json" in header or "*/*" in header or "application/problem+json" in header:
+    if (
+        "application/json" in header
+        or "*/*" in header
+        or "application/problem+json" in header
+    ):
         return True
     if path.endswith("/report"):
         return "text/markdown" in header
-    return path.startswith("/v1/operations/") and path.endswith("/events") and "text/event-stream" in header
+    return (
+        path.startswith("/v1/operations/")
+        and path.endswith("/events")
+        and "text/event-stream" in header
+    )
 
 
 def actor(request: Request) -> Actor:
@@ -107,14 +115,32 @@ def idem_key(request: Request) -> str | None:
     return request.headers.get("idempotency-key") or None
 
 
-async def idem_abort(support, who, method, route, request: Request, raw: bytes, *, owner: str | None = None) -> None:
+async def idem_abort(
+    support,
+    who,
+    method,
+    route,
+    request: Request,
+    raw: bytes,
+    *,
+    owner: str | None = None,
+) -> None:
     key = idem_key(request)
     if not key or support is None:
         return
     await support.idem_abort(who, method, route, key, raw, owner=owner)
 
 
-async def idem_begin(support, who, method, route, request: Request, raw: bytes, *, owner: str | None = None):
+async def idem_begin(
+    support,
+    who,
+    method,
+    route,
+    request: Request,
+    raw: bytes,
+    *,
+    owner: str | None = None,
+):
     key = request.headers.get("idempotency-key")
     if not key:
         return None
@@ -124,20 +150,36 @@ async def idem_begin(support, who, method, route, request: Request, raw: bytes, 
 
 
 async def idem_finish(
-    support, who, method, route, request: Request, raw: bytes, response: dict, status: int,
-    *, owner: str | None = None,
+    support,
+    who,
+    method,
+    route,
+    request: Request,
+    raw: bytes,
+    response: dict,
+    status: int,
+    *,
+    owner: str | None = None,
 ) -> None:
     key = request.headers.get("idempotency-key")
     if not key:
         return
-    await support.idem_finish(who, method, route, key, raw, response, status, owner=owner)
+    await support.idem_finish(
+        who, method, route, key, raw, response, status, owner=owner
+    )
 
 
-def idem_response(stored: dict, *, operation_headers: bool = False, request_id: str | None = None):
+def idem_response(
+    stored: dict, *, operation_headers: bool = False, request_id: str | None = None
+):
     body = stored["response"]
     status = int(stored["http_status"])
-    headers = op_headers(Accepted(body)) if operation_headers and status == 202 else None
+    headers = (
+        op_headers(Accepted(body)) if operation_headers and status == 202 else None
+    )
     media_type = "application/problem+json" if status >= 400 else None
     if media_type is not None and request_id is not None:
         body = {**body, "instance": request_id}
-    return JSONResponse(body, status_code=status, headers=headers, media_type=media_type)
+    return JSONResponse(
+        body, status_code=status, headers=headers, media_type=media_type
+    )

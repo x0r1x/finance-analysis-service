@@ -33,7 +33,9 @@ def _sse(event: dict) -> str:
 
 def register(app, settings, *, actor, limited, support) -> None:
     @app.get("/v1/operations/{op_id}")
-    async def get_operation(op_id: str, request: Request, service: ServiceDep, wait_ms: int = 0):
+    async def get_operation(
+        op_id: str, request: Request, service: ServiceDep, wait_ms: int = 0
+    ):
         who = actor(request)
         await limited(request, who)
         try:

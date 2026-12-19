@@ -63,17 +63,23 @@ class _Shape:
 
 
 class _Run:
-    def __init__(self, branch: ExecutionBranchDefinition, trace: ExecutionTrace) -> None:
+    def __init__(
+        self, branch: ExecutionBranchDefinition, trace: ExecutionTrace
+    ) -> None:
         self.branch = branch
         self.trace = trace
         self.cells: list[str] = []
 
 
-_last: ContextVar[ExecutionTrace | None] = ContextVar("execution_branch_trace", default=None)
+_last: ContextVar[ExecutionTrace | None] = ContextVar(
+    "execution_branch_trace", default=None
+)
 _SHAPES: dict[str, tuple[_Shape, ...]] = {}
 
 
-def _keep(branch: ExecutionBranchDefinition, *shapes: _Shape) -> ExecutionBranchDefinition:
+def _keep(
+    branch: ExecutionBranchDefinition, *shapes: _Shape
+) -> ExecutionBranchDefinition:
     _SHAPES[branch.branch_id] = shapes
     return branch
 
@@ -98,7 +104,13 @@ CASH = _keep(
     ExecutionBranchDefinition(
         "dscr.cash_covenant",
         "variant:cash_covenant",
-        ("operating_cash_flow", "interest_paid", "capex", "principal", "other_financial_debt_service"),
+        (
+            "operating_cash_flow",
+            "interest_paid",
+            "capex",
+            "principal",
+            "other_financial_debt_service",
+        ),
         (),
         (),
     ),
@@ -130,12 +142,16 @@ FCFF = _keep(
     _Shape(("operating_cash_flow",), (), ("capex",), rate="income_tax_rate"),
 )
 NPV = _keep(
-    ExecutionBranchDefinition("npv", "metric:npv", ("project_fcf", "discount_rate"), (), ()),
+    ExecutionBranchDefinition(
+        "npv", "metric:npv", ("project_fcf", "discount_rate"), (), ()
+    ),
     _Shape(("project_fcf",), rate="discount_rate"),
 )
 IRR = _keep(
     ExecutionBranchDefinition("irr", "metric:irr", ("project_fcf",), (), ()),
-    _Shape(("project_fcf",),),
+    _Shape(
+        ("project_fcf",),
+    ),
 )
 LEASE_DIRECT = _keep(
     ExecutionBranchDefinition(
@@ -155,7 +171,12 @@ LEASE_PAIR = _keep(
         (),
         (),
     ),
-    _Shape(("ebitda",), ("interest", "lease_payment"), denominator_minus=("lease_principal",), window="period"),
+    _Shape(
+        ("ebitda",),
+        ("interest", "lease_payment"),
+        denominator_minus=("lease_principal",),
+        window="period",
+    ),
 )
 ESCROW = _keep(
     ExecutionBranchDefinition(
@@ -169,7 +190,9 @@ ESCROW = _keep(
 )
 
 
-def housing_flags(profile: Mapping[str, object] | None) -> tuple[bool, bool, bool] | str:
+def housing_flags(
+    profile: Mapping[str, object] | None,
+) -> tuple[bool, bool, bool] | str:
     """Те же три флага, что читает жилищный DSCR. Чужое значение не становится ложью."""
 
     flag = _bool_flag(profile, "interest_addback")
@@ -184,7 +207,9 @@ def housing_flags(profile: Mapping[str, object] | None) -> tuple[bool, bool, boo
     return flag, fees, swaps
 
 
-def housing_values(flag: bool, fees: bool, swaps: bool, direction: str | None = None) -> dict[str, object]:
+def housing_values(
+    flag: bool, fees: bool, swaps: bool, direction: str | None = None
+) -> dict[str, object]:
     values: dict[str, object] = {
         "interest_addback": flag,
         "include_senior_fees": fees,
@@ -219,7 +244,9 @@ def _housing(metric: str, fees: bool, swaps: bool) -> ExecutionBranchDefinition:
         tuple(optional),
         deps,
     )
-    return _keep(branch, _Shape(_FLOWS, tuple(required[len(_FLOWS) :]), window="period"))
+    return _keep(
+        branch, _Shape(_FLOWS, tuple(required[len(_FLOWS) :]), window="period")
+    )
 
 
 def _bank(kind: str, mode: str) -> ExecutionBranchDefinition:
@@ -227,7 +254,13 @@ def _bank(kind: str, mode: str) -> ExecutionBranchDefinition:
     if kind == "ras":
         suffix += ".ras"
         required = ("profit_from_sales", "depreciation_notes", "interest")
-        optional = ("depreciation_rou", "finance_costs", "lease_interest", "lease_payments", "lease_principal")
+        optional = (
+            "depreciation_rou",
+            "finance_costs",
+            "lease_interest",
+            "lease_payments",
+            "lease_principal",
+        )
         shapes = (
             _Shape(
                 ("profit_from_sales", "depreciation_notes"),
@@ -240,7 +273,13 @@ def _bank(kind: str, mode: str) -> ExecutionBranchDefinition:
     elif kind == "ifrs":
         suffix += ".ifrs"
         required = ("ifrs_operating_profit", "depreciation_notes", "interest")
-        optional = ("depreciation_rou", "finance_costs", "lease_interest", "lease_payments", "lease_principal")
+        optional = (
+            "depreciation_rou",
+            "finance_costs",
+            "lease_interest",
+            "lease_payments",
+            "lease_principal",
+        )
         shapes = (
             _Shape(
                 ("ifrs_operating_profit", "depreciation_notes"),
@@ -252,8 +291,20 @@ def _bank(kind: str, mode: str) -> ExecutionBranchDefinition:
         )
     else:
         required = ("ebitda", "interest")
-        optional = ("finance_costs", "lease_interest", "lease_payments", "lease_principal")
-        shapes = (_Shape(("ebitda",), ("interest",), window="LTM", optional_denominator=("finance_costs",)),)
+        optional = (
+            "finance_costs",
+            "lease_interest",
+            "lease_payments",
+            "lease_principal",
+        )
+        shapes = (
+            _Shape(
+                ("ebitda",),
+                ("interest",),
+                window="LTM",
+                optional_denominator=("finance_costs",),
+            ),
+        )
     if mode == "add_interest":
         suffix += ".add"
         if kind in {"ras", "ifrs"}:
@@ -276,7 +327,12 @@ def _bank(kind: str, mode: str) -> ExecutionBranchDefinition:
             )
         else:
             shapes = (
-                _Shape(("ebitda",), ("interest", "lease_interest"), window="LTM", optional_denominator=("finance_costs",)),
+                _Shape(
+                    ("ebitda",),
+                    ("interest", "lease_interest"),
+                    window="LTM",
+                    optional_denominator=("finance_costs",),
+                ),
                 _Shape(
                     ("ebitda",),
                     ("interest", "lease_payments"),
@@ -297,7 +353,9 @@ def _bank(kind: str, mode: str) -> ExecutionBranchDefinition:
     )
 
 
-def bank_values(profile: Mapping[str, object] | None, kind: str, mode: str) -> dict[str, object]:
+def bank_values(
+    profile: Mapping[str, object] | None, kind: str, mode: str
+) -> dict[str, object]:
     raw = (profile or {}).get("icr_definition")
     body = raw if isinstance(raw, dict) else {}
     return {
@@ -352,7 +410,10 @@ def branch_for(
         return DSCR_MIN
     if metric == "dscr_avg":
         return DSCR_AVG
-    if metric == "dscr" and (variant == "cash_covenant" or _named(profile, "dscr_definition") == "cash_covenant"):
+    if metric == "dscr" and (
+        variant == "cash_covenant"
+        or _named(profile, "dscr_definition") == "cash_covenant"
+    ):
         return CASH
     if metric == "dscr" and (variant == "housing" or _is_housing(variant, profile)):
         parsed = housing_flags(profile)
@@ -374,10 +435,16 @@ def branch_for(
         return IRR
     if metric == "icr_lease" and lease_mode in {"direct", "pair"}:
         return LEASE_DIRECT if lease_mode == "direct" else LEASE_PAIR
-    if metric == "icr" and (variant == "bank" or _named(profile, "icr_definition") == "bank"):
+    if metric == "icr" and (
+        variant == "bank" or _named(profile, "icr_definition") == "bank"
+    ):
         mode = _mode(profile)
         kind = _kind(profile)
-        if mode not in {"in_interest", "add_interest"} or kind not in {"book", "ras", "ifrs"}:
+        if mode not in {"in_interest", "add_interest"} or kind not in {
+            "book",
+            "ras",
+            "ifrs",
+        }:
             return None
         return _bank(kind, mode)
     if metric == "escrow_blended_rate":
@@ -385,7 +452,9 @@ def branch_for(
     return None
 
 
-def refuse_definition(metric: str, branch: ExecutionBranchDefinition | None, definition, plan) -> dict | None:
+def refuse_definition(
+    metric: str, branch: ExecutionBranchDefinition | None, definition, plan
+) -> dict | None:
     """Определение, которое ветвь не считает. Калькулятор при отказе не вызывается."""
 
     if definition is None:
@@ -420,7 +489,9 @@ def run_branch(
         reset_branch(branch_token)
         reset_run(active_token)
     if isinstance(result, dict):
-        run.trace = _complete(run.trace, result, facts, bindings, _alignment(periods), run.cells)
+        run.trace = _complete(
+            run.trace, result, facts, bindings, _alignment(periods), run.cells
+        )
         _hide_horizon(result)
     _last.set(run.trace)
     return result
@@ -474,7 +545,13 @@ def clear_trace() -> None:
     _last.set(None)
 
 
-def guarded(request_metric: str, branch: ExecutionBranchDefinition | None, definition, plan, call):
+def guarded(
+    request_metric: str,
+    branch: ExecutionBranchDefinition | None,
+    definition,
+    plan,
+    call,
+):
     """Отказ до вызова. След забирает исполнитель после возврата."""
 
     refused = refuse_definition(request_metric, branch, definition, plan)
@@ -526,19 +603,31 @@ def _shape_ok(branch: ExecutionBranchDefinition, expr) -> bool:
 def _one(shape: _Shape, expr) -> bool:
     if (expr.window or None) != shape.window:
         return False
-    if expr.one_of or expr.rates or expr.aggregate or expr.terminal or expr.compare_with or expr.add_back or expr.base:
+    if (
+        expr.one_of
+        or expr.rates
+        or expr.aggregate
+        or expr.terminal
+        or expr.compare_with
+        or expr.add_back
+        or expr.base
+    ):
         return False
     if (expr.rate or None) != shape.rate:
         return False
     return (
         _fit(expr.numerator_plus, shape.numerator_plus, shape.optional_numerator)
         and _fit(expr.numerator_minus, shape.numerator_minus, ())
-        and _fit(expr.denominator_plus, shape.denominator_plus, shape.optional_denominator)
+        and _fit(
+            expr.denominator_plus, shape.denominator_plus, shape.optional_denominator
+        )
         and _fit(expr.denominator_minus, shape.denominator_minus, shape.optional_minus)
     )
 
 
-def _fit(actual: tuple[str, ...], required: tuple[str, ...], optional: tuple[str, ...]) -> bool:
+def _fit(
+    actual: tuple[str, ...], required: tuple[str, ...], optional: tuple[str, ...]
+) -> bool:
     allowed = set(optional)
     kept = tuple(name for name in actual if name not in allowed)
     if kept != tuple(required):
@@ -551,7 +640,11 @@ def _plan_extra(branch: ExecutionBranchDefinition, plan) -> str | None:
         return None
     allowed = set(branch.required_inputs) | set(branch.optional_inputs)
     for item in getattr(plan, "inputs", ()) or ():
-        if getattr(item, "confirmed", False) and not getattr(item, "ambiguous", False) and item.concept not in allowed:
+        if (
+            getattr(item, "confirmed", False)
+            and not getattr(item, "ambiguous", False)
+            and item.concept not in allowed
+        ):
             return item.concept
     return None
 
@@ -629,7 +722,12 @@ def _slots(result: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
             if not isinstance(items, (list, tuple, set, frozenset)):
                 continue
             for item in items:
-                if isinstance(item, tuple) and len(item) == 2 and item[0] is not None and item[1]:
+                if (
+                    isinstance(item, tuple)
+                    and len(item) == 2
+                    and item[0] is not None
+                    and item[1]
+                ):
                     found.append((str(item[0]), str(item[1])))
                 elif axis_text is not None and item:
                     found.append((axis_text, str(item)))
@@ -685,4 +783,3 @@ def _kind(profile: Mapping[str, object] | None) -> str:
     if raw in {"book", "ras", "ifrs", "gaap"}:
         return str(raw)
     return "invalid"
-

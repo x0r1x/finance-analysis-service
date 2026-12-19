@@ -91,7 +91,13 @@ def _names(expressions: dict[str, MetricExpression]) -> list[str]:
     return list(dict.fromkeys(name for name in found if name))
 
 
-def _book(concepts: list[str], *, extra: list[dict] | None = None, variant: str | None = None, metrics: frozenset[str] | None = None):
+def _book(
+    concepts: list[str],
+    *,
+    extra: list[dict] | None = None,
+    variant: str | None = None,
+    metrics: frozenset[str] | None = None,
+):
     bindings = [_bind(name, index) for index, name in enumerate(concepts, start=1)]
     if extra:
         bindings.extend(extra)
@@ -102,7 +108,10 @@ def _book(concepts: list[str], *, extra: list[dict] | None = None, variant: str 
     ]
     data = AuditInput(
         rows=[
-            {"row_key": row["row_key"], "label": row.get("effective_concept") or row.get("concept") or ""}
+            {
+                "row_key": row["row_key"],
+                "label": row.get("effective_concept") or row.get("concept") or "",
+            }
             for row in bindings
             if row.get("row_key")
         ],
@@ -119,7 +128,9 @@ def _rows(pairs) -> set[tuple[str, str]]:
     return {(concept, row_key) for concept, row_key in pairs if row_key}
 
 
-def _trace_rows(metric: str, data: AuditInput, expressions, catalog) -> set[tuple[str, str]]:
+def _trace_rows(
+    metric: str, data: AuditInput, expressions, catalog
+) -> set[tuple[str, str]]:
     trace = trace_metric(
         metric,
         inputs=None,
@@ -157,7 +168,9 @@ def _marked(data: AuditInput) -> list[Finding]:
     ]
 
 
-def _origin_rows(metric: str, data: AuditInput, expressions, catalog) -> set[tuple[str, str]]:
+def _origin_rows(
+    metric: str, data: AuditInput, expressions, catalog
+) -> set[tuple[str, str]]:
     view = origin_view(
         data,
         _marked(data),
@@ -171,7 +184,9 @@ def _origin_rows(metric: str, data: AuditInput, expressions, catalog) -> set[tup
     return _rows((item["concept"], item["row_key"]) for item in found[0]["inputs"])
 
 
-def _resolved_rows(metric: str, data: AuditInput, expressions, catalog) -> set[tuple[str, str]]:
+def _resolved_rows(
+    metric: str, data: AuditInput, expressions, catalog
+) -> set[tuple[str, str]]:
     resolved = resolve_semantic_inputs(
         metric,
         data.bindings,
@@ -188,7 +203,9 @@ def _resolved_rows(metric: str, data: AuditInput, expressions, catalog) -> set[t
     return _rows((item.concept, item.row_key) for item in resolved)
 
 
-def _core_rows(metric: str, bindings: list[dict], facts: list[dict], catalog) -> set[str]:
+def _core_rows(
+    metric: str, bindings: list[dict], facts: list[dict], catalog
+) -> set[str]:
     got = coverage_ratio(
         metric=metric,
         facts=facts,
@@ -209,10 +226,16 @@ def test_every_metric_trace_origin_and_resolver_share_rows():
     catalog = _catalog()
     expressions = _expressions()
     concepts = _names(expressions)
-    data, _bindings, _facts = _book(concepts, metrics=frozenset(name for name in expressions if "." not in name))
+    data, _bindings, _facts = _book(
+        concepts, metrics=frozenset(name for name in expressions if "." not in name)
+    )
     for metric in sorted(name for name in expressions if "." not in name):
-        assert _trace_rows(metric, data, expressions, catalog) == _origin_rows(metric, data, expressions, catalog)
-        assert _trace_rows(metric, data, expressions, catalog) == _resolved_rows(metric, data, expressions, catalog)
+        assert _trace_rows(metric, data, expressions, catalog) == _origin_rows(
+            metric, data, expressions, catalog
+        )
+        assert _trace_rows(metric, data, expressions, catalog) == _resolved_rows(
+            metric, data, expressions, catalog
+        )
 
 
 def test_icr_with_two_numerators_uses_ebitda_row_in_trace_origin_and_calculation():
@@ -221,9 +244,15 @@ def test_icr_with_two_numerators_uses_ebitda_row_in_trace_origin_and_calculation
     concepts = ["ebitda", "ebit", "interest"]
     data, bindings, facts = _book(concepts, metrics=frozenset({"icr"}))
     rows = _trace_rows("icr", data, expressions, catalog)
-    assert rows == _origin_rows("icr", data, expressions, catalog) == _resolved_rows("icr", data, expressions, catalog)
+    assert (
+        rows
+        == _origin_rows("icr", data, expressions, catalog)
+        == _resolved_rows("icr", data, expressions, catalog)
+    )
     assert {concept for concept, _row in rows} == {"ebitda", "interest"}
-    assert {concept for concept, _row in rows} == _core_rows("icr", bindings, facts, catalog)
+    assert {concept for concept, _row in rows} == _core_rows(
+        "icr", bindings, facts, catalog
+    )
     by_concept = {concept: row for concept, row in rows}
     assert by_concept["ebitda"] == bindings[0]["row_key"]
     assert all(row != bindings[1]["row_key"] for _concept, row in rows)
@@ -231,16 +260,28 @@ def test_icr_with_two_numerators_uses_ebitda_row_in_trace_origin_and_calculation
 
 def test_stale_and_non_primary_rows_are_not_inputs():
     catalog = _catalog()
-    expressions = {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))}
+    expressions = {
+        "dscr": MetricExpression(
+            numerator_plus=("cfads",), denominator_plus=("debt_service",)
+        )
+    }
     fresh = _bind("cfads", 1)
     secondary = _bind("cfads", 2, is_primary=False, binding_key="bk-secondary")
     stale = _bind("cfads", 3, stale=True, binding_key="bk-stale")
     debt = _bind("debt_service", 4)
-    data, bindings, facts = _book([], extra=[fresh, secondary, stale, debt], metrics=frozenset({"dscr"}))
+    data, bindings, facts = _book(
+        [], extra=[fresh, secondary, stale, debt], metrics=frozenset({"dscr"})
+    )
     rows = _trace_rows("dscr", data, expressions, catalog)
-    assert rows == _origin_rows("dscr", data, expressions, catalog) == _resolved_rows("dscr", data, expressions, catalog)
+    assert (
+        rows
+        == _origin_rows("dscr", data, expressions, catalog)
+        == _resolved_rows("dscr", data, expressions, catalog)
+    )
     assert {row for _concept, row in rows} == {fresh["row_key"], debt["row_key"]}
-    assert {concept for concept, _row in rows} == _core_rows("dscr", bindings, facts, catalog)
+    assert {concept for concept, _row in rows} == _core_rows(
+        "dscr", bindings, facts, catalog
+    )
 
 
 def test_dscr_and_adscr_variants_share_the_same_rows():
@@ -248,15 +289,35 @@ def test_dscr_and_adscr_variants_share_the_same_rows():
     expressions = _expressions()
     concepts = _names(expressions)
     cases = (
-        ("dscr", "corporate_covenant", {"ebitda", "cash_taxes", "capex", "interest", "principal"}),
+        (
+            "dscr",
+            "corporate_covenant",
+            {"ebitda", "cash_taxes", "capex", "interest", "principal"},
+        ),
         ("dscr", "pf", {"cfads", "debt_service"}),
-        ("adscr", "housing", {"cfo_statement", "cfi_statement", "financing_inflows", "senior_principal", "senior_interest_paid"}),
+        (
+            "adscr",
+            "housing",
+            {
+                "cfo_statement",
+                "cfi_statement",
+                "financing_inflows",
+                "senior_principal",
+                "senior_interest_paid",
+            },
+        ),
         ("adscr", "corporate_covenant", {"cfads", "debt_service"}),
     )
     for metric, variant, expected in cases:
-        data, _bindings, _facts = _book(concepts, variant=variant, metrics=frozenset({metric}))
+        data, _bindings, _facts = _book(
+            concepts, variant=variant, metrics=frozenset({metric})
+        )
         rows = _trace_rows(metric, data, expressions, catalog)
-        assert rows == _origin_rows(metric, data, expressions, catalog) == _resolved_rows(metric, data, expressions, catalog)
+        assert (
+            rows
+            == _origin_rows(metric, data, expressions, catalog)
+            == _resolved_rows(metric, data, expressions, catalog)
+        )
         assert {concept for concept, _row in rows} == expected
 
 
@@ -266,13 +327,27 @@ def test_dscr_fallback_rows_match_the_calculation():
     concepts = ["cfads", "interest_paid", "principal", "ebitda"]
     data, bindings, facts = _book(concepts, variant="pf", metrics=frozenset({"dscr"}))
     rows = _trace_rows("dscr", data, expressions, catalog)
-    assert rows == _origin_rows("dscr", data, expressions, catalog) == _resolved_rows("dscr", data, expressions, catalog)
-    assert {concept for concept, _row in rows} == {"cfads", "interest_paid", "principal"}
-    assert {concept for concept, _row in rows} == _core_rows("dscr", bindings, facts, catalog)
+    assert (
+        rows
+        == _origin_rows("dscr", data, expressions, catalog)
+        == _resolved_rows("dscr", data, expressions, catalog)
+    )
+    assert {concept for concept, _row in rows} == {
+        "cfads",
+        "interest_paid",
+        "principal",
+    }
+    assert {concept for concept, _row in rows} == _core_rows(
+        "dscr", bindings, facts, catalog
+    )
 
 
 def test_truncated_lineage_is_incomplete_for_trace_and_origin():
-    expressions = {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))}
+    expressions = {
+        "dscr": MetricExpression(
+            numerator_plus=("cfads",), denominator_plus=("debt_service",)
+        )
+    }
     binding = _bind("cfads", 1)
     link = {
         "cell": "S!C1",
@@ -328,7 +403,11 @@ def _components(got: dict) -> set[str]:
 
 
 def _confirmed(resolved) -> set[tuple[str, str]]:
-    return _rows((item.concept, item.row_key) for item in resolved if item.row_key and not item.ambiguous)
+    return _rows(
+        (item.concept, item.row_key)
+        for item in resolved
+        if item.row_key and not item.ambiguous
+    )
 
 
 _CATALOG_METRICS = sorted(name for name in _expressions() if "." not in name)
@@ -353,7 +432,9 @@ def _concept_only(rows: list[dict]) -> list[dict]:
     [(metric, False) for metric in _CATALOG_METRICS]
     + [(metric, True) for metric in ("dscr", "icr", "icr_ebit")],
 )
-def test_catalog_metric_trace_origin_and_coverage_inputs(metric: str, concept_only: bool):
+def test_catalog_metric_trace_origin_and_coverage_inputs(
+    metric: str, concept_only: bool
+):
     catalog = _catalog()
     expressions = _expressions()
     data, bindings, facts = _book(_names(expressions), metrics=frozenset({metric}))
@@ -361,9 +442,15 @@ def test_catalog_metric_trace_origin_and_coverage_inputs(metric: str, concept_on
         bindings = _concept_only(bindings)
         data.bindings = bindings
     rows = _trace_rows(metric, data, expressions, catalog)
-    assert rows == _origin_rows(metric, data, expressions, catalog) == _resolved_rows(metric, data, expressions, catalog)
+    assert (
+        rows
+        == _origin_rows(metric, data, expressions, catalog)
+        == _resolved_rows(metric, data, expressions, catalog)
+    )
     if metric in {"dscr", "icr", "icr_ebit"}:
-        assert {concept for concept, _row in rows} == _components(_coverage(metric, bindings, facts, catalog))
+        assert {concept for concept, _row in rows} == _components(
+            _coverage(metric, bindings, facts, catalog)
+        )
 
 
 def _dscr_expected(present: set[str]) -> set[str]:
@@ -392,10 +479,18 @@ def _flag_id(flags: tuple[bool, ...]) -> str:
     ids=_flag_id,
 )
 def test_every_dscr_input_combination_matches_coverage_ratio(flags):
-    present = {name for name, flag in zip(("cfads", "debt_service", "interest", "principal"), flags, strict=True) if flag}
+    present = {
+        name
+        for name, flag in zip(
+            ("cfads", "debt_service", "interest", "principal"), flags, strict=True
+        )
+        if flag
+    }
     catalog = _catalog()
     expressions = _expressions()
-    data, bindings, facts = _book(sorted(present), variant="pf", metrics=frozenset({"dscr"}))
+    data, bindings, facts = _book(
+        sorted(present), variant="pf", metrics=frozenset({"dscr"})
+    )
     resolved = resolve_semantic_inputs(
         "dscr",
         bindings,
@@ -413,7 +508,9 @@ def test_every_dscr_input_combination_matches_coverage_ratio(flags):
         assert _components(got) == expected
     rows = _trace_rows("dscr", data, expressions, catalog)
     assert rows == _origin_rows("dscr", data, expressions, catalog)
-    assert {concept for concept, row in rows} == {item.concept for item in resolved if item.row_key}
+    assert {concept for concept, row in rows} == {
+        item.concept for item in resolved if item.row_key
+    }
 
 
 @pytest.mark.parametrize(
@@ -429,7 +526,9 @@ def test_every_dscr_input_combination_matches_coverage_ratio(flags):
         (("ebitda", "ebit"), ("ebitda",), "ebitda"),
     ],
 )
-def test_one_of_follows_coverage_numerator_not_declaration_order(order, bound, numerator):
+def test_one_of_follows_coverage_numerator_not_declaration_order(
+    order, bound, numerator
+):
     catalog = _catalog()
     expressions = {
         "icr": MetricExpression(
@@ -461,19 +560,31 @@ def test_one_of_follows_coverage_numerator_not_declaration_order(order, bound, n
             interest_order=catalog.interest_order,
             row_fallbacks=catalog.row_fallbacks,
         )
-        sources = {item["source"] for item in view["chain"] if item["input"] == numerator}
+        sources = {
+            item["source"] for item in view["chain"] if item["input"] == numerator
+        }
         assert sources == {"formula"}
     else:
         assert "ebitda" in set(got.get("missing_inputs") or [])
         assert numerator == "ebitda"
-    assert _trace_rows("icr", data, expressions, catalog) == _origin_rows("icr", data, expressions, catalog)
+    assert _trace_rows("icr", data, expressions, catalog) == _origin_rows(
+        "icr", data, expressions, catalog
+    )
 
 
 def test_adscr_housing_inherits_housing_and_not_the_dscr_fallback():
     catalog = _catalog()
     expressions = _expressions()
-    housing = {"cfo_statement", "cfi_statement", "financing_inflows", "senior_principal", "senior_interest_paid"}
-    data, _bindings, _facts = _book(sorted(housing), variant="housing", metrics=frozenset({"adscr"}))
+    housing = {
+        "cfo_statement",
+        "cfi_statement",
+        "financing_inflows",
+        "senior_principal",
+        "senior_interest_paid",
+    }
+    data, _bindings, _facts = _book(
+        sorted(housing), variant="housing", metrics=frozenset({"adscr"})
+    )
     rows = _trace_rows("adscr", data, expressions, catalog)
     assert rows == _origin_rows("adscr", data, expressions, catalog)
     assert {concept for concept, _row in rows} == housing
@@ -500,11 +611,17 @@ def test_adscr_housing_inherits_housing_and_not_the_dscr_fallback():
 
 def test_two_primaries_are_visible_in_the_trace_and_not_a_confirmed_origin_input():
     catalog = _catalog()
-    expressions = {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))}
+    expressions = {
+        "dscr": MetricExpression(
+            numerator_plus=("cfads",), denominator_plus=("debt_service",)
+        )
+    }
     later = _bind("cfads", 1, binding_key="bk-b", row_key="row-b")
     earlier = _bind("cfads", 2, binding_key="bk-a", row_key="row-a")
     debt = _bind("debt_service", 3)
-    data, bindings, facts = _book([], extra=[later, earlier, debt], metrics=frozenset({"dscr"}))
+    data, bindings, facts = _book(
+        [], extra=[later, earlier, debt], metrics=frozenset({"dscr"})
+    )
     trace = trace_metric(
         "dscr",
         inputs=None,
@@ -515,33 +632,67 @@ def test_two_primaries_are_visible_in_the_trace_and_not_a_confirmed_origin_input
         row_fallbacks=catalog.row_fallbacks,
     )
     step = next(item for item in trace.steps if item.concept == "cfads")
-    assert (step.binding_key, step.row_key) == (earlier["binding_key"], earlier["row_key"])
-    assert any(item.reason == "ambiguous_primary_binding" and item.binding_key == "bk-a" for item in trace.integrity)
+    assert (step.binding_key, step.row_key) == (
+        earlier["binding_key"],
+        earlier["row_key"],
+    )
+    assert any(
+        item.reason == "ambiguous_primary_binding" and item.binding_key == "bk-a"
+        for item in trace.integrity
+    )
     got = _coverage("dscr", bindings, facts, catalog)
     assert got["status"] == "needs_input"
     assert _components(got) == set()
-    view = origin_view(data, _marked(data), expressions, interest_order=catalog.interest_order)
-    marked = [item for item in view["metrics"][0]["inputs"] if item["concept"] == "cfads"]
+    view = origin_view(
+        data, _marked(data), expressions, interest_order=catalog.interest_order
+    )
+    marked = [
+        item for item in view["metrics"][0]["inputs"] if item["concept"] == "cfads"
+    ]
     assert marked and marked[0]["confirmed"] is False and marked[0]["ambiguous"] is True
-    assert all(item.get("confirmed") is not False or item["concept"] == "cfads" for item in view["metrics"][0]["inputs"])
-    assert any(item.get("ambiguous") is True and item.get("confirmed") is False for item in view["chain"])
-    text = render_markdown({"analysis_id": "a", "status": "succeeded", "result_data": {"formula_origin": view}})
+    assert all(
+        item.get("confirmed") is not False or item["concept"] == "cfads"
+        for item in view["metrics"][0]["inputs"]
+    )
+    assert any(
+        item.get("ambiguous") is True and item.get("confirmed") is False
+        for item in view["chain"]
+    )
+    text = render_markdown(
+        {
+            "analysis_id": "a",
+            "status": "succeeded",
+            "result_data": {"formula_origin": view},
+        }
+    )
     assert "вход cfads: formula" not in text
     assert "не подтверждён" in text
 
 
 def test_stale_fresh_several_stale_and_missing_row_key():
     catalog = _catalog()
-    expressions = {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))}
+    expressions = {
+        "dscr": MetricExpression(
+            numerator_plus=("cfads",), denominator_plus=("debt_service",)
+        )
+    }
     fresh = _bind("cfads", 1, binding_key="bk-fresh", row_key="row-fresh")
     stale = _bind("cfads", 2, stale=True, binding_key="bk-stale", row_key="row-stale")
     debt = _bind("debt_service", 3)
-    data, bindings, facts = _book([], extra=[stale, fresh, debt], metrics=frozenset({"dscr"}))
+    data, bindings, facts = _book(
+        [], extra=[stale, fresh, debt], metrics=frozenset({"dscr"})
+    )
     rows = _trace_rows("dscr", data, expressions, catalog)
-    assert rows == {( "cfads", "row-fresh"), ("debt_service", debt["row_key"])}
-    assert _components(_coverage("dscr", bindings, facts, catalog)) == {"cfads", "debt_service"}
+    assert rows == {("cfads", "row-fresh"), ("debt_service", debt["row_key"])}
+    assert _components(_coverage("dscr", bindings, facts, catalog)) == {
+        "cfads",
+        "debt_service",
+    }
 
-    only_stale = [_bind("cfads", index, stale=True, binding_key=f"bk-stale-{index}") for index in range(1, 4)]
+    only_stale = [
+        _bind("cfads", index, stale=True, binding_key=f"bk-stale-{index}")
+        for index in range(1, 4)
+    ]
     debt = _bind("debt_service", 9)
     resolved = resolve_semantic_inputs("dscr", [*only_stale, debt], expressions)
     assert resolved is not None
@@ -566,7 +717,11 @@ def test_stale_fresh_several_stale_and_missing_row_key():
 
 def test_absent_drops_inferred_and_keeps_confirmed():
     catalog = _catalog()
-    expressions = {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))}
+    expressions = {
+        "dscr": MetricExpression(
+            numerator_plus=("cfads",), denominator_plus=("debt_service",)
+        )
+    }
     inferred = _bind("cfads", 1, source="inferred", row_key="row-auto")
     confirmed = _bind("debt_service", 2, source="confirmed", row_key="row-manual")
     data = AuditInput(
@@ -588,15 +743,27 @@ def test_absent_drops_inferred_and_keeps_confirmed():
     assert by_concept["cfads"].row_key is None
     assert by_concept["debt_service"].row_key == "row-manual"
     assert _confirmed(resolved) == {("debt_service", "row-manual")}
-    assert _trace_rows("dscr", data, expressions, catalog) == _origin_rows("dscr", data, expressions, catalog)
+    assert _trace_rows("dscr", data, expressions, catalog) == _origin_rows(
+        "dscr", data, expressions, catalog
+    )
 
 
 def test_unknown_variant_falls_back_and_explicit_variant_beats_dscr_variant():
     catalog = _catalog()
     expressions = _expressions()
-    concepts = ["cfads", "debt_service", "ebitda", "cash_taxes", "capex", "interest", "principal"]
+    concepts = [
+        "cfads",
+        "debt_service",
+        "ebitda",
+        "cash_taxes",
+        "capex",
+        "interest",
+        "principal",
+    ]
     _data, bindings, _facts = _book(concepts)
-    unknown = resolve_semantic_inputs("dscr", bindings, expressions, variant="not-a-variant")
+    unknown = resolve_semantic_inputs(
+        "dscr", bindings, expressions, variant="not-a-variant"
+    )
     assert unknown is not None
     assert {item.concept for item in unknown} == {"cfads", "debt_service"}
     assert {item.source for item in unknown} == {"formula"}
@@ -609,14 +776,24 @@ def test_unknown_variant_falls_back_and_explicit_variant_beats_dscr_variant():
         interest_order=catalog.interest_order,
     )
     assert corporate is not None
-    assert {item.concept for item in corporate} == {"ebitda", "cash_taxes", "capex", "interest", "principal"}
+    assert {item.concept for item in corporate} == {
+        "ebitda",
+        "cash_taxes",
+        "capex",
+        "interest",
+        "principal",
+    }
     base = resolve_semantic_inputs("adscr", bindings, expressions)
     assert base is not None
     assert {item.source for item in base} == {"base:dscr"}
 
 
 def test_lineage_truncated_empty_missing_and_other_build():
-    expressions = {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))}
+    expressions = {
+        "dscr": MetricExpression(
+            numerator_plus=("cfads",), denominator_plus=("debt_service",)
+        )
+    }
     binding = _bind("cfads", 1, build_key="this", row_key="row-cfads")
     debt = _bind("debt_service", 2, build_key="this", row_key="row-debt")
     fact = _fact("row-cfads", "cfads")
@@ -681,9 +858,14 @@ def test_lineage_truncated_empty_missing_and_other_build():
     assert other.physical_lineage_complete is True
     assert other.graph_available is True
     assert other.graph_truncation_free is True
-    assert all(link.ref_cell != "S!Z9" for step in other.steps for link in step.excel_links)
+    assert all(
+        link.ref_cell != "S!Z9" for step in other.steps for link in step.excel_links
+    )
     step = next(item for item in other.steps if item.concept == "cfads")
-    assert (step.binding_key, step.row_key) == (binding["binding_key"], binding["row_key"])
+    assert (step.binding_key, step.row_key) == (
+        binding["binding_key"],
+        binding["row_key"],
+    )
 
 
 def _line(concept: str, number: int, code: str, **extra) -> dict:
@@ -692,7 +874,13 @@ def _line(concept: str, number: int, code: str, **extra) -> dict:
 
 
 def _fcff_book(*, statement: bool, absent: frozenset[str] = frozenset()):
-    ocf = _line("operating_cash_flow", 1, "стр. 4100", row_key="row-ocf", sheet="ОДДС" if statement else None)
+    ocf = _line(
+        "operating_cash_flow",
+        1,
+        "стр. 4100",
+        row_key="row-ocf",
+        sheet="ОДДС" if statement else None,
+    )
     capex = _bind("capex", 2, row_key="row-capex")
     rate = _bind("income_tax_rate", 3, row_key="row-rate")
     paid = _line(
@@ -704,10 +892,18 @@ def _fcff_book(*, statement: bool, absent: frozenset[str] = frozenset()):
         binding_key="bk-paid",
     )
     facts = [
-        {**_fact("row-ocf", "operating_cash_flow"), "normalized_value": "100", "cell_id": "S!A1"},
+        {
+            **_fact("row-ocf", "operating_cash_flow"),
+            "normalized_value": "100",
+            "cell_id": "S!A1",
+        },
         {**_fact("row-capex", "capex"), "normalized_value": "-30", "cell_id": "S!B1"},
         {**_fact("row-paid", "interest"), "normalized_value": "-10", "cell_id": "S!C1"},
-        {**_fact("row-rate", "income_tax_rate"), "normalized_value": "0.2", "cell_id": "S!D1"},
+        {
+            **_fact("row-rate", "income_tax_rate"),
+            "normalized_value": "0.2",
+            "cell_id": "S!D1",
+        },
     ]
     sheets = frozenset({"ОДДС"}) if statement else frozenset()
     data = AuditInput(
@@ -731,7 +927,11 @@ def _used_concepts(got: dict) -> set[str]:
 
 def test_row_with_concept_and_no_effective_concept_matches_calculation_and_resolver():
     catalog = _catalog()
-    expressions = {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))}
+    expressions = {
+        "dscr": MetricExpression(
+            numerator_plus=("cfads",), denominator_plus=("debt_service",)
+        )
+    }
     cfads = {
         "status": "bound",
         "is_primary": True,
@@ -750,7 +950,10 @@ def test_row_with_concept_and_no_effective_concept_matches_calculation_and_resol
     }
     facts = [_fact("row-cfads", "cfads"), _fact("row-debt", "debt_service")]
     data = AuditInput(
-        rows=[{"row_key": "row-cfads", "label": "cfads"}, {"row_key": "row-debt", "label": "debt"}],
+        rows=[
+            {"row_key": "row-cfads", "label": "cfads"},
+            {"row_key": "row-debt", "label": "debt"},
+        ],
         facts=facts,
         bindings=[cfads, debt],
         applicable_metrics=frozenset({"dscr"}),
@@ -758,12 +961,22 @@ def test_row_with_concept_and_no_effective_concept_matches_calculation_and_resol
     )
     rows = _trace_rows("dscr", data, expressions, catalog)
     assert rows == {("cfads", "row-cfads"), ("debt_service", "row-debt")}
-    assert rows == _origin_rows("dscr", data, expressions, catalog) == _resolved_rows("dscr", data, expressions, catalog)
-    assert {concept for concept, _row in rows} == _core_rows("dscr", [cfads, debt], facts, catalog)
+    assert (
+        rows
+        == _origin_rows("dscr", data, expressions, catalog)
+        == _resolved_rows("dscr", data, expressions, catalog)
+    )
+    assert {concept for concept, _row in rows} == _core_rows(
+        "dscr", [cfads, debt], facts, catalog
+    )
 
 
 def test_two_concept_only_primaries_block_calculation_and_stay_ambiguous_on_the_trace():
-    expressions = {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))}
+    expressions = {
+        "dscr": MetricExpression(
+            numerator_plus=("cfads",), denominator_plus=("debt_service",)
+        )
+    }
     first = {
         "status": "bound",
         "is_primary": True,
@@ -788,7 +1001,11 @@ def test_two_concept_only_primaries_block_calculation_and_stay_ambiguous_on_the_
         "binding_key": "bk-debt",
         "source": "inferred",
     }
-    facts = [_fact("row-a", "cfads"), _fact("row-b", "cfads"), _fact("row-debt", "debt_service")]
+    facts = [
+        _fact("row-a", "cfads"),
+        _fact("row-b", "cfads"),
+        _fact("row-debt", "debt_service"),
+    ]
     got = coverage_ratio(
         metric="dscr",
         facts=facts,
@@ -823,9 +1040,18 @@ def test_concept_only_4123_row_is_interest_paid_in_trace_origin_resolver_and_cal
     expressions = _expressions()
     cfads = _bind("cfads", 1, row_key="row-cfads")
     principal = _bind("principal", 2, row_key="row-principal")
-    paid = _concept_only([
-        _line("interest", 3, "стр. 4123", is_primary=False, row_key="row-paid", binding_key="bk-paid")
-    ])[0]
+    paid = _concept_only(
+        [
+            _line(
+                "interest",
+                3,
+                "стр. 4123",
+                is_primary=False,
+                row_key="row-paid",
+                binding_key="bk-paid",
+            )
+        ]
+    )[0]
     data, bindings, facts = _book(
         [],
         extra=[cfads, principal, paid],
@@ -834,9 +1060,19 @@ def test_concept_only_4123_row_is_interest_paid_in_trace_origin_resolver_and_cal
     )
     rows = _trace_rows("dscr", data, expressions, catalog)
     assert ("interest_paid", "row-paid") in rows
-    assert rows == _origin_rows("dscr", data, expressions, catalog) == _resolved_rows("dscr", data, expressions, catalog)
-    assert {concept for concept, _row in rows} == {"cfads", "interest_paid", "principal"}
-    assert {concept for concept, _row in rows} == _components(_coverage("dscr", bindings, facts, catalog))
+    assert (
+        rows
+        == _origin_rows("dscr", data, expressions, catalog)
+        == _resolved_rows("dscr", data, expressions, catalog)
+    )
+    assert {concept for concept, _row in rows} == {
+        "cfads",
+        "interest_paid",
+        "principal",
+    }
+    assert {concept for concept, _row in rows} == _components(
+        _coverage("dscr", bindings, facts, catalog)
+    )
 
 
 def test_fcff_shield_sees_concept_only_4123_row():
@@ -855,7 +1091,11 @@ def test_fcff_shield_sees_concept_only_4123_row():
     assert "interest_paid" in _used_concepts(got)
     rows = _trace_rows("fcff", data, expressions, catalog)
     assert ("interest_paid", "row-paid") in rows
-    assert rows == _origin_rows("fcff", data, expressions, catalog) == _resolved_rows("fcff", data, expressions, catalog)
+    assert (
+        rows
+        == _origin_rows("fcff", data, expressions, catalog)
+        == _resolved_rows("fcff", data, expressions, catalog)
+    )
     assert {concept for concept, _row in rows} == _used_concepts(got)
 
 
@@ -864,7 +1104,14 @@ def test_dscr_fallback_uses_the_4123_row_in_trace_origin_resolver_and_calculatio
     expressions = _expressions()
     cfads = _bind("cfads", 1, row_key="row-cfads")
     principal = _bind("principal", 2, row_key="row-principal")
-    paid = _line("interest", 3, "стр. 4123", is_primary=False, row_key="row-paid", binding_key="bk-paid")
+    paid = _line(
+        "interest",
+        3,
+        "стр. 4123",
+        is_primary=False,
+        row_key="row-paid",
+        binding_key="bk-paid",
+    )
     data, bindings, facts = _book(
         [],
         extra=[cfads, principal, paid],
@@ -872,10 +1119,20 @@ def test_dscr_fallback_uses_the_4123_row_in_trace_origin_resolver_and_calculatio
         metrics=frozenset({"dscr"}),
     )
     rows = _trace_rows("dscr", data, expressions, catalog)
-    assert rows == _origin_rows("dscr", data, expressions, catalog) == _resolved_rows("dscr", data, expressions, catalog)
-    assert {concept for concept, _row in rows} == {"cfads", "interest_paid", "principal"}
+    assert (
+        rows
+        == _origin_rows("dscr", data, expressions, catalog)
+        == _resolved_rows("dscr", data, expressions, catalog)
+    )
+    assert {concept for concept, _row in rows} == {
+        "cfads",
+        "interest_paid",
+        "principal",
+    }
     assert ("interest_paid", "row-paid") in rows
-    assert {concept for concept, _row in rows} == _components(_coverage("dscr", bindings, facts, catalog))
+    assert {concept for concept, _row in rows} == _components(
+        _coverage("dscr", bindings, facts, catalog)
+    )
 
 
 def test_existing_interest_paid_beats_a_4123_row_and_two_codes_inject_nothing():
@@ -884,16 +1141,48 @@ def test_existing_interest_paid_beats_a_4123_row_and_two_codes_inject_nothing():
     cfads = _bind("cfads", 1)
     principal = _bind("principal", 2)
     own = _bind("interest_paid", 3, row_key="row-own", binding_key="bk-own")
-    coded = _line("interest", 4, "стр. 4123", is_primary=False, row_key="row-coded", binding_key="bk-coded")
-    data, bindings, facts = _book([], extra=[cfads, principal, own, coded], variant="pf", metrics=frozenset({"dscr"}))
+    coded = _line(
+        "interest",
+        4,
+        "стр. 4123",
+        is_primary=False,
+        row_key="row-coded",
+        binding_key="bk-coded",
+    )
+    data, bindings, facts = _book(
+        [],
+        extra=[cfads, principal, own, coded],
+        variant="pf",
+        metrics=frozenset({"dscr"}),
+    )
     rows = _trace_rows("dscr", data, expressions, catalog)
     assert ("interest_paid", "row-own") in rows
     assert ("interest_paid", "row-coded") not in rows
-    assert rows == _origin_rows("dscr", data, expressions, catalog) == _resolved_rows("dscr", data, expressions, catalog)
-    assert {concept for concept, _row in rows} == _components(_coverage("dscr", bindings, facts, catalog))
+    assert (
+        rows
+        == _origin_rows("dscr", data, expressions, catalog)
+        == _resolved_rows("dscr", data, expressions, catalog)
+    )
+    assert {concept for concept, _row in rows} == _components(
+        _coverage("dscr", bindings, facts, catalog)
+    )
 
-    first = _line("interest", 5, "стр. 4123", is_primary=False, row_key="row-a", binding_key="bk-a")
-    second = _line("interest", 6, "стр. 4123", is_primary=False, row_key="row-b", binding_key="bk-b")
+    first = _line(
+        "interest",
+        5,
+        "стр. 4123",
+        is_primary=False,
+        row_key="row-a",
+        binding_key="bk-a",
+    )
+    second = _line(
+        "interest",
+        6,
+        "стр. 4123",
+        is_primary=False,
+        row_key="row-b",
+        binding_key="bk-b",
+    )
     empty, empty_bindings, empty_facts = _book(
         [],
         extra=[_bind("cfads", 7), _bind("principal", 8), first, second],
@@ -906,7 +1195,11 @@ def test_existing_interest_paid_beats_a_4123_row_and_two_codes_inject_nothing():
     refused = _coverage("dscr", empty_bindings, empty_facts, catalog)
     assert _components(refused) == set()
     assert "interest_paid" not in set(refused.get("missing_inputs") or [])
-    assert missed == _trace_rows("dscr", empty, expressions, catalog) == _origin_rows("dscr", empty, expressions, catalog)
+    assert (
+        missed
+        == _trace_rows("dscr", empty, expressions, catalog)
+        == _origin_rows("dscr", empty, expressions, catalog)
+    )
 
 
 def test_fcff_shield_uses_the_same_4123_row_everywhere():
@@ -922,7 +1215,11 @@ def test_fcff_shield_uses_the_same_4123_row_everywhere():
     core = _used_concepts(got)
     assert "interest_paid" in core
     rows = _trace_rows("fcff", data, expressions, catalog)
-    assert rows == _origin_rows("fcff", data, expressions, catalog) == _resolved_rows("fcff", data, expressions, catalog)
+    assert (
+        rows
+        == _origin_rows("fcff", data, expressions, catalog)
+        == _resolved_rows("fcff", data, expressions, catalog)
+    )
     assert {concept for concept, _row in rows} == core
     assert ("interest_paid", "row-paid") in rows
     trace = trace_metric(
@@ -935,7 +1232,9 @@ def test_fcff_shield_uses_the_same_4123_row_everywhere():
         interest_order=catalog.interest_order,
         row_fallbacks=catalog.row_fallbacks,
     )
-    assert [step.concept for step in trace.steps if step.row_key == "row-paid"] == ["interest_paid"]
+    assert [step.concept for step in trace.steps if step.row_key == "row-paid"] == [
+        "interest_paid"
+    ]
 
 
 def test_fcff_without_a_shield_does_not_take_the_4123_row():
@@ -952,7 +1251,11 @@ def test_fcff_without_a_shield_does_not_take_the_4123_row():
     rows = _trace_rows("fcff", data, expressions, catalog)
     assert "interest_paid" not in {concept for concept, _row in rows}
     assert ("interest_paid", "row-paid") not in rows
-    assert rows == _origin_rows("fcff", data, expressions, catalog) == _resolved_rows("fcff", data, expressions, catalog)
+    assert (
+        rows
+        == _origin_rows("fcff", data, expressions, catalog)
+        == _resolved_rows("fcff", data, expressions, catalog)
+    )
 
 
 # Строки, которые читают сохранённое поле не как понятие расчёта.
@@ -975,7 +1278,9 @@ def test_row_concept_is_not_read_beside_declared_concept():
     root = Path("src/finance_analysis")
     offenders = []
     for path in sorted(root.rglob("*.py")):
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        for number, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
             if not pattern.search(line):
                 continue
             if any(snippet in line for snippet in _STORED_CONCEPT_READS):

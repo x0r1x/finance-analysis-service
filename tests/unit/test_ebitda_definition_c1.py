@@ -93,7 +93,9 @@ def _assign(glossary, label: str):
     return assign_rows([_row("row", label)], [], glossary)["row"]
 
 
-def _bind(concept: str, row: str, label: str | None = None, line_code: str | None = None) -> dict:
+def _bind(
+    concept: str, row: str, label: str | None = None, line_code: str | None = None
+) -> dict:
     item = {
         "effective_concept": concept,
         "row_key": row,
@@ -110,11 +112,22 @@ def _bind(concept: str, row: str, label: str | None = None, line_code: str | Non
 
 
 def _fact(row: str, period: str, value: str) -> dict:
-    return {"row_key": row, "axis_id": "a", "period_id": period, "normalized_value": value}
+    return {
+        "row_key": row,
+        "axis_id": "a",
+        "period_id": period,
+        "normalized_value": value,
+    }
 
 
 def _year() -> dict:
-    return {"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}
+    return {
+        "axis_id": "a",
+        "period_id": "Y1",
+        "period_index": 1,
+        "grain": "year",
+        "timeline_id": "t",
+    }
 
 
 def _catalog():
@@ -134,7 +147,9 @@ def _common(facts, bindings) -> dict:
     }
 
 
-def _select(metric: str, variant: str | None, common: dict, profile: dict | None) -> dict:
+def _select(
+    metric: str, variant: str | None, common: dict, profile: dict | None
+) -> dict:
     catalog = _catalog()
     return select_ratio(
         metric,
@@ -181,7 +196,10 @@ def test_old_operating_profit_binding_is_kept_and_flagged(label: str):
     """Ручная привязка прежнего смысла не переезжает на новое понятие и помечается."""
 
     glossary = load_catalog()
-    assert glossary.display_label("operating_profit", "ru") == "Операционная прибыль модели"
+    assert (
+        glossary.display_label("operating_profit", "ru")
+        == "Операционная прибыль модели"
+    )
     row = _row("row", label)
     events = [
         {
@@ -315,7 +333,9 @@ def test_confirming_an_old_confirmation_clears_the_review(tmp_path):
         assert renewed["meaning"] == "model"
         events = await Journal(store).read_all(job)
         assert events[0] == old
-        cleared = assign_rows([_row("row", "Строка без метки")], events, load_catalog())["row"]
+        cleared = assign_rows(
+            [_row("row", "Строка без метки")], events, load_catalog()
+        )["row"]
         assert cleared.concept == "operating_profit"
         assert "needs_review" not in cleared.evidence
 
@@ -326,7 +346,12 @@ def test_changing_the_operating_profit_binding_clears_the_review():
     glossary = load_catalog()
     events = [
         _old_operating_profit("row"),
-        {**_old_operating_profit("row"), "seq": 2, "value": "ebitda", "request_id": "change"},
+        {
+            **_old_operating_profit("row"),
+            "seq": 2,
+            "value": "ebitda",
+            "request_id": "change",
+        },
     ]
     item = assign_rows([_row("row", "Строка без метки")], events, glossary)["row"]
     assert item.concept == "ebitda"
@@ -342,7 +367,12 @@ def test_later_concept_set_beats_an_earlier_confirm():
     glossary = load_catalog()
     events = [
         _old_operating_profit("row"),
-        {**_old_operating_profit("row"), "seq": 2, "type": "concept.confirmed", "request_id": "confirm"},
+        {
+            **_old_operating_profit("row"),
+            "seq": 2,
+            "type": "concept.confirmed",
+            "request_id": "confirm",
+        },
         {
             **_old_operating_profit("row"),
             "seq": 3,
@@ -363,7 +393,12 @@ def test_later_confirm_beats_an_earlier_concept_set():
     glossary = load_catalog()
     events = [
         _old_operating_profit("row"),
-        {**_old_operating_profit("row"), "seq": 2, "value": "profit_from_sales", "request_id": "change"},
+        {
+            **_old_operating_profit("row"),
+            "seq": 2,
+            "value": "profit_from_sales",
+            "request_id": "change",
+        },
         {
             **_old_operating_profit("row"),
             "seq": 3,
@@ -397,7 +432,9 @@ def test_new_operating_profit_binding_is_not_flagged(tmp_path):
         )
         assert duplicate is False
         assert event["meaning"] == "model"
-        item = assign_rows([_row("row", "Строка без метки")], [event], load_catalog())["row"]
+        item = assign_rows([_row("row", "Строка без метки")], [event], load_catalog())[
+            "row"
+        ]
         assert item.concept == "operating_profit"
         assert "needs_review" not in item.evidence
 
@@ -410,8 +447,14 @@ def test_depreciation_disclosure_keeps_priority_over_a_calculated_row_with_the_s
     sheet = "Фин отчетность РСБУ"
     assumptions = "Предпосылки"
     roles = SheetRoles(statement=(sheet,), outputs=(), assumptions=(assumptions,))
-    annual = {**_row("annual", "Амортизация на конец года (заполняется только 4 кв.)"), "sheet": sheet}
-    quarter = {**_row("quarter", "Амортизация за кв. (рассчитывается автоматически)"), "sheet": sheet}
+    annual = {
+        **_row("annual", "Амортизация на конец года (заполняется только 4 кв.)"),
+        "sheet": sheet,
+    }
+    quarter = {
+        **_row("quarter", "Амортизация за кв. (рассчитывается автоматически)"),
+        "sheet": sheet,
+    }
     quarter["has_formula"] = True
 
     baseline = assign_rows([annual, quarter], [], glossary, roles=roles)
@@ -448,7 +491,9 @@ def test_depreciation_disclosure_keeps_priority_over_a_calculated_row_with_the_s
     assert confirmed["quarter"].evidence["value_basis"] == "period"
 
 
-@pytest.mark.parametrize(("label", "line_code"), [("5640", "ф.5 (740)"), ("ф.5 (740)", None)])
+@pytest.mark.parametrize(
+    ("label", "line_code"), [("5640", "ф.5 (740)"), ("ф.5 (740)", None)]
+)
 def test_depreciation_code_alias_has_no_disclosure_priority(label, line_code):
     sheet = "Фин отчетность РСБУ"
     roles = SheetRoles(statement=(sheet,), outputs=(), assumptions=())
@@ -546,7 +591,12 @@ def test_ras_and_ifrs_skip_the_three_ratios_without_the_dirty_sum():
             _bind("profit_from_sales", "sales", "Прибыль (убыток) от реализации", "50"),
             _bind("other_income", "income", "Прочие доходы", "90"),
             _bind("other_expense", "expense", "Прочие расходы", "100"),
-            _bind("depreciation_notes", "dep", "Амортизация на конец года (заполняется только 4 кв.)", "ф.5 (740)"),
+            _bind(
+                "depreciation_notes",
+                "dep",
+                "Амортизация на конец года (заполняется только 4 кв.)",
+                "ф.5 (740)",
+            ),
             _bind("interest", "i"),
             _bind("net_debt", "debt"),
             _bind("cash_taxes", "tax"),
@@ -556,7 +606,11 @@ def test_ras_and_ifrs_skip_the_three_ratios_without_the_dirty_sum():
     )
     for kind in ("ras", "ifrs"):
         profile = {"ebitda_definition": kind}
-        for metric, variant in (("icr", None), ("net_debt_ebitda", None), ("dscr", "corporate_covenant")):
+        for metric, variant in (
+            ("icr", None),
+            ("net_debt_ebitda", None),
+            ("dscr", "corporate_covenant"),
+        ):
             got = _select(metric, variant, auchan, profile)
             assert got["status"] == "not_computed", (kind, metric)
             assert got["rows"] == [], (kind, metric)
@@ -566,7 +620,9 @@ def test_ras_and_ifrs_skip_the_three_ratios_without_the_dirty_sum():
             assert "20385911" not in folded
             expected = _RAS_SKIP if kind == "ras" else _IFRS_SKIP
             assert text == expected
-            assert expected in [item.get("params", {}).get("message") for item in got["warnings"]]
+            assert expected in [
+                item.get("params", {}).get("message") for item in got["warnings"]
+            ]
 
 
 def test_project_finance_dscr_still_uses_cfads_when_the_methodology_is_selected():
@@ -580,7 +636,9 @@ def test_project_finance_dscr_still_uses_cfads_when_the_methodology_is_selected(
 
 @pytest.mark.parametrize("value", [{"draft": "ras"}, ["ras"], 1, True])
 def test_ebitda_definition_rejects_a_non_string(value):
-    assert ebitda_definition_error(value) == "ebitda_definition: book, ras, ifrs или gaap"
+    assert (
+        ebitda_definition_error(value) == "ebitda_definition: book, ras, ifrs или gaap"
+    )
     profile = {"ebitda_definition": value}
     assert ebitda_definition(profile) == "invalid"
     blocked = methodology_block(profile, [], metric="icr")
@@ -671,7 +729,9 @@ def test_code_column_beside_the_label_reaches_the_binding():
                     "id": "ax",
                     "sheet": "Фин отчетность РСБУ",
                     "kind": "time",
-                    "periods": [{"col": 6, "period_key": "Y1", "index": 1, "text": "2024"}],
+                    "periods": [
+                        {"col": 6, "period_key": "Y1", "index": 1, "text": "2024"}
+                    ],
                 }
             ],
             "blocks": [
@@ -682,7 +742,11 @@ def test_code_column_beside_the_label_reaches_the_binding():
                     "label_col": 3,
                     "rows": [
                         _sheet_row(30, "Прибыль (убыток) от реализации", 50),
-                        _sheet_row(43, "Амортизация на конец года (заполняется только 4 кв.)", "Ф. 5 (740)"),
+                        _sheet_row(
+                            43,
+                            "Амортизация на конец года (заполняется только 4 кв.)",
+                            "Ф. 5 (740)",
+                        ),
                     ],
                 }
             ],
@@ -695,7 +759,13 @@ def test_code_column_beside_the_label_reaches_the_binding():
     assert by_num[43]["line_code"] == "ф.5 (740)"
     assert "50" not in by_num[30]["label"]
     assert "ф.5" not in by_num[43]["label_path_text"]
-    derived = derive_rows(projected, state_seq=1, derive="d", versions={"glossary": "g"}, glossary=load_catalog())
+    derived = derive_rows(
+        projected,
+        state_seq=1,
+        derive="d",
+        versions={"glossary": "g"},
+        glossary=load_catalog(),
+    )
     rows = {row["row_key"]: row for row in derived["bindings"]}
     sales = rows["Фин отчетность РСБУ|30|Фин отчетность РСБУ!r1"]
     notes = rows["Фин отчетность РСБУ|43|Фин отчетность РСБУ!r1"]
@@ -720,7 +790,9 @@ def test_numeric_neighbour_does_not_bind_profit_from_sales(value: int):
                     "id": "ax",
                     "sheet": "Фин отчетность РСБУ",
                     "kind": "time",
-                    "periods": [{"col": 6, "period_key": "Y1", "index": 1, "text": "2024"}],
+                    "periods": [
+                        {"col": 6, "period_key": "Y1", "index": 1, "text": "2024"}
+                    ],
                 }
             ],
             "blocks": [
@@ -736,7 +808,13 @@ def test_numeric_neighbour_does_not_bind_profit_from_sales(value: int):
     )
     projected, _warnings = project(snapshot, model_id="m", build="b")
     assert projected["dim_row"][0]["line_code"] is None
-    derived = derive_rows(projected, state_seq=1, derive="d", versions={"glossary": "g"}, glossary=load_catalog())
+    derived = derive_rows(
+        projected,
+        state_seq=1,
+        derive="d",
+        versions={"glossary": "g"},
+        glossary=load_catalog(),
+    )
     binding = derived["bindings"][0]
     assert binding["concept"] != "profit_from_sales"
     assert binding["status"] == "unknown"

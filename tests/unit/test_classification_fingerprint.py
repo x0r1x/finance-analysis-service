@@ -12,7 +12,12 @@ from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.project import derive_rows, project
 from tests.books import BUILDER_ROOT, job_id
 
-_FINGERPRINT = Path(__file__).resolve().parent.parent / "fixtures" / "classification" / "packt-rvi.txt"
+_FINGERPRINT = (
+    Path(__file__).resolve().parent.parent
+    / "fixtures"
+    / "classification"
+    / "packt-rvi.txt"
+)
 _BOOKS = ("packt", "rvi")
 _STATUSES = ("bound", "ambiguous", "unknown", "not_applicable")
 
@@ -39,15 +44,25 @@ def _classification() -> str:
             for row in projected["dim_row"]
             if row.get("kind") == "fact" and row.get("binding_key")
         }
-        rows = [item for item in derived["bindings"] if item.get("binding_key") in facts]
+        rows = [
+            item for item in derived["bindings"] if item.get("binding_key") in facts
+        ]
         counts = Counter(item.get("status") or "unknown" for item in rows)
         for status in _STATUSES:
             lines.append(f"{alias}\t{status}\t{counts[status]}")
-        rows.sort(key=lambda item: (item.get("status") or "", item.get("concept") or "", item["binding_key"]))
+        rows.sort(
+            key=lambda item: (
+                item.get("status") or "",
+                item.get("concept") or "",
+                item["binding_key"],
+            )
+        )
         for item in rows:
             concept = item.get("concept") or "-"
             primary = "1" if item.get("is_primary") else "0"
-            lines.append(f"{alias}\t{item.get('status')}\t{concept}\t{primary}\t{item['binding_key']}")
+            lines.append(
+                f"{alias}\t{item.get('status')}\t{concept}\t{primary}\t{item['binding_key']}"
+            )
     return "\n".join(lines) + "\n"
 
 

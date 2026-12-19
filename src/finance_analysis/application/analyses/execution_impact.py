@@ -24,6 +24,7 @@ class ImpactMixin:
         op_id: str | None = None,
     ) -> dict:
         from finance_analysis.application.analyses import execution as execution_mod
+
         ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
         if ready is not None:
             return ready["result"]

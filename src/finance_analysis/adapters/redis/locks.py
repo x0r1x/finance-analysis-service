@@ -57,7 +57,9 @@ class RedisLocks:
                     except TimeoutError:
                         pass
                     try:
-                        await runtime._script("renew")(keys=[key], args=[token, str(ttl_ms)])
+                        await runtime._script("renew")(
+                            keys=[key], args=[token, str(ttl_ms)]
+                        )
                     except redis_async.RedisError:
                         return
 
@@ -111,7 +113,9 @@ class RedisLocks:
                     except TimeoutError:
                         pass
                     try:
-                        await runtime._script("renew")(keys=[key], args=[token, str(ttl_ms)])
+                        await runtime._script("renew")(
+                            keys=[key], args=[token, str(ttl_ms)]
+                        )
                     except redis_async.RedisError:
                         return
 

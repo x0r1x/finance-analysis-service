@@ -42,7 +42,9 @@ _PAREN = re.compile(r"\s*\(([^()]*)\)\s*$")
 _INSTRUCTION = re.compile(r"(?i)[,;]?\s*(?:укажите|введите)\b.*$")
 
 
-_PERIOD_INNER = re.compile(r"(?i)^(?:last\s+12\s+months|ltm|за\s+кв\.?|за\s+квартал|за\s+год|за\s+период)$")
+_PERIOD_INNER = re.compile(
+    r"(?i)^(?:last\s+12\s+months|ltm|за\s+кв\.?|за\s+квартал|за\s+год|за\s+период)$"
+)
 
 
 _UNIT_INNER = re.compile(
@@ -92,7 +94,9 @@ def _clean(fragment: str) -> str:
     return re.sub(r"\s+", " ", fragment).strip(" ,")
 
 
-def _suffix(body: str, patterns: tuple[re.Pattern[str], ...], kind: str) -> tuple[str, str, str] | None:
+def _suffix(
+    body: str, patterns: tuple[re.Pattern[str], ...], kind: str
+) -> tuple[str, str, str] | None:
     for pattern in patterns:
         match = pattern.search(body)
         if match is None:
@@ -155,7 +159,11 @@ def _peel(text: str) -> _Peeled:
     codes: list[str] = []
     stem = False
     while body:
-        cut = _suffix(body, _PERIODS, "period") or _suffix(body, _UNITS, "unit") or _paren(body)
+        cut = (
+            _suffix(body, _PERIODS, "period")
+            or _suffix(body, _UNITS, "unit")
+            or _paren(body)
+        )
         if cut is None:
             break
         kind, fragment, rest = cut
@@ -186,7 +194,12 @@ peel = _peel
 def _plural(word: str) -> str:
     # Простое -s. Аббревиатура из заглавных и короткое слово без двух гласных не режутся (CFADS).
     folded = word.casefold()
-    if len(word) < 5 or not folded.endswith("s") or folded.endswith("ss") or word.isupper():
+    if (
+        len(word) < 5
+        or not folded.endswith("s")
+        or folded.endswith("ss")
+        or word.isupper()
+    ):
         return word
     if sum(char in "aeiouy" for char in folded) < 2:
         return word
@@ -274,7 +287,18 @@ _ANY_PAREN = re.compile(r"\(([^()]*)\)")
 
 # Общая метка кейса. Слово вне списка метку общей не делает.
 _CASE_WORD = frozenset(
-    {"mid", "low", "high", "base", "central", "upside", "downside", "applied", "case", "scenario"}
+    {
+        "mid",
+        "low",
+        "high",
+        "base",
+        "central",
+        "upside",
+        "downside",
+        "applied",
+        "case",
+        "scenario",
+    }
 )
 
 

@@ -19,7 +19,12 @@ async def test_interactive_fairness_limit(redis_runtime):
     assert (first, second) == (1, 2)
     with pytest.raises(RateLimited):
         await admit(redis, queue, user, 2)
-    await push_waiting(redis, queue, user, {"op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "queue": queue, "user_id": user})
+    await push_waiting(
+        redis,
+        queue,
+        user,
+        {"op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "queue": queue, "user_id": user},
+    )
     nxt = await complete(redis, queue, user)
     assert nxt["op_id"] == "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     assert await complete(redis, queue, user) is None

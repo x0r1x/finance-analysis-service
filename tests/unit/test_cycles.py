@@ -7,7 +7,10 @@ import pytest
 from finance_analysis.domain.findings import AuditInput
 from tests.unit.rule_inputs import PERIODS, check, golden_count, link, row
 
-CYCLES = [{"id": "c1", "class": "unexpected", "members": 2}, {"id": "c2", "class": "iterative_ok", "members": 3}]
+CYCLES = [
+    {"id": "c1", "class": "unexpected", "members": 2},
+    {"id": "c2", "class": "iterative_ok", "members": 3},
+]
 
 
 def test_unexpected_cycle_only_for_unexpected_class():
@@ -28,7 +31,10 @@ def test_unexpected_cycle_locates_members_in_graph():
         links=links,
         counters={
             "iterate": False,
-            "cycles": [{"id": "c1", "class": "unexpected", "members": 2}, {"id": "c2", "class": "unexpected", "members": 3}],
+            "cycles": [
+                {"id": "c1", "class": "unexpected", "members": 2},
+                {"id": "c2", "class": "unexpected", "members": 3},
+            ],
         },
     )
     assert data.cycles == [("S!E60",), ("S!C60", "S!D60")]
@@ -40,14 +46,26 @@ def test_unexpected_cycle_locates_members_in_graph():
 
 def test_iterative_rules():
     off = AuditInput(counters={"iterate": False, "cycles": CYCLES})
-    assert check("iterative_cycle_without_iterate", off)[0].params == {"cycles": 2, "iterate": False}
+    assert check("iterative_cycle_without_iterate", off)[0].params == {
+        "cycles": 2,
+        "iterate": False,
+    }
     assert check("iterative_calc_enabled", off) == []
     on = AuditInput(counters={"iterate": True, "cycles": CYCLES})
     assert check("iterative_calc_enabled", on)[0].severity == "medium"
     assert check("iterative_cycle_without_iterate", on) == []
-    assert check("iterative_cycle_without_iterate", AuditInput(counters={"iterate": False, "cycles": []})) == []
+    assert (
+        check(
+            "iterative_cycle_without_iterate",
+            AuditInput(counters={"iterate": False, "cycles": []}),
+        )
+        == []
+    )
 
 
-@pytest.mark.parametrize("code", ["unexpected_cycle", "iterative_calc_enabled", "iterative_cycle_without_iterate"])
+@pytest.mark.parametrize(
+    "code",
+    ["unexpected_cycle", "iterative_calc_enabled", "iterative_cycle_without_iterate"],
+)
 def test_golden_books_have_no_cycles(code):
     assert golden_count("packt", code) == golden_count("rvi", code) == 0

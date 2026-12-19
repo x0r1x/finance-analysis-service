@@ -96,7 +96,9 @@ def _period(
 
 
 def _money(package) -> frozenset[str]:
-    return frozenset(name for name, item in package.concepts.items() if item.unit == "money")
+    return frozenset(
+        name for name, item in package.concepts.items() if item.unit == "money"
+    )
 
 
 def assert_slice(
@@ -142,7 +144,14 @@ def _run(
             if len(column) != len(period_rows):
                 raise AssertionError(name)
             for period, value in zip(period_rows, column, strict=True):
-                facts.append(_fact(name, value, period_id=period["period_id"], axis=period["axis_id"]))
+                facts.append(
+                    _fact(
+                        name,
+                        value,
+                        period_id=period["period_id"],
+                        axis=period["axis_id"],
+                    )
+                )
         bound = list(series)
     common = {
         "facts": facts,
@@ -353,7 +362,9 @@ def test_icr_catalog_matches_python_and_golden():
     # Оба числителя: код берёт ebitda (80/20), не ebit (10/20).
     assert got["rows"][0]["value"] == Decimal("4.0000000000")
     assert set(got["rows"][0]["components"]) == {"ebitda", "interest"}
-    assert got["warnings"] == [{"code": "icr_numerator", "params": {"concept": "ebitda"}}]
+    assert got["warnings"] == [
+        {"code": "icr_numerator", "params": {"concept": "ebitda"}}
+    ]
 
 
 NET_DEBT_EBITDA_DEFINITION = (
@@ -393,9 +404,7 @@ def test_net_debt_ebitda_catalog_matches_python_and_golden():
     assert set(got["rows"][0]["inputs"]) == record.inputs.concepts
 
 
-ESCROW_COVERAGE_DEFINITION = (
-    "Покрытие счетов эскроу: остаток эскроу / остаток долга за период. Это покрытие, не ставка."
-)
+ESCROW_COVERAGE_DEFINITION = "Покрытие счетов эскроу: остаток эскроу / остаток долга за период. Это покрытие, не ставка."
 
 
 def test_escrow_coverage_catalog_matches_python_and_golden():
@@ -470,7 +479,10 @@ def test_adscr_catalog_matches_python_and_golden():
                 end=end,
             )
         )
-    series = {"cfads": ["25", "25", "25", "25"], "debt_service": ["20", "20", "20", "20"]}
+    series = {
+        "cfads": ["25", "25", "25", "25"],
+        "debt_service": ["20", "20", "20", "20"],
+    }
     assert set(series) == record.inputs.concepts
     got = _run("adscr", None, {}, periods=periods, series=series)
     by_period = {row["period_id"]: row for row in got["rows"]}
@@ -604,7 +616,8 @@ def test_llcr_catalog_matches_python_and_golden():
     assert row["value"] == LLCR_2025
     assert row["basis"] == "period_end"
     assert any(
-        item["code"] == "dsra_not_included" and item["params"]["period_id"] == "2025" for item in got["warnings"]
+        item["code"] == "dsra_not_included" and item["params"]["period_id"] == "2025"
+        for item in got["warnings"]
     )
 
 
@@ -616,12 +629,8 @@ def test_plcr_catalog_matches_python_and_golden():
     assert not any(item["code"] == "dsra_not_included" for item in got["warnings"])
 
 
-NPV_DEFINITION = (
-    "NPV дисконтирует project_fcf степенью period_index и квантует деньги. Это не дисконт LLCR по дням/365."
-)
-IRR_DEFINITION = (
-    "IRR: ставка, обнуляющая NPV потока project_fcf. Степень дисконта - period_index, результат - отношение."
-)
+NPV_DEFINITION = "NPV дисконтирует project_fcf степенью period_index и квантует деньги. Это не дисконт LLCR по дням/365."
+IRR_DEFINITION = "IRR: ставка, обнуляющая NPV потока project_fcf. Степень дисконта - period_index, результат - отношение."
 
 
 def test_npv_catalog_matches_python_and_golden():

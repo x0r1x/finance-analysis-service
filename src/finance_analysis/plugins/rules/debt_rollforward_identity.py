@@ -90,7 +90,10 @@ def _linked_value_breaks(data: AuditInput) -> set[tuple[str, str]]:
 
 
 def _confirmed_link(item: DebtCheck) -> tuple[str | None, str | None]:
-    closing = next((entry.fact.get("cell_id") for entry in item.inputs if entry.role == "closing"), None)
+    closing = next(
+        (entry.fact.get("cell_id") for entry in item.inputs if entry.role == "closing"),
+        None,
+    )
     return closing, item.opening_cell
 
 
@@ -106,7 +109,9 @@ def _finding(rule: Rule, data: AuditInput, item: DebtCheck) -> Finding:
         params["inputs"] = {entry.role: entry.fact["cell_id"] for entry in item.inputs}
     if item.issues:
         params["issues"] = item.issues
-        params["message"] = "Сверка остатка долга с привлечением и погашением не выполнена"
+        params["message"] = (
+            "Сверка остатка долга с привлечением и погашением не выполнена"
+        )
     else:
         params.update(
             expected=format(item.expected, "f"),
@@ -118,37 +123,47 @@ def _finding(rule: Rule, data: AuditInput, item: DebtCheck) -> Finding:
             repayment_sign=item.repayment_sign,
         )
     return rule.finding(
-        data, row_key=item.row_key, axis_id=item.axis_id, period_id=item.period_id,
-        locations=dict.fromkeys(item.locations), params=params,
+        data,
+        row_key=item.row_key,
+        axis_id=item.axis_id,
+        period_id=item.period_id,
+        locations=dict.fromkeys(item.locations),
+        params=params,
     )
 
 
 def _evidence(rule: Rule, data: AuditInput, checks: list[DebtCheck]):
-    book = EvidenceBook("debt_rollforward_identity", "published_sign", None, False, None)
+    book = EvidenceBook(
+        "debt_rollforward_identity", "published_sign", None, False, None
+    )
     for item in checks:
         refs = []
         for entry in item.inputs:
             fact = entry.fact
-            book.fact_uses.append(FactUse(
-                concept=entry.concept,
-                cell_id=fact["cell_id"],
-                axis_id=fact["axis_id"],
-                period_id=fact["period_id"],
-                timeline_id=None,
-                period_index=None,
-                field="value_raw" if fact.get("value_raw") is not None else "value_dec",
-                sheet=True,
-                raw_value=entry.raw,
-                effective_value=entry.value,
-                scale_factor=entry.factor,
-                scale_policy="matched_published_scale",
-                scale_applied=False,
-                normalization_source="row_scale_factor",
-                result_axis_id=item.axis_id,
-                result_period_id=item.period_id,
-                operand=entry.role,
-                binding_key=data.rows_by_key[fact["row_key"]]["binding_key"],
-            ))
+            book.fact_uses.append(
+                FactUse(
+                    concept=entry.concept,
+                    cell_id=fact["cell_id"],
+                    axis_id=fact["axis_id"],
+                    period_id=fact["period_id"],
+                    timeline_id=None,
+                    period_index=None,
+                    field="value_raw"
+                    if fact.get("value_raw") is not None
+                    else "value_dec",
+                    sheet=True,
+                    raw_value=entry.raw,
+                    effective_value=entry.value,
+                    scale_factor=entry.factor,
+                    scale_policy="matched_published_scale",
+                    scale_applied=False,
+                    normalization_source="row_scale_factor",
+                    result_axis_id=item.axis_id,
+                    result_period_id=item.period_id,
+                    operand=entry.role,
+                    binding_key=data.rows_by_key[fact["row_key"]]["binding_key"],
+                )
+            )
             refs.append(f"cell:{fact['cell_id']}")
         params = {
             "expected": format(item.expected, "f"),
@@ -162,25 +177,56 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[DebtCheck]):
             "formula": item.formula,
             "formula_covers": item.formula_covers,
         }
-        step = TransformationStep(1, "debt_rollforward_delta", tuple(refs), item.delta, params)
-        book.periods.append(PeriodResult(
-            item.axis_id, item.period_id, "computed", None, item.delta, item.expected, item.published, (step,),
-        ))
+        step = TransformationStep(
+            1, "debt_rollforward_delta", tuple(refs), item.delta, params
+        )
+        book.periods.append(
+            PeriodResult(
+                item.axis_id,
+                item.period_id,
+                "computed",
+                None,
+                item.delta,
+                item.expected,
+                item.published,
+                (step,),
+            )
+        )
     return book.freeze("executed", rule.code)
 
 
 DEBT_ROLLFORWARD_IDENTITY_BREAK = DebtRollforwardIdentity(
-    "debt_rollforward_identity_break", "1", "quantitative", "high", (),
+    "debt_rollforward_identity_break",
+    "1",
+    "quantitative",
+    "high",
+    (),
     "Опубликованный остаток долга расходится с началом, привлечением и погашением",
-    ROWS_LINKS, 2, finding_kind="error",
+    ROWS_LINKS,
+    2,
+    finding_kind="error",
 )
 DEBT_ROLLFORWARD_CARRY_BREAK = DebtRollforwardIdentity(
-    "debt_rollforward_carry_break", "1", "quantitative", "high", (),
+    "debt_rollforward_carry_break",
+    "1",
+    "quantitative",
+    "high",
+    (),
     "Остаток долга не переносится на начало следующего периода",
-    ROWS_LINKS, 2, finding_kind="error", mode="carry",
+    ROWS_LINKS,
+    2,
+    finding_kind="error",
+    mode="carry",
 )
 DEBT_ROLLFORWARD_IDENTITY_UNCHECKED = DebtRollforwardIdentity(
-    "debt_rollforward_identity_unchecked", "1", "omission", "medium", (),
+    "debt_rollforward_identity_unchecked",
+    "1",
+    "omission",
+    "medium",
+    (),
     "Сверка остатка долга с привлечением и погашением не выполнена",
-    ROWS_LINKS, 2, finding_kind="warning", mode="unchecked",
+    ROWS_LINKS,
+    2,
+    finding_kind="warning",
+    mode="unchecked",
 )

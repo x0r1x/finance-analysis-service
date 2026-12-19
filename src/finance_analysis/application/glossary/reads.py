@@ -33,6 +33,7 @@ def _plain(value) -> str | None:
     text = value.strip()
     return text or None
 
+
 async def events(self) -> dict:
     rows = []
     async for item in self.store.list("glossary/events/"):
@@ -41,6 +42,7 @@ async def events(self) -> dict:
     rows.sort(key=lambda row: row["seq"])
     return {"events": rows, "state": state_of(await self.ensure())}
 
+
 async def diff(self, source: str | None, target: str | None) -> dict:
     head = await self.ensure()
     left = source or head.get("previous") or head["active"]
@@ -48,10 +50,12 @@ async def diff(self, source: str | None, target: str | None) -> dict:
     changes = label_diff(await self._document(left), await self._document(right))
     return {"from": left, "to": right, "diff": changes, "state": state_of(head)}
 
+
 async def concepts(self) -> dict:
     document = await self._active_document()
     names = sorted(str(name) for name in (document.get("concepts") or {}))
     return {"concepts": names, "state": state_of(await self.ensure())}
+
 
 async def composed_of(self, version: str | None) -> dict[str, tuple[str, ...]]:
     """Проекция связей сверки релиза, с которым построено состояние книги.
@@ -62,7 +66,9 @@ async def composed_of(self, version: str | None) -> dict[str, tuple[str, ...]]:
     """
 
     try:
-        document = await self._document(version) if version else await self._active_document()
+        document = (
+            await self._document(version) if version else await self._active_document()
+        )
     except NotFound:
         document = await self._active_document()
     concepts = package_of(document).concepts
@@ -73,7 +79,10 @@ async def composed_of(self, version: str | None) -> dict[str, tuple[str, ...]]:
             found[name] = parts
     return found
 
-async def semantic_targets(self, concept_id: str, kind: str, version: str | None = None) -> tuple[str, ...]:
+
+async def semantic_targets(
+    self, concept_id: str, kind: str, version: str | None = None
+) -> tuple[str, ...]:
     """Семантические цели понятия в релизе. Записанные рёбра не меняются.
 
     То же чтение, что `GlossaryPackage.semantic_targets`. В сверку и
@@ -81,32 +90,51 @@ async def semantic_targets(self, concept_id: str, kind: str, version: str | None
     """
 
     try:
-        document = await self._document(version) if version else await self._active_document()
+        document = (
+            await self._document(version) if version else await self._active_document()
+        )
     except NotFound:
         document = await self._active_document()
     return package_of(document).semantic_targets(concept_id, kind)
+
 
 async def concept_dimensions(self, version: str | None) -> dict[str, str]:
     """Размерность каждого понятия релиза, с которым построено состояние книги."""
 
     try:
-        document = await self._document(version) if version else await self._active_document()
+        document = (
+            await self._document(version) if version else await self._active_document()
+        )
     except NotFound:
         document = await self._active_document()
     concepts = package_of(document).concepts
     return {name: concept.dimension for name, concept in concepts.items()}
 
-async def concept_price_facts(self, version: str | None) -> tuple[dict[str, str], dict[str, str]]:
+
+async def concept_price_facts(
+    self, version: str | None
+) -> tuple[dict[str, str], dict[str, str]]:
     """Основа тарифа и расчётный период мощности. Пусто, если у понятия их нет."""
 
     try:
-        document = await self._document(version) if version else await self._active_document()
+        document = (
+            await self._document(version) if version else await self._active_document()
+        )
     except NotFound:
         document = await self._active_document()
     concepts = package_of(document).concepts
-    pricing = {name: concept.pricing_basis for name, concept in concepts.items() if concept.pricing_basis}
-    billing = {name: concept.billing_period for name, concept in concepts.items() if concept.billing_period}
+    pricing = {
+        name: concept.pricing_basis
+        for name, concept in concepts.items()
+        if concept.pricing_basis
+    }
+    billing = {
+        name: concept.billing_period
+        for name, concept in concepts.items()
+        if concept.billing_period
+    }
     return pricing, billing
+
 
 async def content(self, version: str | None, fmt: str) -> tuple[bytes, str]:
     if fmt not in {"json", "yaml"}:
@@ -117,8 +145,11 @@ async def content(self, version: str | None, fmt: str) -> tuple[bytes, str]:
     chosen = version or head["active"]
     document = await self._document(chosen)
     if fmt == "yaml":
-        return yaml.safe_dump(document, allow_unicode=True, sort_keys=True).encode(), "application/yaml"
+        return yaml.safe_dump(
+            document, allow_unicode=True, sort_keys=True
+        ).encode(), "application/yaml"
     return canonical_json(document).encode(), "application/json"
+
 
 async def resolve(self, body: dict, *, rank=None) -> dict:
     """Стадии 1 и 4 одной строки. Модели вызывает rank, если лексика не дала понятие."""
@@ -138,7 +169,9 @@ async def resolve(self, body: dict, *, rank=None) -> dict:
     unit = _plain(body.get("unit"))
     # Только чтение: чужая version — 404, пустая голова не публикует git-базу.
     head = await self.peek()
-    document = await self._document(version) if version else await self._active_document()
+    document = (
+        await self._document(version) if version else await self._active_document()
+    )
     release_id = version or (head["active"] if head else version_for(1, document))
     package = package_of(document)
     if profile:
@@ -159,7 +192,12 @@ async def resolve(self, body: dict, *, rank=None) -> dict:
         stages.append("structure")
         concept = package.concepts.get(hit.concept)
         passed = concept is not None and structure_pass(row, concept, label=label)
-        rejected = {"concept": hit.concept, "kind": hit.kind, "text": hit.text, "structure_pass": False}
+        rejected = {
+            "concept": hit.concept,
+            "kind": hit.kind,
+            "text": hit.text,
+            "structure_pass": False,
+        }
         if passed:
             match = {"concept": hit.concept, "kind": hit.kind, "text": hit.text}
             candidates = [dict(match)]
@@ -171,7 +209,12 @@ async def resolve(self, body: dict, *, rank=None) -> dict:
             concept = package.concepts.get(item.concept)
             passed = concept is not None and structure_pass(row, concept, label=label)
             candidates.append(
-                {"concept": item.concept, "kind": item.kind, "text": item.text, "structure_pass": passed}
+                {
+                    "concept": item.concept,
+                    "kind": item.kind,
+                    "text": item.text,
+                    "structure_pass": passed,
+                }
             )
     if hit is None and not shared and rank is not None:
         ranked = await rank(row, package, release_id)
@@ -179,7 +222,11 @@ async def resolve(self, body: dict, *, rank=None) -> dict:
             chosen, evidence = ranked
             stages = ["lexical", "model"]
             candidates = [item.as_dict() for item in evidence.candidates]
-            match = {"concept": chosen.concept, "status": chosen.status} if chosen.concept else None
+            match = (
+                {"concept": chosen.concept, "status": chosen.status}
+                if chosen.concept
+                else None
+            )
     return {
         "state": state_of(head) if head else None,
         "results": [
@@ -198,6 +245,7 @@ async def resolve(self, body: dict, *, rank=None) -> dict:
         ],
     }
 
+
 async def labels(self, query: str) -> dict:
     document = await self._active_document()
     provenance = await self._active_provenance()
@@ -212,7 +260,9 @@ async def labels(self, query: str) -> dict:
                 texts = [value] if isinstance(value, str) else list(value or [])
                 for text in texts:
                     phrase = label_phrase(text)
-                    if phrase is None or (needle and needle not in label_surface(phrase)):
+                    if phrase is None or (
+                        needle and needle not in label_surface(phrase)
+                    ):
                         continue
                     ident = label_id(concept, kind, phrase)
                     found.append(
@@ -227,14 +277,18 @@ async def labels(self, query: str) -> dict:
                     )
     return {"labels": found}
 
+
 async def _active_provenance(self) -> dict:
     head, _etag = await self._read()
     if head is None:
         return {}
     try:
-        return dict((await self._release_record(head["active"])).get("provenance") or {})
+        return dict(
+            (await self._release_record(head["active"])).get("provenance") or {}
+        )
     except NotFound:
         return {}
+
 
 async def impact(self) -> dict:
     """Устаревший stub. Контракт — `GET …/releases/{version}/impact` (ещё не реализован)."""
@@ -246,11 +300,15 @@ async def impact(self) -> dict:
         "контракт — GET /v1/glossary/releases/{version}/impact"
     )
 
+
 async def export_patch(self) -> str:
     git = load_git_document()
     head, _etag = await self._read()
     current = git if head is None else await self._document(head["active"])
-    return yaml.safe_dump({"changes": label_diff(git, current)}, allow_unicode=True, sort_keys=False)
+    return yaml.safe_dump(
+        {"changes": label_diff(git, current)}, allow_unicode=True, sort_keys=False
+    )
+
 
 async def active_document(self) -> dict:
     head, _etag = await self._read()
@@ -258,8 +316,10 @@ async def active_document(self) -> dict:
         return load_git_document()
     return await self._document(head["active"])
 
+
 async def document(self, version: str) -> dict:
     return await self._document(version)
+
 
 _active_document = active_document
 active_provenance = _active_provenance

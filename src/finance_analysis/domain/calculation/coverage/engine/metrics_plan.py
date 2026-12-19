@@ -21,6 +21,7 @@ ICR_EBIT_INPUTS = ("ebit", "interest", "interest_paid")
 
 _COVERAGE_INPUTS = {"dscr": DSCR_INPUTS, "icr": ICR_INPUTS, "icr_ebit": ICR_EBIT_INPUTS}
 
+
 def _rows_from_slots(slots, bindings) -> dict:
     """Строка, которую слот уже назвал. План и скан основных строк не выбирают её снова.
 
@@ -44,7 +45,9 @@ def _rows_from_slots(slots, bindings) -> dict:
             previous = keys.get(concept)
             if previous is not None and previous != pair:
                 raise ExecutionContractError("bound_row_conflict")
-            source = recover_row(bindings, SimpleNamespace(binding_key=binding_key, row_key=row_key))
+            source = recover_row(
+                bindings, SimpleNamespace(binding_key=binding_key, row_key=row_key)
+            )
             if source is None:
                 raise ExecutionContractError("bound_row_not_found")
             copy = dict(source)
@@ -53,7 +56,9 @@ def _rows_from_slots(slots, bindings) -> dict:
             found[concept] = copy
     return found
 
+
 rows_from_slots = _rows_from_slots
+
 
 def _warnings_from_slots(slots) -> list[dict]:
     """Текст предупреждения уже на слоте. План заново не читается.
@@ -64,21 +69,37 @@ def _warnings_from_slots(slots) -> list[dict]:
     found = []
     for slot in slots:
         if slot.warning_code and slot.warning_params is not None:
-            found.append({"code": slot.warning_code, "params": dict(slot.warning_params)})
+            found.append(
+                {"code": slot.warning_code, "params": dict(slot.warning_params)}
+            )
     return found
+
 
 warnings_from_slots = _warnings_from_slots
 
-def _plan_roles(metric: str, plan: Any) -> tuple[tuple[str, str] | None, tuple[str, ...], str, str]:
-    pf = next((item for item in plan.fallbacks if item.replaced == "debt_service"), None)
+
+def _plan_roles(
+    metric: str, plan: Any
+) -> tuple[tuple[str, str] | None, tuple[str, ...], str, str]:
+    pf = next(
+        (item for item in plan.fallbacks if item.replaced == "debt_service"), None
+    )
     if metric == "dscr":
         if pf is not None:
-            return (pf.chosen, "principal"), ("cfads", pf.chosen, "principal"), pf.chosen, "cfads"
+            return (
+                (pf.chosen, "principal"),
+                ("cfads", pf.chosen, "principal"),
+                pf.chosen,
+                "cfads",
+            )
         return None, ("cfads", "debt_service"), "debt_service", "cfads"
     one = [item.concept for item in plan.inputs if item.role == "one_of"]
     numerator = one[0] if one else ("ebit" if metric == "icr_ebit" else "ebitda")
-    denominator = next((item.concept for item in plan.inputs if item.concept != numerator), "interest")
+    denominator = next(
+        (item.concept for item in plan.inputs if item.concept != numerator), "interest"
+    )
     return None, (denominator,), denominator, numerator
+
 
 def _coverage_from_plan(metric: str, plan: Any, bindings: list[dict]) -> dict | None:
     if plan.status == "resolved":
@@ -95,6 +116,7 @@ def _coverage_from_plan(metric: str, plan: Any, bindings: list[dict]) -> dict | 
         "status": "needs_input" if plan.status == "needs_input" else "missing_input",
     }
 
+
 def _not_computed(metric: str, reason: str) -> dict:
     return {
         "metric": metric,
@@ -106,6 +128,7 @@ def _not_computed(metric: str, reason: str) -> dict:
         "reason": reason,
         "message": reason,
     }
+
 
 def _declared_terms(definition, slots) -> set[str]:
     expr = definition.normalized_expression
@@ -130,6 +153,7 @@ def _declared_terms(definition, slots) -> set[str]:
         names.update(slot.resolved_terms)
     return names
 
+
 def coverage_expression_supported(expression) -> bool:
     """Исполнитель покрытия считает одно слагаемое на сторону и не считает вычитание.
 
@@ -152,6 +176,7 @@ def coverage_expression_supported(expression) -> bool:
         and not expression.base
     )
 
+
 def _guard_declared(definition, plan, slots) -> None:
     """Подтверждённый вход вне выражения и слотов. Один проход, на предпроверке."""
 
@@ -162,7 +187,9 @@ def _guard_declared(definition, plan, slots) -> None:
         if item.confirmed and not item.ambiguous and item.concept not in declared:
             raise UndeclaredInput(item.concept)
 
+
 guard_declared = _guard_declared
+
 
 def _roles_from_definition(definition, plan, slots=None):
     """Стороны частного. Переданный слот уже выбран: план и запас заново не читаются.
@@ -237,6 +264,7 @@ def _roles_from_definition(definition, plan, slots=None):
         if name not in declared:
             raise UndeclaredInput(name)
     return fallback, needed, denominator, numerator
+
 
 COVERAGE_INPUTS = _COVERAGE_INPUTS
 

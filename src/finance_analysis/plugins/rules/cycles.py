@@ -49,7 +49,11 @@ class UnexpectedCycle(Rule):
                     data,
                     locations=[data.placed(cell) for cell in cells],
                     subject=f"cycle:{cycle.get('id')}",
-                    params={"cycle_id": cycle.get("id"), "members": cycle.get("members"), "located": bool(cells)},
+                    params={
+                        "cycle_id": cycle.get("id"),
+                        "members": cycle.get("members"),
+                        "located": bool(cells),
+                    },
                 )
             )
         return findings
@@ -68,19 +72,37 @@ class IterativeCycleWithoutIterate(Rule):
     def check(self, data: AuditInput) -> list[Finding]:
         cycles = data.counters.get("cycles") or ()
         if cycles and data.counters.get("iterate") is False:
-            return [self.finding(data, params={"cycles": len(cycles), "iterate": False})]
+            return [
+                self.finding(data, params={"cycles": len(cycles), "iterate": False})
+            ]
         return []
 
 
 UNEXPECTED_CYCLE = UnexpectedCycle(
-    "unexpected_cycle", "1", "logic", "high", ("ICAEW avoid circular references",),
-    "Непредусмотренная циклическая ссылка", ROWS_LINKS | ROWS_COUNTERS,
+    "unexpected_cycle",
+    "1",
+    "logic",
+    "high",
+    ("ICAEW avoid circular references",),
+    "Непредусмотренная циклическая ссылка",
+    ROWS_LINKS | ROWS_COUNTERS,
 )
 ITERATIVE_CALC_ENABLED = IterativeCalcEnabled(
-    "iterative_calc_enabled", "1", "qualitative", "medium", ("ICAEW iterative calculation",),
-    "Включены итеративные вычисления", ROWS_COUNTERS, finding_kind="methodology",
+    "iterative_calc_enabled",
+    "1",
+    "qualitative",
+    "medium",
+    ("ICAEW iterative calculation",),
+    "Включены итеративные вычисления",
+    ROWS_COUNTERS,
+    finding_kind="methodology",
 )
 ITERATIVE_CYCLE_WITHOUT_ITERATE = IterativeCycleWithoutIterate(
-    "iterative_cycle_without_iterate", "1", "mechanical", "high", (),
-    "Цикл при выключенных итеративных вычислениях", ROWS_COUNTERS,
+    "iterative_cycle_without_iterate",
+    "1",
+    "mechanical",
+    "high",
+    (),
+    "Цикл при выключенных итеративных вычислениях",
+    ROWS_COUNTERS,
 )

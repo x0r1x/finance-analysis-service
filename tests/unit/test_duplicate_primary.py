@@ -29,7 +29,9 @@ def _review(assigned):
         }
         for key, item in assigned.items()
     ]
-    return check_derived({"bindings": bindings}, catalog=load_catalog().ids, row_keys=frozenset(assigned))
+    return check_derived(
+        {"bindings": bindings}, catalog=load_catalog().ids, row_keys=frozenset(assigned)
+    )
 
 
 def test_financing_inflows_parts_remain_additive_without_a_total():
@@ -41,7 +43,10 @@ def test_financing_inflows_parts_remain_additive_without_a_total():
         [],
         load_catalog(),
     )
-    assert all(item.is_primary and item.evidence["flow_role"] == "part" for item in assigned.values())
+    assert all(
+        item.is_primary and item.evidence["flow_role"] == "part"
+        for item in assigned.values()
+    )
     assert _review(assigned).accepted
 
 
@@ -49,7 +54,13 @@ def test_financing_inflows_do_not_add_a_copy_of_a_statement_part():
     assigned = assign_rows(
         [
             _row("loan", "Получение кредитов и займов", line_code="4311", row_num=5),
-            _row("copy", "Получение кредитов и займов", line_code="4311", row_num=6, formula="=R[-1]C[0]"),
+            _row(
+                "copy",
+                "Получение кредитов и займов",
+                line_code="4311",
+                row_num=6,
+                formula="=R[-1]C[0]",
+            ),
             _row("stock", "Вклады участников", line_code="4312"),
         ],
         [],
@@ -71,7 +82,9 @@ def test_financing_inflows_do_not_add_two_unresolved_rows_of_one_part():
         [],
         load_catalog(),
     )
-    assert all(not item.is_primary and item.status == "ambiguous" for item in assigned.values())
+    assert all(
+        not item.is_primary and item.status == "ambiguous" for item in assigned.values()
+    )
     assert _review(assigned).accepted
 
 
@@ -85,7 +98,9 @@ def test_two_financing_totals_leave_no_usable_financing_primary():
         [],
         load_catalog(),
     )
-    assert all(not item.is_primary and item.status == "ambiguous" for item in assigned.values())
+    assert all(
+        not item.is_primary and item.status == "ambiguous" for item in assigned.values()
+    )
     assert _review(assigned).accepted
 
 
@@ -101,18 +116,39 @@ def test_derived_guard_rejects_total_and_parts_marked_primary():
         for key, role in (("inflows", "total"), ("draw", "part"))
     ]
     verdict = check_derived(
-        {"bindings": bindings}, catalog=load_catalog().ids, row_keys=frozenset({"inflows", "draw"})
+        {"bindings": bindings},
+        catalog=load_catalog().ids,
+        row_keys=frozenset({"inflows", "draw"}),
     )
     assert verdict.code == "concept_already_bound"
 
 
 def test_two_conflicting_global_confirmations_become_ambiguous():
     events = [
-        {"seq": 1, "type": "concept.confirmed", "target": "a", "binding_key": "a", "value": "principal"},
-        {"seq": 2, "type": "concept.confirmed", "target": "b", "binding_key": "b", "value": "principal"},
+        {
+            "seq": 1,
+            "type": "concept.confirmed",
+            "target": "a",
+            "binding_key": "a",
+            "value": "principal",
+        },
+        {
+            "seq": 2,
+            "type": "concept.confirmed",
+            "target": "b",
+            "binding_key": "b",
+            "value": "principal",
+        },
     ]
-    assigned = assign_rows([_row("a", "Строка A"), _row("b", "Строка B", sheet="Notes")], events, load_catalog())
-    assert all(item.source == "confirmed" and item.status == "ambiguous" for item in assigned.values())
+    assigned = assign_rows(
+        [_row("a", "Строка A"), _row("b", "Строка B", sheet="Notes")],
+        events,
+        load_catalog(),
+    )
+    assert all(
+        item.source == "confirmed" and item.status == "ambiguous"
+        for item in assigned.values()
+    )
     assert all(not item.is_primary for item in assigned.values())
     assert _review(assigned).accepted
 
@@ -126,6 +162,9 @@ def test_lease_subaccounts_remain_bound_without_duplicate_primaries():
         [],
         load_catalog(),
     )
-    assert all(item.concept == "lease_liability" and item.status == "bound" for item in assigned.values())
+    assert all(
+        item.concept == "lease_liability" and item.status == "bound"
+        for item in assigned.values()
+    )
     assert all(not item.is_primary for item in assigned.values())
     assert _review(assigned).accepted

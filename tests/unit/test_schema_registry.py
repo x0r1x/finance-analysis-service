@@ -319,7 +319,10 @@ def _function_source(path: Path, name: str) -> str:
     source = path.read_text(encoding="utf-8")
     tree = ast.parse(source)
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name:
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name == name
+        ):
             return ast.get_source_segment(source, node) or ""
     return ""
 
@@ -343,9 +346,7 @@ _PROBLEM_REASON = (
     "Код уже возвращает application/problem+json с этим статусом. "
     "Файла JSON Schema problem+json нет. Это пробел, не цель."
 )
-_PROBLEM_FOLLOW = (
-    "Следующая задача — JSON Schema problem+json и привязка к статусу. Этот PR схему не добавляет."
-)
+_PROBLEM_FOLLOW = "Следующая задача — JSON Schema problem+json и привязка к статусу. Этот PR схему не добавляет."
 
 
 def _evidence(source: str) -> str:
@@ -375,7 +376,10 @@ def problem_bindings(sources: dict[str, str]) -> tuple[ProblemBinding, ...]:
         statuses = {500}
         if "limited(request" in blob or "503" in endpoint:
             statuses.add(503)
-        if not any(path.startswith(prefix) for prefix in _SYNC_SKIP) and ":load" not in path:
+        if (
+            not any(path.startswith(prefix) for prefix in _SYNC_SKIP)
+            and ":load" not in path
+        ):
             statuses.add(504)
         if "InvalidArgument" in blob or "InvalidId" in blob:
             statuses.add(400)
@@ -434,7 +438,9 @@ def embedded_names() -> tuple[str, ...]:
     )
     if "formula_origin" in analyses:
         names.append("formula_origin")
-    problems = (_REPO / "src/finance_analysis/adapters/api/problems.py").read_text(encoding="utf-8")
+    problems = (_REPO / "src/finance_analysis/adapters/api/problems.py").read_text(
+        encoding="utf-8"
+    )
     if "def problem_response" in problems:
         names.append("problem")
     operations = (_API / "route/operations.py").read_text(encoding="utf-8")
@@ -453,7 +459,9 @@ def exception_errors(entry: ResponseRecord) -> tuple[str, ...]:
         errors.append("нет последующей задачи")
     elif "задач" not in entry.follow_up.casefold():
         errors.append("последующая запись не называет задачу")
-    if _GAP_IS_THE_GOAL.search(entry.reason) or _GAP_IS_THE_GOAL.search(entry.follow_up):
+    if _GAP_IS_THE_GOAL.search(entry.reason) or _GAP_IS_THE_GOAL.search(
+        entry.follow_up
+    ):
         errors.append("пробел записан как цель")
     if entry.status == "uncovered":
         if entry.wanted != "schema":
@@ -532,9 +540,10 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     assert exception_errors(named) == ()
 
     schema = json.loads(
-        (_REPO / "src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json").read_text(
-            encoding="utf-8"
-        )
+        (
+            _REPO
+            / "src/finance_analysis/domain/calculation/cashflow/contracts/meta_layer_graphs.json"
+        ).read_text(encoding="utf-8")
     )
     assert schema["$id"] == _TRACE_ID
     trace = schema["$defs"]["metricTrace"]
@@ -554,7 +563,9 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     }
     assert list(validator.iter_errors(body)) == []
     rejected = {**body, "formula_origin": {}}
-    assert any("formula_origin" in error.message for error in validator.iter_errors(rejected))
+    assert any(
+        "formula_origin" in error.message for error in validator.iter_errors(rejected)
+    )
 
     api = (_REPO / "docs/ru/api.md").read_text(encoding="utf-8")
     assert "`formula_origin` ею не описан" in api
@@ -583,10 +594,15 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     extra = sorted(set(owners) - set(live))
     assert extra == []
     guard = (_API / "app.py").read_text(encoding="utf-8")
-    assert 'media_type="application/problem+json"' in (_API / "problems.py").read_text(encoding="utf-8")
+    assert 'media_type="application/problem+json"' in (_API / "problems.py").read_text(
+        encoding="utf-8"
+    )
     assert "DependencyUnavailable" in guard
     assert "DeadlineExceeded" in guard
-    assert '_SYNC_SKIP = ("/health/", "/metrics", "/v1/operations", "/v1/capabilities")' in guard
+    assert (
+        '_SYNC_SKIP = ("/health/", "/metrics", "/v1/operations", "/v1/capabilities")'
+        in guard
+    )
     assert '":load" not in path' in guard
     assert _HELPERS["calc"] and "idem_begin(" in _HELPERS["calc"]
     assert "InvalidArgument" in _HELPERS["_json_object"]
@@ -595,11 +611,23 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
 
     bindings = problem_bindings(live)
     problem_keys = {
-        (item.method, item.path, item.http_status, item.content_type, item.schema_path) for item in bindings
+        (item.method, item.path, item.http_status, item.content_type, item.schema_path)
+        for item in bindings
     }
     assert len(problem_keys) == len(bindings)
-    assert {item.http_status for item in bindings} <= {400, 404, 409, 422, 500, 503, 504}
-    assert all(item.content_type == _PROBLEM_TYPE and item.schema_path == "" for item in bindings)
+    assert {item.http_status for item in bindings} <= {
+        400,
+        404,
+        409,
+        422,
+        500,
+        503,
+        504,
+    }
+    assert all(
+        item.content_type == _PROBLEM_TYPE and item.schema_path == ""
+        for item in bindings
+    )
     for item in bindings:
         probe = ResponseRecord(
             name="problem",
@@ -613,30 +641,70 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
     assert ("GET", "/health/live", 503, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/health/ready", 503, _PROBLEM_TYPE, "") in problem_keys
     assert ("GET", "/v1/metrics/{metric_id}", 404, _PROBLEM_TYPE, "") in problem_keys
-    assert ("POST", "/v1/books/{job_id}/analyses", 422, _PROBLEM_TYPE, "") in problem_keys
-    assert ("POST", "/v1/books/{job_id}/analyses", 409, _PROBLEM_TYPE, "") in problem_keys
-    assert ("POST", "/v1/books/{job_id}/analyses", 400, _PROBLEM_TYPE, "") in problem_keys
+    assert (
+        "POST",
+        "/v1/books/{job_id}/analyses",
+        422,
+        _PROBLEM_TYPE,
+        "",
+    ) in problem_keys
+    assert (
+        "POST",
+        "/v1/books/{job_id}/analyses",
+        409,
+        _PROBLEM_TYPE,
+        "",
+    ) in problem_keys
+    assert (
+        "POST",
+        "/v1/books/{job_id}/analyses",
+        400,
+        _PROBLEM_TYPE,
+        "",
+    ) in problem_keys
     assert ("POST", "/v1/books/{job_id}:load", 409, _PROBLEM_TYPE, "") in problem_keys
     assert ("POST", "/v1/books/{job_id}:load", 422, _PROBLEM_TYPE, "") in problem_keys
     assert ("GET", "/health/live", 504, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/health/live", 422, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/health/live", 400, _PROBLEM_TYPE, "") not in problem_keys
-    assert ("POST", "/v1/books/{job_id}:load", 504, _PROBLEM_TYPE, "") not in problem_keys
+    assert (
+        "POST",
+        "/v1/books/{job_id}:load",
+        504,
+        _PROBLEM_TYPE,
+        "",
+    ) not in problem_keys
     assert ("GET", "/metrics", 504, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/v1/operations", 504, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/v1/capabilities", 504, _PROBLEM_TYPE, "") not in problem_keys
-    assert ("GET", "/v1/books/{job_id}/analyses/{analysis_id}", 404, _PROBLEM_TYPE, "") not in problem_keys
+    assert (
+        "GET",
+        "/v1/books/{job_id}/analyses/{analysis_id}",
+        404,
+        _PROBLEM_TYPE,
+        "",
+    ) not in problem_keys
     assert ("GET", "/docs", 500, _PROBLEM_TYPE, "") in problem_keys
     assert ("GET", "/docs", 503, _PROBLEM_TYPE, "") not in problem_keys
     assert ("GET", "/docs", 400, _PROBLEM_TYPE, "") not in problem_keys
 
-    response_schemas = {entry.schema_path for entry in REGISTRY if entry.role == "response" and entry.schema_path}
-    component_schemas = {entry.schema_path for entry in REGISTRY if entry.role == "component" and entry.schema_path}
+    response_schemas = {
+        entry.schema_path
+        for entry in REGISTRY
+        if entry.role == "response" and entry.schema_path
+    }
+    component_schemas = {
+        entry.schema_path
+        for entry in REGISTRY
+        if entry.role == "component" and entry.schema_path
+    }
     assert response_schemas.isdisjoint(component_schemas)
     assert response_schemas | component_schemas == set(discover_api_schemas())
     assert any(path.endswith("book_rows.json") for path in component_schemas)
     assert any(path.endswith("meta_layer_graphs.json") for path in response_schemas)
-    assert any(path.endswith("financial_model_catalog.json") for path in response_schemas)
+    assert any(
+        path.endswith("financial_model_catalog.json") for path in response_schemas
+    )
     for entry in REGISTRY:
         if entry.schema_path:
             assert binding_errors(entry) == ()
@@ -647,7 +715,11 @@ def test_public_response_without_a_schema_is_a_named_exception() -> None:
         entry = owners[route]
         ast_source = handlers.get(route, source)
         html = route in {"GET /docs", "GET /redoc", "GET /docs/oauth2-redirect"}
-        if "StreamingResponse" in ast_source or "CONTENT_TYPE_LATEST" in ast_source or html:
+        if (
+            "StreamingResponse" in ast_source
+            or "CONTENT_TYPE_LATEST" in ast_source
+            or html
+        ):
             assert entry.status == "other_media"
             assert exception_errors(entry) == ()
         elif entry.schema_path:

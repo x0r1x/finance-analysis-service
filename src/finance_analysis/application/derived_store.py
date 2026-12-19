@@ -41,5 +41,9 @@ async def write_derived(
             await store.put_if_absent(key, payload)
         except AlreadyExists:
             pass
-        files[rel] = {"sha256": sha256_bytes(payload), "rows": count, "schema": await parquet.schema_tag(dataset)}
+        files[rel] = {
+            "sha256": sha256_bytes(payload),
+            "rows": count,
+            "schema": await parquet.schema_tag(dataset),
+        }
     return files

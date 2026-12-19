@@ -30,7 +30,9 @@ def _label_forces_period(label: str) -> bool:
     if not feature or _phrase_ltm(feature):
         return False
     folded = label_scan(feature)
-    tails = {label_scan(item) for item in ("за кв.", "за кв", "за квартал", "за период")}
+    tails = {
+        label_scan(item) for item in ("за кв.", "за кв", "за квартал", "за период")
+    }
     return folded in tails
 
 
@@ -90,7 +92,9 @@ def apply_block_titles(rows: list[dict]) -> None:
     for row in rows:
         grouped.setdefault(str(row.get("sheet") or ""), []).append(row)
     for sheet_rows in grouped.values():
-        sheet_rows.sort(key=lambda item: int(item.get("row_num") or item.get("row") or 0))
+        sheet_rows.sort(
+            key=lambda item: int(item.get("row_num") or item.get("row") or 0)
+        )
         current: str | None = None
         block_id: str | None = None
         for row in sheet_rows:
@@ -103,7 +107,11 @@ def apply_block_titles(rows: list[dict]) -> None:
                     current = None
                     block_id = None
                 continue
-            if row.get("kind") != "fact" or not current or _phrase_ytd(_row_header(row)):
+            if (
+                row.get("kind") != "fact"
+                or not current
+                or _phrase_ytd(_row_header(row))
+            ):
                 continue
             path = _path(row)
             if any(_phrase_ytd(part) for part in path):

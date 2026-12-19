@@ -144,4 +144,3 @@ class InputMixin:
         envelope["summary"] = summary
         for item in findings:
             item["explanation"] = texts.get(item.get("fingerprint") or item.get("code"))
-

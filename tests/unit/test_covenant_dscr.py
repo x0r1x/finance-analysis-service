@@ -66,7 +66,13 @@ def _fact(row: str, period: str, value: str, *, cell: str | None = None) -> dict
 
 
 def _year(period: str = "Y1") -> dict:
-    return {"axis_id": "a", "period_id": period, "period_index": 1, "grain": "year", "timeline_id": "t"}
+    return {
+        "axis_id": "a",
+        "period_id": period,
+        "period_index": 1,
+        "grain": "year",
+        "timeline_id": "t",
+    }
 
 
 def test_default_covenant_on_a_year_marks_that_it_is_not_from_a_contract():
@@ -104,19 +110,25 @@ def test_default_covenant_on_a_year_marks_that_it_is_not_from_a_contract():
     }
     assert DEFAULT_DEFINITION_TEXT == "определение по умолчанию, не из договора"
     assert got["rows"][0]["value"] == Decimal("3.5000000000")
-    cited = ratio_cells(got["rows"][0], [
-        _fact("e", "Y1", "100", cell="ОПиУ!B2"),
-        _fact("t", "Y1", "10", cell="ДДС!B3"),
-        _fact("c", "Y1", "20"),
-        _fact("i", "Y1", "15"),
-        _fact("p", "Y1", "5"),
-    ], [
-        _bind("ebitda", "e"),
-        _bind("cash_taxes", "t"),
-        _bind("capex", "c"),
-        _bind("interest", "i"),
-        _bind("principal", "p"),
-    ], [_year()], frozenset())
+    cited = ratio_cells(
+        got["rows"][0],
+        [
+            _fact("e", "Y1", "100", cell="ОПиУ!B2"),
+            _fact("t", "Y1", "10", cell="ДДС!B3"),
+            _fact("c", "Y1", "20"),
+            _fact("i", "Y1", "15"),
+            _fact("p", "Y1", "5"),
+        ],
+        [
+            _bind("ebitda", "e"),
+            _bind("cash_taxes", "t"),
+            _bind("capex", "c"),
+            _bind("interest", "i"),
+            _bind("principal", "p"),
+        ],
+        [_year()],
+        frozenset(),
+    )
     assert {item["cell_id"] for item in cited} == {"ОПиУ!B2", "ДДС!B3"}
 
 
@@ -192,7 +204,10 @@ def test_profile_definition_rejects_numbers_unknown_terms_and_a_cycle():
         mixed, concepts=_CONCEPTS, money=_MONEY, variants=frozenset({"ocf_covenant"})
     )
     assert "неизвестный вариант" in dscr_definition_error(
-        {"variant": "missing"}, concepts=_CONCEPTS, money=_MONEY, variants=frozenset({"ocf_covenant"})
+        {"variant": "missing"},
+        concepts=_CONCEPTS,
+        money=_MONEY,
+        variants=frozenset({"ocf_covenant"}),
     )
 
 
@@ -321,14 +336,19 @@ def test_default_definition_mismatch_with_the_book_row_is_not_a_model_error():
     }
     got = covenant_dscr(**common)
     assert got["rows"][0]["value"] == Decimal("3.5000000000")
-    assert any(item["code"] == "covenant_definition_mismatch" for item in got["warnings"])
+    assert any(
+        item["code"] == "covenant_definition_mismatch" for item in got["warnings"]
+    )
     same = covenant_dscr(
         **{
             **common,
-            "facts": [item for item in common["facts"] if item["row_key"] != "k"] + [_fact("k", "Y1", "3.5")],
+            "facts": [item for item in common["facts"] if item["row_key"] != "k"]
+            + [_fact("k", "Y1", "3.5")],
         }
     )
-    assert all(item["code"] != "covenant_definition_mismatch" for item in same["warnings"])
+    assert all(
+        item["code"] != "covenant_definition_mismatch" for item in same["warnings"]
+    )
 
 
 def test_unresolved_tie_keeps_the_base_dscr_formula():
@@ -345,7 +365,17 @@ def test_unresolved_tie_keeps_the_base_dscr_formula():
         (),
     )
     assert confirmed_variants(catalog, unresolved) == {}
-    confirmed = Effective(("corporate",), "corporate", "inferred", None, None, None, 1.0, {"corporate": 1.0}, ())
+    confirmed = Effective(
+        ("corporate",),
+        "corporate",
+        "inferred",
+        None,
+        None,
+        None,
+        1.0,
+        {"corporate": 1.0},
+        (),
+    )
     assert confirmed_variants(catalog, confirmed)["dscr"] == "corporate_covenant"
     common = {
         "facts": [
@@ -435,9 +465,13 @@ def test_ltm_ebitda_is_one_cell_and_cites_the_net_debt_cell():
     facts = []
     for index, ebitda in ((1, "10"), (2, "10"), (3, "10"), (4, "40")):
         facts.append(_fact("e", f"Q{index}", ebitda, cell=f"E{index}"))
-        facts.append({**_fact("n", f"D{index}", "100", cell=f"N{index}"), "axis_id": "debt"})
+        facts.append(
+            {**_fact("n", f"D{index}", "100", cell=f"N{index}"), "axis_id": "debt"}
+        )
     ebitda = _bind("ebitda", "e")
-    ebitda["evidence_json"] = json.dumps({"period_basis": "ltm", "period_basis_source": "header"})
+    ebitda["evidence_json"] = json.dumps(
+        {"period_basis": "ltm", "period_basis_source": "header"}
+    )
     got = composed_ratio(
         "net_debt_ebitda",
         catalog.composed["net_debt_ebitda"],
@@ -451,7 +485,13 @@ def test_ltm_ebitda_is_one_cell_and_cites_the_net_debt_cell():
     assert by_period["Q4"]["status"] == "computed"
     assert by_period["Q4"]["value"] == Decimal("2.5000000000")
     assert by_period["Q4"]["window"] == ["Q4"]
-    cited = ratio_cells(by_period["Q4"], facts, [_bind("net_debt", "n"), ebitda], [*periods, *debt_periods], frozenset())
+    cited = ratio_cells(
+        by_period["Q4"],
+        facts,
+        [_bind("net_debt", "n"), ebitda],
+        [*periods, *debt_periods],
+        frozenset(),
+    )
     assert {item["cell_id"] for item in cited} == {"N4", "E4"}
 
 
@@ -518,7 +558,9 @@ def test_net_debt_with_one_scale_divides_the_sheet_figures():
         periods=periods,
     )
     assert got["rows"][-1]["value"] == Decimal("2.5000000000")
-    assert got["warnings"] == [{"code": "scale_assumed", "params": {"message": SCALE_ASSUMED}}]
+    assert got["warnings"] == [
+        {"code": "scale_assumed", "params": {"message": SCALE_ASSUMED}}
+    ]
 
 
 def test_net_debt_ebitda_reports_when_net_debt_is_off_the_ratio_axis():
@@ -607,10 +649,15 @@ def test_two_stocks_with_one_period_end_follow_grain_not_list_order():
         "period_end": date(2024, 12, 31),
     }
     facts = [_fact("e", f"Q{index}", "10") for index in range(1, 5)]
-    facts += [{**_fact("n", f"D{index}", "100"), "axis_id": "debt"} for index in range(1, 5)]
+    facts += [
+        {**_fact("n", f"D{index}", "100"), "axis_id": "debt"} for index in range(1, 5)
+    ]
     facts.append({**_fact("n", "Y", "400"), "axis_id": "year"})
     bindings = [_bind("net_debt", "n"), _bind("ebitda", "e")]
-    for periods in ([*quarters, *debt, annual], [annual, *reversed(debt), *reversed(quarters)]):
+    for periods in (
+        [*quarters, *debt, annual],
+        [annual, *reversed(debt), *reversed(quarters)],
+    ):
         got = composed_ratio(
             "net_debt_ebitda",
             catalog.composed["net_debt_ebitda"],
@@ -625,7 +672,9 @@ def test_two_stocks_with_one_period_end_follow_grain_not_list_order():
         {**period, "axis_id": "other", "timeline_id": "other", "period_id": f"O{index}"}
         for index, period in enumerate(quarters, start=1)
     ]
-    mixed = facts + [{**_fact("n", f"O{index}", "250"), "axis_id": "other"} for index in range(1, 5)]
+    mixed = facts + [
+        {**_fact("n", f"O{index}", "250"), "axis_id": "other"} for index in range(1, 5)
+    ]
     ambiguous = composed_ratio(
         "net_debt_ebitda",
         catalog.composed["net_debt_ebitda"],
@@ -693,7 +742,11 @@ def _coverage(facts, bindings=None):
         catalog.composed["escrow_coverage"],
         facts=facts,
         bindings=bindings
-        or [_bind("escrow_balance", "s"), _bind("debt_outstanding", "d"), _bind("escrow_coverage", "m")],
+        or [
+            _bind("escrow_balance", "s"),
+            _bind("debt_outstanding", "d"),
+            _bind("escrow_coverage", "m"),
+        ],
         periods=[_year()],
     )
 
@@ -723,7 +776,9 @@ def test_escrow_coverage_warns_when_the_book_row_is_outside_tolerance():
     got = _coverage(
         [_fact("s", "Y1", "200"), _fact("d", "Y1", "100"), _coverage_fact("2.006")]
     )
-    assert [item["code"] for item in got["warnings"]] == ["escrow_coverage_book_mismatch"]
+    assert [item["code"] for item in got["warnings"]] == [
+        "escrow_coverage_book_mismatch"
+    ]
     assert got["warnings"][0]["params"]["period_id"] == "Y1"
     assert got["warnings"][0]["params"]["fas"] == "2.0000000000"
     assert got["warnings"][0]["params"]["model"] == "2.006"
@@ -769,7 +824,9 @@ def test_coverage_on_the_other_axis_of_the_same_period_warns():
     )
     assert got["rows"][0]["axis_id"] == "Debt"
     assert got["rows"][0]["value"] == Decimal("2.0000000000")
-    assert [item["code"] for item in got["warnings"]] == ["escrow_coverage_book_mismatch"]
+    assert [item["code"] for item in got["warnings"]] == [
+        "escrow_coverage_book_mismatch"
+    ]
     assert got["warnings"][0]["params"]["fas"] == "2.0000000000"
     assert got["warnings"][0]["params"]["model"] == "9"
 
@@ -795,7 +852,9 @@ def test_blank_escrow_coverage_matches_zero_denominator_and_is_not_zero():
     explicit = _coverage(
         [_fact("s", "Y1", "0"), _fact("d", "Y1", "0"), _coverage_fact("0")]
     )
-    assert [item["code"] for item in explicit["warnings"]] == ["escrow_coverage_book_mismatch"]
+    assert [item["code"] for item in explicit["warnings"]] == [
+        "escrow_coverage_book_mismatch"
+    ]
     assert explicit["warnings"][0]["params"]["model"] == "0"
     assert explicit["warnings"][0]["params"]["fas"] is None
     number_against_blank = _coverage(
@@ -864,7 +923,11 @@ def test_icr_uses_accrued_interest_before_paid_interest():
     both = coverage_ratio(
         metric="icr",
         facts=[_fact("e", "Y1", "40"), _fact("i", "Y1", "-10"), _fact("p", "Y1", "-4")],
-        bindings=[_bind("ebitda", "e"), _bind("interest", "i"), _bind("interest_paid", "p")],
+        bindings=[
+            _bind("ebitda", "e"),
+            _bind("interest", "i"),
+            _bind("interest_paid", "p"),
+        ],
         periods=periods,
         period_phase={},
         explicit_phases=False,
@@ -872,7 +935,9 @@ def test_icr_uses_accrued_interest_before_paid_interest():
         row_fallbacks=fallbacks,
     )
     assert both["rows"][0]["value"] == Decimal("4.0000000000")
-    assert not any(item["code"] == "interest_basis_fallback" for item in both["warnings"])
+    assert not any(
+        item["code"] == "interest_basis_fallback" for item in both["warnings"]
+    )
     paid = coverage_ratio(
         metric="icr",
         facts=[_fact("e", "Y1", "40"), _fact("p", "Y1", "-8")],
@@ -897,12 +962,18 @@ def test_corporate_dscr_names_each_missing_input():
         "dscr",
         catalog.composed["dscr.corporate_covenant"],
         facts=[_fact("e", "Y1", "100"), _fact("i", "Y1", "-10"), _fact("p", "Y1", "5")],
-        bindings=[_bind("ebitda", "e"), _bind("interest", "i"), _bind("principal", "p")],
+        bindings=[
+            _bind("ebitda", "e"),
+            _bind("interest", "i"),
+            _bind("principal", "p"),
+        ],
         periods=[_year()],
     )
     params = absent_params("dscr", got)
     assert params["inputs"] == ["cash_taxes", "capex"]
-    assert params["message"] == "Для расчёта DSCR не хватает понятий: cash_taxes, capex."
+    assert (
+        params["message"] == "Для расчёта DSCR не хватает понятий: cash_taxes, capex."
+    )
     quiet = absent_params("llcr", {"needs_input": [{"subject": "cfads"}]})
     assert quiet == {"metric": "llcr"}
 
@@ -930,11 +1001,22 @@ def test_pf_dscr_without_debt_service_names_the_missing_input():
     assert no_cfads["needs_input"][0]["subject"] == "cfads"
     from finance_analysis.application.analyses.definitions import absent_params
 
-    assert absent_params("dscr", no_cfads)["message"] == "Для расчёта DSCR не хватает понятий: cfads."
+    assert (
+        absent_params("dscr", no_cfads)["message"]
+        == "Для расчёта DSCR не хватает понятий: cfads."
+    )
     no_principal = coverage_ratio(
         metric="dscr",
-        facts=[_fact("c", "Y1", "40"), _fact("i", "Y1", "-10"), _fact("d", "Y1", "100")],
-        bindings=[_bind("cfads", "c"), _bind("interest", "i"), _bind("debt_outstanding", "d")],
+        facts=[
+            _fact("c", "Y1", "40"),
+            _fact("i", "Y1", "-10"),
+            _fact("d", "Y1", "100"),
+        ],
+        bindings=[
+            _bind("cfads", "c"),
+            _bind("interest", "i"),
+            _bind("debt_outstanding", "d"),
+        ],
         **common,
     )
     assert no_principal["needs_input"][0]["subject"] == "principal"
@@ -976,7 +1058,12 @@ def test_debt_service_still_beats_the_interest_fallback():
     catalog = _catalog()
     got = coverage_ratio(
         metric="dscr",
-        facts=[_fact("c", "Y1", "40"), _fact("s", "Y1", "-10"), _fact("i", "Y1", "-1"), _fact("p", "Y1", "-1")],
+        facts=[
+            _fact("c", "Y1", "40"),
+            _fact("s", "Y1", "-10"),
+            _fact("i", "Y1", "-1"),
+            _fact("p", "Y1", "-1"),
+        ],
         bindings=[
             _bind("cfads", "c"),
             _bind("debt_service", "s"),
@@ -1042,7 +1129,9 @@ def test_corporate_default_still_needs_cash_taxes():
     catalog = _catalog()
     got = covenant_dscr(
         facts=[],
-        bindings=[_bind(name, name) for name in ("ebitda", "capex", "interest", "principal")],
+        bindings=[
+            _bind(name, name) for name in ("ebitda", "capex", "interest", "principal")
+        ],
         periods=[],
         default=catalog.composed["dscr.corporate_covenant"],
         concepts=_CONCEPTS | {"operating_cash_flow"},
@@ -1077,7 +1166,9 @@ def test_profile_names_ocf_covenant_and_ignores_cash_taxes():
         default=catalog.composed["dscr.corporate_covenant"],
         concepts=_CONCEPTS | {"operating_cash_flow"},
         money=_MONEY,
-        profile={"dscr_definition": {"variant": "ocf_covenant", "basis_ref": "Формулы!B53"}},
+        profile={
+            "dscr_definition": {"variant": "ocf_covenant", "basis_ref": "Формулы!B53"}
+        },
         profile_ref="auchan@1",
         interest_order=catalog.interest_order,
         row_fallbacks=catalog.row_fallbacks,
@@ -1132,7 +1223,9 @@ def test_total_debt_ebitda_uses_the_ending_stock_not_the_sum_of_quarters():
         bindings=bindings,
         periods=periods,
     )
-    assert next(row for row in gross["rows"] if row["period_id"] == "Q4")["value"] == Decimal("2.5000000000")
+    assert next(row for row in gross["rows"] if row["period_id"] == "Q4")[
+        "value"
+    ] == Decimal("2.5000000000")
     year = composed_ratio(
         "total_debt_ebitda",
         catalog.composed["total_debt_ebitda"],
@@ -1145,7 +1238,8 @@ def test_total_debt_ebitda_uses_the_ending_stock_not_the_sum_of_quarters():
     inputs = load_metric_inputs()
     assert inputs["total_debt_ebitda"].all_of == frozenset({"total_debt", "ebitda"})
     assert metric_formula_edges(
-        "debt_off_balance_ebitda", all_of=sorted(inputs["debt_off_balance_ebitda"].all_of)
+        "debt_off_balance_ebitda",
+        all_of=sorted(inputs["debt_off_balance_ebitda"].all_of),
     ) == [
         "metric:in:debt_off_balance_ebitda:all_of:ebitda",
         "metric:in:debt_off_balance_ebitda:all_of:off_balance_obligations",
@@ -1160,15 +1254,27 @@ def test_off_balance_debt_is_one_stock_and_absent_without_its_row():
     periods = _four_quarters()
     facts = []
     for index in range(1, 5):
-        facts.extend([_fact("d", f"Q{index}", "100"), _fact("o", f"Q{index}", "30"), _fact("e", f"Q{index}", "10")])
+        facts.extend(
+            [
+                _fact("d", f"Q{index}", "100"),
+                _fact("o", f"Q{index}", "30"),
+                _fact("e", f"Q{index}", "10"),
+            ]
+        )
     full = composed_ratio(
         "debt_off_balance_ebitda",
         catalog.composed["debt_off_balance_ebitda"],
         facts=facts,
-        bindings=[_bind("total_debt", "d"), _bind("off_balance_obligations", "o"), _bind("ebitda", "e")],
+        bindings=[
+            _bind("total_debt", "d"),
+            _bind("off_balance_obligations", "o"),
+            _bind("ebitda", "e"),
+        ],
         periods=periods,
     )
-    assert next(row for row in full["rows"] if row["period_id"] == "Q4")["value"] == Decimal("3.2500000000")
+    assert next(row for row in full["rows"] if row["period_id"] == "Q4")[
+        "value"
+    ] == Decimal("3.2500000000")
     missing = composed_ratio(
         "debt_off_balance_ebitda",
         catalog.composed["debt_off_balance_ebitda"],
@@ -1185,7 +1291,9 @@ def test_off_balance_debt_is_one_stock_and_absent_without_its_row():
         bindings=[_bind("total_debt", "d"), _bind("ebitda", "e")],
         periods=periods,
     )
-    assert next(row for row in gross["rows"] if row["period_id"] == "Q4")["value"] == Decimal("2.5000000000")
+    assert next(row for row in gross["rows"] if row["period_id"] == "Q4")[
+        "value"
+    ] == Decimal("2.5000000000")
     no_debt = composed_ratio(
         "debt_off_balance_ebitda",
         catalog.composed["debt_off_balance_ebitda"],
@@ -1207,7 +1315,9 @@ def test_ytd_ebitda_is_restated_before_the_four_quarter_sum():
     for index, ebitda in enumerate(("10", "20", "30", "40"), start=1):
         facts.extend([_fact("d", f"Q{index}", "100"), _fact("e", f"Q{index}", ebitda)])
     ebitda = _bind("ebitda", "e")
-    ebitda["evidence_json"] = json.dumps({"period_basis": "ytd", "period_basis_source": "header"})
+    ebitda["evidence_json"] = json.dumps(
+        {"period_basis": "ytd", "period_basis_source": "header"}
+    )
     got = composed_ratio(
         "total_debt_ebitda",
         catalog.composed["total_debt_ebitda"],
@@ -1240,7 +1350,9 @@ def _cash_common(facts, bindings, periods, *, absent=frozenset()):
     }
 
 
-def _cash_bindings(*, other: bool = True, debt_service: bool = False, capitalized: bool = False):
+def _cash_bindings(
+    *, other: bool = True, debt_service: bool = False, capitalized: bool = False
+):
     rows = [
         _bind("operating_cash_flow", "o"),
         _bind("interest_paid", "i"),
@@ -1300,8 +1412,20 @@ def _cash_ratio(facts, bindings, periods, *, absent=frozenset(), profile=None):
         profile=profile,
         profile_ref="desk@p-1" if profile else None,
         composed=catalog.composed,
-        concepts=_CONCEPTS | {"operating_cash_flow", "interest_paid", "other_financial_debt_service", "debt_service"},
-        money=_MONEY | {"operating_cash_flow", "interest_paid", "other_financial_debt_service", "debt_service"},
+        concepts=_CONCEPTS
+        | {
+            "operating_cash_flow",
+            "interest_paid",
+            "other_financial_debt_service",
+            "debt_service",
+        },
+        money=_MONEY
+        | {
+            "operating_cash_flow",
+            "interest_paid",
+            "other_financial_debt_service",
+            "debt_service",
+        },
     )
     return got, quantize_ratio
 
@@ -1321,13 +1445,26 @@ def test_cash_covenant_adds_paid_interest_back_once():
     )
     assert got["rows"][0]["value"] == quantize(Decimal(90) / Decimal(70))
     assert got["rows"][0]["variant"] == "cash_covenant"
-    assert not any(item["code"] in {"interest_basis_fallback", "dscr_default_definition"} for item in got["warnings"])
-    cited = ratio_cells(got["rows"][0], _cash_facts("Y1"), _cash_bindings(), [_year()], frozenset())
-    assert {item["cell_id"] for item in cited} == {"ДДС!Y1O", "ДДС!Y1I", "ДДС!Y1C", "ДДС!Y1P", "ДДС!Y1F"}
+    assert not any(
+        item["code"] in {"interest_basis_fallback", "dscr_default_definition"}
+        for item in got["warnings"]
+    )
+    cited = ratio_cells(
+        got["rows"][0], _cash_facts("Y1"), _cash_bindings(), [_year()], frozenset()
+    )
+    assert {item["cell_id"] for item in cited} == {
+        "ДДС!Y1O",
+        "ДДС!Y1I",
+        "ДДС!Y1C",
+        "ДДС!Y1P",
+        "ДДС!Y1F",
+    }
 
 
 def test_negative_operating_cash_flow_shrinks_the_cash_covenant():
-    got, quantize = _cash_ratio(_cash_facts("Y1", ocf="-50"), _cash_bindings(), [_year()])
+    got, quantize = _cash_ratio(
+        _cash_facts("Y1", ocf="-50"), _cash_bindings(), [_year()]
+    )
     assert got["rows"][0]["value"] == quantize(Decimal(-60) / Decimal(70))
 
 
@@ -1380,7 +1517,11 @@ def test_dropped_optional_stays_on_the_metric_trace():
             "dscr.cash_covenant": MetricExpression(
                 numerator_plus=("operating_cash_flow", "interest_paid"),
                 numerator_minus=("capex",),
-                denominator_plus=("principal", "interest_paid", "other_financial_debt_service"),
+                denominator_plus=(
+                    "principal",
+                    "interest_paid",
+                    "other_financial_debt_service",
+                ),
             )
         },
         variant="cash_covenant",
@@ -1388,7 +1529,9 @@ def test_dropped_optional_stays_on_the_metric_trace():
         facts_available=True,
         rows_available=True,
     )
-    step = next(item for item in trace.steps if item.concept == "other_financial_debt_service")
+    step = next(
+        item for item in trace.steps if item.concept == "other_financial_debt_service"
+    )
     assert step.missing_trace == "no_primary_binding"
     assert step.binding_key is None
 
@@ -1416,16 +1559,30 @@ def test_capitalized_interest_line_stays_out_of_the_add_back():
 def test_four_quarters_make_one_cash_year_and_three_do_not():
     full = []
     for index in range(1, 5):
-        full.extend(_cash_facts(f"Q{index}", ocf="25", interest="-5", capex="-7.5", principal="-10", other="-2.5"))
+        full.extend(
+            _cash_facts(
+                f"Q{index}",
+                ocf="25",
+                interest="-5",
+                capex="-7.5",
+                principal="-10",
+                other="-2.5",
+            )
+        )
     bounds = [
         (date(2024, 1, 1), date(2024, 3, 31)),
         (date(2024, 4, 1), date(2024, 6, 30)),
         (date(2024, 7, 1), date(2024, 9, 30)),
         (date(2024, 10, 1), date(2024, 12, 31)),
     ]
-    periods = [_quarter(index, start, end) for index, (start, end) in enumerate(bounds, start=1)]
+    periods = [
+        _quarter(index, start, end)
+        for index, (start, end) in enumerate(bounds, start=1)
+    ]
     got, quantize = _cash_ratio(full, _cash_bindings(), periods)
-    assert [row["period_id"] for row in got["rows"] if row["status"] == "computed"] == ["Q4"]
+    assert [row["period_id"] for row in got["rows"] if row["status"] == "computed"] == [
+        "Q4"
+    ]
     assert got["rows"][-1]["value"] == quantize(Decimal(90) / Decimal(70))
     assert got["rows"][-1]["window"] == ["Q1", "Q2", "Q3", "Q4"]
     short = [item for item in full if item["period_id"] != "Q4"]
@@ -1440,11 +1597,18 @@ def test_profile_names_cash_covenant_and_leaves_the_type_default():
     from finance_analysis.domain.model_types import Effective
 
     catalog = _catalog()
-    corporate = Effective(("corporate",), "corporate", "confirmed", None, 1, None, 1.0, {}, ())
-    project = Effective(("project_finance",), "project_finance", "confirmed", None, 1, None, 1.0, {}, ())
+    corporate = Effective(
+        ("corporate",), "corporate", "confirmed", None, 1, None, 1.0, {}, ()
+    )
+    project = Effective(
+        ("project_finance",), "project_finance", "confirmed", None, 1, None, 1.0, {}, ()
+    )
     assert dscr_variant(catalog, corporate) == "corporate_covenant"
     assert dscr_variant(catalog, project) == "pf"
-    assert dscr_variant(catalog, corporate, {"dscr_variant": "cash_covenant"}) == "cash_covenant"
+    assert (
+        dscr_variant(catalog, corporate, {"dscr_variant": "cash_covenant"})
+        == "cash_covenant"
+    )
 
 
 def test_select_ratio_uses_named_profile_variant_for_any_book():
@@ -1469,7 +1633,9 @@ def test_select_ratio_uses_named_profile_variant_for_any_book():
         "marker_class": None,
         "absent": frozenset(),
     }
-    profile = {"dscr_definition": {"variant": "ocf_covenant", "basis_ref": "Формулы!B53"}}
+    profile = {
+        "dscr_definition": {"variant": "ocf_covenant", "basis_ref": "Формулы!B53"}
+    }
     kwargs = {
         "profile_ref": "auchan@1",
         "composed": catalog.composed,
@@ -1508,17 +1674,30 @@ def test_ocf_covenant_uses_the_catalog_formula_without_a_profile(monkeypatch):
 
         return wrapped
 
-    monkeypatch.setattr(selection, "cash_covenant_dscr", watch("cash_covenant_dscr", selection.cash_covenant_dscr))
-    monkeypatch.setattr(selection, "covenant_dscr", watch("covenant_dscr", selection.covenant_dscr))
-    monkeypatch.setattr(selection, "dscr_ocf_covenant", watch("dscr_ocf_covenant", selection.dscr_ocf_covenant))
-    monkeypatch.setattr(selection, "coverage_ratio", watch("coverage_ratio", coverage_ratio))
+    monkeypatch.setattr(
+        selection,
+        "cash_covenant_dscr",
+        watch("cash_covenant_dscr", selection.cash_covenant_dscr),
+    )
+    monkeypatch.setattr(
+        selection, "covenant_dscr", watch("covenant_dscr", selection.covenant_dscr)
+    )
+    monkeypatch.setattr(
+        selection,
+        "dscr_ocf_covenant",
+        watch("dscr_ocf_covenant", selection.dscr_ocf_covenant),
+    )
+    monkeypatch.setattr(
+        selection, "coverage_ratio", watch("coverage_ratio", coverage_ratio)
+    )
     monkeypatch.setattr(selection, "dscr_pf", watch("dscr_pf", selection.dscr_pf))
 
     catalog = _catalog()
     route = {
         "profile_ref": None,
         "composed": catalog.composed,
-        "concepts": _CONCEPTS | {"operating_cash_flow", "cfads", "debt_service", "interest_paid"},
+        "concepts": _CONCEPTS
+        | {"operating_cash_flow", "cfads", "debt_service", "interest_paid"},
         "money": _MONEY | {"cfads", "debt_service", "interest_paid"},
         "interest_order": catalog.interest_order,
         "row_fallbacks": catalog.row_fallbacks,
@@ -1629,12 +1808,18 @@ def test_ocf_covenant_falls_back_to_interest_paid():
     assert got["rows"][0]["value"] == Decimal("2.2000000000")
     assert "interest_paid" in got["rows"][0]["inputs"]
     assert "interest" not in got["rows"][0]["inputs"]
-    fallback = next(item for item in got["warnings"] if item["code"] == "interest_basis_fallback")
+    fallback = next(
+        item for item in got["warnings"] if item["code"] == "interest_basis_fallback"
+    )
     assert fallback["params"]["concept"] == "interest_paid"
 
     neither = {
         **paid,
-        "facts": [_fact("o", "Y1", "100"), _fact("c", "Y1", "-10"), _fact("p", "Y1", "-30")],
+        "facts": [
+            _fact("o", "Y1", "100"),
+            _fact("c", "Y1", "-10"),
+            _fact("p", "Y1", "-30"),
+        ],
         "bindings": [
             _bind("operating_cash_flow", "o"),
             _bind("capex", "c"),
@@ -1707,7 +1892,9 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
     )
     summed_final = next(row for row in summed["rows"] if row["period_id"] == "Q4")
     assert summed_final["value"] == Decimal("10.0000000000")
-    rate = Composed(Side(("discount_rate",), ()), Side(("energy_generation",), ()), "LTM")
+    rate = Composed(
+        Side(("discount_rate",), ()), Side(("energy_generation",), ()), "LTM"
+    )
     rate_facts = []
     for index, quote in ((1, "0.10"), (2, "0.10"), (3, "0.10"), (4, "0.20")):
         rate_facts.append(_fact("rate", f"Q{index}", quote))
@@ -1808,12 +1995,19 @@ async def test_window_fold_follows_concept_aggregation(monkeypatch):
     service.model_types = replace(types, composed=composed)
     service.catalog = catalog
     service.guard = _Guard()
-    got_metrics = await Analyses(service, service).compute_metrics("job", target, ["capacity_yield"])
+    got_metrics = await Analyses(service, service).compute_metrics(
+        "job", target, ["capacity_yield"]
+    )
     final_metric = next(row for row in got_metrics["rows"] if row["period_id"] == "Q4")
     assert final_metric["status"] == "computed"
     assert final_metric["value"] == Decimal("10.0000000000")
-    text = (Path(__file__).resolve().parents[2] / "docs" / "dimensions.md").read_text(encoding="utf-8")
-    assert "Окно метрики читает `effective_aggregation`; `average` само не считается." in text
+    text = (Path(__file__).resolve().parents[2] / "docs" / "dimensions.md").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        "Окно метрики читает `effective_aggregation`; `average` само не считается."
+        in text
+    )
 
 
 def test_named_average_is_not_last_when_the_row_is_ltm():

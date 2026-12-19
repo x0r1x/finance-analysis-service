@@ -17,17 +17,39 @@ from finance_analysis.domain.mapping import (
 )
 from finance_analysis.domain.periods import normalize_label
 
-IMPORTANCE_WEIGHT = {"critical": 4.0, "component": 2.0, "material": 1.5, "peripheral": 1.0, "normal": 1.0}
+IMPORTANCE_WEIGHT = {
+    "critical": 4.0,
+    "component": 2.0,
+    "material": 1.5,
+    "peripheral": 1.0,
+    "normal": 1.0,
+}
 _CYRILLIC = re.compile(r"[а-яё]", re.IGNORECASE)
-HUMAN_KINDS = {"concept.confirmed": "confirmed", "concept.set": "set", "concept.rejected": "rejected", "concept.ignored": "ignored", "concept.absent": "absent"}
+HUMAN_KINDS = {
+    "concept.confirmed": "confirmed",
+    "concept.set": "set",
+    "concept.rejected": "rejected",
+    "concept.ignored": "ignored",
+    "concept.absent": "absent",
+}
 
 FACT_SLICE = 20_000
+
 
 def lang_of(text: str) -> str:
     return "ru" if _CYRILLIC.search(text or "") else "en"
 
 
-def signal(job_id: str, profile: str | None, key: str | None, label: str, concept: str | None, polarity: str, kind: str, **extra) -> dict | None:
+def signal(
+    job_id: str,
+    profile: str | None,
+    key: str | None,
+    label: str,
+    concept: str | None,
+    polarity: str,
+    kind: str,
+    **extra,
+) -> dict | None:
     """Сигнал с обязательным label_norm. Подпись из одних знаков не пишется."""
 
     label_norm = normalize_label(label).strip()
@@ -86,12 +108,18 @@ def auto_scope(row: dict) -> str | None:
         return scope if scope.startswith("profile:") else None
     if kind != "alt":
         return None
-    if int(row.get("profiles") or 0) >= 2 and not row.get("conflicts") and scope == "global":
+    if (
+        int(row.get("profiles") or 0) >= 2
+        and not row.get("conflicts")
+        and scope == "global"
+    ):
         return "global"
     return scope if scope.startswith("profile:") else None
 
 
-def glossary_labels(package, documents: list[dict]) -> tuple[dict[str, str], dict[str, set[str]], dict[str, list[str]]]:
+def glossary_labels(
+    package, documents: list[dict]
+) -> tuple[dict[str, str], dict[str, set[str]], dict[str, list[str]]]:
     owned: dict[str, str] = {}
     negatives: dict[str, set[str]] = {}
     known: dict[str, list[str]] = {}
@@ -102,7 +130,9 @@ def glossary_labels(package, documents: list[dict]) -> tuple[dict[str, str], dic
             glossary = (document.get("glossaries") or {}).get(concept_id) or {}
             for kind in ("alt", "hidden"):
                 for values in (glossary.get(kind) or {}).values():
-                    texts.extend([values] if isinstance(values, str) else list(values or []))
+                    texts.extend(
+                        [values] if isinstance(values, str) else list(values or [])
+                    )
             for block in (glossary.get("scoped") or {}).values():
                 if not isinstance(block, dict):
                     continue
@@ -111,7 +141,9 @@ def glossary_labels(package, documents: list[dict]) -> tuple[dict[str, str], dic
                     if not isinstance(bucket, dict):
                         continue
                     for values in bucket.values():
-                        texts.extend([values] if isinstance(values, str) else list(values or []))
+                        texts.extend(
+                            [values] if isinstance(values, str) else list(values or [])
+                        )
         known[concept_id] = [text for text in texts if isinstance(text, str)]
         for text in known[concept_id]:
             owned[normalize_label(text).strip()] = concept_id
@@ -136,18 +168,26 @@ def absorb_facts(facts, order, cell_row, values) -> None:
         if number is None:
             number = fact.get("value_dec")
         if number is not None and fact.get("row_key"):
-            values[fact["row_key"]][(fact["axis_id"], fact["period_id"])] = Decimal(str(number))
+            values[fact["row_key"]][(fact["axis_id"], fact["period_id"])] = Decimal(
+                str(number)
+            )
 
 
-def labeling_input(prepared, bindings, facts, links, package, identities) -> LabelingInput:
+def labeling_input(
+    prepared, bindings, facts, links, package, identities
+) -> LabelingInput:
     values: dict[str, dict[tuple[str, str], Decimal]] = defaultdict(dict)
     cell_row: dict[str, str] = {}
     order: dict[tuple[str, str], int] = {}
     absorb_facts(facts, order, cell_row, values)
-    return labeling_from(prepared, bindings, links, package, identities, values, cell_row, order)
+    return labeling_from(
+        prepared, bindings, links, package, identities, values, cell_row, order
+    )
 
 
-def labeling_from(prepared, bindings, links, package, identities, values, cell_row, order) -> LabelingInput:
+def labeling_from(
+    prepared, bindings, links, package, identities, values, cell_row, order
+) -> LabelingInput:
     precedents: dict[str, set[str]] = defaultdict(set)
     for link in links or []:
         parent = link.get("row_key")
@@ -164,5 +204,3 @@ def labeling_from(prepared, bindings, links, package, identities, values, cell_r
         order=order,
         units=dict(load_dimensions().unit_specs),
     )
-
-

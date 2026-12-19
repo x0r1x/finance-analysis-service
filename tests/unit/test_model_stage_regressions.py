@@ -55,7 +55,9 @@ def _jobs(count: int):
     )
     targets = [{"binding_key": f"r{index}"} for index in range(count)]
     evidence = {
-        row["binding_key"]: RowEvidence(candidates=(Candidate("a", recall_cos=0.9), Candidate("b", recall_cos=0.9)))
+        row["binding_key"]: RowEvidence(
+            candidates=(Candidate("a", recall_cos=0.9), Candidate("b", recall_cos=0.9))
+        )
         for row in targets
     }
     return package, targets, ["строка"] * count, evidence
@@ -72,7 +74,16 @@ async def test_adjudicate_does_not_call_clm_when_the_breaker_is_open_or_the_dead
 
     package, targets, texts, evidence = _jobs(1)
     await _pipeline(Open())._adjudicate(
-        "job", "run", targets, texts, evidence, package, Deadline.after_ms(5000), PipelineResult(), None, {}
+        "job",
+        "run",
+        targets,
+        texts,
+        evidence,
+        package,
+        Deadline.after_ms(5000),
+        PipelineResult(),
+        None,
+        {},
     )
     assert evidence["r0"].degraded == ({"stage": "clm", "reason": "circuit_open"},)
 
@@ -86,7 +97,18 @@ async def test_adjudicate_does_not_call_clm_when_the_breaker_is_open_or_the_dead
             del timeout
 
     package, targets, texts, evidence = _jobs(1)
-    await _pipeline(Ready())._adjudicate("job", "run", targets, texts, evidence, package, Expired(), PipelineResult(), None, {})
+    await _pipeline(Ready())._adjudicate(
+        "job",
+        "run",
+        targets,
+        texts,
+        evidence,
+        package,
+        Expired(),
+        PipelineResult(),
+        None,
+        {},
+    )
     assert evidence["r0"].degraded == ({"stage": "clm", "reason": "deadline"},)
 
 
@@ -101,12 +123,26 @@ async def test_adjudicate_bounds_choice_by_clm_concurrency():
             current["peak"] = max(current["peak"], current["n"])
             await asyncio.sleep(0)
             current["n"] -= 1
-            return {"concept": {"choice": "a", "probabilities": {"a": 0.6, "b": 0.4, "none": 0.0}}}
+            return {
+                "concept": {
+                    "choice": "a",
+                    "probabilities": {"a": 0.6, "b": 0.4, "none": 0.0},
+                }
+            }
 
     package, targets, texts, evidence = _jobs(201)
     result = PipelineResult()
     await _pipeline(Clm(), calls=201, concurrency=4)._adjudicate(
-        "job", "run", targets, texts, evidence, package, Deadline.after_ms(5000), result, None, {}
+        "job",
+        "run",
+        targets,
+        texts,
+        evidence,
+        package,
+        Deadline.after_ms(5000),
+        result,
+        None,
+        {},
     )
     assert result.clm_calls == 201
     assert current["peak"] <= 4
@@ -127,7 +163,9 @@ async def test_embed_batches_are_64_and_shots_use_the_embed_timeout():
     embed = Embed()
     learning = Learning.__new__(Learning)
     learning.models = Models(embed=embed)
-    learning.settings = SimpleNamespace(embed_timeout_sec=2, clm_timeout_sec=10, knn_k=5)
+    learning.settings = SimpleNamespace(
+        embed_timeout_sec=2, clm_timeout_sec=10, knn_k=5
+    )
     assert await learning._embed_or_none(["x"] * 66) == [None] * 66
     assert embed.batches == [64, 2]
 
@@ -186,6 +224,7 @@ async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monke
     previous = runtime_mod.RUNTIME
     runtime_mod.RUNTIME = runtime
     try:
+
         async def boom(self) -> None:
             del self
             raise RuntimeError("lease")

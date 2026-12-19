@@ -58,16 +58,27 @@ def build_broker(
 ) -> FasStreamBroker:
     broker = FasStreamBroker(url, settings=settings, queue_name=queue_name)
     broker.add_middlewares(
-        FasRetryMiddleware(settings=settings, schedule_source=schedule, on_exhausted=exhausted)
+        FasRetryMiddleware(
+            settings=settings, schedule_source=schedule, on_exhausted=exhausted
+        )
     )
-    register_tasks(broker, schedules=schedules, cron=settings.gc_cron, settings=settings)
+    register_tasks(
+        broker, schedules=schedules, cron=settings.gc_cron, settings=settings
+    )
     return broker
 
 
 class TaskiqJobs:
     """JobQueuePort на FasStreamBroker."""
 
-    def __init__(self, settings: Settings, store, redis, schedule, brokers: dict[str, FasStreamBroker]) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        store,
+        redis,
+        schedule,
+        brokers: dict[str, FasStreamBroker],
+    ) -> None:
         self.settings = settings
         self.store = store
         self.redis = redis
@@ -115,7 +126,9 @@ class TaskiqJobs:
         if errors:
             raise errors[0]
 
-    async def submit(self, kind: str, payload: dict, *, queue: str, actor: Actor) -> dict:
+    async def submit(
+        self, kind: str, payload: dict, *, queue: str, actor: Actor
+    ) -> dict:
         if queue not in QUEUES:
             raise InvalidArgument(f"неизвестная очередь {queue}")
         body = dict(payload)
@@ -129,7 +142,9 @@ class TaskiqJobs:
                 self.redis, queue, actor.user_id, self.settings.user_max_queued, op_id
             )
         try:
-            operation = await create_op(self.store, kind, body.get("job_id"), actor, body, op_id=op_id)
+            operation = await create_op(
+                self.store, kind, body.get("job_id"), actor, body, op_id=op_id
+            )
         except Exception:
             if queue == INTERACTIVE:
                 await fairness.rollback(self.redis, queue, actor.user_id, op_id)
@@ -140,9 +155,13 @@ class TaskiqJobs:
         except redis_async.RedisError as exc:
             if queue == INTERACTIVE:
                 try:
-                    await fairness.settle_open(self.redis, queue, actor.user_id, operation["id"])
+                    await fairness.settle_open(
+                        self.redis, queue, actor.user_id, operation["id"]
+                    )
                 except Exception:
-                    LOG.exception("не удалось снять открытый слот после сбоя публикации")
+                    LOG.exception(
+                        "не удалось снять открытый слот после сбоя публикации"
+                    )
             raise DependencyUnavailable("Redis недоступен") from exc
         if queue == INTERACTIVE:
             try:
@@ -151,7 +170,9 @@ class TaskiqJobs:
                 else:
                     await self.kick(body)
             finally:
-                await fairness.settle_open(self.redis, queue, actor.user_id, operation["id"])
+                await fairness.settle_open(
+                    self.redis, queue, actor.user_id, operation["id"]
+                )
             return operation
         await self.kick(body)
         return operation
@@ -177,17 +198,30 @@ class TaskiqJobs:
 def register_tasks(broker, *, schedules: bool, cron: str, settings=None) -> None:
     broker.register_task(run_operation, task_name=RUN_TASK)
     labels = {"queue_name": MAINTENANCE}
-    register_learning(broker, schedules=schedules, settings=settings, batch=BATCH, maintenance=MAINTENANCE)
+    register_learning(
+        broker,
+        schedules=schedules,
+        settings=settings,
+        batch=BATCH,
+        maintenance=MAINTENANCE,
+    )
     sweep_cron = getattr(settings, "trace_sweep_cron", None) or "15 3 * * *"
     if schedules:
-        broker.register_task(gc_builds, task_name=GC_TASK, schedule=[{"cron": cron}], **labels)
+        broker.register_task(
+            gc_builds, task_name=GC_TASK, schedule=[{"cron": cron}], **labels
+        )
         broker.register_task(
             reconcile_operations,
             task_name=RECONCILE_TASK,
             schedule=[{"cron": "* * * * *"}],
             **labels,
         )
-        broker.register_task(sweep_traces, task_name=SWEEP_TRACES_TASK, schedule=[{"cron": sweep_cron}], **labels)
+        broker.register_task(
+            sweep_traces,
+            task_name=SWEEP_TRACES_TASK,
+            schedule=[{"cron": sweep_cron}],
+            **labels,
+        )
     else:
         broker.register_task(gc_builds, task_name=GC_TASK, **labels)
         broker.register_task(reconcile_operations, task_name=RECONCILE_TASK, **labels)

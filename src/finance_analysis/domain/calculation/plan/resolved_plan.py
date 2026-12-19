@@ -198,18 +198,25 @@ def bindings_for_plan(
         for item in (getattr(plan, "execution_control", ()) or ())
         if getattr(item, "binding_key", None) or getattr(item, "row_key", None)
     )
-    owned = {item.concept for item in (*plan.inputs, *plan.diagnostic, *plan.rejected, *controls)}
+    owned = {
+        item.concept
+        for item in (*plan.inputs, *plan.diagnostic, *plan.rejected, *controls)
+    }
     kept: list[Mapping[str, Any]] = []
     for row in bindings:
         if declared_concept(row) not in owned:
             kept.append(row)
             continue
-        if any(recover_row((row,), item) is not None for item in (*plan.inputs, *controls)):
+        if any(
+            recover_row((row,), item) is not None for item in (*plan.inputs, *controls)
+        ):
             kept.append(row)
     return kept
 
 
-def bound_rows(plan: ResolvedMetricPlan, bindings: Sequence[Mapping[str, Any]]) -> dict[str, dict]:
+def bound_rows(
+    plan: ResolvedMetricPlan, bindings: Sequence[Mapping[str, Any]]
+) -> dict[str, dict]:
     """Строки входов плана. Выбор не повторяет: ключ уже записан в плане."""
 
     found: dict[str, dict] = {}
@@ -254,14 +261,18 @@ class ExecutionConfiguration:
         )
 
 
-def run_identity(plan_content_sha256: str, configuration: ExecutionConfiguration) -> str:
+def run_identity(
+    plan_content_sha256: str, configuration: ExecutionConfiguration
+) -> str:
     """Идентичность разрешённого исполнения: хеш плана и параметры, которые прогон применил.
 
     Это не номер попытки. Повтор тех же фактов и тех же параметров даёт тот же идентификатор.
     https://www.w3.org/TR/prov-dm/#term-Activity
     """
 
-    return content_digest({"configuration": configuration.fingerprint(), "plan": plan_content_sha256})
+    return content_digest(
+        {"configuration": configuration.fingerprint(), "plan": plan_content_sha256}
+    )
 
 
 def _text(value: str | None) -> str:
@@ -367,21 +378,35 @@ def hashed_body(
             _diagnostic_row(item)
             for item in sorted(
                 diagnostic,
-                key=lambda item: (item.concept, _text(item.binding_key), _text(item.row_key)),
+                key=lambda item: (
+                    item.concept,
+                    _text(item.binding_key),
+                    _text(item.row_key),
+                ),
             )
         ],
         "execution_control": [
             _control_row(item)
             for item in sorted(
                 execution_control,
-                key=lambda item: (item.concept, item.role, _text(item.binding_key), _text(item.row_key)),
+                key=lambda item: (
+                    item.concept,
+                    item.role,
+                    _text(item.binding_key),
+                    _text(item.row_key),
+                ),
             )
         ],
         "fallbacks": [
             _fallback_row(item)
             for item in sorted(
                 fallbacks,
-                key=lambda item: (item.slot, item.replaced, item.chosen, _text(item.warning_code)),
+                key=lambda item: (
+                    item.slot,
+                    item.replaced,
+                    item.chosen,
+                    _text(item.warning_code),
+                ),
             )
         ],
         "lineage": [
@@ -416,13 +441,20 @@ def hashed_body(
         "model_id": _text(model_id),
         "needs_input": [
             _need_row(item)
-            for item in sorted(needs_input, key=lambda item: (item.kind, item.reason, item.subject))
+            for item in sorted(
+                needs_input, key=lambda item: (item.kind, item.reason, item.subject)
+            )
         ],
         "rejected": [
             _rejected_row(item)
             for item in sorted(
                 rejected,
-                key=lambda item: (item.reason, item.concept, _text(item.binding_key), _text(item.row_key)),
+                key=lambda item: (
+                    item.reason,
+                    item.concept,
+                    _text(item.binding_key),
+                    _text(item.row_key),
+                ),
             )
         ],
         "resolution_engine_version": resolution_engine_version,

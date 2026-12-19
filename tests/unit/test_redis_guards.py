@@ -54,7 +54,9 @@ async def test_try_lock_releases_only_after_the_renew_task(redis_runtime, monkey
     assert not await redis_runtime.held("book")
 
 
-async def test_fence_failure_still_raises_when_release_fails(redis_runtime, monkeypatch):
+async def test_fence_failure_still_raises_when_release_fails(
+    redis_runtime, monkeypatch
+):
     real_incr = redis_runtime.redis.incr
 
     async def incr(key):
@@ -72,7 +74,9 @@ async def test_fence_failure_still_raises_when_release_fails(redis_runtime, monk
             pass
 
 
-async def test_run_locked_deletes_heartbeat_after_the_beater(redis_runtime, monkeypatch):
+async def test_run_locked_deletes_heartbeat_after_the_beater(
+    redis_runtime, monkeypatch
+):
     created: list[asyncio.Task] = []
     real_create = tasks.asyncio.create_task
     real_delete = redis_runtime.redis.delete
@@ -101,7 +105,15 @@ async def test_run_locked_deletes_heartbeat_after_the_beater(redis_runtime, monk
     monkeypatch.setattr(tasks, "_stage", ok)
     monkeypatch.setattr(tasks, "release_fair", ok)
     monkeypatch.setattr(redis_runtime.redis, "delete", delete)
-    rt = type("Rt", (), {"redis": redis_runtime.redis, "settings": redis_runtime.settings, "store": object()})()
+    rt = type(
+        "Rt",
+        (),
+        {
+            "redis": redis_runtime.redis,
+            "settings": redis_runtime.settings,
+            "store": object(),
+        },
+    )()
     await tasks._run_locked(rt, {"op_id": "01HB", "stage": "sleep"})
     assert await redis_runtime.redis.get("fas:op:01HB:hb") is None
 
@@ -134,7 +146,15 @@ async def test_attempt_and_diagnostic_counters_keep_ttl(redis_runtime, monkeypat
 
     monkeypatch.setattr(tasks, "read_op", missing)
     monkeypatch.setattr(tasks, "append_event", ok)
-    rt = type("Rt", (), {"redis": redis_runtime.redis, "settings": redis_runtime.settings, "store": object()})()
+    rt = type(
+        "Rt",
+        (),
+        {
+            "redis": redis_runtime.redis,
+            "settings": redis_runtime.settings,
+            "store": object(),
+        },
+    )()
     op = "01TTL"
     await tasks._begin_run(rt, op)
     attempt = f"fas:op:{op}:attempt"
@@ -150,7 +170,15 @@ async def test_attempt_and_diagnostic_counters_keep_ttl(redis_runtime, monkeypat
 
 
 async def test_marker_and_start_keys_expire_and_do_not_refresh(redis_runtime):
-    rt = type("Rt", (), {"redis": redis_runtime.redis, "settings": redis_runtime.settings, "store": object()})()
+    rt = type(
+        "Rt",
+        (),
+        {
+            "redis": redis_runtime.redis,
+            "settings": redis_runtime.settings,
+            "store": object(),
+        },
+    )()
     op = "01MARK"
     payload = {"op_id": op, "stage": "marker", "stage_args": {"seconds": 0}}
     await tasks._stage(rt, payload, 1)

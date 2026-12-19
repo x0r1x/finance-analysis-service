@@ -33,7 +33,9 @@ _METHODS = (
 
 
 def _host() -> SimpleNamespace:
-    async def perform_glossary_transition(version, status, if_match, force, reason, op_id):
+    async def perform_glossary_transition(
+        version, status, if_match, force, reason, op_id
+    ):
         return {}
 
     async def perform_proposal_decision(decisions, op_id):
@@ -46,22 +48,52 @@ def _host() -> SimpleNamespace:
         return {}
 
     async def perform_analysis_full(
-        job_id, analysis_id, metrics, body, build_key, state_seq, derive_key, analysis_semantic_model, op_id
+        job_id,
+        analysis_id,
+        metrics,
+        body,
+        build_key,
+        state_seq,
+        derive_key,
+        analysis_semantic_model,
+        op_id,
     ):
         return {}
 
     async def perform_analysis_audit(
-        job_id, analysis_id, body, build_key, state_seq, derive_key, analysis_semantic_model, op_id
+        job_id,
+        analysis_id,
+        body,
+        build_key,
+        state_seq,
+        derive_key,
+        analysis_semantic_model,
+        op_id,
     ):
         return {}
 
     async def perform_analysis_ratios(
-        job_id, analysis_id, body, metrics, build_key, state_seq, derive_key, analysis_semantic_model, op_id
+        job_id,
+        analysis_id,
+        body,
+        metrics,
+        build_key,
+        state_seq,
+        derive_key,
+        analysis_semantic_model,
+        op_id,
     ):
         return {}
 
     async def perform_analysis_impact(
-        job_id, analysis_id, body, build_key, state_seq, derive_key, analysis_semantic_model, op_id
+        job_id,
+        analysis_id,
+        body,
+        build_key,
+        state_seq,
+        derive_key,
+        analysis_semantic_model,
+        op_id,
     ):
         return {}
 
@@ -169,14 +201,21 @@ def _functions(path: Path, names: set[str]) -> list[ast.AST]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     found = []
     for node in tree.body:
-        if isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef) and node.name in names:
+        if (
+            isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef)
+            and node.name in names
+        ):
             found.append(node)
     return found
 
 
 def _calls_getattr(node: ast.AST) -> bool:
     for child in ast.walk(node):
-        if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id == "getattr":
+        if (
+            isinstance(child, ast.Call)
+            and isinstance(child.func, ast.Name)
+            and child.func.id == "getattr"
+        ):
             return True
     return False
 

@@ -123,13 +123,18 @@ def _bounds_cover(row, facts, periods, aligned, fresh, row_keys):
     if len(wanted) != 1:
         return None
     scenario = next(iter(wanted))
-    located = {(period.get("axis_id"), period.get("period_id")): period for period in periods}
+    located = {
+        (period.get("axis_id"), period.get("period_id")): period for period in periods
+    }
     # Сценарий подтверждает факт, который вошёл в сумму, а не соседний период того же ключа.
     contributed: dict[tuple, set[str]] = {}
     owned: set[tuple] = set()
     best: dict[tuple, tuple] = {}
     for fact in facts:
-        if fact.get("row_key") != row.get("row_key") or _figure_taken(fact, sheet=False)[0] is None:
+        if (
+            fact.get("row_key") != row.get("row_key")
+            or _figure_taken(fact, sheet=False)[0] is None
+        ):
             continue
         own = (fact.get("axis_id"), fact.get("period_id"))
         period = located.get(own)
@@ -168,7 +173,9 @@ def _bounds_cover(row, facts, periods, aligned, fresh, row_keys):
     if len(amounts) != 1:
         return None
     missing = ("\uffff", "\uffff", "\uffff")
-    source_key = min({key for key, _amount in found}, key=lambda key: best.get(key, missing))
+    source_key = min(
+        {key for key, _amount in found}, key=lambda key: best.get(key, missing)
+    )
     amount = amounts.pop()
     last = row_keys[-1]
     return {last: amount}, {last: source_key}, [last], [fresh[-1]["period_id"]]
@@ -211,8 +218,23 @@ shifted_year = _shifted_year
 
 
 def _select_cogs_window(
-    facts, bindings, periods, aligned, primaries, keys, window_periods, *,
-    stock_name, book, convention, pay, opening_end, ordered, period, axis, window_name,
+    facts,
+    bindings,
+    periods,
+    aligned,
+    primaries,
+    keys,
+    window_periods,
+    *,
+    stock_name,
+    book,
+    convention,
+    pay,
+    opening_end,
+    ordered,
+    period,
+    axis,
+    window_name,
 ):
     """Ряд себестоимости, который закрывает своё окно. Основной ряд, если он уже закрывает.
 
@@ -234,14 +256,22 @@ def _select_cogs_window(
         raw_basis, raw_source = basis_of(row)
         if raw_basis == "ltm":
             wanted, fold_basis = "period", "ltm"
-        elif raw_basis == "period" or (raw_basis == "ytd" and raw_source in {"header", "formula"}):
+        elif raw_basis == "period" or (
+            raw_basis == "ytd" and raw_source in {"header", "formula"}
+        ):
             wanted, fold_basis = window_name, raw_basis
         else:
             problems.append("basis_mismatch")
             continue
-        row_keys, row_window, span_problem = _span(wanted, ordered, period, aligned, axis)
+        row_keys, row_window, span_problem = _span(
+            wanted, ordered, period, aligned, axis
+        )
         fresh = [located[item] for item in row_window or [] if item in located]
-        if span_problem == "partial_window" or row_keys is None or len(fresh) != len(row_keys or ()):
+        if (
+            span_problem == "partial_window"
+            or row_keys is None
+            or len(fresh) != len(row_keys or ())
+        ):
             continue
         if span_problem:
             problems.append("basis_mismatch")
@@ -261,7 +291,9 @@ def _select_cogs_window(
         rekeyed, alias = covered[:2]
         if spanned:
             row_keys, row_window = covered[2], covered[3]
-        problem = _flow_conflict(row, alias, facts, stock, periods, aligned, row_keys, opening_end)
+        problem = _flow_conflict(
+            row, alias, facts, stock, periods, aligned, row_keys, opening_end
+        )
         if problem:
             problems.append(problem)
             continue
@@ -270,7 +302,9 @@ def _select_cogs_window(
         for key in folded:
             amount = rekeyed[key]
             total += _payment(amount, convention) if pay else amount
-        covers.append((row, rekeyed, alias, total, row_keys, row_window, fold_basis, spanned))
+        covers.append(
+            (row, rekeyed, alias, total, row_keys, row_window, fold_basis, spanned)
+        )
     if not covers:
         return (None, problems[0] if problems else None)
     if len({item[3] for item in covers}) != 1:
@@ -283,12 +317,18 @@ def _select_cogs_window(
         # Кварталы того же окна ближе годового итога той же суммы.
         return own, same_axis, 1 if spanned else 0, str(row.get("row_key") or "")
 
-    row, rekeyed, alias, _total, row_keys, row_window, fold_basis, _spanned = min(covers, key=rank)
-    if row.get("row_key") == primary.get("row_key") and all(alias.get(key) == key for key in row_keys):
+    row, rekeyed, alias, _total, row_keys, row_window, fold_basis, _spanned = min(
+        covers, key=rank
+    )
+    if row.get("row_key") == primary.get("row_key") and all(
+        alias.get(key) == key for key in row_keys
+    ):
         return None, None
     if book is not None:
         _sums(facts, row, aligned, periods, sheet=False, book=book, concept="cogs")
-    binding_key = row.get("binding_key") if isinstance(row.get("binding_key"), str) else None
+    binding_key = (
+        row.get("binding_key") if isinstance(row.get("binding_key"), str) else None
+    )
     return (rekeyed, alias, binding_key, row, row_keys, row_window, fold_basis), None
 
 

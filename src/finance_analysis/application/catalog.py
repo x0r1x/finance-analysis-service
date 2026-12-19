@@ -88,10 +88,16 @@ def load_catalog(path: Path | None = None) -> GlossaryPackage:
     return package
 
 
-def _match_composed_identities(package: GlossaryPackage, identities: dict[str, list[str]]) -> None:
+def _match_composed_identities(
+    package: GlossaryPackage, identities: dict[str, list[str]]
+) -> None:
     """Тождество lf.identity и composed_of называют одни и те же части. Иначе пакет не собирается."""
 
-    composed = {concept.id: list(concept.composed_of) for concept in package.concepts.values() if concept.composed_of}
+    composed = {
+        concept.id: list(concept.composed_of)
+        for concept in package.concepts.values()
+        if concept.composed_of
+    }
     bad = [
         name
         for name in sorted(set(composed) | set(identities))
@@ -111,5 +117,7 @@ def load_identities(path: Path | None = None) -> dict[str, list[str]]:
     for file in sorted(folder.glob("*.yaml")):
         document = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
         for left, parts in (document.get("identities") or {}).items():
-            found[check_concept_id(str(left))] = [check_concept_id(str(part)) for part in parts]
+            found[check_concept_id(str(left))] = [
+                check_concept_id(str(part)) for part in parts
+            ]
     return found

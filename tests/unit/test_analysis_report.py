@@ -34,7 +34,14 @@ def test_choose_format_prefers_query():
 
 @pytest.mark.asyncio
 async def test_narrate_keeps_template_when_the_model_invents_a_digit():
-    items = [{"id": "summary", "code": "impact_completed", "params": {"drivers": 10}, "title": None}]
+    items = [
+        {
+            "id": "summary",
+            "code": "impact_completed",
+            "params": {"drivers": 10},
+            "title": None,
+        }
+    ]
     plain = await narrate(None, items, None)
     assert plain["summary"] == "impact_completed: drivers=10"
 

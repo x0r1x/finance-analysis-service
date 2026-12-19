@@ -17,7 +17,9 @@ _REQUIRED_SUBACCOUNTS = ("1", "2", "5", "9")
 _LEASE_CURRENT_PREFIX = r"non[-‐‑– ]?current"
 
 
-_LEASE_CURRENT_NOUN = r"(?:lease\s+|financial\s+|operating\s+)*(?:liabilit(?:y|ies)|obligations?|portion)"
+_LEASE_CURRENT_NOUN = (
+    r"(?:lease\s+|financial\s+|operating\s+)*(?:liabilit(?:y|ies)|obligations?|portion)"
+)
 
 
 _LEASE_CURRENT = re.compile(
@@ -119,7 +121,8 @@ def _historical_lease_kind(row: dict) -> str:
     if maturity in _LEASE_MATURITIES:
         return maturity
     if _evidence(row).get("role") == "total" or re.search(
-        r"\b(?:итог[о]?|всего|total)\b", label,
+        r"\b(?:итог[о]?|всего|total)\b",
+        label,
     ):
         return "total"
     if maturity == "ambiguous":
@@ -227,13 +230,20 @@ def _part_of_total(part: dict, total: dict) -> bool:
         return True
     part_path = _lease_path(part)
     total_path = _lease_path(total)
-    return len(part_path) > len(total_path) and part_path[:len(total_path)] == total_path
+    return (
+        len(part_path) > len(total_path) and part_path[: len(total_path)] == total_path
+    )
 
 
 def _lease_kind(row: dict) -> str:
     hierarchy = _lease_hierarchy(row)
     text = _label(hierarchy)
-    for key, pattern in (("1", r"76\s*\.\s*07\s*\.\s*1"), ("2", r"76\s*\.\s*07\s*\.\s*2"), ("5", r"76\s*\.\s*07\s*\.\s*5"), ("9", r"76\s*\.\s*07\s*\.\s*9")):
+    for key, pattern in (
+        ("1", r"76\s*\.\s*07\s*\.\s*1"),
+        ("2", r"76\s*\.\s*07\s*\.\s*2"),
+        ("5", r"76\s*\.\s*07\s*\.\s*5"),
+        ("9", r"76\s*\.\s*07\s*\.\s*9"),
+    ):
         if re.search(pattern, text):
             return key
     if _ancestor_lease_maturity(hierarchy) in _LEASE_MATURITIES:

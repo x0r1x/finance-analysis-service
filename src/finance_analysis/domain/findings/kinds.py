@@ -5,7 +5,9 @@ from __future__ import annotations
 SEVERITIES = ("info", "low", "medium", "high", "critical")
 
 
-ERROR_CLASSES = frozenset({"mechanical", "logic", "omission", "quantitative", "qualitative"})
+ERROR_CLASSES = frozenset(
+    {"mechanical", "logic", "omission", "quantitative", "qualitative"}
+)
 # Виды находки (§6.1 / analytical-core-roadmap фаза 3): ортогональны severity и error_class.
 FINDING_KINDS = ("error", "warning", "methodology", "insufficient_data", "ambiguity")
 

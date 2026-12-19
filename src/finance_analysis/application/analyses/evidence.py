@@ -364,6 +364,7 @@ def _trace_depth(raw, finding: dict) -> int:
         raise InvalidArgument(f"depth должен быть от 1 до {TRACE_DEPTH_MAX}")
     return depth
 
+
 apply_rule_evidence = _apply_rule_evidence
 apply_trace = _apply_trace
 bind_definition_hash = _bind_definition_hash

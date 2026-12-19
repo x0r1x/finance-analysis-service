@@ -31,10 +31,14 @@ def other_derive(value: str) -> str:
 
 async def stream_events(http, op_id: str) -> list[dict]:
     headers = {**HEADERS, "Accept": "text/event-stream"}
-    async with http.stream("GET", f"/v1/operations/{op_id}/events", headers=headers) as response:
+    async with http.stream(
+        "GET", f"/v1/operations/{op_id}/events", headers=headers
+    ) as response:
         assert response.status_code == 200, response.headers
         raw = (await response.aread()).decode()
-    return [json.loads(line[6:]) for line in raw.splitlines() if line.startswith("data: ")]
+    return [
+        json.loads(line[6:]) for line in raw.splitlines() if line.startswith("data: ")
+    ]
 
 
 async def terminal_statuses(service, op_id: str) -> list[str]:
@@ -42,10 +46,14 @@ async def terminal_statuses(service, op_id: str) -> list[str]:
     return [event["status"] for event in events if is_terminal(event.get("status", ""))]
 
 
-async def post_load(http, *, entry: str, started: asyncio.Event, release: asyncio.Event, key: str):
+async def post_load(
+    http, *, entry: str, started: asyncio.Event, release: asyncio.Event, key: str
+):
     headers = {**HEADERS, "Idempotency-Key": key}
     if entry == "respond-async":
-        accepted = await http.post(f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"})
+        accepted = await http.post(
+            f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"}
+        )
         assert accepted.status_code == 202, accepted.text
         return accepted
     sent = asyncio.create_task(
@@ -60,7 +68,10 @@ async def post_load(http, *, entry: str, started: asyncio.Event, release: asynci
 
 @pytest.mark.parametrize("fault", ["before-write", "after-write", "newer-head"])
 async def test_published_load_retries_the_same_terminal_result(
-    http, local_service, monkeypatch, fault,
+    http,
+    local_service,
+    monkeypatch,
+    fault,
 ):
     """The terminal write runs after 202, so the HTTP entry does not change the fault.
 
@@ -94,7 +105,9 @@ async def test_published_load_retries_the_same_terminal_result(
                 body["fence"] = head.fence + 1
                 await local_service._publish_head(JOB, body, token, body["fence"])
             if fault != "after-write":
-                raise DependencyUnavailable("test: terminal write failed before the event")
+                raise DependencyUnavailable(
+                    "test: terminal write failed before the event"
+                )
             await original_append(store, op_id, event, **kwargs)
             raise DependencyUnavailable("test: terminal write was not acknowledged")
         return await original_append(store, op_id, event, **kwargs)
@@ -102,7 +115,11 @@ async def test_published_load_retries_the_same_terminal_result(
     monkeypatch.setattr(local_service, "perform_load", counted_load)
     monkeypatch.setattr(operations_module, "append_event", flaky_append)
     accepted = await post_load(
-        http, entry="respond-async", started=asyncio.Event(), release=asyncio.Event(), key=fault,
+        http,
+        entry="respond-async",
+        started=asyncio.Event(),
+        release=asyncio.Event(),
+        key=fault,
     )
     status = await operation(http, accepted, wait_ms=10000)
     again = await http.get(f"/v1/operations/{status['id']}", headers=HEADERS)
@@ -118,7 +135,9 @@ async def test_published_load_retries_the_same_terminal_result(
     assert status["kind"] == "book.load"
     assert status["status"] == "succeeded"
     assert stored == ["succeeded"]
-    assert [event["status"] for event in streamed if is_terminal(event.get("status", ""))] == ["succeeded"]
+    assert [
+        event["status"] for event in streamed if is_terminal(event.get("status", ""))
+    ] == ["succeeded"]
     result = status["result"]
     replay = again.json()["result"]
     assert replay == result
@@ -131,22 +150,28 @@ async def test_published_load_retries_the_same_terminal_result(
         assert result["build_key"] == published.build_key == book.json()["build_key"]
         assert result["derive_key"] == published.derive_key == book.json()["derive_key"]
         assert result["state_seq"] == published.state_seq == book.json()["state_seq"]
-    print(json.dumps({
-        "entry": "respond-async",
-        "fault": fault,
-        "op_id": status["id"],
-        "loads": loads,
-        "operation": status["status"],
-        "terminal_events": stored,
-        "append_attempts": attempts,
-        "result": result,
-        "book_derive_key": published.derive_key,
-        "sse": [event.get("status") for event in streamed],
-    }))
+    print(
+        json.dumps(
+            {
+                "entry": "respond-async",
+                "fault": fault,
+                "op_id": status["id"],
+                "loads": loads,
+                "operation": status["status"],
+                "terminal_events": stored,
+                "append_attempts": attempts,
+                "result": result,
+                "book_derive_key": published.derive_key,
+                "sse": [event.get("status") for event in streamed],
+            }
+        )
+    )
 
 
 @pytest.mark.parametrize("entry", ["respond-async", "deadline"])
-async def test_load_failure_before_publish_stays_failed(http, local_service, monkeypatch, entry):
+async def test_load_failure_before_publish_stays_failed(
+    http, local_service, monkeypatch, entry
+):
     loads = 0
     started = asyncio.Event()
     release = asyncio.Event()
@@ -160,7 +185,9 @@ async def test_load_failure_before_publish_stays_failed(http, local_service, mon
         raise DependencyUnavailable("сборщик недоступен до публикации")
 
     monkeypatch.setattr(local_service, "perform_load", broken_load)
-    accepted = await post_load(http, entry=entry, started=started, release=release, key=f"fail-{entry}")
+    accepted = await post_load(
+        http, entry=entry, started=started, release=release, key=f"fail-{entry}"
+    )
     status = await operation(http, accepted, wait_ms=10000)
     stored = await terminal_statuses(local_service, status["id"])
     head, _token = await local_service.books.read_head(JOB)
@@ -171,18 +198,24 @@ async def test_load_failure_before_publish_stays_failed(http, local_service, mon
     assert status["error"]["code"] == "dependency_unavailable"
     assert "до публикации" in status["error"]["detail"]
     assert stored == ["failed"]
-    print(json.dumps({
-        "entry": entry,
-        "fault": "before-publish",
-        "op_id": status["id"],
-        "loads": loads,
-        "operation": status["status"],
-        "terminal_events": stored,
-        "error": status["error"]["code"],
-    }))
+    print(
+        json.dumps(
+            {
+                "entry": entry,
+                "fault": "before-publish",
+                "op_id": status["id"],
+                "loads": loads,
+                "operation": status["status"],
+                "terminal_events": stored,
+                "error": status["error"]["code"],
+            }
+        )
+    )
 
 
-async def test_cancel_before_publish_is_not_overwritten(http, local_service, monkeypatch):
+async def test_cancel_before_publish_is_not_overwritten(
+    http, local_service, monkeypatch
+):
     loads = 0
     started = asyncio.Event()
     release = asyncio.Event()
@@ -198,11 +231,17 @@ async def test_cancel_before_publish_is_not_overwritten(http, local_service, mon
     monkeypatch.setattr(local_service, "perform_load", gated_load)
     accepted = await http.post(
         f"{BOOK}:load",
-        headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "cancel-load"},
+        headers={
+            **HEADERS,
+            "Prefer": "respond-async",
+            "Idempotency-Key": "cancel-load",
+        },
     )
     assert accepted.status_code == 202, accepted.text
     await asyncio.wait_for(started.wait(), 5)
-    cancelled = await http.post(f"/v1/operations/{accepted.json()['id']}:cancel", headers=HEADERS)
+    cancelled = await http.post(
+        f"/v1/operations/{accepted.json()['id']}:cancel", headers=HEADERS
+    )
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["status"] == "cancelled"
     release.set()
@@ -214,17 +253,23 @@ async def test_cancel_before_publish_is_not_overwritten(http, local_service, mon
     assert book.status_code == 200, book.text
     assert status["status"] == "cancelled"
     assert stored == ["cancelled"]
-    print(json.dumps({
-        "fault": "cancel",
-        "op_id": status["id"],
-        "loads": loads,
-        "operation": status["status"],
-        "terminal_events": stored,
-        "book_http": book.status_code,
-    }))
+    print(
+        json.dumps(
+            {
+                "fault": "cancel",
+                "op_id": status["id"],
+                "loads": loads,
+                "operation": status["status"],
+                "terminal_events": stored,
+                "book_http": book.status_code,
+            }
+        )
+    )
 
 
-async def test_live_foreign_owner_keeps_the_open_load(http, local_service, redis_runtime, monkeypatch):
+async def test_live_foreign_owner_keeps_the_open_load(
+    http, local_service, redis_runtime, monkeypatch
+):
     loads = 0
     started = asyncio.Event()
     release = asyncio.Event()
@@ -240,7 +285,11 @@ async def test_live_foreign_owner_keeps_the_open_load(http, local_service, redis
     monkeypatch.setattr(local_service, "perform_load", gated_load)
     accepted = await http.post(
         f"{BOOK}:load",
-        headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "foreign-owner"},
+        headers={
+            **HEADERS,
+            "Prefer": "respond-async",
+            "Idempotency-Key": "foreign-owner",
+        },
     )
     assert accepted.status_code == 202, accepted.text
     op_id = accepted.json()["id"]
@@ -261,14 +310,18 @@ async def test_live_foreign_owner_keeps_the_open_load(http, local_service, redis
     assert book.status_code == 200, book.text
     assert status.json()["status"] == "running"
     assert stored == []
-    print(json.dumps({
-        "fault": "foreign-owner",
-        "op_id": op_id,
-        "loads": loads,
-        "operation": status.json()["status"],
-        "terminal_events": stored,
-        "book_http": book.status_code,
-    }))
+    print(
+        json.dumps(
+            {
+                "fault": "foreign-owner",
+                "op_id": op_id,
+                "loads": loads,
+                "operation": status.json()["status"],
+                "terminal_events": stored,
+                "book_http": book.status_code,
+            }
+        )
+    )
 
 
 async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
@@ -284,8 +337,17 @@ async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
     async def raced_append(store, op_id, event, **kwargs):
         status = event.get("status")
         if status == "succeeded":
-            await original_append(store, op_id, {"status": "failed", "error": {"code": "interrupted", "detail": "сторож"}})
-            raise DependencyUnavailable("test: watcher closed the operation during the write")
+            await original_append(
+                store,
+                op_id,
+                {
+                    "status": "failed",
+                    "error": {"code": "interrupted", "detail": "сторож"},
+                },
+            )
+            raise DependencyUnavailable(
+                "test: watcher closed the operation during the write"
+            )
         return await original_append(store, op_id, event, **kwargs)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
@@ -305,16 +367,22 @@ async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
     assert status["status"] == "failed"
     assert again.json()["status"] == "failed"
     assert stored == ["failed"]
-    assert [event["status"] for event in streamed if is_terminal(event.get("status", ""))] == ["failed"]
+    assert [
+        event["status"] for event in streamed if is_terminal(event.get("status", ""))
+    ] == ["failed"]
     assert status["error"]["code"] == "interrupted"
-    print(json.dumps({
-        "fault": "competing-terminal",
-        "op_id": status["id"],
-        "loads": loads,
-        "operation": status["status"],
-        "terminal_events": stored,
-        "book_http": book.status_code,
-    }))
+    print(
+        json.dumps(
+            {
+                "fault": "competing-terminal",
+                "op_id": status["id"],
+                "loads": loads,
+                "operation": status["status"],
+                "terminal_events": stored,
+                "book_http": book.status_code,
+            }
+        )
+    )
 
 
 @pytest.mark.parametrize(
@@ -330,7 +398,14 @@ async def test_competing_terminal_is_kept(http, local_service, monkeypatch):
     ],
 )
 async def test_reconcile_published_load_after_failures(
-    http, local_service, redis_runtime, monkeypatch, entry, watch, failure, failure_count,
+    http,
+    local_service,
+    redis_runtime,
+    monkeypatch,
+    entry,
+    watch,
+    failure,
+    failure_count,
 ):
     from finance_analysis.adapters.queue import runtime as runtime_mod
     from finance_analysis.adapters.queue.jobs import TaskiqJobs
@@ -367,11 +442,23 @@ async def test_reconcile_published_load_after_failures(
                 attempts += 1
                 if attempts == 1:
                     head, token = await local_service.books.read_head(JOB)
-                    expected.update(build_key=head.build_key, derive_key=head.derive_key, state_seq=head.state_seq)
-                    changed = {**head.as_dict(), "derive_key": other_derive(head.derive_key), "fence": head.fence + 1}
-                    await local_service._publish_head(JOB, changed, token, changed["fence"])
+                    expected.update(
+                        build_key=head.build_key,
+                        derive_key=head.derive_key,
+                        state_seq=head.state_seq,
+                    )
+                    changed = {
+                        **head.as_dict(),
+                        "derive_key": other_derive(head.derive_key),
+                        "fence": head.fence + 1,
+                    }
+                    await local_service._publish_head(
+                        JOB, changed, token, changed["fence"]
+                    )
                 if attempts <= failure_count:
-                    raise DependencyUnavailable("test: temporary load completion write failure")
+                    raise DependencyUnavailable(
+                        "test: temporary load completion write failure"
+                    )
             if is_event and watch == "restart":
                 # Make both recovery paths try to append the same first terminal slot.
                 if terminal_attempts == (3 if failure == "event" else 1):
@@ -392,20 +479,31 @@ async def test_reconcile_published_load_after_failures(
         if entry == "shared-analysis":
             calls_http = [
                 http.post(
-                    f"{BOOK}/analyses", json={"type": "ratios", "metrics": ["gross_margin"]},
+                    f"{BOOK}/analyses",
+                    json={"type": "ratios", "metrics": ["gross_margin"]},
                     headers={
-                        **HEADERS, "Idempotency-Key": f"shared-load-{i}", "Prefer": "respond-async",
+                        **HEADERS,
+                        "Idempotency-Key": f"shared-load-{i}",
+                        "Prefer": "respond-async",
                         "X-FAS-Deadline-Ms": "1000",
                     },
                 )
                 for i in range(3)
             ]
             accepted, *followers = await asyncio.gather(*calls_http)
-            assert all(x.status_code == 202 and x.json()["kind"] == "book.load" for x in (accepted, *followers))
-            assert len({x.headers["operation-location"] for x in (accepted, *followers)}) == 1
+            assert all(
+                x.status_code == 202 and x.json()["kind"] == "book.load"
+                for x in (accepted, *followers)
+            )
+            assert (
+                len({x.headers["operation-location"] for x in (accepted, *followers)})
+                == 1
+            )
             release.set()
         else:
-            accepted = await post_load(http, entry=entry, started=held, release=release, key=f"recover-{entry}")
+            accepted = await post_load(
+                http, entry=entry, started=held, release=release, key=f"recover-{entry}"
+            )
         await asyncio.wait_for(local_service.settle(), 15)
         op_id = accepted.json()["id"]
         before = await operation(http, accepted)
@@ -429,29 +527,43 @@ async def test_reconcile_published_load_after_failures(
         key = keys.operation_key(op_id)
         stored = json.loads(await local_service.store.get(key))
         meta = await local_service.store.stat(key)
-        await local_service.store.put_if_match(key, dumps({**stored, "created_at": "2020-01-01T00:00:00Z"}), meta.etag)
+        await local_service.store.put_if_match(
+            key, dumps({**stored, "created_at": "2020-01-01T00:00:00Z"}), meta.etag
+        )
         if watch == "live":
             await redis_runtime.cache_set(f"fas:api:{stored['owner']}", b"1", 60)
         else:
             await redis_runtime.cache_delete(f"fas:api:{stored['owner']}")
 
-        monkeypatch.setattr(runtime_mod, "RUNTIME", WorkerRuntime(
-            settings=local_service.settings, redis=redis_runtime.redis, store=local_service.store,
-            schedule=None, broker=None, locks=redis_runtime,
-            service_factory=lambda *a, **k: None,
-        ))
+        monkeypatch.setattr(
+            runtime_mod,
+            "RUNTIME",
+            WorkerRuntime(
+                settings=local_service.settings,
+                redis=redis_runtime.redis,
+                store=local_service.store,
+                schedule=None,
+                broker=None,
+                locks=redis_runtime,
+                service_factory=lambda *a, **k: None,
+            ),
+        )
         stream = asyncio.create_task(stream_events(http, op_id))
         try:
             if watch == "restart":
                 # Startup sweep and scheduled worker are allowed to race.
-                await asyncio.gather(local_service.sweep_orphans(), reconcile_operations())
+                await asyncio.gather(
+                    local_service.sweep_orphans(), reconcile_operations()
+                )
             else:
                 await reconcile_operations()
             after = await operation(http, accepted)
             assert after["status"] == "succeeded"
             assert after["result"] == expected
             observed = await asyncio.wait_for(stream, 5)
-            assert [e["status"] for e in observed if is_terminal(e.get("status", ""))] == ["succeeded"]
+            assert [
+                e["status"] for e in observed if is_terminal(e.get("status", ""))
+            ] == ["succeeded"]
         finally:
             if not stream.done():
                 stream.cancel()
@@ -463,9 +575,14 @@ async def test_reconcile_published_load_after_failures(
         if watch == "restart":
             assert terminal_attempts == (4 if failure == "event" else 2)
         if entry in {"respond-async", "deadline"}:
-            mode = {"Prefer": "respond-async"} if entry == "respond-async" else {"X-FAS-Deadline-Ms": "2500"}
+            mode = (
+                {"Prefer": "respond-async"}
+                if entry == "respond-async"
+                else {"X-FAS-Deadline-Ms": "2500"}
+            )
             replay = await http.post(
-                f"{BOOK}:load", headers={**HEADERS, **mode, "Idempotency-Key": f"recover-{entry}"},
+                f"{BOOK}:load",
+                headers={**HEADERS, **mode, "Idempotency-Key": f"recover-{entry}"},
             )
             assert replay.status_code == 202
             assert replay.json()["id"] == accepted.json()["id"]
@@ -479,7 +596,9 @@ async def test_reconcile_published_load_after_failures(
 
 
 @pytest.mark.parametrize("watch", ["startup", "scheduled", "cancel"])
-async def test_legacy_cancel_seal_without_event_recovers(http, local_service, redis_runtime, monkeypatch, watch):
+async def test_legacy_cancel_seal_without_event_recovers(
+    http, local_service, redis_runtime, monkeypatch, watch
+):
     from finance_analysis.adapters.queue import runtime as runtime_mod
     from finance_analysis.adapters.queue.reconcile.operations import (
         reconcile_operations,
@@ -487,20 +606,37 @@ async def test_legacy_cancel_seal_without_event_recovers(http, local_service, re
     from finance_analysis.adapters.queue.runtime import WorkerRuntime
 
     owner = "old-api"
-    op = await create_op(local_service.store, "book.load", JOB, Actor("original", "desktop"), {}, owner=owner)
+    op = await create_op(
+        local_service.store,
+        "book.load",
+        JOB,
+        Actor("original", "desktop"),
+        {},
+        owner=owner,
+    )
     key = keys.operation_key(op["id"])
     meta = await local_service.store.stat(key)
-    await local_service.store.put_if_match(key, dumps({**op, "created_at": "2020-01-01T00:00:00Z"}), meta.etag)
+    await local_service.store.put_if_match(
+        key, dumps({**op, "created_at": "2020-01-01T00:00:00Z"}), meta.etag
+    )
     # This is the exact pre-upgrade seal shape: the old API died before the terminal event.
     assert await claim_outcome(local_service.store, op["id"], "cancel") == "cancel"
     path = f"/v1/operations/{op['id']}"
     assert (await http.get(path, headers=HEADERS)).json()["status"] == "running"
     assert await terminal_statuses(local_service, op["id"]) == []
-    monkeypatch.setattr(runtime_mod, "RUNTIME", WorkerRuntime(
-        settings=local_service.settings, redis=redis_runtime.redis, store=local_service.store,
-        schedule=None, broker=None, locks=redis_runtime,
-        service_factory=lambda *a, **k: None,
-    ))
+    monkeypatch.setattr(
+        runtime_mod,
+        "RUNTIME",
+        WorkerRuntime(
+            settings=local_service.settings,
+            redis=redis_runtime.redis,
+            store=local_service.store,
+            schedule=None,
+            broker=None,
+            locks=redis_runtime,
+            service_factory=lambda *a, **k: None,
+        ),
+    )
     if watch == "startup":
         assert await local_service.sweep_orphans() == 1
     elif watch == "scheduled":
@@ -514,15 +650,24 @@ async def test_legacy_cancel_seal_without_event_recovers(http, local_service, re
     assert resolved["result"] is None and resolved["error"] is None
     stored = await terminal_statuses(local_service, op["id"])
     assert stored == ["cancelled"]
-    assert [e["status"] for e in await stream_events(http, op["id"]) if is_terminal(e.get("status", ""))] == stored
+    assert [
+        e["status"]
+        for e in await stream_events(http, op["id"])
+        if is_terminal(e.get("status", ""))
+    ] == stored
 
 
-async def test_cancel_can_win_between_staging_and_sealing(http, local_service, monkeypatch):
+async def test_cancel_can_win_between_staging_and_sealing(
+    http, local_service, monkeypatch
+):
     entered, release = asyncio.Event(), asyncio.Event()
     put = local_service.store.put_if_absent
 
     async def hold_commit(key, content, *args, **kwargs):
-        if key.endswith("/seal.json") and json.loads(content).get("outcome") == "commit":
+        if (
+            key.endswith("/seal.json")
+            and json.loads(content).get("outcome") == "commit"
+        ):
             entered.set()
             await release.wait()
         return await put(key, content, *args, **kwargs)
@@ -530,7 +675,11 @@ async def test_cancel_can_win_between_staging_and_sealing(http, local_service, m
     monkeypatch.setattr(local_service.store, "put_if_absent", hold_commit)
     accepted = await http.post(
         f"{BOOK}:load",
-        headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "cancel-between-stage-and-seal"},
+        headers={
+            **HEADERS,
+            "Prefer": "respond-async",
+            "Idempotency-Key": "cancel-between-stage-and-seal",
+        },
     )
     assert accepted.status_code == 202
     op_id = accepted.json()["id"]
@@ -548,7 +697,9 @@ async def test_cancel_can_win_between_staging_and_sealing(http, local_service, m
 
 
 @pytest.mark.parametrize("lost_ack", [False, True])
-async def test_seal_can_finish_load_when_staging_ack_fails(http, local_service, monkeypatch, lost_ack):
+async def test_seal_can_finish_load_when_staging_ack_fails(
+    http, local_service, monkeypatch, lost_ack
+):
     observed = 0
     put = local_service.store.put_if_absent
 
@@ -563,19 +714,31 @@ async def test_seal_can_finish_load_when_staging_ack_fails(http, local_service, 
 
     monkeypatch.setattr(local_service.store, "put_if_absent", break_stage)
     accepted = await http.post(
-        f"{BOOK}:load", headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": "fallback-seal"},
+        f"{BOOK}:load",
+        headers={
+            **HEADERS,
+            "Prefer": "respond-async",
+            "Idempotency-Key": "fallback-seal",
+        },
     )
     assert accepted.status_code == 202
     outcome = await operation(http, accepted, wait_ms=10000)
     head, _ = await local_service.books.read_head(JOB)
     assert observed == 1 and outcome["status"] == "succeeded"
-    assert outcome["result"] == {"build_key": head.build_key, "derive_key": head.derive_key, "state_seq": head.state_seq}
+    assert outcome["result"] == {
+        "build_key": head.build_key,
+        "derive_key": head.derive_key,
+        "state_seq": head.state_seq,
+    }
     assert await terminal_statuses(local_service, outcome["id"]) == ["succeeded"]
 
 
 _INCOMPLETE_LOAD_RECORDS = (
     ("staged", b'{"status":"succeeded"}'),
-    ("staged", b'{"status":"succeeded","result":{"build_key":"a","derive_key":"b","state_seq":true}}'),
+    (
+        "staged",
+        b'{"status":"succeeded","result":{"build_key":"a","derive_key":"b","state_seq":true}}',
+    ),
     ("staged", b'{"status":"unknown"}'),
     ("staged", b'{"not_valid_json":'),
     ("staged", b'{"status":"failed","error":{"code":1}}'),
@@ -592,7 +755,13 @@ _INCOMPLETE_LOAD_RECORDS = (
     + [("scheduled", *_INCOMPLETE_LOAD_RECORDS[0])],
 )
 async def test_incomplete_load_record_is_not_terminal_evidence(
-    http, local_service, redis_runtime, monkeypatch, watch, record, raw,
+    http,
+    local_service,
+    redis_runtime,
+    monkeypatch,
+    watch,
+    record,
+    raw,
 ):
     from finance_analysis.adapters.queue import runtime as runtime_mod
     from finance_analysis.adapters.queue.reconcile.operations import (
@@ -601,25 +770,38 @@ async def test_incomplete_load_record_is_not_terminal_evidence(
     from finance_analysis.adapters.queue.runtime import WorkerRuntime
 
     async def orphan() -> str:
-        op = await create_op(local_service.store, "book.load", JOB, Actor(), {}, owner="missing-api")
+        op = await create_op(
+            local_service.store, "book.load", JOB, Actor(), {}, owner="missing-api"
+        )
         key = keys.operation_key(op["id"])
         meta = await local_service.store.stat(key)
-        await local_service.store.put_if_match(key, dumps({**op, "created_at": "2020-01-01T00:00:00Z"}), meta.etag)
+        await local_service.store.put_if_match(
+            key, dumps({**op, "created_at": "2020-01-01T00:00:00Z"}), meta.etag
+        )
         return op["id"]
 
     op_id = await orphan()
     key = (
-        keys.operation_load_terminal_key(op_id) if record == "staged"
+        keys.operation_load_terminal_key(op_id)
+        if record == "staged"
         else keys.operation_seal_key(op_id)
     )
     await local_service.store.put_if_absent(key, raw)
     control = await orphan()
     await claim_outcome(local_service.store, control, "cancel")
-    monkeypatch.setattr(runtime_mod, "RUNTIME", WorkerRuntime(
-        settings=local_service.settings, redis=redis_runtime.redis, store=local_service.store,
-        schedule=None, broker=None, locks=redis_runtime,
-        service_factory=lambda *a, **k: None,
-    ))
+    monkeypatch.setattr(
+        runtime_mod,
+        "RUNTIME",
+        WorkerRuntime(
+            settings=local_service.settings,
+            redis=redis_runtime.redis,
+            store=local_service.store,
+            schedule=None,
+            broker=None,
+            locks=redis_runtime,
+            service_factory=lambda *a, **k: None,
+        ),
+    )
     if watch == "startup":
         await local_service.sweep_orphans()
     else:
@@ -636,14 +818,20 @@ async def test_incomplete_load_record_is_not_terminal_evidence(
         assert actual["status"] == "running"
         assert await terminal_statuses(local_service, op_id) == []
     assert await local_service.store.get(key) == raw
-    assert (await http.get(f"/v1/operations/{control}", headers=HEADERS)).json()["status"] == "cancelled"
+    assert (await http.get(f"/v1/operations/{control}", headers=HEADERS)).json()[
+        "status"
+    ] == "cancelled"
     assert await terminal_statuses(local_service, control) == ["cancelled"]
     assert (await local_service.books.read_head(JOB))[0] is None
 
 
 @pytest.mark.parametrize("entry", ["respond-async", "analyses"])
 async def test_recovers_when_first_two_passes_save_no_load_evidence(
-    http, local_service, redis_runtime, monkeypatch, entry,
+    http,
+    local_service,
+    redis_runtime,
+    monkeypatch,
+    entry,
 ):
     """The original 202 must resolve, without a reconciler, reload or new POST."""
     original_load = local_service.perform_load
@@ -658,27 +846,44 @@ async def test_recovers_when_first_two_passes_save_no_load_evidence(
         await release.wait()
         head = await original_load(*args, **kwargs)
         published.update(
-            build_key=head.build_key, derive_key=head.derive_key, state_seq=head.state_seq,
+            build_key=head.build_key,
+            derive_key=head.derive_key,
+            state_seq=head.state_seq,
         )
         return head
 
     async def no_evidence_twice(key, data):
-        if key.startswith("operations/") and key.endswith(("/load-terminal.json", "/seal.json")):
+        if key.startswith("operations/") and key.endswith(
+            ("/load-terminal.json", "/seal.json")
+        ):
             writes.append(key.rsplit("/", 1)[-1])
             if len(writes) <= 4:
                 if len(writes) == 4:
                     # Verify both initially empty keys, then change the published
                     # head while the known terminal is still only in memory.
                     op_prefix = key.rsplit("/", 1)[0]
-                    assert await local_service.store.stat(f"{op_prefix}/load-terminal.json") is None
-                    assert await local_service.store.stat(f"{op_prefix}/seal.json") is None
+                    assert (
+                        await local_service.store.stat(
+                            f"{op_prefix}/load-terminal.json"
+                        )
+                        is None
+                    )
+                    assert (
+                        await local_service.store.stat(f"{op_prefix}/seal.json") is None
+                    )
                     head, token = await local_service.books.read_head(JOB)
                     changed = {
-                        **head.as_dict(), "derive_key": other_derive(head.derive_key),
-                        "state_seq": head.state_seq + 1, "fence": head.fence + 1,
+                        **head.as_dict(),
+                        "derive_key": other_derive(head.derive_key),
+                        "state_seq": head.state_seq + 1,
+                        "fence": head.fence + 1,
                     }
-                    await local_service._publish_head(JOB, changed, token, changed["fence"])
-                raise DependencyUnavailable("test: both durable load writes unavailable")
+                    await local_service._publish_head(
+                        JOB, changed, token, changed["fence"]
+                    )
+                raise DependencyUnavailable(
+                    "test: both durable load writes unavailable"
+                )
         return await put(key, data)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
@@ -687,7 +892,9 @@ async def test_recovers_when_first_two_passes_save_no_load_evidence(
     headers = {**HEADERS, "Idempotency-Key": "complete-after-dual-outage"}
     try:
         if entry == "respond-async":
-            accepted = await http.post(f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"})
+            accepted = await http.post(
+                f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"}
+            )
         else:
             accepted = await http.post(
                 f"{BOOK}/analyses",
@@ -715,7 +922,11 @@ async def test_recovers_when_first_two_passes_save_no_load_evidence(
 
 @pytest.mark.parametrize("mode", ["cancel", "foreign", "permanent", "hang"])
 async def test_known_load_recovery_respects_the_winner_and_time_budget(
-    http, local_service, redis_runtime, monkeypatch, mode,
+    http,
+    local_service,
+    redis_runtime,
+    monkeypatch,
+    mode,
 ):
     put = local_service.store.put_if_absent
     loads = []
@@ -730,18 +941,24 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
 
     async def fail_persistence(key, data):
         stage = key.endswith("/load-terminal.json")
-        seal = key.endswith("/seal.json") and json.loads(data).get("outcome") == "commit"
+        seal = (
+            key.endswith("/seal.json") and json.loads(data).get("outcome") == "commit"
+        )
         if key.startswith("operations/") and (stage or seal):
             times.append(asyncio.get_running_loop().time())
             if mode == "hang" and len(times) == 5:
                 await asyncio.Event().wait()
             if mode == "permanent":
-                raise DependencyUnavailable("test: permanent load result persistence outage")
+                raise DependencyUnavailable(
+                    "test: permanent load result persistence outage"
+                )
             if len(times) == 4:
                 exhausted.set()
                 await release.wait()
             if len(times) <= 4:
-                raise DependencyUnavailable("test: load completion awaiting storage recovery")
+                raise DependencyUnavailable(
+                    "test: load completion awaiting storage recovery"
+                )
         return await put(key, data)
 
     monkeypatch.setattr(local_service, "perform_load", counted_load)
@@ -749,7 +966,8 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
     if mode in {"permanent", "hang"}:
         monkeypatch.setattr(ingestion_module, "_LOAD_TERMINAL_RETRY_TIMEOUT_SEC", 0.5)
     accepted = await http.post(
-        f"{BOOK}:load", headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": mode},
+        f"{BOOK}:load",
+        headers={**HEADERS, "Prefer": "respond-async", "Idempotency-Key": mode},
     )
     assert accepted.status_code == 202, accepted.text
     op_id = accepted.json()["id"]
@@ -764,8 +982,13 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
                 await local_service.store.put_if_match(key, dumps(body), meta.etag)
                 await redis_runtime.cache_set("fas:api:another-api", b"1", 60)
             else:
-                cancelled = await http.post(f"/v1/operations/{op_id}:cancel", headers=HEADERS)
-                assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+                cancelled = await http.post(
+                    f"/v1/operations/{op_id}:cancel", headers=HEADERS
+                )
+                assert (
+                    cancelled.status_code == 200
+                    and cancelled.json()["status"] == "cancelled"
+                )
     finally:
         release.set()
 
@@ -774,7 +997,9 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
     assert loads == [1]
     assert (await local_service.books.read_head(JOB))[0] is not None
     if mode == "cancel":
-        assert current["status"] == "cancelled" and current["result"] == {"actor": "alex"}
+        assert current["status"] == "cancelled" and current["result"] == {
+            "actor": "alex"
+        }
         assert await terminal_statuses(local_service, op_id) == ["cancelled"]
     else:
         assert current["status"] == "running" and current["result"] is None
@@ -790,7 +1015,11 @@ async def test_known_load_recovery_respects_the_winner_and_time_budget(
 
 @pytest.mark.parametrize("entry", ["respond-async", "analyses"])
 async def test_slow_initial_stage_keeps_native_storage_budget(
-    http, local_service, redis_runtime, monkeypatch, entry,
+    http,
+    local_service,
+    redis_runtime,
+    monkeypatch,
+    entry,
 ):
     """An initial stage write slower than the extra retry budget still succeeds."""
     put = local_service.store.put_if_absent
@@ -804,7 +1033,11 @@ async def test_slow_initial_stage_keeps_native_storage_budget(
         loads.append(1)
         await release.wait()
         head = await original_load(*args, **kwargs)
-        published.update(build_key=head.build_key, derive_key=head.derive_key, state_seq=head.state_seq)
+        published.update(
+            build_key=head.build_key,
+            derive_key=head.derive_key,
+            state_seq=head.state_seq,
+        )
         return head
 
     async def slow_stage(key, data):
@@ -819,7 +1052,9 @@ async def test_slow_initial_stage_keeps_native_storage_budget(
     headers = {**HEADERS, "Idempotency-Key": "slow-initial-stage"}
     try:
         if entry == "respond-async":
-            accepted = await http.post(f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"})
+            accepted = await http.post(
+                f"{BOOK}:load", headers={**headers, "Prefer": "respond-async"}
+            )
         else:
             accepted = await http.post(
                 f"{BOOK}/analyses",
@@ -843,7 +1078,10 @@ async def test_slow_initial_stage_keeps_native_storage_budget(
 
 
 async def test_cold_analysis_shares_load_but_applies_its_own_floor(
-    http, local_service, monkeypatch, settings,
+    http,
+    local_service,
+    monkeypatch,
+    settings,
 ):
     from finance_analysis.adapters.queue.jobs import TaskiqJobs
 
@@ -866,30 +1104,58 @@ async def test_cold_analysis_shares_load_but_applies_its_own_floor(
     async def submit(key, floor=None, headers=None):
         body = data if floor is None else {**data, "min_state_seq": floor}
         return await http.post(
-            f"{BOOK}/analyses", json=body,
-            headers={**SHORT, "Prefer": "respond-async", **(headers or {}), "Idempotency-Key": key},
+            f"{BOOK}/analyses",
+            json=body,
+            headers={
+                **SHORT,
+                "Prefer": "respond-async",
+                **(headers or {}),
+                "Idempotency-Key": key,
+            },
         )
 
     try:
         requests = [submit(f"cold-{i}") for i in range(5)]
         requests += [submit("cold-floor-0", 0), submit("cold-floor-1", 1)]
         *same, floor_0, floor_1 = await asyncio.gather(*requests)
-        assert all(r.status_code == 202 and r.json()["kind"] == "book.load" for r in same)
+        assert all(
+            r.status_code == 202 and r.json()["kind"] == "book.load" for r in same
+        )
         assert len({r.headers["operation-location"] for r in same}) == count == 1
-        assert len(await local_service.ops.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
+        assert (
+            len(
+                await local_service.ops.list_ops(
+                    kind="book.load", job_id=JOB, status=None
+                )
+            )
+            == 1
+        )
         for floor, response in enumerate((floor_0, floor_1)):
-            assert response.status_code == 409 and response.json()["code"] == "request_in_progress"
+            assert (
+                response.status_code == 409
+                and response.json()["code"] == "request_in_progress"
+            )
             assert response.json()["min_state_seq"] == floor
         delayed = await submit("cold-late")
-        assert delayed.headers["operation-location"] == same[0].headers["operation-location"] and count == 1
+        assert (
+            delayed.headers["operation-location"]
+            == same[0].headers["operation-location"]
+            and count == 1
+        )
         other = {**HEADERS, "X-User-Id": "other"}
         separate = await submit("cold-other", headers=other)
         assert separate.status_code == 202
-        assert separate.headers["operation-location"] != same[0].headers["operation-location"]
-        other_client = await submit("cold-other-client", headers={"X-Client-Id": "phone"})
+        assert (
+            separate.headers["operation-location"]
+            != same[0].headers["operation-location"]
+        )
+        other_client = await submit(
+            "cold-other-client", headers={"X-Client-Id": "phone"}
+        )
         assert other_client.status_code == 202
         assert other_client.headers["operation-location"] not in {
-            same[0].headers["operation-location"], separate.headers["operation-location"],
+            same[0].headers["operation-location"],
+            separate.headers["operation-location"],
         }
         release.set()
         assert (await operation(http, same[0], wait_ms=10000))["status"] == "succeeded"
@@ -920,12 +1186,16 @@ async def test_cold_analysis_shares_load_but_applies_its_own_floor(
         finally:
             release_enqueue.set()
         pinned, shared = await asyncio.gather(first, second)
-        assert shared.headers["operation-location"] == pinned.headers["operation-location"]
+        assert (
+            shared.headers["operation-location"] == pinned.headers["operation-location"]
+        )
         assert pinned.status_code == 202 and pinned.json()["kind"] == "analysis"
         stage = pinned.json()["payload"]["stage_args"]
         head, _ = await local_service.books.read_head(JOB)
         assert (stage["build_key"], stage["state_seq"], stage["derive_key"]) == (
-            head.build_key, head.state_seq, head.derive_key,
+            head.build_key,
+            head.state_seq,
+            head.derive_key,
         )
         floored = await submit("cold-floor-1", 1)
         assert floored.status_code == 409 and floored.json()["state_seq"] == 0
@@ -936,11 +1206,14 @@ async def test_cold_analysis_shares_load_but_applies_its_own_floor(
         await jobs.shutdown()
 
 
-async def test_replacement_cold_generation_does_not_replay_failed_id(http, local_service, redis_runtime, monkeypatch):
+async def test_replacement_cold_generation_does_not_replay_failed_id(
+    http, local_service, redis_runtime, monkeypatch
+):
     real_load = local_service._load_under_lock
     calls = 0
     release_first = asyncio.Event()
     release_next = asyncio.Event()
+
     async def load(*a, **kw):
         nonlocal calls
         calls += 1
@@ -949,11 +1222,16 @@ async def test_replacement_cold_generation_does_not_replay_failed_id(http, local
             raise DependencyUnavailable("synthetic cold loader timeout")
         await release_next.wait()
         return await real_load(*a, **kw)
+
     monkeypatch.setattr(local_service, "_load_under_lock", load)
+
     async def submit(key):
-        return await http.post(f"{BOOK}/analyses",
-            json={"type":"ratios","metrics":["gross_margin"]},
-            headers={**SHORT, "Prefer":"respond-async", "Idempotency-Key":key})
+        return await http.post(
+            f"{BOOK}/analyses",
+            json={"type": "ratios", "metrics": ["gross_margin"]},
+            headers={**SHORT, "Prefer": "respond-async", "Idempotency-Key": key},
+        )
+
     try:
         one = await submit("ind-first")
         assert one.status_code == 202, one.text
@@ -963,35 +1241,49 @@ async def test_replacement_cold_generation_does_not_replay_failed_id(http, local
         a = asyncio.create_task(submit("ind-a"))
         async with asyncio.timeout(4):
             while calls < 2:
-                await asyncio.sleep(.01)
+                await asyncio.sleep(0.01)
         second = await submit("ind-b")
         first = await a
         assert first.status_code == second.status_code == 202, (first.text, second.text)
-        assert (first.json()["id"], second.json()["id"]) == (first.json()["id"], first.json()["id"]), (
-            old_id, first.json()["id"], second.json()["id"], calls)
+        assert (first.json()["id"], second.json()["id"]) == (
+            first.json()["id"],
+            first.json()["id"],
+        ), (old_id, first.json()["id"], second.json()["id"], calls)
         assert first.json()["id"] != old_id and calls == 2
     finally:
         release_first.set()
         release_next.set()
 
 
-async def test_parallel_cold_caller_keeps_own_deadline(http, local_service, monkeypatch):
+async def test_parallel_cold_caller_keeps_own_deadline(
+    http, local_service, monkeypatch
+):
     calls = 0
     entered = asyncio.Event()
     release = asyncio.Event()
     real_load = local_service._load_under_lock
+
     async def held_load(*a, **kw):
         nonlocal calls
         calls += 1
         entered.set()
         await release.wait()
         return await real_load(*a, **kw)
+
     monkeypatch.setattr(local_service, "_load_under_lock", held_load)
+
     async def submit(key, millis):
-        return await http.post(f"{BOOK}/analyses",
-            json={"type":"ratios","metrics":["gross_margin"]},
-            headers={**HEADERS, "X-FAS-Deadline-Ms":str(millis),
-                "Prefer":"respond-async", "Idempotency-Key":key})
+        return await http.post(
+            f"{BOOK}/analyses",
+            json={"type": "ratios", "metrics": ["gross_margin"]},
+            headers={
+                **HEADERS,
+                "X-FAS-Deadline-Ms": str(millis),
+                "Prefer": "respond-async",
+                "Idempotency-Key": key,
+            },
+        )
+
     leader = asyncio.create_task(submit("ind-slow-owner", 3000))
     try:
         await asyncio.wait_for(entered.wait(), 4)
@@ -1000,12 +1292,19 @@ async def test_parallel_cold_caller_keeps_own_deadline(http, local_service, monk
         print(f"{a.status_code=}, {follower.status_code=}, {calls=}, {follower.text=}")
         assert a.status_code == 202
         assert follower.status_code == 202, follower.text
-        assert a.headers["operation-location"] == follower.headers["operation-location"] and calls == 1
+        assert (
+            a.headers["operation-location"] == follower.headers["operation-location"]
+            and calls == 1
+        )
     finally:
         release.set()
 
+
 async def test_cold_preparation_survives_timeout_during_id_registration(
-    http, local_service, redis_runtime, monkeypatch,
+    http,
+    local_service,
+    redis_runtime,
+    monkeypatch,
 ):
     wrote_pointer = asyncio.Event()
     release_registration = asyncio.Event()
@@ -1030,8 +1329,11 @@ async def test_cold_preparation_survives_timeout_during_id_registration(
     monkeypatch.setattr(local_service, "_load_under_lock", held_load)
 
     async def submit(key):
-        return await http.post(f"{BOOK}/analyses", json={"type": "ratios", "metrics": ["gross_margin"]},
-                               headers={**SHORT, "Idempotency-Key": key, "Prefer": "respond-async"})
+        return await http.post(
+            f"{BOOK}/analyses",
+            json={"type": "ratios", "metrics": ["gross_margin"]},
+            headers={**SHORT, "Idempotency-Key": key, "Prefer": "respond-async"},
+        )
 
     first = asyncio.create_task(submit("timed-out-during-registration"))
     try:
@@ -1041,7 +1343,14 @@ async def test_cold_preparation_survives_timeout_during_id_registration(
         release_registration.set()
         posted = await submit("after-registration-timeout")
         assert posted.status_code == 202 and calls == 1
-        assert len(await local_service.ops.list_ops(kind="book.load", job_id=JOB, status=None)) == 1
+        assert (
+            len(
+                await local_service.ops.list_ops(
+                    kind="book.load", job_id=JOB, status=None
+                )
+            )
+            == 1
+        )
         release_load.set()
         assert (await operation(http, posted, wait_ms=10000))["status"] == "succeeded"
     finally:

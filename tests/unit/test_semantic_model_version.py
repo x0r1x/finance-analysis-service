@@ -74,12 +74,18 @@ def _service(store, *, glossary: str = "g-1", glossary_seq: int = 1) -> SimpleNa
         _rules_versions=rules,
         glossary=gloss,
     )
-    service.ensure_semantic_model = FasService.ensure_semantic_model.__get__(service, SimpleNamespace)
-    service.publish_semantic_model_head = FasService.publish_semantic_model_head.__get__(
+    service.ensure_semantic_model = FasService.ensure_semantic_model.__get__(
         service, SimpleNamespace
     )
-    service.publish_semantic_model = FasService.publish_semantic_model.__get__(service, SimpleNamespace)
-    service.recover_semantic_model = FasService.recover_semantic_model.__get__(service, SimpleNamespace)
+    service.publish_semantic_model_head = (
+        FasService.publish_semantic_model_head.__get__(service, SimpleNamespace)
+    )
+    service.publish_semantic_model = FasService.publish_semantic_model.__get__(
+        service, SimpleNamespace
+    )
+    service.recover_semantic_model = FasService.recover_semantic_model.__get__(
+        service, SimpleNamespace
+    )
     return service
 
 
@@ -98,20 +104,28 @@ def test_glossary_change_bumps_smv_not_via_derive_inputs_alone():
 
 def test_metrics_stamp_change_bumps_smv():
     left = semantic_model_version_for(
-        _components(metrics={"version": "1111111111111111", "stamp": "bbbbbbbbbbbbbbbb"})
+        _components(
+            metrics={"version": "1111111111111111", "stamp": "bbbbbbbbbbbbbbbb"}
+        )
     )
     right = semantic_model_version_for(
-        _components(metrics={"version": "1111111111111111", "stamp": "ffffffffffffffff"})
+        _components(
+            metrics={"version": "1111111111111111", "stamp": "ffffffffffffffff"}
+        )
     )
     assert left != right
 
 
 def test_metrics_catalog_version_change_bumps_smv():
     left = semantic_model_version_for(
-        _components(metrics={"version": "1111111111111111", "stamp": "bbbbbbbbbbbbbbbb"})
+        _components(
+            metrics={"version": "1111111111111111", "stamp": "bbbbbbbbbbbbbbbb"}
+        )
     )
     right = semantic_model_version_for(
-        _components(metrics={"version": "2222222222222222", "stamp": "bbbbbbbbbbbbbbbb"})
+        _components(
+            metrics={"version": "2222222222222222", "stamp": "bbbbbbbbbbbbbbbb"}
+        )
     )
     assert left != right
 
@@ -120,9 +134,9 @@ def test_rules_version_change_bumps_smv():
     left = rules_stamp({"missing_total_row": "1"})
     right = rules_stamp({"missing_total_row": "2"})
     assert left != right
-    assert semantic_model_version_for(_components(rules=left[:16])) != semantic_model_version_for(
-        _components(rules=right[:16])
-    )
+    assert semantic_model_version_for(
+        _components(rules=left[:16])
+    ) != semantic_model_version_for(_components(rules=right[:16]))
 
 
 def test_builtin_rules_declare_nonempty_versions():
@@ -147,17 +161,25 @@ def test_state_seq_changes_derive_key_not_smv():
         "model_type_seq": 0,
         "sheet_roles_version": "none",
     }
-    assert derive_key_for(state_seq=0, **shared) != derive_key_for(state_seq=1, **shared)
+    assert derive_key_for(state_seq=0, **shared) != derive_key_for(
+        state_seq=1, **shared
+    )
     assert semantic_model_version_for(components) == smv
 
 
 def test_live_components_stable_and_include_schema():
     rules = {"missing_total_row": "1"}
     first = live_components(
-        "none", model_types_version="mt", metrics_version="catalog1", rules_versions=rules
+        "none",
+        model_types_version="mt",
+        metrics_version="catalog1",
+        rules_versions=rules,
     )
     second = live_components(
-        "none", model_types_version="mt", metrics_version="catalog1", rules_versions=rules
+        "none",
+        model_types_version="mt",
+        metrics_version="catalog1",
+        rules_versions=rules,
     )
     assert first == second
     assert first["schema"] == FAS_SCHEMA_VERSION
@@ -182,10 +204,30 @@ def test_rules_stamp_order_independent():
 
 
 def test_should_advance_head_rejects_older_glossary_seq():
-    current = {"active": "bbbbbbbbbbbbbbbb", "glossary": "g-2", "glossary_seq": 5, "seq": 2}
-    assert should_advance_head(current, glossary="g-1", glossary_seq=4, version="aaaaaaaaaaaaaaaa") is False
-    assert should_advance_head(current, glossary="g-2", glossary_seq=5, version="bbbbbbbbbbbbbbbb") is False
-    assert should_advance_head(current, glossary="g-3", glossary_seq=6, version="cccccccccccccccc") is True
+    current = {
+        "active": "bbbbbbbbbbbbbbbb",
+        "glossary": "g-2",
+        "glossary_seq": 5,
+        "seq": 2,
+    }
+    assert (
+        should_advance_head(
+            current, glossary="g-1", glossary_seq=4, version="aaaaaaaaaaaaaaaa"
+        )
+        is False
+    )
+    assert (
+        should_advance_head(
+            current, glossary="g-2", glossary_seq=5, version="bbbbbbbbbbbbbbbb"
+        )
+        is False
+    )
+    assert (
+        should_advance_head(
+            current, glossary="g-3", glossary_seq=6, version="cccccccccccccccc"
+        )
+        is True
+    )
 
 
 def test_validate_manifest_requires_hash_match_and_components():
@@ -203,7 +245,13 @@ def test_validate_manifest_requires_hash_match_and_components():
     broken = dict(components)
     broken["glossary"] = ""
     with pytest.raises(ValueError, match="пуст"):
-        validate_manifest({**body, "version": semantic_model_version_for(broken), "components": broken})
+        validate_manifest(
+            {
+                **body,
+                "version": semantic_model_version_for(broken),
+                "components": broken,
+            }
+        )
 
 
 def test_run_schema_adds_smv_append_only_at_end():
@@ -213,7 +261,14 @@ def test_run_schema_adds_smv_append_only_at_end():
     # P6 / Phase 5: additive column at end (not inserted before fas_version).
     assert names[-1] == "semantic_model_version"
     assert "derive_key" in names
-    assert next(column for column in doc["columns"] if column["name"] == "semantic_model_version")["since"] == "1.1"
+    assert (
+        next(
+            column
+            for column in doc["columns"]
+            if column["name"] == "semantic_model_version"
+        )["since"]
+        == "1.1"
+    )
 
 
 @pytest.mark.asyncio
@@ -243,11 +298,15 @@ async def test_historical_ensure_does_not_roll_back_head(tmp_path: Path):
     stale = await FasService.publish_semantic_model(service, "g-1")
     assert stale == historical
     assert json.loads(await store.get(HEAD_KEY))["active"] == current
-    assert validate_manifest(json.loads(await store.get(semantic_model_key(historical))))
+    assert validate_manifest(
+        json.loads(await store.get(semantic_model_key(historical)))
+    )
 
 
 @pytest.mark.asyncio
-async def test_publish_head_cas_is_idempotent_and_advances_on_activation(tmp_path: Path):
+async def test_publish_head_cas_is_idempotent_and_advances_on_activation(
+    tmp_path: Path,
+):
     store = LocalStore(tmp_path / "store")
     service = _service(store, glossary="g-1", glossary_seq=1)
     first = await FasService.publish_semantic_model(service, "g-1")
@@ -280,12 +339,15 @@ async def test_stale_delayed_publish_cannot_overwrite_newer_head(tmp_path: Path)
     new_smv = await FasService.publish_semantic_model(service, "g-2")
     assert json.loads(await store.get(HEAD_KEY))["active"] == new_smv
     # Отложенный process A с g-1 / seq=1 не должен победить CAS.
-    assert should_advance_head(
-        json.loads(await store.get(HEAD_KEY)),
-        glossary="g-1",
-        glossary_seq=1,
-        version=old_smv,
-    ) is False
+    assert (
+        should_advance_head(
+            json.loads(await store.get(HEAD_KEY)),
+            glossary="g-1",
+            glossary_seq=1,
+            version=old_smv,
+        )
+        is False
+    )
     rejected = await FasService.publish_semantic_model_head(
         service, old_smv, glossary="g-1", glossary_seq=1
     )
@@ -305,8 +367,8 @@ async def test_recover_semantic_model_republishes_active(tmp_path: Path):
         return await FasService.publish_semantic_model(service, version)
 
     service.glossary.on_publish = _publish
-    service.glossary.recover_semantic_model = GlossaryStore.recover_semantic_model.__get__(
-        service.glossary, _GlossaryPeek
+    service.glossary.recover_semantic_model = (
+        GlossaryStore.recover_semantic_model.__get__(service.glossary, _GlossaryPeek)
     )
     version = await FasService.recover_semantic_model(service)
     assert version
@@ -350,13 +412,19 @@ async def test_describe_marks_estimated_smv_for_old_books(tmp_path: Path):
     assert view.body["semantic_model_source"] == "estimated"
     assert view.body["semantic_model_version"] == estimated
     assert view.body["versions"]["semantic_model_estimated"] is True
-    assert any(item.get("code") == "semantic_model_estimated" for item in view.body["warnings"])
+    assert any(
+        item.get("code") == "semantic_model_estimated" for item in view.body["warnings"]
+    )
 
     pinned = Head(
         build_key="0123456789abcdef",
         state_seq=0,
         derive_key="fedcba9876543210",
-        versions={"glossary": "g-legacy", "semantic_model": estimated, "profile": "p-0"},
+        versions={
+            "glossary": "g-legacy",
+            "semantic_model": estimated,
+            "profile": "p-0",
+        },
     )
     stored = await FasService.describe(service, "a" * 64, pinned, fresh=False)
     assert stored.body["semantic_model_source"] == "stored"
@@ -369,7 +437,10 @@ async def test_analysis_uses_live_smv_while_book_pin_stays(tmp_path: Path):
     service = _service(store)
     book_smv = await FasService.ensure_semantic_model(service, "g-1")
     # Имитация смены metrics после материализации: подменяем stamp через _rules_versions bump.
-    service._rules_versions = {**service._rules_versions, "missing_total_row": "99-test"}
+    service._rules_versions = {
+        **service._rules_versions,
+        "missing_total_row": "99-test",
+    }
     live = await FasService.ensure_semantic_model(service, "g-1")
     assert live != book_smv
     head = Head(
@@ -397,7 +468,10 @@ async def test_old_manifest_immutable_after_config_change(tmp_path: Path):
     service = _service(store)
     old = await FasService.ensure_semantic_model(service, "g-1")
     raw = await store.get(semantic_model_key(old))
-    service._rules_versions = {**service._rules_versions, "missing_total_row": "changed"}
+    service._rules_versions = {
+        **service._rules_versions,
+        "missing_total_row": "changed",
+    }
     new = await FasService.ensure_semantic_model(service, "g-1")
     assert new != old
     assert await store.get(semantic_model_key(old)) == raw
@@ -425,8 +499,12 @@ async def test_run_parquet_writes_smv_beside_derive_key(tmp_path: Path):
         "derive_key": "fedcba9876543210",
         "semantic_model_version": "0123456789abcdef",
         "fas_version": "0.23.0",
-        "created_at_utc": __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
-        "finished_at_utc": __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+        "created_at_utc": __import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc
+        ),
+        "finished_at_utc": __import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc
+        ),
     }
     payload, count = await parquet.write("run", [row], build_key="0123456789abcdef")
     assert count == 1

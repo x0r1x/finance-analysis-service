@@ -153,8 +153,20 @@ def test_missing_lease_rows_do_not_fall_back_to_classic_icr():
         facts=facts,
         bindings=[
             *bindings,
-            _binding("lease_payment", "p", is_primary=False, status="unknown", source="confirmed"),
-            _binding("lease_principal", "n", is_primary=False, status="unknown", source="confirmed"),
+            _binding(
+                "lease_payment",
+                "p",
+                is_primary=False,
+                status="unknown",
+                source="confirmed",
+            ),
+            _binding(
+                "lease_principal",
+                "n",
+                is_primary=False,
+                status="unknown",
+                source="confirmed",
+            ),
         ],
         periods=periods,
     )
@@ -164,7 +176,9 @@ def test_missing_lease_rows_do_not_fall_back_to_classic_icr():
 
 def test_operating_lease_warns_and_does_not_add_the_payment_to_ebitda():
     facts, bindings, periods = _lease_book(evidence={"excludes_lease_interest": True})
-    bindings[2] = _binding("lease_payment", "p", evidence={"operating_lease_in_opex": True})
+    bindings[2] = _binding(
+        "lease_payment", "p", evidence={"operating_lease_in_opex": True}
+    )
     got = lease_interest_coverage(facts=facts, bindings=bindings, periods=periods)
     assert _value(got) == FOUR
     assert got["warnings"][0]["code"] == "operating_lease_numerator"
@@ -215,14 +229,26 @@ def _ytd_year():
     for period, ebitda, interest in zip(
         periods, (100, 180, 250, 400), (20, 50, 70, 100), strict=True
     ):
-        facts.append({**_fact("e", str(ebitda), period["period_id"]), "axis_id": "Sheet!r1"})
-        facts.append({**_fact("i", str(interest), period["period_id"]), "axis_id": "Sheet!r1"})
+        facts.append(
+            {**_fact("e", str(ebitda), period["period_id"]), "axis_id": "Sheet!r1"}
+        )
+        facts.append(
+            {**_fact("i", str(interest), period["period_id"]), "axis_id": "Sheet!r1"}
+        )
     evidence = {"period_basis": "ytd", "period_basis_source": "header"}
     bindings = [
         _binding("ebitda", "e", evidence=evidence),
         _binding("interest", "i", evidence=evidence),
-        _binding("lease_payment", "p", is_primary=False, status="unknown", source="confirmed"),
-        _binding("lease_principal", "n", is_primary=False, status="unknown", source="confirmed"),
+        _binding(
+            "lease_payment", "p", is_primary=False, status="unknown", source="confirmed"
+        ),
+        _binding(
+            "lease_principal",
+            "n",
+            is_primary=False,
+            status="unknown",
+            source="confirmed",
+        ),
     ]
     return facts, bindings, periods
 
@@ -237,7 +263,9 @@ def test_restated_quarters_stay_separate_and_the_year_sums_flows():
         Decimal("3.5000000000"),
         FIVE,
     ]
-    annual = lease_interest_coverage(facts=facts, bindings=bindings, periods=periods, annual=True)
+    annual = lease_interest_coverage(
+        facts=facts, bindings=bindings, periods=periods, annual=True
+    )
     assert annual["metric"] == "icr_lease"
     assert len(annual["rows"]) == 1
     assert _value(annual) == FOUR
@@ -264,8 +292,18 @@ def test_half_year_is_not_divided_by_quarterly_interest_nor_a_year_by_a_quarter(
             },
         ]
         facts = [
-            {"row_key": "e", "axis_id": "pl", "period_id": "h", "normalized_value": "100"},
-            {"row_key": "i", "axis_id": "debt", "period_id": "q", "normalized_value": "20"},
+            {
+                "row_key": "e",
+                "axis_id": "pl",
+                "period_id": "h",
+                "normalized_value": "100",
+            },
+            {
+                "row_key": "i",
+                "axis_id": "debt",
+                "period_id": "q",
+                "normalized_value": "20",
+            },
         ]
         bindings = [
             _binding(
@@ -304,10 +342,21 @@ def test_ltm_numerator_uses_twelve_months_of_interest():
         "period_end": date(2025, 12, 31),
     }
     full = lease_interest_coverage(
-        facts=[{"row_key": "e", "axis_id": "Ratios!r1", "period_id": "2025", "normalized_value": Decimal(40)}]
+        facts=[
+            {
+                "row_key": "e",
+                "axis_id": "Ratios!r1",
+                "period_id": "2025",
+                "normalized_value": Decimal(40),
+            }
+        ]
         + _series("i", quarters, ["-8", "-8", "-8", "-8"]),
         bindings=[
-            _binding("ebitda", "e", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+            _binding(
+                "ebitda",
+                "e",
+                evidence={"period_basis": "ltm", "period_basis_source": "header"},
+            ),
             _binding("interest", "i"),
         ],
         periods=[annual, *quarters],
@@ -316,9 +365,14 @@ def test_ltm_numerator_uses_twelve_months_of_interest():
     assert full["status"] == "succeeded"
     assert full["rows"][0]["value"] == Decimal("1.2500000000")
     short = lease_interest_coverage(
-        facts=_series("e", quarters[:3], ["40", "40", "40"]) + _series("i", quarters[:3], ["-10", "-10", "-10"]),
+        facts=_series("e", quarters[:3], ["40", "40", "40"])
+        + _series("i", quarters[:3], ["-10", "-10", "-10"]),
         bindings=[
-            _binding("ebitda", "e", evidence={"period_basis": "ltm", "period_basis_source": "header"}),
+            _binding(
+                "ebitda",
+                "e",
+                evidence={"period_basis": "ltm", "period_basis_source": "header"},
+            ),
             _binding("interest", "i"),
         ],
         periods=quarters[:3],
@@ -332,11 +386,23 @@ def test_ltm_numerator_uses_twelve_months_of_interest():
 def test_lease_glossary_keeps_2330_on_interest():
     package = load_catalog()
     assert package.resolve("лизинговые платежи").concept == "lease_payments"
-    assert package.resolve("Лизинговый платёж вместе с основным долгом").concept == "lease_payment"
-    assert package.resolve("Основной долг в лизинговом платеже").concept == "lease_principal"
+    assert (
+        package.resolve("Лизинговый платёж вместе с основным долгом").concept
+        == "lease_payment"
+    )
+    assert (
+        package.resolve("Основной долг в лизинговом платеже").concept
+        == "lease_principal"
+    )
     assert package.resolve("Проценты по аренде").concept == "lease_interest"
-    assert package.resolve("Коэффициент покрытия процентов с учётом лизинга").concept == "icr_lease"
+    assert (
+        package.resolve("Коэффициент покрытия процентов с учётом лизинга").concept
+        == "icr_lease"
+    )
     assert package.resolve("2330").concept == "interest"
     assert package.resolve("Проценты к уплате").concept == "interest"
-    assert package.resolve("Процентный доход лизингодателя").concept == "lease_interest_income"
+    assert (
+        package.resolve("Процентный доход лизингодателя").concept
+        == "lease_interest_income"
+    )
     assert package.resolve("Коэффициент покрытия процентов").concept == "icr"

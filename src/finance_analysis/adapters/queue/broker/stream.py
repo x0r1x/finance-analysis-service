@@ -25,7 +25,11 @@ def _text(value) -> str:
 def _rows(claimed) -> list:
     if not claimed:
         return []
-    if isinstance(claimed, (list, tuple)) and len(claimed) >= 2 and isinstance(claimed[1], list):
+    if (
+        isinstance(claimed, (list, tuple))
+        and len(claimed) >= 2
+        and isinstance(claimed[1], list)
+    ):
         return claimed[1]
     if isinstance(claimed, list) and claimed and isinstance(claimed[0], (list, tuple)):
         return claimed
@@ -35,7 +39,9 @@ def _rows(claimed) -> list:
 class FasStreamBroker(RedisStreamBroker):
     """Свой listen поверх Redis Streams. Подтверждение делает worker после выполнения."""
 
-    def __init__(self, url: str, *, settings, queue_name: str, **connection_kwargs) -> None:
+    def __init__(
+        self, url: str, *, settings, queue_name: str, **connection_kwargs
+    ) -> None:
         super().__init__(
             url,
             queue_name=queue_name,
@@ -190,7 +196,9 @@ class FasStreamBroker(RedisStreamBroker):
 
     async def _release_reclaim_lock(self, redis, token: str) -> None:
         try:
-            await redis_script(redis, "release")(keys=[self.reclaim_lock_key()], args=[token])
+            await redis_script(redis, "release")(
+                keys=[self.reclaim_lock_key()], args=[token]
+            )
         except RedisError:
             return
 
@@ -206,7 +214,11 @@ class FasStreamBroker(RedisStreamBroker):
                 count=self.unacknowledged_batch_size,
             )
             rows = _rows(claimed)
-            next_id = _text(claimed[0]) if isinstance(claimed, (list, tuple)) and claimed else "0-0"
+            next_id = (
+                _text(claimed[0])
+                if isinstance(claimed, (list, tuple)) and claimed
+                else "0-0"
+            )
             for row in rows:
                 if not isinstance(row, (list, tuple)) or len(row) < 2:
                     continue

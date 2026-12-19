@@ -65,7 +65,9 @@ def _fact(row: str, period: str, value: str | None, **extra) -> dict:
     return item
 
 
-def _period(period: str, *, grain: str = "year", end: str = "2025-12-31", axis: str = "a") -> dict:
+def _period(
+    period: str, *, grain: str = "year", end: str = "2025-12-31", axis: str = "a"
+) -> dict:
     return {
         "axis_id": axis,
         "period_id": period,
@@ -112,7 +114,9 @@ def _publish(row, bindings, facts, periods):
 def test_total_debt_publishes_selected_components(include_operating, value):
     bindings = [
         _bind("borrowings_lt", "lt", "Long-term borrowings"),
-        _bind("borrowings_lt", "lt_cross_check", "Long-term borrowings", is_primary=False),
+        _bind(
+            "borrowings_lt", "lt_cross_check", "Long-term borrowings", is_primary=False
+        ),
         _bind("borrowings_st", "st", "Short-term borrowings"),
         _bind("finance_lease_liability", "f", "Finance lease liability"),
         _bind("operating_lease_liability", "o", "Operating lease liability"),
@@ -125,9 +129,15 @@ def test_total_debt_publishes_selected_components(include_operating, value):
         _fact("o", "Y", "3", cell_id="Test!A4"),
     ]
     periods = [_period("Y"), _period("Q", grain="quarter", axis="q")]
-    got = _debt(bindings, facts, periods, {
-        "debt_standard": "gaap", "include_operating_lease_liability": include_operating,
-    })
+    got = _debt(
+        bindings,
+        facts,
+        periods,
+        {
+            "debt_standard": "gaap",
+            "include_operating_lease_liability": include_operating,
+        },
+    )
     row = next(item for item in got["rows"] if item["axis_id"] == "a")
     assert (row["status"], row["value"]) == ("computed", Decimal(value))
     published, citations = _publish(row, bindings, facts, periods)
@@ -138,18 +148,36 @@ def test_total_debt_publishes_selected_components(include_operating, value):
     assert published["cell_ids"] == citations == cells
     assert published["value"] == value
     assert published["components"] == row["components"]
-    operating = next(item for item in published["components"] if item["role"] == "operating_lease_liability")
-    assert (operating["included"], operating["cells"]) == (include_operating, ["Test!A4"])
+    operating = next(
+        item
+        for item in published["components"]
+        if item["role"] == "operating_lease_liability"
+    )
+    assert (operating["included"], operating["cells"]) == (
+        include_operating,
+        ["Test!A4"],
+    )
 
 
 def test_list_and_dictionary_components_keep_their_citation_rules():
-    bindings = [_bind("borrowings_lt", "lt", "1410"), _bind("borrowings_st", "st", "1510")]
+    bindings = [
+        _bind("borrowings_lt", "lt", "1410"),
+        _bind("borrowings_st", "st", "1510"),
+    ]
     first = _fact("lt", "Y", "10", cell_id="Test!A1")
-    facts = [_fact("st", "Y", "5", cell_id="Test!A2"), first, {**first, "axis_id": "alias"}]
+    facts = [
+        _fact("st", "Y", "5", cell_id="Test!A2"),
+        first,
+        {**first, "axis_id": "alias"},
+    ]
     periods = [_period("Y")]
     row = {
-        "metric": "total_debt", "axis_id": "a", "period_id": "Y", "status": "computed",
-        "value": Decimal(15), "inputs": ["borrowings_lt", "borrowings_st"],
+        "metric": "total_debt",
+        "axis_id": "a",
+        "period_id": "Y",
+        "status": "computed",
+        "value": Decimal(15),
+        "inputs": ["borrowings_lt", "borrowings_st"],
     }
     selected = [
         {"value": "5", "cells": ["Test!A2", "Test!A1", "Test!A1"]},
@@ -162,25 +190,47 @@ def test_list_and_dictionary_components_keep_their_citation_rules():
     for ordering in (facts, facts[::-1]):
         published, citations = _publish(selected_row, bindings, ordering, periods)
         assert published["cell_ids"] == citations == ["Test!A1", "Test!A2"]
-    for components in ([], [
-        {"value": "0", "cells": ["Test!Z99", ""]},
-        {"value": "5", "cells": ["Test!A2"], "included": False},
-        {"value": None, "cells": ["Test!A1"]},
-    ]):
-        published, citations = _publish({**row, "components": components}, bindings, facts, periods)
+    for components in (
+        [],
+        [
+            {"value": "0", "cells": ["Test!Z99", ""]},
+            {"value": "5", "cells": ["Test!A2"], "included": False},
+            {"value": None, "cells": ["Test!A1"]},
+        ],
+    ):
+        published, citations = _publish(
+            {**row, "components": components}, bindings, facts, periods
+        )
         assert published["cell_ids"] == citations == []
 
-    named = {**row, "components": {"operands": ["Test!A1", "Test!A2", "Test!A1"], "unused": [], "amount": "5"}}
+    named = {
+        **row,
+        "components": {
+            "operands": ["Test!A1", "Test!A2", "Test!A1"],
+            "unused": [],
+            "amount": "5",
+        },
+    }
     assert ratio_cells(named, facts, bindings, periods, frozenset()) == facts
     for fallback in (row, {**row, "components": {"empty": [], "amount": "5"}}):
         published, citations = _publish(fallback, bindings, facts, periods)
         assert published["cell_ids"] == citations == ["Test!A1", "Test!A2"]
 
     amounts = debt_incl_off_balance(
-        components=("borrowings_lt", "borrowings_st"), facts=facts[:2], periods=periods, bindings=bindings,
+        components=("borrowings_lt", "borrowings_st"),
+        facts=facts[:2],
+        periods=periods,
+        bindings=bindings,
     )["rows"][0]
     published, citations = _publish(
-        {**amounts, "metric": "debt_incl_off_balance", "value": Decimal(amounts["value"])}, bindings, facts, periods,
+        {
+            **amounts,
+            "metric": "debt_incl_off_balance",
+            "value": Decimal(amounts["value"]),
+        },
+        bindings,
+        facts,
+        periods,
     )
     assert (published["status"], published["value"]) == ("computed", "15")
     assert published["components"] == {"borrowings_lt": "10", "borrowings_st": "5"}
@@ -251,9 +301,21 @@ def test_section_heading_and_model_sheet_split_the_shared_label():
 def test_lease_breakdown_sums_one_level_and_keeps_other_subaccounts():
     got = _assign(
         [
-            _row("other", "76.05 Прочие расчёты", label_path_text="76 › 76.05 Прочие расчёты"),
-            _row("long", "Долгосрочные", label_path_text="76 › 76.07 Арендные обязательства › Долгосрочные"),
-            _row("short", "Краткосрочные", label_path_text="76 › 76.07 Арендные обязательства › Краткосрочные"),
+            _row(
+                "other",
+                "76.05 Прочие расчёты",
+                label_path_text="76 › 76.05 Прочие расчёты",
+            ),
+            _row(
+                "long",
+                "Долгосрочные",
+                label_path_text="76 › 76.07 Арендные обязательства › Долгосрочные",
+            ),
+            _row(
+                "short",
+                "Краткосрочные",
+                label_path_text="76 › 76.07 Арендные обязательства › Краткосрочные",
+            ),
             _row("mixed", "Прочие обязательства", line_code="1450"),
             _row("named", "в том числе обязательства по аренде", line_code="1520"),
         ]
@@ -273,8 +335,19 @@ def test_sum_on_one_date_uses_one_lease_level():
         [
             _bind("borrowings_lt", "lt", "1410", evidence={"line_code": "1410"}),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
-            _bind("lease_liability", "a", "76.07 долгосрочные", label_path_text="76 › 76.07 › долгосрочные"),
-            _bind("lease_liability", "b", "76.07 краткосрочные", label_path_text="76 › 76.07 › краткосрочные", is_primary=False),
+            _bind(
+                "lease_liability",
+                "a",
+                "76.07 долгосрочные",
+                label_path_text="76 › 76.07 › долгосрочные",
+            ),
+            _bind(
+                "lease_liability",
+                "b",
+                "76.07 краткосрочные",
+                label_path_text="76 › 76.07 › краткосрочные",
+                is_primary=False,
+            ),
         ],
         [
             _fact("lt", "Y", "100"),
@@ -290,11 +363,34 @@ def test_sum_on_one_date_uses_one_lease_level():
         [
             _bind("borrowings_lt", "lt", "1410", evidence={"line_code": "1410"}),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
-            _bind("lease_liability", "total", "76.07 Арендные обязательства", label_path_text="76 › Арендные обязательства"),
-            _bind("lease_liability", "a", "долгосрочные", label_path_text="76 › Арендные обязательства › долгосрочные", is_primary=False),
-            _bind("lease_liability", "b", "краткосрочные", label_path_text="76 › Арендные обязательства › краткосрочные", is_primary=False),
+            _bind(
+                "lease_liability",
+                "total",
+                "76.07 Арендные обязательства",
+                label_path_text="76 › Арендные обязательства",
+            ),
+            _bind(
+                "lease_liability",
+                "a",
+                "долгосрочные",
+                label_path_text="76 › Арендные обязательства › долгосрочные",
+                is_primary=False,
+            ),
+            _bind(
+                "lease_liability",
+                "b",
+                "краткосрочные",
+                label_path_text="76 › Арендные обязательства › краткосрочные",
+                is_primary=False,
+            ),
         ],
-        [_fact("lt", "Y", "100"), _fact("st", "Y", "40"), _fact("total", "Y", "10"), _fact("a", "Y", "7"), _fact("b", "Y", "3")],
+        [
+            _fact("lt", "Y", "100"),
+            _fact("st", "Y", "40"),
+            _fact("total", "Y", "10"),
+            _fact("a", "Y", "7"),
+            _fact("b", "Y", "3"),
+        ],
         periods,
     )
     assert both["rows"][0]["value"] == Decimal(150)
@@ -311,14 +407,21 @@ def test_one_c_hypothesis_requires_every_subaccount_and_keeps_an_explicit_zero()
     }
     numbers = {"1": "1920", "2": "0", "5": "93", "9": "0"}
 
-    def run(include: dict[str, str | None], dashes: frozenset[str] = frozenset(), *, dash_cell="Test!C9"):
+    def run(
+        include: dict[str, str | None],
+        dashes: frozenset[str] = frozenset(),
+        *,
+        dash_cell="Test!C9",
+    ):
         bindings = [
             _bind("borrowings_lt", "lt", "1410", evidence={"line_code": "1410"}),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
         ]
         facts = [_fact("lt", "Y", "0"), _fact("st", "Y", "0")]
         for key, raw in include.items():
-            bindings.append(_bind("lease_liability", key, labels[key], is_primary=key == "1"))
+            bindings.append(
+                _bind("lease_liability", key, labels[key], is_primary=key == "1")
+            )
             if key in dashes:
                 facts.append(_fact(key, "Y", None, display="—", cell_id=dash_cell))
                 facts.append(_fact(key, "Y", None, display="—", cell_id="Test!D9"))
@@ -349,14 +452,24 @@ def test_one_c_hypothesis_requires_every_subaccount_and_keeps_an_explicit_zero()
     dashed, *sources = run(numbers, dashes=frozenset({"9"}))
     assert dashed["value"] == Decimal(1827)
     assert dashed["status"] == "computed"
-    lease = next(item for item in dashed["components"] if item["role"] == "lease_liability")
+    lease = next(
+        item for item in dashed["components"] if item["role"] == "lease_liability"
+    )
     assert lease["cells"] == ["Баланс!1", "Баланс!2", "Баланс!5", "Test!C9"]
     published, citations = _publish(dashed, *sources)
-    assert published["cell_ids"] == citations == sorted([*lease["cells"], "Баланс!lt", "Баланс!st"])
+    assert (
+        published["cell_ids"]
+        == citations
+        == sorted([*lease["cells"], "Баланс!lt", "Баланс!st"])
+    )
     unaddressed, *sources = run(numbers, dashes=frozenset({"9"}), dash_cell=None)
     assert (unaddressed["value"], unaddressed["status"]) == (Decimal(1827), "computed")
     published, citations = _publish(unaddressed, *sources)
-    assert published["cell_ids"] == citations == ["Баланс!1", "Баланс!2", "Баланс!5", "Баланс!lt", "Баланс!st"]
+    assert (
+        published["cell_ids"]
+        == citations
+        == ["Баланс!1", "Баланс!2", "Баланс!5", "Баланс!lt", "Баланс!st"]
+    )
     absent, *sources = run({key: value for key, value in numbers.items() if key != "9"})
     published, citations = _publish(absent, *sources)
     assert (published["value"], published["reason"]) == (None, "missing_subaccount")
@@ -383,8 +496,18 @@ def test_missing_lease_is_not_a_partial_debt_and_confirmed_zero_is():
         [
             _bind("borrowings_lt", "lt", "1410", evidence={"line_code": "1410"}),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
-            _bind("accounts_payable", "rou", "Пояснение 4.2 права пользования активами отсутствуют", is_primary=False),
-            _bind("accounts_payable", "ex", "Применение пункта 11 ФСБУ 25, упрощенный учёт", is_primary=False),
+            _bind(
+                "accounts_payable",
+                "rou",
+                "Пояснение 4.2 права пользования активами отсутствуют",
+                is_primary=False,
+            ),
+            _bind(
+                "accounts_payable",
+                "ex",
+                "Применение пункта 11 ФСБУ 25, упрощенный учёт",
+                is_primary=False,
+            ),
         ],
         [_fact("lt", "Y", "100"), _fact("st", "Y", "40")],
         [_period("Y")],
@@ -396,24 +519,56 @@ def test_missing_lease_is_not_a_partial_debt_and_confirmed_zero_is():
 def test_section_total_infers_zero_only_when_it_reconciles():
     ok = _debt(
         [
-            _bind("section_lt_total", "t", "1400", evidence={"line_code": "1400"}, label_path_text="IV. Долгосрочные обязательства › Итого"),
-            _bind("accounts_payable", "o", "Прочие", label_path_text="IV. Долгосрочные обязательства › Прочие"),
+            _bind(
+                "section_lt_total",
+                "t",
+                "1400",
+                evidence={"line_code": "1400"},
+                label_path_text="IV. Долгосрочные обязательства › Итого",
+            ),
+            _bind(
+                "accounts_payable",
+                "o",
+                "Прочие",
+                label_path_text="IV. Долгосрочные обязательства › Прочие",
+            ),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
             _bind("lease_liability", "l", "Обязательства по аренде"),
         ],
-        [_fact("t", "Y", "50"), _fact("o", "Y", "50"), _fact("st", "Y", "10"), _fact("l", "Y", "0")],
+        [
+            _fact("t", "Y", "50"),
+            _fact("o", "Y", "50"),
+            _fact("st", "Y", "10"),
+            _fact("l", "Y", "0"),
+        ],
         [_period("Y")],
     )
     assert ok["rows"][0]["value"] == Decimal(10)
     assert "borrowings_lt" in ok["rows"][0]["inferred_zero"]
     bad = _debt(
         [
-            _bind("section_lt_total", "t", "1400", evidence={"line_code": "1400"}, label_path_text="IV. Долгосрочные обязательства › Итого"),
-            _bind("accounts_payable", "o", "Прочие", label_path_text="IV. Долгосрочные обязательства › Прочие"),
+            _bind(
+                "section_lt_total",
+                "t",
+                "1400",
+                evidence={"line_code": "1400"},
+                label_path_text="IV. Долгосрочные обязательства › Итого",
+            ),
+            _bind(
+                "accounts_payable",
+                "o",
+                "Прочие",
+                label_path_text="IV. Долгосрочные обязательства › Прочие",
+            ),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
             _bind("lease_liability", "l", "Обязательства по аренде"),
         ],
-        [_fact("t", "Y", "80"), _fact("o", "Y", "50"), _fact("st", "Y", "10"), _fact("l", "Y", "0")],
+        [
+            _fact("t", "Y", "80"),
+            _fact("o", "Y", "50"),
+            _fact("st", "Y", "10"),
+            _fact("l", "Y", "0"),
+        ],
         [_period("Y")],
     )
     assert bad["rows"][0]["value"] is None
@@ -423,8 +578,20 @@ def test_section_total_infers_zero_only_when_it_reconciles():
 def test_units_align_and_parentheses_do_not_flip_the_sign():
     aligned = _debt(
         [
-            _bind("borrowings_lt", "lt", "1410", unit="тыс. руб.", evidence={"line_code": "1410"}),
-            _bind("borrowings_st", "st", "1510", unit="млн руб.", evidence={"line_code": "1510"}),
+            _bind(
+                "borrowings_lt",
+                "lt",
+                "1410",
+                unit="тыс. руб.",
+                evidence={"line_code": "1410"},
+            ),
+            _bind(
+                "borrowings_st",
+                "st",
+                "1510",
+                unit="млн руб.",
+                evidence={"line_code": "1510"},
+            ),
             _bind("lease_liability", "l", "Обязательства по аренде", unit="тыс. руб."),
         ],
         [_fact("lt", "Y", "100"), _fact("st", "Y", "1"), _fact("l", "Y", "10")],
@@ -433,7 +600,13 @@ def test_units_align_and_parentheses_do_not_flip_the_sign():
     assert aligned["rows"][0]["value"] == Decimal(1110000)
     unknown = _debt(
         [
-            _bind("borrowings_lt", "lt", "1410", unit="тыс. руб.", evidence={"line_code": "1410"}),
+            _bind(
+                "borrowings_lt",
+                "lt",
+                "1410",
+                unit="тыс. руб.",
+                evidence={"line_code": "1410"},
+            ),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
             _bind("lease_liability", "l", "Обязательства по аренде", unit="тыс. руб."),
         ],
@@ -447,7 +620,11 @@ def test_units_align_and_parentheses_do_not_flip_the_sign():
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
             _bind("lease_liability", "l", "Обязательства по аренде"),
         ],
-        [_fact("lt", "Y", "-5", display="(5)"), _fact("st", "Y", "40"), _fact("l", "Y", "10")],
+        [
+            _fact("lt", "Y", "-5", display="(5)"),
+            _fact("st", "Y", "40"),
+            _fact("l", "Y", "10"),
+        ],
         [_period("Y")],
     )
     assert signed["rows"][0]["value"] == Decimal(45)
@@ -458,7 +635,13 @@ def test_same_date_collapses_equals_and_conflicts_on_difference():
     same = _debt(
         [
             _bind("borrowings_lt", "q", "1410", evidence={"line_code": "1410"}),
-            _bind("borrowings_lt", "y", "1410", evidence={"line_code": "1410"}, is_primary=False),
+            _bind(
+                "borrowings_lt",
+                "y",
+                "1410",
+                evidence={"line_code": "1410"},
+                is_primary=False,
+            ),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
             _bind("lease_liability", "l", "Обязательства по аренде"),
         ],
@@ -475,7 +658,13 @@ def test_same_date_collapses_equals_and_conflicts_on_difference():
     clash = _debt(
         [
             _bind("borrowings_lt", "q", "1410", evidence={"line_code": "1410"}),
-            _bind("borrowings_lt", "y", "1410", evidence={"line_code": "1410"}, is_primary=False),
+            _bind(
+                "borrowings_lt",
+                "y",
+                "1410",
+                evidence={"line_code": "1410"},
+                is_primary=False,
+            ),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
             _bind("lease_liability", "l", "Обязательства по аренде"),
         ],
@@ -543,14 +732,24 @@ def test_gaap_includes_operating_lease_by_default_and_reports_parts():
         _bind("finance_lease_liability", "f", "Finance lease liability"),
         _bind("operating_lease_liability", "o", "Operating lease liability"),
     ]
-    facts = [_fact("lt", "Y", "10"), _fact("st", "Y", "5"), _fact("f", "Y", "7"), _fact("o", "Y", "3")]
+    facts = [
+        _fact("lt", "Y", "10"),
+        _fact("st", "Y", "5"),
+        _fact("f", "Y", "7"),
+        _fact("o", "Y", "3"),
+    ]
     periods = [_period("Y")]
     included = _debt(bindings, facts, periods, {"debt_standard": "gaap"})
     assert included["rows"][0]["value"] == Decimal(25)
     roles = {item["role"]: item["value"] for item in included["rows"][0]["components"]}
     assert roles["finance_lease_liability"] == "7"
     assert roles["operating_lease_liability"] == "3"
-    excluded = _debt(bindings, facts, periods, {"debt_standard": "gaap", "include_operating_lease_liability": False})
+    excluded = _debt(
+        bindings,
+        facts,
+        periods,
+        {"debt_standard": "gaap", "include_operating_lease_liability": False},
+    )
     assert excluded["rows"][0]["value"] == Decimal(22)
     ras = _debt(
         [
@@ -559,7 +758,12 @@ def test_gaap_includes_operating_lease_by_default_and_reports_parts():
             _bind("lease_liability", "l", "Обязательства по аренде"),
             _bind("operating_lease_liability", "o", "Operating lease liability"),
         ],
-        [_fact("lt", "Y", "10"), _fact("st", "Y", "5"), _fact("l", "Y", "7"), _fact("o", "Y", "3")],
+        [
+            _fact("lt", "Y", "10"),
+            _fact("st", "Y", "5"),
+            _fact("l", "Y", "7"),
+            _fact("o", "Y", "3"),
+        ],
         periods,
         {"debt_standard": "ras", "include_operating_lease_liability": False},
     )
@@ -573,7 +777,12 @@ def test_excluded_operating_lease_does_not_change_status_or_sign():
         _bind("borrowings_st", "st", "Short-term borrowings"),
         _bind("finance_lease_liability", "f", "Finance lease liability"),
         _bind("operating_lease_liability", "oq", "Operating lease liability"),
-        _bind("operating_lease_liability", "oy", "Operating lease liability", is_primary=False),
+        _bind(
+            "operating_lease_liability",
+            "oy",
+            "Operating lease liability",
+            is_primary=False,
+        ),
     ]
     facts = [
         _fact("lt", "Y", "10"),
@@ -583,28 +792,52 @@ def test_excluded_operating_lease_does_not_change_status_or_sign():
         _fact("oy", "Y", "9"),
     ]
     periods = [_period("Y")]
-    off = _debt(bindings, facts, periods, {"debt_standard": "gaap", "include_operating_lease_liability": False})
+    off = _debt(
+        bindings,
+        facts,
+        periods,
+        {"debt_standard": "gaap", "include_operating_lease_liability": False},
+    )
     row = off["rows"][0]
     assert row["status"] == "computed"
     assert row["value"] == Decimal(22)
     assert row["sign_anomaly"] is False
-    operating = next(item for item in row["components"] if item["role"] == "operating_lease_liability")
+    operating = next(
+        item
+        for item in row["components"]
+        if item["role"] == "operating_lease_liability"
+    )
     assert operating["included"] is False
     scaled = [
         _bind("borrowings_lt", "lt", "Long-term borrowings"),
         _bind("borrowings_st", "st", "Short-term borrowings"),
         _bind("finance_lease_liability", "f", "Finance lease liability"),
-        _bind("operating_lease_liability", "o", "Operating lease liability", unit="тыс. руб."),
+        _bind(
+            "operating_lease_liability",
+            "o",
+            "Operating lease liability",
+            unit="тыс. руб.",
+        ),
     ]
     quiet = _debt(
         scaled,
-        [_fact("lt", "Y", "10"), _fact("st", "Y", "5"), _fact("f", "Y", "7"), _fact("o", "Y", "3")],
+        [
+            _fact("lt", "Y", "10"),
+            _fact("st", "Y", "5"),
+            _fact("f", "Y", "7"),
+            _fact("o", "Y", "3"),
+        ],
         periods,
         {"debt_standard": "gaap", "include_operating_lease_liability": False},
     )
     assert quiet["rows"][0]["status"] == "computed"
     assert quiet["rows"][0]["value"] == Decimal(22)
-    on = _debt(bindings, facts, periods, {"debt_standard": "gaap", "include_operating_lease_liability": True})
+    on = _debt(
+        bindings,
+        facts,
+        periods,
+        {"debt_standard": "gaap", "include_operating_lease_liability": True},
+    )
     blocked = on["rows"][0]
     assert blocked["value"] is None
     assert blocked["status"] == "not_computed"
@@ -657,7 +890,11 @@ def test_debt_citations_follow_selected_borrowings_and_lease_levels():
         _bind("borrowings_lt", "lt", "1410"),
         _bind("borrowings_st", "st", "1510"),
     ]
-    facts = [*total_facts, _fact("lt", "Y", "10", cell_id="Test!A1"), _fact("st", "Y", "5", cell_id="Test!A2")]
+    facts = [
+        *total_facts,
+        _fact("lt", "Y", "10", cell_id="Test!A1"),
+        _fact("st", "Y", "5", cell_id="Test!A2"),
+    ]
     row = _debt(bindings, facts, periods)["rows"][0]
     published, citations = _publish(row, bindings, facts, periods)
     assert published["value"] == "22"
@@ -684,7 +921,12 @@ def test_report_names_the_standard_and_the_lease_source():
         [
             _bind("borrowings_lt", "lt", "1410", evidence={"line_code": "1410"}),
             _bind("borrowings_st", "st", "1510", evidence={"line_code": "1510"}),
-            _bind("lease_liability", "l", "76.07 Арендные обязательства", label_path_text="76 › Арендные обязательства"),
+            _bind(
+                "lease_liability",
+                "l",
+                "76.07 Арендные обязательства",
+                label_path_text="76 › Арендные обязательства",
+            ),
         ],
         [_fact("lt", "Y", "1"), _fact("st", "Y", "2"), _fact("l", "Y", "3")],
         [_period("Y")],

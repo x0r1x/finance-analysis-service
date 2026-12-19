@@ -26,11 +26,22 @@ from tests.conftest import JOB, s3_settings
 pytestmark = pytest.mark.asyncio
 
 
-async def test_series_expression_on_minio(tmp_path, minio_endpoint, redis_runtime, builder):
+async def test_series_expression_on_minio(
+    tmp_path, minio_endpoint, redis_runtime, builder
+):
     settings = s3_settings(tmp_path, minio_endpoint)
     settings = settings.model_copy(update={"fas_s3_prefix": f"packt{tmp_path.name}"})
     store = await open_storage(settings)
-    service = FasService(settings, store, __import__("finance_analysis.adapters.storage.parquet_io", fromlist=["PyarrowParquet"]).PyarrowParquet(), builder, WrenQuery(settings), redis_runtime)
+    service = FasService(
+        settings,
+        store,
+        __import__(
+            "finance_analysis.adapters.storage.parquet_io", fromlist=["PyarrowParquet"]
+        ).PyarrowParquet(),
+        builder,
+        WrenQuery(settings),
+        redis_runtime,
+    )
     actor = Actor(user_id="alex", client_id="desk")
     await service.perform_load(JOB, actor=actor, fence=1)
     series = await service.queries.series(
@@ -80,7 +91,9 @@ async def test_rlac_and_unscoped_sql(local_service):
         )
         assert foreign.num_rows == 0
         with pytest.raises(WrenError):
-            await asyncio.to_thread(lambda: slot.engine.query("SELECT cell_id FROM series", limit=10))
+            await asyncio.to_thread(
+                lambda: slot.engine.query("SELECT cell_id FROM series", limit=10)
+            )
         with pytest.raises(WrenError):
             await asyncio.to_thread(
                 lambda: slot.engine.query(
@@ -113,7 +126,9 @@ async def test_minio_region_and_conditional(minio_endpoint, tmp_path):
     if path.is_file():
         existing = json.loads(path.read_text())
     existing["minio"] = report
-    path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+    path.write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     await store.delete_prefix("")
 
 
@@ -127,13 +142,17 @@ async def test_pool_memory_and_gil(local_service):
     async def factory():
         return await local_service.query._create(JOB, pin["paths"])
 
-    async with await local_service.query.pool.lease((JOB, head.build_key, head.derive_key), factory) as slot:
+    async with await local_service.query.pool.lease(
+        (JOB, head.build_key, head.derive_key), factory
+    ) as slot:
         notes = dict(slot.limits)
         started = time.perf_counter()
         loop_ticks = 0
 
         def heavy():
-            slot.engine._get_connector().connection.execute("SELECT count(*) FROM range(2000000)").fetchone()
+            slot.engine._get_connector().connection.execute(
+                "SELECT count(*) FROM range(2000000)"
+            ).fetchone()
 
         async def tick():
             nonlocal loop_ticks
@@ -159,6 +178,8 @@ async def test_pool_memory_and_gil(local_service):
     path.parent.mkdir(parents=True, exist_ok=True)
     existing = json.loads(path.read_text()) if path.is_file() else {}
     existing["pool"] = notes
-    path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+    path.write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     assert notes.get("set_ok") is True
     assert _apply_limits

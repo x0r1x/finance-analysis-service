@@ -43,7 +43,11 @@ def structure_failures(row: dict, concept, *, label: str) -> tuple[str, ...]:
 
 def _inventory_failure(row: dict, label: str, unit: str) -> str | None:
     context = " ".join(
-        (*label_path(row), str(row.get("parent_label") or ""), str(row.get("label_path_text") or ""))
+        (
+            *label_path(row),
+            str(row.get("parent_label") or ""),
+            str(row.get("label_path_text") or ""),
+        )
     )
     if unit.strip(". ") in _DAY_UNITS or _TURNOVER_LABEL.search(f"{label} {context}"):
         return "unit_mismatch"

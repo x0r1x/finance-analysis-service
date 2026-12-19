@@ -133,7 +133,13 @@ def test_book_dscr_is_reported_when_the_covenant_cannot_run():
                 },
             ],
             "bindings": bindings,
-            "periods": [{"axis_id": "Outputs!r1", "period_id": "2016", "period_key_base": "2016"}],
+            "periods": [
+                {
+                    "axis_id": "Outputs!r1",
+                    "period_id": "2016",
+                    "period_key_base": "2016",
+                }
+            ],
             "period_phase": {},
             "explicit_phases": False,
             "sign_convention": "outflow_negative",
@@ -150,7 +156,9 @@ def test_book_dscr_is_reported_when_the_covenant_cannot_run():
     )
     assert got["status"] == "succeeded"
     assert got["definition_source"] == "reported"
-    assert [(row["variant"], row["value"]) for row in got["rows"]] == [("reported", Decimal("1.476"))]
+    assert [(row["variant"], row["value"]) for row in got["rows"]] == [
+        ("reported", Decimal("1.476"))
+    ]
     assert "cash_taxes" in got["missing_inputs"]
     warning = next(item for item in got["warnings"] if item["code"] == "dscr_reported")
     assert warning["params"]["variant"] == "corporate_covenant"
@@ -207,7 +215,13 @@ def test_corporate_covenant_refusal_is_collected_with_the_published_read():
                     "source": "inferred",
                 }
             ],
-            "periods": [{"axis_id": "Outputs!r1", "period_id": "2016", "period_key_base": "2016"}],
+            "periods": [
+                {
+                    "axis_id": "Outputs!r1",
+                    "period_id": "2016",
+                    "period_key_base": "2016",
+                }
+            ],
             "period_phase": {},
             "explicit_phases": False,
             "sign_convention": "outflow_negative",
@@ -217,7 +231,9 @@ def test_corporate_covenant_refusal_is_collected_with_the_published_read():
         profile=None,
         profile_ref=None,
         composed=types.composed,
-        concepts=frozenset({"ebitda", "cash_taxes", "capex", "interest", "principal", "dscr"}),
+        concepts=frozenset(
+            {"ebitda", "cash_taxes", "capex", "interest", "principal", "dscr"}
+        ),
         money=frozenset({"ebitda", "cash_taxes", "capex", "interest", "principal"}),
         interest_order=types.interest_order,
         row_fallbacks=types.row_fallbacks,
@@ -228,16 +244,30 @@ def test_corporate_covenant_refusal_is_collected_with_the_published_read():
     assert [item.execution_status for item in collect] == ["not_run", "published"]
     attempt, published = collect
     assert attempt.published_read == published.implementation == "dscr.reported"
-    assert attempt.plan_content_sha256 == published.plan_content_sha256 == "plan-digest-corporate"
+    assert (
+        attempt.plan_content_sha256
+        == published.plan_content_sha256
+        == "plan-digest-corporate"
+    )
     assert attempt.implementation == "dscr.corporate_covenant@1"
     assert attempt.fact_observations == ()
     refused = attempt.period_results[0]
-    assert (refused.axis_id, refused.period_id, refused.status) == ("Outputs!r1", "2016", "missing_input")
+    assert (refused.axis_id, refused.period_id, refused.status) == (
+        "Outputs!r1",
+        "2016",
+        "missing_input",
+    )
     assert refused.reason == "concept_unknown"
     assert refused.steps == ()
-    assert refused.numerator is None and refused.denominator is None and refused.value is None
+    assert (
+        refused.numerator is None
+        and refused.denominator is None
+        and refused.value is None
+    )
     assert refused.missing_concepts == (("2016", ("cash_taxes",)),)
-    assert [step.operation for step in published.period_results[0].steps] == ["publication"]
+    assert [step.operation for step in published.period_results[0].steps] == [
+        "publication"
+    ]
 
 
 def test_computed_catalog_dscr_does_not_take_the_book_row():
@@ -274,7 +304,13 @@ def test_computed_catalog_dscr_does_not_take_the_book_row():
                 },
             ],
             "bindings": bindings,
-            "periods": [{"axis_id": "Outputs!r1", "period_id": "2016", "period_key_base": "2016"}],
+            "periods": [
+                {
+                    "axis_id": "Outputs!r1",
+                    "period_id": "2016",
+                    "period_key_base": "2016",
+                }
+            ],
             "period_phase": {},
             "explicit_phases": False,
             "sign_convention": "outflow_negative",
@@ -324,7 +360,9 @@ def _book_call(attempt: dict) -> dict:
     )
 
 
-@pytest.mark.parametrize("status", ["scale_unconfirmed", "basis_mismatch", "no_debt_service", "input_absent"])
+@pytest.mark.parametrize(
+    "status", ["scale_unconfirmed", "basis_mismatch", "no_debt_service", "input_absent"]
+)
 def test_other_recalculation_statuses_do_not_take_the_book_row(status):
     """A refusal that is not a missing input stays that refusal, even when the book has a DSCR cell.
 
@@ -353,7 +391,12 @@ def test_needs_input_reports_the_book_row_and_keeps_the_question():
                     "normalized_value": "3.5",
                 }
             ],
-            "bindings": [_primary("cfads"), _primary("debt_service"), second, _primary("dscr")],
+            "bindings": [
+                _primary("cfads"),
+                _primary("debt_service"),
+                second,
+                _primary("dscr"),
+            ],
             "periods": [{"axis_id": "A", "period_id": "Y1"}],
             "period_phase": {},
             "explicit_phases": False,
@@ -371,7 +414,9 @@ def test_needs_input_reports_the_book_row_and_keeps_the_question():
     )
     assert got["status"] == "succeeded"
     assert got["definition_source"] == "reported"
-    assert [(row["variant"], row["value"]) for row in got["rows"]] == [("reported", Decimal("3.5"))]
+    assert [(row["variant"], row["value"]) for row in got["rows"]] == [
+        ("reported", Decimal("3.5"))
+    ]
     assert got["needs_input"][0]["reason"] == "ambiguous"
     assert "debt_service" in got["missing_inputs"]
 
@@ -455,7 +500,11 @@ def test_published_read_keeps_the_attempt_plan_digest():
         subject = "cfads"
 
         def as_dict(self):
-            return {"kind": "concept", "reason": "concept_unknown", "subject": self.subject}
+            return {
+                "kind": "concept",
+                "reason": "concept_unknown",
+                "subject": self.subject,
+            }
 
     class _Plan:
         status = "missing_input"
@@ -504,8 +553,14 @@ def test_published_read_keeps_the_attempt_plan_digest():
     attempt, published = collect
     assert attempt.execution_status == "not_run"
     assert published.execution_status == "published"
-    assert published.plan_content_sha256 == attempt.plan_content_sha256 == "plan-digest-reported"
-    assert [step.operation for step in published.period_results[0].steps] == ["publication"]
+    assert (
+        published.plan_content_sha256
+        == attempt.plan_content_sha256
+        == "plan-digest-reported"
+    )
+    assert [step.operation for step in published.period_results[0].steps] == [
+        "publication"
+    ]
 
 
 def test_a_plan_that_rejected_the_book_row_does_not_report_it():
@@ -515,7 +570,11 @@ def test_a_plan_that_rejected_the_book_row_does_not_report_it():
         subject = "cfads"
 
         def as_dict(self):
-            return {"kind": "concept", "reason": "concept_unknown", "subject": self.subject}
+            return {
+                "kind": "concept",
+                "reason": "concept_unknown",
+                "subject": self.subject,
+            }
 
     class _Rejected:
         concept = "dscr"

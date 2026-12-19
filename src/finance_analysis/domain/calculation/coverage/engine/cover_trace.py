@@ -42,7 +42,9 @@ def _store_parent(collect, source) -> None:
 
     if source is None or not source.evidence_id:
         return
-    if any(getattr(item, "evidence_id", None) == source.evidence_id for item in collect):
+    if any(
+        getattr(item, "evidence_id", None) == source.evidence_id for item in collect
+    ):
         return
     collect.append(source)
 
@@ -74,7 +76,17 @@ def _carry_source(book: EvidenceBook, source) -> None:
     book.semantic_model_version = source.semantic_model_version
 
 
-def _keep_adscr(collect, rows, sums, source, *, sign_convention, marker_class, explicit_phases, direction) -> None:
+def _keep_adscr(
+    collect,
+    rows,
+    sums,
+    source,
+    *,
+    sign_convention,
+    marker_class,
+    explicit_phases,
+    direction,
+) -> None:
     periods = []
     for row in rows:
         if row["status"] != "computed":
@@ -94,7 +106,10 @@ def _keep_adscr(collect, rows, sums, source, *, sign_convention, marker_class, e
                     TransformationStep(
                         1,
                         "adscr_window",
-                        tuple(f"period:{row['axis_id']}:{period_id}" for period_id in window),
+                        tuple(
+                            f"period:{row['axis_id']}:{period_id}"
+                            for period_id in window
+                        ),
                         row["value"],
                         {
                             "window_months": WINDOW_MONTHS,
@@ -135,7 +150,9 @@ def _keep_adscr(collect, rows, sums, source, *, sign_convention, marker_class, e
     )
 
 
-def _keep_reduction(collect, metric, rows, source, *, sign_convention, marker_class, explicit_phases) -> None:
+def _keep_reduction(
+    collect, metric, rows, source, *, sign_convention, marker_class, explicit_phases
+) -> None:
     axes = []
     for row in rows:
         if row.get("status") == "computed" and row.get("axis_id") not in axes:
@@ -158,12 +175,19 @@ def _keep_reduction(collect, metric, rows, source, *, sign_convention, marker_cl
                     metric,
                     refs,
                     row["value"],
-                    {"variant": row.get("variant"), "over": list(row.get("over") or [])},
+                    {
+                        "variant": row.get("variant"),
+                        "over": list(row.get("over") or []),
+                    },
                 )
             )
         if not steps:
             continue
-        first = next(row for row in rows if row.get("status") == "computed" and row.get("axis_id") == axis)
+        first = next(
+            row
+            for row in rows
+            if row.get("status") == "computed" and row.get("axis_id") == axis
+        )
         summaries.append(
             PeriodResult(
                 axis_id=axis,

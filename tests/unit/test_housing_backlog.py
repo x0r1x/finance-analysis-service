@@ -50,7 +50,14 @@ def _fact(row: str, period: str, value) -> dict:
     }
 
 
-def _period(period: str, index: int, *, grain: str = "quarter", start: date | None = None, end: date | None = None) -> dict:
+def _period(
+    period: str,
+    index: int,
+    *,
+    grain: str = "quarter",
+    start: date | None = None,
+    end: date | None = None,
+) -> dict:
     item = {
         "period_id": period,
         "axis_id": "a",
@@ -71,16 +78,28 @@ def _quarters() -> list[dict]:
         ("Q3", 3, date(2024, 7, 1), date(2024, 9, 30)),
         ("Q4", 4, date(2024, 10, 1), date(2024, 12, 31)),
     )
-    return [_period(name, index, start=start, end=end) for name, index, start, end in spans]
+    return [
+        _period(name, index, start=start, end=end) for name, index, start, end in spans
+    ]
 
 
-def _cash(periods: list[str], numbers: dict[str, list]) -> tuple[list[dict], list[dict]]:
+def _cash(
+    periods: list[str], numbers: dict[str, list]
+) -> tuple[list[dict], list[dict]]:
     roles = (
         ("cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"),
         ("cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"),
         ("financing_inflows", "in", "Поступления по финансовой деятельности"),
-        ("senior_principal", "prin", "Погашение основного долга по несубординированным кредитам"),
-        ("senior_interest_paid", "intr", "Уплаченные проценты по несубординированным кредитам"),
+        (
+            "senior_principal",
+            "prin",
+            "Погашение основного долга по несубординированным кредитам",
+        ),
+        (
+            "senior_interest_paid",
+            "intr",
+            "Уплаченные проценты по несубординированным кредитам",
+        ),
     )
     bindings = [_bind(concept, row, label) for concept, row, label in roles]
     facts = []
@@ -109,16 +128,30 @@ def test_pf_cover_is_not_routed_without_a_flag():
     assert use_housing_cover("llcr", None, "pf", None) is False
     assert use_housing_cover("dscr_min", None, "pf", None) is False
     assert use_housing_cover("adscr", None, "pf", None) is False
-    assert use_housing_cover("dscr_avg", None, "pf", {"dscr_definition": {"variant": "pf"}}) is False
-    assert dispatch_cover(
-        "llcr",
-        metric_variant=None,
-        dscr_variant="pf",
-        profile=None,
-        basis="period_end",
-        direction="lookback",
-        common={"facts": [], "bindings": [], "periods": [], "sign_convention": "outflow_negative", "absent": frozenset()},
-    ) is None
+    assert (
+        use_housing_cover(
+            "dscr_avg", None, "pf", {"dscr_definition": {"variant": "pf"}}
+        )
+        is False
+    )
+    assert (
+        dispatch_cover(
+            "llcr",
+            metric_variant=None,
+            dscr_variant="pf",
+            profile=None,
+            basis="period_end",
+            direction="lookback",
+            common={
+                "facts": [],
+                "bindings": [],
+                "periods": [],
+                "sign_convention": "outflow_negative",
+                "absent": frozenset(),
+            },
+        )
+        is None
+    )
     assert use_housing_cover("llcr", "cbr590", "housing", None) is True
     assert use_housing_cover("dscr_min", None, "housing", None) is True
     assert use_housing_cover("escrow_blended_rate", None, "pf", None) is True
@@ -168,7 +201,13 @@ def test_cbr590_sums_nominal_cash_and_refuses_a_missing_guarantee():
     assert blocked["rows"][0]["value"] is None
     assert "cfi_statement" in blocked["rows"][0]["missing"]
 
-    stock = bindings + [_bind("guaranteed_funds", "g", "Иные деньги, гарантированно доступные для целевого кредита")]
+    stock = bindings + [
+        _bind(
+            "guaranteed_funds",
+            "g",
+            "Иные деньги, гарантированно доступные для целевого кредита",
+        )
+    ]
     stock_facts = facts + [_fact("g", "Q2", "20")]
     got = _cover("llcr", stock, stock_facts, periods, variant="cbr590")
     assert got["rows"][0]["status"] == "computed"
@@ -202,7 +241,9 @@ def test_cbr590_keeps_a_negative_numerator_and_a_zero_denominator():
             "senior_interest_paid": ["0"],
         },
     )
-    got = _cover("llcr", negative, facts, periods, profile={"guaranteed_funds_none": True})
+    got = _cover(
+        "llcr", negative, facts, periods, profile={"guaranteed_funds_none": True}
+    )
     assert got["rows"][0]["value"] == quantize_ratio(Decimal(-30) / Decimal(10))
     zero, zero_facts = _cash(
         ["Q1"],
@@ -214,7 +255,9 @@ def test_cbr590_keeps_a_negative_numerator_and_a_zero_denominator():
             "senior_interest_paid": ["0"],
         },
     )
-    empty = _cover("llcr", zero, zero_facts, periods, profile={"guaranteed_funds_none": True})
+    empty = _cover(
+        "llcr", zero, zero_facts, periods, profile={"guaranteed_funds_none": True}
+    )
     assert empty["rows"][0]["status"] == "no_debt_service"
     assert empty["rows"][0]["value"] is None
 
@@ -243,14 +286,28 @@ def test_domrf_uses_the_limit_plus_interest_and_not_outstanding():
     assert "credit_limit" in refused["rows"][0]["missing"]
     assert "70" not in refused["rows"][0]["components"].values()
 
-    limited = outstanding + [_bind("credit_limit", "lim", "Лимит кредита проектного финансирования")]
-    got = _cover("llcr", limited, facts + [_fact("d", "Q2", "70"), _fact("lim", "Q2", "100")], periods, variant="domrf")
+    limited = outstanding + [
+        _bind("credit_limit", "lim", "Лимит кредита проектного финансирования")
+    ]
+    got = _cover(
+        "llcr",
+        limited,
+        facts + [_fact("d", "Q2", "70"), _fact("lim", "Q2", "100")],
+        periods,
+        variant="domrf",
+    )
     assert got["rows"][0]["value"] == quantize_ratio(Decimal(180) / Decimal(118))
     assert got["rows"][0]["variant"] == "domrf"
     assert "credit_limit" in got["rows"][0]["composition"]
     assert "гарантированно" not in got["rows"][0]["composition"]
     text = render_markdown(
-        {"analysis_id": "a", "status": "succeeded", "builder_ref": {}, "versions": {}, "result_data": {"ratios": got["rows"]}}
+        {
+            "analysis_id": "a",
+            "status": "succeeded",
+            "builder_ref": {},
+            "versions": {},
+            "result_data": {"ratios": got["rows"]},
+        }
     )
     assert "variant: domrf" in text
     assert "не универсальный DSCR" in text
@@ -262,7 +319,12 @@ def test_rate_scale_is_profile_math_and_does_not_invent_a_ladder():
         _bind("debt_outstanding", "d", "Остаток долга"),
         _bind("escrow_balance", "e", "Остаток на счетах эскроу"),
     ]
-    bare = _cover("escrow_blended_rate", bindings, [_fact("d", "Q1", "100"), _fact("e", "Q1", "40")], periods)
+    bare = _cover(
+        "escrow_blended_rate",
+        bindings,
+        [_fact("d", "Q1", "100"), _fact("e", "Q1", "40")],
+        periods,
+    )
     assert bare["rows"][0]["status"] == "not_computed"
     assert bare["rows"][0]["reason"] == "rate_scale_unconfigured"
     assert bare["rows"][0]["value"] is None
@@ -292,7 +354,12 @@ def test_rate_scale_is_profile_math_and_does_not_invent_a_ladder():
         bindings,
         [_fact("d", "Q1", "100"), _fact("e", "Q1", "160")],
         periods,
-        profile={"escrow_rate_scale": {**scale, "rungs": [{"coverage": "1.5", "rate": "0.03"}]}},
+        profile={
+            "escrow_rate_scale": {
+                **scale,
+                "rungs": [{"coverage": "1.5", "rate": "0.03"}],
+            }
+        },
     )
     assert rung["rows"][0]["value"] == quantize_ratio(Decimal("0.03"))
     below = _cover(
@@ -300,7 +367,12 @@ def test_rate_scale_is_profile_math_and_does_not_invent_a_ladder():
         bindings,
         [_fact("d", "Q1", "100"), _fact("e", "Q1", "40")],
         periods,
-        profile={"escrow_rate_scale": {**scale, "rungs": [{"coverage": "1.5", "rate": "0.03"}]}},
+        profile={
+            "escrow_rate_scale": {
+                **scale,
+                "rungs": [{"coverage": "1.5", "rate": "0.03"}],
+            }
+        },
     )
     assert below["rows"][0]["value"] == quantize_ratio(Decimal("9.2") / Decimal(100))
 
@@ -446,7 +518,9 @@ def test_housing_min_avg_and_adscr_fail_closed():
     average = _cover("dscr_avg", bindings, facts, periods, variant="housing")
     by_reduction = {row["reduction"]: row for row in average["rows"]}
     assert set(by_reduction) == {"mean_of_ratios", "ratio_of_sums"}
-    assert by_reduction["ratio_of_sums"]["value"] == quantize_ratio(Decimal(280) / Decimal(170))
+    assert by_reduction["ratio_of_sums"]["value"] == quantize_ratio(
+        Decimal(280) / Decimal(170)
+    )
     assert all(row["variant"] == "housing" for row in average["rows"])
 
     annual = _cover("adscr", bindings, facts, periods, variant="housing")
@@ -469,9 +543,13 @@ def test_housing_min_avg_and_adscr_fail_closed():
     blocked = _cover("dscr_min", hole_bindings, hole_facts, periods, variant="housing")
     assert blocked["rows"][0]["value"] is None
     assert blocked["rows"][0]["status"] == "not_computed"
-    blocked_avg = _cover("dscr_avg", hole_bindings, hole_facts, periods, variant="housing")
+    blocked_avg = _cover(
+        "dscr_avg", hole_bindings, hole_facts, periods, variant="housing"
+    )
     assert all(row["value"] is None for row in blocked_avg["rows"])
-    blocked_year = _cover("adscr", hole_bindings, hole_facts, periods, variant="housing")
+    blocked_year = _cover(
+        "adscr", hole_bindings, hole_facts, periods, variant="housing"
+    )
     assert blocked_year["rows"][3]["value"] is None
 
     idle_bindings, idle_facts = _cash(
@@ -492,7 +570,9 @@ def test_housing_min_avg_and_adscr_fail_closed():
 
 
 def test_year_grain_does_not_invent_an_adscr_window():
-    periods = [_period("Y", 1, grain="year", start=date(2024, 1, 1), end=date(2024, 12, 31))]
+    periods = [
+        _period("Y", 1, grain="year", start=date(2024, 1, 1), end=date(2024, 12, 31))
+    ]
     bindings, facts = _cash(
         ["Y"],
         {
@@ -518,11 +598,19 @@ def test_pkp_is_not_invented_and_escrow_types_select_the_new_variants():
     assert types.types["development_escrow"].variants["dscr_min"] == "housing"
     assert types.types["development_escrow"].variants["adscr"] == "housing"
     assert types.types["development_escrow"].variants["llcr"] == "cbr590"
-    assert applicability(types, ("development_escrow",), "escrow_blended_rate") == "optional"
-    assert "llcr" not in types.types["project_finance"].variants or types.types["project_finance"].variants.get("llcr") != "cbr590"
+    assert (
+        applicability(types, ("development_escrow",), "escrow_blended_rate")
+        == "optional"
+    )
+    assert (
+        "llcr" not in types.types["project_finance"].variants
+        or types.types["project_finance"].variants.get("llcr") != "cbr590"
+    )
     assert types.types["project_finance"].variants["dscr"] == "pf"
     package = load_catalog()
-    assert {"guaranteed_funds", "credit_limit", "senior_fees", "senior_swaps"} <= set(package.concepts)
+    assert {"guaranteed_funds", "credit_limit", "senior_fees", "senior_swaps"} <= set(
+        package.concepts
+    )
 
 
 def test_profile_variant_selects_domrf_without_touching_pf():
@@ -537,9 +625,17 @@ def test_profile_variant_selects_domrf_without_touching_pf():
             "senior_interest_paid": ["2"],
         },
     )
-    bindings.append(_bind("credit_limit", "lim", "Лимит кредита проектного финансирования"))
+    bindings.append(
+        _bind("credit_limit", "lim", "Лимит кредита проектного финансирования")
+    )
     facts.append(_fact("lim", "Q1", "50"))
-    got = _cover("llcr", bindings, facts, periods, profile={"llcr_definition": {"variant": "domrf"}})
+    got = _cover(
+        "llcr",
+        bindings,
+        facts,
+        periods,
+        profile={"llcr_definition": {"variant": "domrf"}},
+    )
     assert got["rows"][0]["variant"] == "domrf"
     assert got["rows"][0]["value"] == quantize_ratio(Decimal(20) / Decimal(52))
 
@@ -566,7 +662,9 @@ def test_llcr_does_not_inherit_periodic_dscr_flags():
             "senior_interest_paid": ["2", "4"],
         },
     )
-    bindings = [row for row in bindings if row["effective_concept"] != "senior_interest_paid"]
+    bindings = [
+        row for row in bindings if row["effective_concept"] != "senior_interest_paid"
+    ]
     bindings.append(_senior_interest())
     bindings.append(
         _bind(
@@ -591,21 +689,44 @@ def test_llcr_does_not_inherit_periodic_dscr_flags():
         "include_senior_fees": True,
         "include_senior_swaps": True,
     }
-    housing_off = housing_dscr(facts=facts, bindings=bindings, periods=periods, profile={"interest_addback": False})
-    housing_on = housing_dscr(facts=facts, bindings=bindings, periods=periods, profile={"interest_addback": True})
+    housing_off = housing_dscr(
+        facts=facts,
+        bindings=bindings,
+        periods=periods,
+        profile={"interest_addback": False},
+    )
+    housing_on = housing_dscr(
+        facts=facts,
+        bindings=bindings,
+        periods=periods,
+        profile={"interest_addback": True},
+    )
     assert housing_on["rows"][0]["value"] != housing_off["rows"][0]["value"]
     base = _cover("llcr", bindings, facts, periods, variant="cbr590", profile=plain)
-    touched = _cover("llcr", bindings, facts, periods, variant="cbr590", profile=flagged)
+    touched = _cover(
+        "llcr", bindings, facts, periods, variant="cbr590", profile=flagged
+    )
     assert base["rows"][0]["status"] == "computed"
     assert touched["rows"][0]["value"] == base["rows"][0]["value"]
     assert touched["rows"][0]["status"] == "computed"
     assert "interest_addback" not in touched["rows"][0]["components"]
     assert "senior_fees" not in touched["rows"][0]["components"]
     assert touched["rows"][0]["definition"] == "llcr.cbr590@service-v1"
-    assert "не воспроизведение закрытой модели банка" in touched["rows"][0]["methodology"]
-    limit = bindings + [_bind("credit_limit", "lim", "Лимит кредита проектного финансирования")]
+    assert (
+        "не воспроизведение закрытой модели банка" in touched["rows"][0]["methodology"]
+    )
+    limit = bindings + [
+        _bind("credit_limit", "lim", "Лимит кредита проектного финансирования")
+    ]
     limited = facts + [_fact("lim", "Q2", "40")]
-    domrf_off = _cover("llcr", limit, limited, periods, variant="domrf", profile={"interest_addback": False})
+    domrf_off = _cover(
+        "llcr",
+        limit,
+        limited,
+        periods,
+        variant="domrf",
+        profile={"interest_addback": False},
+    )
     domrf_on = _cover("llcr", limit, limited, periods, variant="domrf", profile=flagged)
     assert domrf_on["rows"][0]["value"] == domrf_off["rows"][0]["value"]
     assert domrf_on["rows"][0]["definition"] == "llcr.domrf@service-v1"
@@ -614,23 +735,70 @@ def test_llcr_does_not_inherit_periodic_dscr_flags():
 
 def test_rate_scale_rejects_a_weak_profile():
     assert scale_error({"base_rate": "0", "special_rate": "1"}) is None
-    assert scale_error({"base_rate": "1", "special_rate": "0", "rungs": [{"coverage": "0", "rate": "1"}]}) is None
+    assert (
+        scale_error(
+            {
+                "base_rate": "1",
+                "special_rate": "0",
+                "rungs": [{"coverage": "0", "rate": "1"}],
+            }
+        )
+        is None
+    )
     assert scale_error({"base_rate": "-0.01", "special_rate": "0.05"}) is not None
     assert scale_error({"base_rate": "1.01", "special_rate": "0.05"}) is not None
     assert scale_error({"base_rate": "0.12", "special_rate": "-0.01"}) is not None
     assert scale_error({"base_rate": "0.12", "special_rate": "1.01"}) is not None
-    assert scale_error({"base_rate": "0.12", "special_rate": "0.05", "rungs": [{"coverage": "-0.1", "rate": "0.04"}]}) is not None
-    assert scale_error({"base_rate": "0.12", "special_rate": "0.05", "rungs": [{"coverage": "1", "rate": "1.01"}]}) is not None
+    assert (
+        scale_error(
+            {
+                "base_rate": "0.12",
+                "special_rate": "0.05",
+                "rungs": [{"coverage": "-0.1", "rate": "0.04"}],
+            }
+        )
+        is not None
+    )
+    assert (
+        scale_error(
+            {
+                "base_rate": "0.12",
+                "special_rate": "0.05",
+                "rungs": [{"coverage": "1", "rate": "1.01"}],
+            }
+        )
+        is not None
+    )
     duplicate = scale_error(
-        {"base_rate": "0.12", "special_rate": "0.05", "rungs": [{"coverage": "1", "rate": "0.04"}, {"coverage": "1", "rate": "0.03"}]}
+        {
+            "base_rate": "0.12",
+            "special_rate": "0.05",
+            "rungs": [
+                {"coverage": "1", "rate": "0.04"},
+                {"coverage": "1", "rate": "0.03"},
+            ],
+        }
     )
     assert duplicate is not None
     ordered = scale_error(
-        {"base_rate": "0.12", "special_rate": "0.05", "rungs": [{"coverage": "1.5", "rate": "0.03"}, {"coverage": "1", "rate": "0.04"}]}
+        {
+            "base_rate": "0.12",
+            "special_rate": "0.05",
+            "rungs": [
+                {"coverage": "1.5", "rate": "0.03"},
+                {"coverage": "1", "rate": "0.04"},
+            ],
+        }
     )
     assert ordered is not None
-    assert scale_error({"base_rate": "0.12", "special_rate": "0.05", "rungs": ""}) is not None
-    assert scale_error({"base_rate": "0.12", "special_rate": "0.05", "rungs": None}) is not None
+    assert (
+        scale_error({"base_rate": "0.12", "special_rate": "0.05", "rungs": ""})
+        is not None
+    )
+    assert (
+        scale_error({"base_rate": "0.12", "special_rate": "0.05", "rungs": None})
+        is not None
+    )
     periods = [_period("Q1", 1)]
     bindings = [
         _bind("debt_outstanding", "d", "Остаток долга"),
@@ -644,7 +812,14 @@ def test_rate_scale_rejects_a_weak_profile():
         profile={"escrow_rate_scale": {"base_rate": "1.5", "special_rate": "0.05"}},
     )
     assert refused["rows"][0]["value"] is None
-    edge = {"base_rate": "0.12", "special_rate": "0.05", "rungs": [{"coverage": "1", "rate": "0.04"}, {"coverage": "1.5", "rate": "0.03"}]}
+    edge = {
+        "base_rate": "0.12",
+        "special_rate": "0.05",
+        "rungs": [
+            {"coverage": "1", "rate": "0.04"},
+            {"coverage": "1.5", "rate": "0.03"},
+        ],
+    }
     at_one = _cover(
         "escrow_blended_rate",
         bindings,
@@ -676,7 +851,13 @@ def test_stock_uses_the_last_period_and_rejects_a_conflict():
             "senior_interest_paid": ["1", "1"],
         },
     )
-    stock = bindings + [_bind("guaranteed_funds", "g", "Иные деньги, гарантированно доступные для целевого кредита")]
+    stock = bindings + [
+        _bind(
+            "guaranteed_funds",
+            "g",
+            "Иные деньги, гарантированно доступные для целевого кредита",
+        )
+    ]
     conflict = _cover(
         "llcr",
         stock,
@@ -694,12 +875,18 @@ def test_stock_uses_the_last_period_and_rejects_a_conflict():
         variant="cbr590",
     )
     assert same["rows"][0]["value"] == quantize_ratio(Decimal(45) / Decimal(10))
-    only_last = _cover("llcr", stock, facts + [_fact("g", "Q2", "25")], periods, variant="cbr590")
+    only_last = _cover(
+        "llcr", stock, facts + [_fact("g", "Q2", "25")], periods, variant="cbr590"
+    )
     assert only_last["rows"][0]["value"] == same["rows"][0]["value"]
-    only_early = _cover("llcr", stock, facts + [_fact("g", "Q1", "25")], periods, variant="cbr590")
+    only_early = _cover(
+        "llcr", stock, facts + [_fact("g", "Q1", "25")], periods, variant="cbr590"
+    )
     assert only_early["rows"][0]["value"] is None
     assert only_early["rows"][0]["reason"] == "missing_component"
-    limited = bindings + [_bind("credit_limit", "lim", "Лимит кредита проектного финансирования")]
+    limited = bindings + [
+        _bind("credit_limit", "lim", "Лимит кредита проектного финансирования")
+    ]
     limit_conflict = _cover(
         "llcr",
         limited,
@@ -712,8 +899,12 @@ def test_stock_uses_the_last_period_and_rejects_a_conflict():
 
 
 def test_mixed_lengths_and_a_calendar_gap_do_not_silently_sum():
-    month = _period("M", 1, grain="month", start=date(2024, 1, 1), end=date(2024, 1, 31))
-    quarter = _period("Q", 2, grain="quarter", start=date(2024, 2, 1), end=date(2024, 4, 30))
+    month = _period(
+        "M", 1, grain="month", start=date(2024, 1, 1), end=date(2024, 1, 31)
+    )
+    quarter = _period(
+        "Q", 2, grain="quarter", start=date(2024, 2, 1), end=date(2024, 4, 30)
+    )
     mixed_periods = [month, quarter]
     bindings, facts = _cash(
         ["M", "Q"],
@@ -725,11 +916,28 @@ def test_mixed_lengths_and_a_calendar_gap_do_not_silently_sum():
             "senior_interest_paid": ["1", "2"],
         },
     )
-    life = _cover("llcr", bindings, facts, mixed_periods, profile={"guaranteed_funds_none": True})
+    life = _cover(
+        "llcr", bindings, facts, mixed_periods, profile={"guaranteed_funds_none": True}
+    )
     assert life["rows"][0]["value"] == quantize_ratio(Decimal(40) / Decimal(13))
-    assert _cover("dscr_min", bindings, facts, mixed_periods, variant="housing")["rows"][0]["reason"] == "mixed_grain"
-    assert _cover("dscr_avg", bindings, facts, mixed_periods, variant="housing")["rows"][0]["reason"] == "mixed_grain"
-    assert _cover("adscr", bindings, facts, mixed_periods, variant="housing")["rows"][0]["reason"] == "mixed_grain"
+    assert (
+        _cover("dscr_min", bindings, facts, mixed_periods, variant="housing")["rows"][
+            0
+        ]["reason"]
+        == "mixed_grain"
+    )
+    assert (
+        _cover("dscr_avg", bindings, facts, mixed_periods, variant="housing")["rows"][
+            0
+        ]["reason"]
+        == "mixed_grain"
+    )
+    assert (
+        _cover("adscr", bindings, facts, mixed_periods, variant="housing")["rows"][0][
+            "reason"
+        ]
+        == "mixed_grain"
+    )
     gap = [
         _period("Q1", 1, start=date(2024, 1, 1), end=date(2024, 3, 31)),
         _period("Q3", 2, start=date(2024, 7, 1), end=date(2024, 9, 30)),
@@ -746,7 +954,14 @@ def test_mixed_lengths_and_a_calendar_gap_do_not_silently_sum():
     )
     for metric in ("llcr", "dscr_min", "dscr_avg", "adscr"):
         profile = {"guaranteed_funds_none": True} if metric == "llcr" else None
-        got = _cover(metric, gap_bindings, gap_facts, gap, variant="cbr590" if metric == "llcr" else "housing", profile=profile)
+        got = _cover(
+            metric,
+            gap_bindings,
+            gap_facts,
+            gap,
+            variant="cbr590" if metric == "llcr" else "housing",
+            profile=profile,
+        )
         assert got["rows"][0]["reason"] == "calendar_gap", metric
         assert got["rows"][0]["value"] is None
 
@@ -760,15 +975,31 @@ def test_synthetic_developer_pf_model_checks_every_component():
         ("cfo_statement", "cfo", "Сальдо денежных потоков от текущих операций"),
         ("cfi_statement", "cfi", "Сальдо денежных потоков от инвестиционных операций"),
         ("financing_inflows", "in", "Поступления по финансовой деятельности"),
-        ("senior_principal", "prin_a", "Погашение основного долга по несубординированным кредитам"),
-        ("senior_principal", "prin_b", "Погашение основного долга по несубординированным кредитам"),
-        ("senior_interest_paid", "intr", "Уплаченные проценты по несубординированным кредитам"),
+        (
+            "senior_principal",
+            "prin_a",
+            "Погашение основного долга по несубординированным кредитам",
+        ),
+        (
+            "senior_principal",
+            "prin_b",
+            "Погашение основного долга по несубординированным кредитам",
+        ),
+        (
+            "senior_interest_paid",
+            "intr",
+            "Уплаченные проценты по несубординированным кредитам",
+        ),
         ("principal", "sub", "Погашение займа участника"),
         ("senior_fees", "fee", "Комиссии по несубординированным кредитам"),
         ("debt_outstanding", "debt", "Остаток долга"),
         ("escrow_balance", "escrow", "Остаток на счетах эскроу"),
         ("credit_limit", "lim", "Лимит кредита проектного финансирования"),
-        ("guaranteed_funds", "g", "Иные деньги, гарантированно доступные для целевого кредита"),
+        (
+            "guaranteed_funds",
+            "g",
+            "Иные деньги, гарантированно доступные для целевого кредита",
+        ),
     )
     bindings = []
     for concept, row, label in roles:
@@ -803,12 +1034,45 @@ def test_synthetic_developer_pf_model_checks_every_component():
         for period, value in zip(names, values, strict=True):
             if value is not None:
                 facts.append(_fact(row, period, value))
-    housing = housing_dscr(facts=facts, bindings=bindings, periods=periods, profile={"include_senior_fees": False})
+    housing = housing_dscr(
+        facts=facts,
+        bindings=bindings,
+        periods=periods,
+        profile={"include_senior_fees": False},
+    )
     expected = {
-        "Q1": {"cfo_statement": "10", "cfi_statement": "-40", "financing_inflows": "100", "senior_principal": "0", "senior_interest_paid": "5", "denominator": "5"},
-        "Q2": {"cfo_statement": "20", "cfi_statement": "-10", "financing_inflows": "80", "senior_principal": "0", "senior_interest_paid": "8", "denominator": "8"},
-        "Q3": {"cfo_statement": "30", "cfi_statement": "0", "financing_inflows": "40", "senior_principal": "20", "senior_interest_paid": "10", "denominator": "30"},
-        "Q4": {"cfo_statement": "40", "cfi_statement": "50", "financing_inflows": "0", "senior_principal": "30", "senior_interest_paid": "12", "denominator": "42"},
+        "Q1": {
+            "cfo_statement": "10",
+            "cfi_statement": "-40",
+            "financing_inflows": "100",
+            "senior_principal": "0",
+            "senior_interest_paid": "5",
+            "denominator": "5",
+        },
+        "Q2": {
+            "cfo_statement": "20",
+            "cfi_statement": "-10",
+            "financing_inflows": "80",
+            "senior_principal": "0",
+            "senior_interest_paid": "8",
+            "denominator": "8",
+        },
+        "Q3": {
+            "cfo_statement": "30",
+            "cfi_statement": "0",
+            "financing_inflows": "40",
+            "senior_principal": "20",
+            "senior_interest_paid": "10",
+            "denominator": "30",
+        },
+        "Q4": {
+            "cfo_statement": "40",
+            "cfi_statement": "50",
+            "financing_inflows": "0",
+            "senior_principal": "30",
+            "senior_interest_paid": "12",
+            "denominator": "42",
+        },
     }
     for row in housing["rows"]:
         for key, value in expected[row["period_id"]].items():
@@ -826,15 +1090,32 @@ def test_synthetic_developer_pf_model_checks_every_component():
     scale = {
         "base_rate": "0.12",
         "special_rate": "0.05",
-        "rungs": [{"coverage": "1", "rate": "0.04"}, {"coverage": "1.5", "rate": "0.03"}],
+        "rungs": [
+            {"coverage": "1", "rate": "0.04"},
+            {"coverage": "1.5", "rate": "0.03"},
+        ],
     }
-    rate = _cover("escrow_blended_rate", bindings, facts, periods, profile={"escrow_rate_scale": scale})
+    rate = _cover(
+        "escrow_blended_rate",
+        bindings,
+        facts,
+        periods,
+        profile={"escrow_rate_scale": scale},
+    )
     by_period = {row["period_id"]: row["value"] for row in rate["rows"]}
     assert by_period["Q1"] == quantize_ratio(Decimal("0.12"))
-    assert by_period["Q2"] == quantize_ratio((Decimal(50) * Decimal("0.05") + Decimal(130) * Decimal("0.12")) / Decimal(180))
-    assert by_period["Q3"] == quantize_ratio((Decimal(120) * Decimal("0.05") + Decimal(40) * Decimal("0.12")) / Decimal(160))
+    assert by_period["Q2"] == quantize_ratio(
+        (Decimal(50) * Decimal("0.05") + Decimal(130) * Decimal("0.12")) / Decimal(180)
+    )
+    assert by_period["Q3"] == quantize_ratio(
+        (Decimal(120) * Decimal("0.05") + Decimal(40) * Decimal("0.12")) / Decimal(160)
+    )
     assert by_period["Q4"] == quantize_ratio(Decimal("0.03"))
-    hole = [fact for fact in facts if not (fact["row_key"] == "cfi" and fact["period_id"] == "Q3")]
+    hole = [
+        fact
+        for fact in facts
+        if not (fact["row_key"] == "cfi" and fact["period_id"] == "Q3")
+    ]
     blocked = _cover("llcr", bindings, hole, periods, variant="cbr590")
     assert blocked["rows"][0]["value"] is None
     assert "cfi_statement" in blocked["rows"][0]["missing"]

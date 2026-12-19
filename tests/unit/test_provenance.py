@@ -127,7 +127,15 @@ def _run(definition):
             common={
                 "facts": _facts(),
                 "bindings": bindings,
-                "periods": [{"axis_id": "a", "period_id": "Y1", "period_index": 1, "grain": "year", "timeline_id": "t"}],
+                "periods": [
+                    {
+                        "axis_id": "a",
+                        "period_id": "Y1",
+                        "period_index": 1,
+                        "grain": "year",
+                        "timeline_id": "t",
+                    }
+                ],
                 "period_phase": {},
                 "explicit_phases": False,
                 "sign_convention": "outflow_negative",
@@ -140,7 +148,9 @@ def _run(definition):
             money=frozenset({"cfads", "debt_service"}),
             collect=collect,
         ),
-        MetricExecutionContext(definition=definition, plan=plan, calculation_origin="calculated"),
+        MetricExecutionContext(
+            definition=definition, plan=plan, calculation_origin="calculated"
+        ),
     )
     return outcome.result, collect[0], plan
 
@@ -177,7 +187,9 @@ def test_coverage_evidence_keeps_definition_and_executor_apart():
     assert view["calculation_origin"] == "calculated"
 
 
-def _identity_book(sign_convention: str = "outflow_negative", marker_class: str | None = None) -> EvidenceBook:
+def _identity_book(
+    sign_convention: str = "outflow_negative", marker_class: str | None = None
+) -> EvidenceBook:
     return EvidenceBook(
         metric="dscr",
         sign_convention=sign_convention,
@@ -389,7 +401,9 @@ def test_missing_periods_with_a_different_reason_or_gap_do_not_share_an_evidence
 
 
 def test_unset_definition_version_is_not_replaced_by_the_executor():
-    definition = _definition(_expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    definition = _definition(
+        _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     _result, evidence, _plan = _run(definition)
     assert evidence.definition_version is None
     assert evidence.executor_version == "calculate_coverage@1"
@@ -485,7 +499,9 @@ def test_a_second_adscr_call_does_not_rewrite_the_first_evidence():
     for old, current in zip(kept, collected[: len(kept)], strict=True):
         assert current is old
     lookback = next(item for item in kept if item.metric == "adscr")
-    lookforward = next(item for item in collected[len(kept) :] if item.metric == "adscr")
+    lookforward = next(
+        item for item in collected[len(kept) :] if item.metric == "adscr"
+    )
     assert ("adscr_direction", "lookback") in lookback.profile_values
     assert ("adscr_direction", "lookforward") in lookforward.profile_values
     assert lookback.evidence_id != lookforward.evidence_id
@@ -587,7 +603,13 @@ def _published_read(value: str, cell_id: str):
                     "source": "inferred",
                 }
             ],
-            "periods": [{"axis_id": "Outputs!r1", "period_id": "2016", "period_key_base": "2016"}],
+            "periods": [
+                {
+                    "axis_id": "Outputs!r1",
+                    "period_id": "2016",
+                    "period_key_base": "2016",
+                }
+            ],
             "period_phase": {},
             "explicit_phases": False,
             "sign_convention": "outflow_negative",
@@ -597,7 +619,9 @@ def _published_read(value: str, cell_id: str):
         profile=None,
         profile_ref=None,
         composed=types.composed,
-        concepts=frozenset({"ebitda", "cash_taxes", "capex", "interest", "principal", "dscr"}),
+        concepts=frozenset(
+            {"ebitda", "cash_taxes", "capex", "interest", "principal", "dscr"}
+        ),
         money=frozenset({"ebitda", "cash_taxes", "capex", "interest", "principal"}),
         interest_order=types.interest_order,
         row_fallbacks=types.row_fallbacks,
@@ -617,7 +641,11 @@ def test_reported_reads_with_a_different_cell_or_value_do_not_share_an_evidence_
     first_got, first = _published_read("1.476", "Outputs!D20")
     other_cell_got, other_cell = _published_read("1.476", "Outputs!E20")
     other_value_got, other_value = _published_read("2.500", "Outputs!D20")
-    assert first.plan_content_sha256 == other_cell.plan_content_sha256 == other_value.plan_content_sha256
+    assert (
+        first.plan_content_sha256
+        == other_cell.plan_content_sha256
+        == other_value.plan_content_sha256
+    )
     assert first.evidence_id != other_cell.evidence_id
     assert first.evidence_id != other_value.evidence_id
     assert first.definition_version is None
@@ -783,7 +811,13 @@ def test_reported_origin_stays_on_the_publication_evidence():
                     "source": "inferred",
                 }
             ],
-            "periods": [{"axis_id": "Outputs!r1", "period_id": "2016", "period_key_base": "2016"}],
+            "periods": [
+                {
+                    "axis_id": "Outputs!r1",
+                    "period_id": "2016",
+                    "period_key_base": "2016",
+                }
+            ],
             "period_phase": {},
             "explicit_phases": False,
             "sign_convention": "outflow_negative",
@@ -793,7 +827,9 @@ def test_reported_origin_stays_on_the_publication_evidence():
         profile=None,
         profile_ref=None,
         composed=types.composed,
-        concepts=frozenset({"ebitda", "cash_taxes", "capex", "interest", "principal", "dscr"}),
+        concepts=frozenset(
+            {"ebitda", "cash_taxes", "capex", "interest", "principal", "dscr"}
+        ),
         money=frozenset({"ebitda", "cash_taxes", "capex", "interest", "principal"}),
         interest_order=types.interest_order,
         row_fallbacks=types.row_fallbacks,
@@ -916,7 +952,9 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
         _row_is_public(row)
     analysis_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     job_id = "ab" * 32
-    await analyses._publish_traces(analysis_id, got.get("evidences") or [], execution_source="ratios")
+    await analyses._publish_traces(
+        analysis_id, got.get("evidences") or [], execution_source="ratios"
+    )
     await store.put(
         report_index_key(job_id, analysis_id),
         json.dumps({"analysis_id": analysis_id, "build_key": "b" * 16}).encode(),
@@ -931,7 +969,9 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
             yield
 
     app = create_app(service.settings, service=service, support=_Support())
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         listed = await client.get(f"/v1/books/{job_id}/analyses/{analysis_id}/traces")
         assert listed.status_code == 200, listed.text
         body = listed.json()
@@ -949,10 +989,14 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
             assert detail["branch_trace"] == item["branch_trace"]
             assert detail["execution_id"] == item["execution_id"]
             saved.append(detail["trace"])
-        foreign = await client.get(f"/v1/books/{'cd' * 32}/analyses/{analysis_id}/traces")
+        foreign = await client.get(
+            f"/v1/books/{'cd' * 32}/analyses/{analysis_id}/traces"
+        )
         assert foreign.status_code == 404
     by_id = {item["evidence_id"] for item in saved if item.get("evidence_id")}
-    parents = [parent for item in saved for parent in item.get("parent_evidence_ids") or []]
+    parents = [
+        parent for item in saved for parent in item.get("parent_evidence_ids") or []
+    ]
     assert parents
     assert set(parents) <= by_id
     catalog = coverage_catalog(service.model_types, None)
@@ -976,14 +1020,21 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
         ran = REGISTRY[(metric, metric)]
         assert view["executor_id"] == metric
         assert view["executor_version"] == ran.implementation_version
-        assert view["definition_hash"] == _hash(metric, metric, ran.implementation_version)
-        assert view["definition_hash"] != compile_definition(catalog[metric], catalog).definition_hash
+        assert view["definition_hash"] == _hash(
+            metric, metric, ran.implementation_version
+        )
+        assert (
+            view["definition_hash"]
+            != compile_definition(catalog[metric], catalog).definition_hash
+        )
         assert "cfads" in view["actual_inputs"]
         assert "debt_service" in view["actual_inputs"]
         assert view["actual_period_slots"]
         assert all(parent in by_id for parent in view["parent_evidence_ids"])
         for parent_id in view["parent_evidence_ids"]:
-            parent = next(item for item in saved if item.get("evidence_id") == parent_id)
+            parent = next(
+                item for item in saved if item.get("evidence_id") == parent_id
+            )
             # calculate_coverage(metric="dscr") запечатывает dscr@1. План DSCR
             # не строился, вариант книги в этот проход не передавался. Хеш
             # dscr.pf при implementation dscr@1 называл бы другой путь.
@@ -999,9 +1050,15 @@ async def test_saved_evidence_walks_parents_for_adscr_and_reductions(tmp_path):
             assert parent["periods"]
             assert "branch_id" not in parent
             assert "actual_inputs" not in parent
-            listed_parent = next(item for item in body["items"] if item.get("evidence_id") == parent_id)
+            listed_parent = next(
+                item for item in body["items"] if item.get("evidence_id") == parent_id
+            )
             assert listed_parent["branch_trace"] == "incomplete"
-        listed_child = next(item for item in body["items"] if item.get("evidence_id") == view["evidence_id"])
+        listed_child = next(
+            item
+            for item in body["items"]
+            if item.get("evidence_id") == view["evidence_id"]
+        )
         assert listed_child["branch_trace"] == "complete"
         if metric == "adscr":
             assert ["adscr_direction", "lookback"] in view["profile_values"]
@@ -1084,7 +1141,9 @@ async def test_unfinished_pointer_is_not_published_evidence(tmp_path):
             ).encode(),
         )
     app = create_app(service.settings, service=service, support=_Support())
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         listed = await client.get(f"/v1/books/{job_id}/analyses/{analysis_id}/traces")
         assert listed.status_code == 200, listed.text
         assert marker not in listed.text
@@ -1092,7 +1151,9 @@ async def test_unfinished_pointer_is_not_published_evidence(tmp_path):
         assert "branch_traces" not in body
         for state in ("pending_object", "pending_retention", "pending_commit"):
             execution_id = f"hold-{state}"
-            item = next(row for row in body["items"] if row["execution_id"] == execution_id)
+            item = next(
+                row for row in body["items"] if row["execution_id"] == execution_id
+            )
             assert item["publication"] == state
             assert "branch_trace" not in item
             assert "trace" not in item
@@ -1106,7 +1167,9 @@ async def test_unfinished_pointer_is_not_published_evidence(tmp_path):
             assert problem["detail"] == "след не опубликован"
             assert problem["publication"] == state
             assert "trace" not in problem
-        missing = await client.get(f"/v1/books/{job_id}/analyses/{analysis_id}/traces/missing-0")
+        missing = await client.get(
+            f"/v1/books/{job_id}/analyses/{analysis_id}/traces/missing-0"
+        )
         assert missing.status_code == 404
         assert missing.json()["detail"] == "след не найден"
         assert "publication" not in missing.json()
@@ -1171,8 +1234,12 @@ def test_expected_sign_change_moves_the_semantic_version_and_refuses_a_stale_pla
         formula_id="net_debt_ebitda",
         window="LTM",
     )
-    signed = compile_definition(record, outflows=frozenset({"interest"}), semantic_model_version=outflow)
-    unsigned = compile_definition(record, outflows=frozenset(), semantic_model_version=inflow)
+    signed = compile_definition(
+        record, outflows=frozenset({"interest"}), semantic_model_version=outflow
+    )
+    unsigned = compile_definition(
+        record, outflows=frozenset(), semantic_model_version=inflow
+    )
     assert signed.definition_hash == unsigned.definition_hash
     assert signed.payment_terms == frozenset({"interest"})
     assert unsigned.payment_terms == frozenset()

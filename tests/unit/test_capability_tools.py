@@ -12,10 +12,34 @@ from finance_analysis.domain.kernel import InvalidArgument, NotFound
 from finance_analysis.domain.periods import version_for
 
 _ROWS = [
-    {"status": "unknown", "concept": None, "effective_concept": None, "importance": "peripheral", "label_path_text": "Other"},
-    {"status": "bound", "concept": "cfads", "effective_concept": "cfads", "importance": "normal", "label_path_text": "CFADS"},
-    {"status": "bound", "concept": None, "effective_concept": "debt_service", "importance": "material", "label_path_text": "Debt"},
-    {"status": "ambiguous", "concept": "revenue", "effective_concept": "revenue", "importance": "peripheral", "label_path_text": "Выручка"},
+    {
+        "status": "unknown",
+        "concept": None,
+        "effective_concept": None,
+        "importance": "peripheral",
+        "label_path_text": "Other",
+    },
+    {
+        "status": "bound",
+        "concept": "cfads",
+        "effective_concept": "cfads",
+        "importance": "normal",
+        "label_path_text": "CFADS",
+    },
+    {
+        "status": "bound",
+        "concept": None,
+        "effective_concept": "debt_service",
+        "importance": "material",
+        "label_path_text": "Debt",
+    },
+    {
+        "status": "ambiguous",
+        "concept": "revenue",
+        "effective_concept": "revenue",
+        "importance": "peripheral",
+        "label_path_text": "Выручка",
+    },
 ]
 
 

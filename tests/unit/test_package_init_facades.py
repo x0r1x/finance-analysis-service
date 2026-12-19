@@ -17,7 +17,9 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SRC = _ROOT / "src" / "finance_analysis"
-_ALLOWED_ASSIGN = frozenset({"__all__", "_EXPORTS", "_ALIASES", "_RUNTIME", "__version__"})
+_ALLOWED_ASSIGN = frozenset(
+    {"__all__", "_EXPORTS", "_ALIASES", "_RUNTIME", "__version__"}
+)
 _ALLOWED_FUNCS = frozenset({"__getattr__", "__dir__"})
 _RESOURCE_SUFFIXES = frozenset({".json", ".sql", ".lua"})
 _PACKAGE_COUNT = 60
@@ -92,13 +94,19 @@ def _package_dirs(root: Path) -> list[Path]:
 def _is_single_file_package(package: Path) -> bool:
     others = [path for path in package.glob("*.py") if path.name != "__init__.py"]
     subpackages = [
-        path for path in package.iterdir() if path.is_dir() and (path / "__init__.py").is_file()
+        path
+        for path in package.iterdir()
+        if path.is_dir() and (path / "__init__.py").is_file()
     ]
     return not others and not subpackages
 
 
 def _has_resources(package: Path) -> bool:
-    return any(path.suffix in _RESOURCE_SUFFIXES for path in package.iterdir() if path.is_file())
+    return any(
+        path.suffix in _RESOURCE_SUFFIXES
+        for path in package.iterdir()
+        if path.is_file()
+    )
 
 
 def test_package_count_is_at_least_sixty():
@@ -112,7 +120,10 @@ def test_package_inits_are_thin_facades():
     for package in _package_dirs(_SRC):
         init = package / "__init__.py"
         rel = init.relative_to(_ROOT).as_posix()
-        hits.extend(f"{rel}:{item}" for item in _facade_violations(init.read_text(encoding="utf-8")))
+        hits.extend(
+            f"{rel}:{item}"
+            for item in _facade_violations(init.read_text(encoding="utf-8"))
+        )
     assert hits == []
 
 
@@ -155,7 +166,9 @@ def __dir__() -> list[str]:
 
 def test_limiter_catches_class_def_assign_and_call():
     assert _facade_violations("class Analyses:\n    pass\n") == ["1 ClassDef Analyses"]
-    assert _facade_violations("def load(name):\n    return name\n") == ["1 FunctionDef load"]
+    assert _facade_violations("def load(name):\n    return name\n") == [
+        "1 FunctionDef load"
+    ]
     assert _facade_violations("RULES = ()\n") == ["1 assign ['RULES']"]
     assert _facade_violations("load()\n") == ["1 Expr Expr"]
 

@@ -23,6 +23,7 @@ async def sweep_traces(now: datetime | None = None) -> dict:
         removed = await sweep_expired_traces(rt.store, pointer, now=moment)
     return {"removed": removed}
 
+
 async def gc_builds() -> dict:
     rt = _rt()
     async with rt.locks.try_lock("gc", rt.settings.lock_ttl_ms) as fence:

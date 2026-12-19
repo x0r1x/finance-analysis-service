@@ -15,7 +15,9 @@ HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
 
 async def test_audit_report_markdown_is_stable(app, task_workers):
     async with _client(app, timeout=120) as client:
-        audit = await client.post(f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "audit"})
+        audit = await client.post(
+            f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "audit"}
+        )
         assert audit.status_code == 200, audit.text
         analysis_id = audit.json()["analysis_id"]
         assert isinstance(audit.json()["summary"]["text"], str)

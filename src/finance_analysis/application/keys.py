@@ -38,7 +38,9 @@ def projection_key(job_id: str, build: str, attempt: str, dataset: str) -> str:
     return f"{book(job_id)}/{check_build(build)}/a/{check_ulid(attempt)}/projection/{name}.parquet"
 
 
-def derived_file(job_id: str, build: str, derive: str, attempt: str, dataset: str) -> str:
+def derived_file(
+    job_id: str, build: str, derive: str, attempt: str, dataset: str
+) -> str:
     name = dataset_name(dataset)
     if name not in DERIVED:
         from finance_analysis.domain.kernel import InvalidId
@@ -51,7 +53,9 @@ def derived_file(job_id: str, build: str, derive: str, attempt: str, dataset: st
 
 
 def derived_done(job_id: str, build: str, derive: str) -> str:
-    return f"{book(job_id)}/{check_build(build)}/derived/{check_derive(derive)}/_done.json"
+    return (
+        f"{book(job_id)}/{check_build(build)}/derived/{check_derive(derive)}/_done.json"
+    )
 
 
 def result_rel(analysis_id: str, name: str) -> str:

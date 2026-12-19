@@ -39,7 +39,9 @@ def composed_ratio(
     book = _open_trace(metric, definition, collect, sign_convention, plan, marker_class)
 
     def finish(result: dict) -> dict:
-        return _publish_composed(result, definition, collect, sign_convention, plan, book, marker_class)
+        return _publish_composed(
+            result, definition, collect, sign_convention, plan, book, marker_class
+        )
 
     prepared = prepare_composed(
         metric,

@@ -74,7 +74,9 @@ def scenario_of(row: dict) -> str:
     words = [word for part in folded for word in _WORD.findall(part)]
     if any(word.startswith(stem) for word in words for stem in _ALT):
         return "alt"
-    if any(_BASE_PHRASE in part for part in folded) or any(word.startswith(stem) for word in words for stem in _BASE):
+    if any(_BASE_PHRASE in part for part in folded) or any(
+        word.startswith(stem) for word in words for stem in _BASE
+    ):
         return "base"
     return "base"
 
@@ -160,7 +162,9 @@ def _record(row: dict | None, total: str, *, formula: bool) -> dict:
     return found
 
 
-def _debt_parts(rows: list[dict], concepts: dict[str, str], skip: set[str], records: dict[str, dict]) -> None:
+def _debt_parts(
+    rows: list[dict], concepts: dict[str, str], skip: set[str], records: dict[str, dict]
+) -> None:
     groups: dict[tuple[str, str, str], list[dict]] = {}
     for row in rows:
         key = str(row.get("row_key") or "")
@@ -168,7 +172,10 @@ def _debt_parts(rows: list[dict], concepts: dict[str, str], skip: set[str], reco
         if not key or not concept or key in skip or key in records:
             continue
         formula = str(row.get("formula") or "")
-        if summed_row_refs(formula, default_sheet=str(row.get("sheet") or "")) is not None:
+        if (
+            summed_row_refs(formula, default_sheet=str(row.get("sheet") or ""))
+            is not None
+        ):
             continue
         if not formula and row.get("has_formula"):
             continue
@@ -180,11 +187,21 @@ def _debt_parts(rows: list[dict], concepts: dict[str, str], skip: set[str], reco
     for grouped in groups.values():
         if len(grouped) < 2:
             continue
-        parents = {normalize_label(str(row.get("parent_label") or "")) for row in grouped}
+        parents = {
+            normalize_label(str(row.get("parent_label") or "")) for row in grouped
+        }
         if len(parents) < 2:
             continue
-        plain = [row for row in grouped if not debt_instrument(str(row.get("parent_label") or ""))]
-        instruments = [row for row in grouped if debt_instrument(str(row.get("parent_label") or ""))]
+        plain = [
+            row
+            for row in grouped
+            if not debt_instrument(str(row.get("parent_label") or ""))
+        ]
+        instruments = [
+            row
+            for row in grouped
+            if debt_instrument(str(row.get("parent_label") or ""))
+        ]
         if not instruments:
             continue
         total = str(plain[0]["row_key"]) if len(plain) == 1 else None
@@ -200,7 +217,9 @@ def _debt_parts(rows: list[dict], concepts: dict[str, str], skip: set[str], reco
             records[key] = _record(row, total, formula=False)
 
 
-def _sum_targets(row: dict, links: list[dict] | None, cells: dict[tuple[str, int], str]) -> set[str]:
+def _sum_targets(
+    row: dict, links: list[dict] | None, cells: dict[tuple[str, int], str]
+) -> set[str]:
     """Строки других кандидатов, которые складывает именно формула суммы.
 
     Сумма по столбцам той же строки (`SUM(C30:Z30)`) не делает ссылкой
@@ -238,7 +257,9 @@ def _sum_targets(row: dict, links: list[dict] | None, cells: dict[tuple[str, int
     return found
 
 
-def _ref_row(ref: str, default_sheet: str, cells: dict[tuple[str, int], str]) -> str | None:
+def _ref_row(
+    ref: str, default_sheet: str, cells: dict[tuple[str, int], str]
+) -> str | None:
     address = referenced_row(ref, default_sheet=default_sheet)
     if address is None:
         return None
@@ -270,5 +291,6 @@ def _path(row: dict) -> tuple[str, ...]:
     if not isinstance(found, list):
         return ()
     return tuple(str(part) for part in found)
+
 
 path = _path

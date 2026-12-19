@@ -30,6 +30,7 @@ async def infer_mapping(self, job_id: str, actor: Actor, *, queue: str) -> Accep
         {"stage": "mapping.infer", "stage_args": {"job_id": job_id}, "job_id": job_id},
     )
 
+
 async def perform_mapping_infer(self, job_id: str, op_id: str | None = None) -> dict:
     """Подбирает сопоставление загруженной книги и возвращает ключи сборки.
 

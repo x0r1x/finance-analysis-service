@@ -120,7 +120,9 @@ def _named_in_formula(ocf: dict) -> bool:
     return mentions_income and not mentions_interest
 
 
-def _candidate_block(accrued_flow, paid_flow, accrued, paid, period, aligned) -> str | None:
+def _candidate_block(
+    accrued_flow, paid_flow, accrued, paid, period, aligned
+) -> str | None:
     if paid is None or accrued is None:
         return (
             "interest_paid_unconfirmed" if paid is None else "interest_accrual_cash_gap"

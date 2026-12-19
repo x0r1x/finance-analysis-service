@@ -52,7 +52,10 @@ class Compatibility:
     checks: tuple[Check, ...]
 
     def as_dict(self) -> dict:
-        return {"verdict": self.verdict, "checks": [item.as_dict() for item in self.checks]}
+        return {
+            "verdict": self.verdict,
+            "checks": [item.as_dict() for item in self.checks],
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +138,12 @@ def assess(
     """
 
     checks = _economic(
-        concept, row, label, expected_model_type, observed_model_type, expected_period_basis
+        concept,
+        row,
+        label,
+        expected_model_type,
+        observed_model_type,
+        expected_period_basis,
     ) + _context(row, notes)
     compatibility = Compatibility(_verdict(checks), checks)
     return SemanticCompatibility(
@@ -167,7 +175,9 @@ def _economic(
         found.append(Check("flow_stock", "soft", concept.temporal_nature, str(nature)))
     sign = row.get("sign")
     if concept.sign_conflict(sign if isinstance(sign, str) else None):
-        found.append(Check("sign", "soft", concept.expected_sign, str(sign) if sign else None))
+        found.append(
+            Check("sign", "soft", concept.expected_sign, str(sign) if sign else None)
+        )
     period = _mismatch("period_basis", expected_period_basis, row.get("period_basis"))
     if period is not None:
         found.append(period)
@@ -202,12 +212,22 @@ def _context(row: dict, notes: tuple[str, ...]) -> tuple[Check, ...]:
     found: list[Check] = []
     section = row.get("section")
     if section or "section" in notes:
-        found.append(Check("section", "context", None, str(section) if section else None))
+        found.append(
+            Check("section", "context", None, str(section) if section else None)
+        )
     role = row.get("role") or row.get("flow_role")
     if role == "component" or "graph_component" in notes:
-        found.append(Check("graph_component", "context", None, str(role) if role else "component"))
+        found.append(
+            Check(
+                "graph_component", "context", None, str(role) if role else "component"
+            )
+        )
     if role == "reference" or "graph_reference" in notes:
-        found.append(Check("graph_reference", "context", None, str(role) if role else "reference"))
+        found.append(
+            Check(
+                "graph_reference", "context", None, str(role) if role else "reference"
+            )
+        )
     return tuple(found)
 
 
@@ -222,21 +242,15 @@ def _verdict(checks: tuple[Check, ...]) -> str:
     return "compatible"
 
 
-
-
 def blocked(use: MetricUse, compatibility: Compatibility | None) -> MetricUse:
     """Жёсткая несовместимость закрывает вход. Мягкая сверка вердикт не меняет."""
 
     if compatibility is None or compatibility.verdict != "incompatible":
         return use
-    hard = tuple(check.code for check in compatibility.checks if check.severity == "hard")
+    hard = tuple(
+        check.code for check in compatibility.checks if check.severity == "hard"
+    )
     if not hard:
         return use
     rest = tuple(code for code in use.codes if code not in hard)
     return MetricUse(use.formula_id, "blocked", use.role, hard + rest)
-
-
-
-
-
-

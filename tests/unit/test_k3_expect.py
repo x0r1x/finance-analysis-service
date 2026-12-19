@@ -27,7 +27,9 @@ def test_an_unresolved_corporate_leader_is_not_a_pass():
 
 
 def test_three_statements_pass_only_as_confident_corporate():
-    got = infer(load_model_types(), bound=frozenset(), sheets=_STATEMENTS, accept=0.6, gap=0.15)
+    got = infer(
+        load_model_types(), bound=frozenset(), sheets=_STATEMENTS, accept=0.6, gap=0.15
+    )
     assert_confident_primary(got, "corporate")
     with pytest.raises(AssertionError):
         assert_confident_primary(got, "project_finance")

@@ -27,8 +27,14 @@ def refused_covenant(
     from finance_analysis.domain.calculation.plan.metric_contract import REGISTRY
 
     needs = tuple(getattr(plan, "needs_input", ()) or ())
-    subjects = tuple(str(item.subject) for item in needs if getattr(item, "subject", None))
-    reasons = tuple(dict.fromkeys(str(item.reason) for item in needs if getattr(item, "reason", None)))
+    subjects = tuple(
+        str(item.subject) for item in needs if getattr(item, "subject", None)
+    )
+    reasons = tuple(
+        dict.fromkeys(
+            str(item.reason) for item in needs if getattr(item, "reason", None)
+        )
+    )
     reason = reasons[0] if len(reasons) == 1 else None
     status = str(plan.status)
     recorded = []
@@ -58,10 +64,14 @@ def refused_covenant(
         semantic_model_version=getattr(plan, "semantic_model_version", None),
         periods=recorded,
     )
-    return book.freeze("not_run", REGISTRY[("dscr", "dscr.corporate_covenant")].implementation_version)
+    return book.freeze(
+        "not_run", REGISTRY[("dscr", "dscr.corporate_covenant")].implementation_version
+    )
 
 
-def refuse_branch(metric, definition, plan, *, variant=None, profile=None, lease_mode=None):
+def refuse_branch(
+    metric, definition, plan, *, variant=None, profile=None, lease_mode=None
+):
     """Определение, которое ветвь не считает. Калькулятор при отказе не вызывается."""
 
     if definition is None:

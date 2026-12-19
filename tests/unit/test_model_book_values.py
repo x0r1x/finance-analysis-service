@@ -20,9 +20,15 @@ def _cell(folder: str, name: str, sheet: str, coord: str):
 def test_halyard_moic_irr_sources_and_leverage():
     moic = _cell("halyard", "project_halyard.recalc_libreoffice.xlsx", "Returns", "C9")
     irr = _cell("halyard", "project_halyard.recalc_libreoffice.xlsx", "Returns", "C10")
-    uses = _cell("halyard", "project_halyard.recalc_libreoffice.xlsx", "Sources & Uses", "C8")
-    sources = _cell("halyard", "project_halyard.recalc_libreoffice.xlsx", "Sources & Uses", "C15")
-    leverage = _cell("halyard", "project_halyard.recalc_libreoffice.xlsx", "Sources & Uses", "D13")
+    uses = _cell(
+        "halyard", "project_halyard.recalc_libreoffice.xlsx", "Sources & Uses", "C8"
+    )
+    sources = _cell(
+        "halyard", "project_halyard.recalc_libreoffice.xlsx", "Sources & Uses", "C15"
+    )
+    leverage = _cell(
+        "halyard", "project_halyard.recalc_libreoffice.xlsx", "Sources & Uses", "D13"
+    )
     assert round(moic, 2) == 2.13
     assert round(irr, 3) == 0.163
     assert uses == sources == 1052.5
@@ -126,7 +132,10 @@ def test_solar_capacity_generation_tariff_and_dscr():
     assert after == [0] * 10
     assert all(item is not None for item in ppa + after)
     assert len(tariff_formulas) == 30
-    assert all(isinstance(item, str) and item.startswith("=IFERROR(") for item in tariff_formulas)
+    assert all(
+        isinstance(item, str) and item.startswith("=IFERROR(")
+        for item in tariff_formulas
+    )
     assert dscr_p50 == 1.35
     assert round(dscr_p99, 3) == 1.132
     # В книге нет строки capacity factor: P50 МВт·ч / (мощность AC × 8760 ч).

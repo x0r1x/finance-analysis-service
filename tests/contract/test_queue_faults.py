@@ -82,7 +82,9 @@ async def test_operation_survives_crash_after_create_op_before_kick(
                 wait_sec=30,
                 queue=INTERACTIVE,
             )
-        running = await local_service.ops.list_ops(kind="analysis", job_id=RVI, status="running")
+        running = await local_service.ops.list_ops(
+            kind="analysis", job_id=RVI, status="running"
+        )
         assert len(running) == 1
         operation = running[0]
         assert operation["status"] == "running"
@@ -105,7 +107,10 @@ async def test_operation_survives_crash_after_create_op_before_kick(
         assert "user_id" not in args
         assert "verified_actor" not in args
         assert "actor" not in args
-        assert _resumable({"kind": "analysis", "payload": {"stage": "analysis.full"}}) is False
+        assert (
+            _resumable({"kind": "analysis", "payload": {"stage": "analysis.full"}})
+            is False
+        )
         assert _resumable(operation) is True
 
         jobs.redis.publish = real_publish
@@ -235,7 +240,9 @@ async def test_operation_survives_crash_after_redis_before_kick(
                 wait_sec=30,
                 queue=INTERACTIVE,
             )
-        running = await local_service.ops.list_ops(kind="analysis", job_id=RVI, status="running")
+        running = await local_service.ops.list_ops(
+            kind="analysis", job_id=RVI, status="running"
+        )
         assert len(running) == 1
         operation = running[0]
         assert operation["status"] == "running"
@@ -294,10 +301,14 @@ async def test_operation_survives_crash_after_redis_before_kick(
         await jobs.shutdown()
 
 
-async def test_crash_during_worker_keeps_one_analysis(local_service, settings, redis_runtime, monkeypatch):
+async def test_crash_during_worker_keeps_one_analysis(
+    local_service, settings, redis_runtime, monkeypatch
+):
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "ratios", "metrics": ["dscr"], "async": True}
+        )
         analysis_id = operation["payload"]["analysis_id"]
         real = Analyses.execute_ratios
 
@@ -322,10 +333,14 @@ async def test_crash_during_worker_keeps_one_analysis(local_service, settings, r
         assert [item["analysis_id"] for item in reports] == [analysis_id]
 
 
-async def test_crash_after_result_object_before_pointer(local_service, settings, redis_runtime, monkeypatch):
+async def test_crash_after_result_object_before_pointer(
+    local_service, settings, redis_runtime, monkeypatch
+):
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "ratios", "metrics": ["dscr"], "async": True}
+        )
         analysis_id = operation["payload"]["analysis_id"]
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         index_key = keys.report_index_key(RVI, analysis_id)
@@ -355,10 +370,14 @@ async def test_crash_after_result_object_before_pointer(local_service, settings,
         assert [item["analysis_id"] for item in reports] == [analysis_id]
 
 
-async def test_redelivery_does_not_create_a_second_result(local_service, settings, redis_runtime, monkeypatch):
+async def test_redelivery_does_not_create_a_second_result(
+    local_service, settings, redis_runtime, monkeypatch
+):
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "ratios", "metrics": ["dscr"], "async": True}
+        )
         analysis_id = operation["payload"]["analysis_id"]
         first = await run_operation(_task(operation))
         assert first["status"] == "succeeded"
@@ -367,12 +386,16 @@ async def test_redelivery_does_not_create_a_second_result(local_service, setting
         again = await run_operation(_task(operation))
         assert again["status"] == "skipped"
         assert await local_service.store.get(marker_key) == body
-        assert (await local_service.ops.get_op(operation["id"]))["status"] == "succeeded"
+        assert (await local_service.ops.get_op(operation["id"]))[
+            "status"
+        ] == "succeeded"
         reports = await local_service.analyses._reports(RVI)
         assert [item["analysis_id"] for item in reports] == [analysis_id]
 
 
-async def test_cancel_after_last_check_publishes_nothing(local_service, settings, redis_runtime, monkeypatch):
+async def test_cancel_after_last_check_publishes_nothing(
+    local_service, settings, redis_runtime, monkeypatch
+):
     """Отмена после последней проверки _cancelled не оставляет result.json и индекс."""
 
     import asyncio
@@ -424,7 +447,9 @@ async def test_cancel_during_publish_does_not_override_commit(
 
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "ratios", "metrics": ["dscr"], "async": True}
+        )
         analysis_id = operation["payload"]["analysis_id"]
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         gate = asyncio.Event()
@@ -451,18 +476,24 @@ async def test_cancel_during_publish_does_not_override_commit(
             release.set()
             local_service.store.put_if_absent = real_put
         assert done["status"] == "succeeded"
-        assert (await local_service.ops.get_op(operation["id"]))["status"] == "succeeded"
+        assert (await local_service.ops.get_op(operation["id"]))[
+            "status"
+        ] == "succeeded"
         assert await local_service.store.stat(marker_key) is not None
 
 
-async def test_cancel_after_compute_publishes_no_traces(local_service, settings, redis_runtime, monkeypatch):
+async def test_cancel_after_compute_publishes_no_traces(
+    local_service, settings, redis_runtime, monkeypatch
+):
     """Отмена после расчёта и до следов не оставляет committed trace, result и индекс."""
 
     import asyncio
 
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "ratios", "metrics": ["dscr"], "async": True}
+        )
         analysis_id = operation["payload"]["analysis_id"]
         gate = asyncio.Event()
         release = asyncio.Event()
@@ -485,7 +516,9 @@ async def test_cancel_after_compute_publishes_no_traces(local_service, settings,
         finally:
             release.set()
             Analyses.compute_metrics = real
-        assert (await local_service.ops.get_op(operation["id"]))["status"] == "cancelled"
+        assert (await local_service.ops.get_op(operation["id"]))[
+            "status"
+        ] == "cancelled"
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         index_key = keys.report_index_key(RVI, analysis_id)
         assert await local_service.store.stat(marker_key) is None
@@ -505,7 +538,9 @@ async def test_retry_after_partial_parquet_keeps_one_execution(
 
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "ratios", "metrics": ["dscr"], "async": True}
+        )
         analysis_id = operation["payload"]["analysis_id"]
         calls = {"n": 0}
         real = Analyses.compute_metrics
@@ -516,7 +551,10 @@ async def test_retry_after_partial_parquet_keeps_one_execution(
             tag = f"exec-{calls['n']}"
             got = {
                 **got,
-                "rows": [{**row, "reason": tag, "value": Decimal(calls["n"])} for row in got["rows"]],
+                "rows": [
+                    {**row, "reason": tag, "value": Decimal(calls["n"])}
+                    for row in got["rows"]
+                ],
             }
             return got
 
@@ -547,22 +585,31 @@ async def test_retry_after_partial_parquet_keeps_one_execution(
         assert calls["n"] == 2
         ratios_key = keys.result_key(RVI, head.build_key, analysis_id, "ratios.parquet")
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
-        stored_rows = await local_service.parquet.read(await local_service.store.get(ratios_key))
+        stored_rows = await local_service.parquet.read(
+            await local_service.store.get(ratios_key)
+        )
         marker = json.loads(await local_service.store.get(marker_key))
         parquet_tags = {row.get("reason") for row in stored_rows}
-        result_tags = {row.get("reason") for row in marker["result"]["result_data"]["ratios"]}
+        result_tags = {
+            row.get("reason") for row in marker["result"]["result_data"]["ratios"]
+        }
         assert stored_rows
         assert parquet_tags == result_tags
         assert len(parquet_tags) == 1
 
-async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings, redis_runtime, monkeypatch):
+
+async def test_retry_keeps_timestamps_of_the_stored_run(
+    local_service, settings, redis_runtime, monkeypatch
+):
     """Обрыв после run.parquet: повтор берёт время и описание файла из сохранённых байтов."""
 
     from finance_analysis.application.analyses import execution, history, publication
 
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "ratios", "metrics": ["dscr"], "async": True}
+        )
         analysis_id = operation["payload"]["analysis_id"]
         first = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
         second = datetime(2024, 6, 7, 8, 9, 10, tzinfo=UTC)
@@ -612,16 +659,22 @@ async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings,
         assert index["issued_at"] == finished
         for rel, meta in marker["files"].items():
             name = rel.rsplit("/", 1)[-1]
-            blob = await local_service.store.get(keys.result_key(RVI, head.build_key, analysis_id, name))
+            blob = await local_service.store.get(
+                keys.result_key(RVI, head.build_key, analysis_id, name)
+            )
             assert meta["sha256"] == sha256_bytes(blob)
             assert meta["bytes"] == len(blob)
             assert meta["rows"] == len(await local_service.parquet.read(blob))
 
 
-async def test_cancelled_operation_is_not_rewritten(local_service, settings, redis_runtime, monkeypatch):
+async def test_cancelled_operation_is_not_rewritten(
+    local_service, settings, redis_runtime, monkeypatch
+):
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, _token = await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "impact", "target": "PF Model!M537", "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "impact", "target": "PF Model!M537", "async": True}
+        )
         analysis_id = operation["payload"]["analysis_id"]
         args = operation["payload"]["stage_args"]
         assert operation["payload"]["stage"] == "analysis.impact"
@@ -634,15 +687,21 @@ async def test_cancelled_operation_is_not_rewritten(local_service, settings, red
         assert cancelled["status"] == "cancelled"
         delivered = await run_operation(_task(operation))
         assert delivered["status"] == "cancelled"
-        assert (await local_service.ops.get_op(operation["id"]))["status"] == "cancelled"
+        assert (await local_service.ops.get_op(operation["id"]))[
+            "status"
+        ] == "cancelled"
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         assert await local_service.store.stat(marker_key) is None
 
 
-async def test_ratios_worker_reads_the_enqueue_snapshot(local_service, settings, redis_runtime, monkeypatch):
+async def test_ratios_worker_reads_the_enqueue_snapshot(
+    local_service, settings, redis_runtime, monkeypatch
+):
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         head, token = await _load(local_service)
-        operation = await _enqueue(local_service, {"type": "ratios", "metrics": ["dscr"], "async": True})
+        operation = await _enqueue(
+            local_service, {"type": "ratios", "metrics": ["dscr"], "async": True}
+        )
         args = operation["payload"]["stage_args"]
         assert args["state_seq"] == head.state_seq
         assert args["derive_key"] == head.derive_key
@@ -651,7 +710,9 @@ async def test_ratios_worker_reads_the_enqueue_snapshot(local_service, settings,
             "state_seq": head.state_seq + 999,
             "derive_key": "advanced-derive-not-used-by-ratios",
         }
-        await local_service.store.put_if_match(keys.head_key(RVI), json.dumps(advanced).encode(), token)
+        await local_service.store.put_if_match(
+            keys.head_key(RVI), json.dumps(advanced).encode(), token
+        )
         done = await run_operation(_task(operation))
         assert done["status"] == "succeeded", done
         stored = await local_service.analyses.result(RVI, args["analysis_id"])
@@ -661,14 +722,21 @@ async def test_ratios_worker_reads_the_enqueue_snapshot(local_service, settings,
         assert stored["is_latest"] is False
 
 
-async def test_analysis_full_is_not_resumed_as_the_same_analysis(local_service, settings, redis_runtime, monkeypatch):
+async def test_analysis_full_is_not_resumed_as_the_same_analysis(
+    local_service, settings, redis_runtime, monkeypatch
+):
     async with _runtime(local_service, settings, redis_runtime, monkeypatch):
         stuck = await create_op(
             local_service.store,
             "analysis",
             RVI,
             ACTOR,
-            {"stage": "analysis.full", "queue": INTERACTIVE, "type": "full", "analysis_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+            {
+                "stage": "analysis.full",
+                "queue": INTERACTIVE,
+                "type": "full",
+                "analysis_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            },
         )
         await _backdate(local_service.store, stuck["id"])
         resumed = await reconcile_operations()

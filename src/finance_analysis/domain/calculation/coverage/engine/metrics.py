@@ -119,6 +119,7 @@ def interest_choice(
         return name, None
     return None, None
 
+
 def choose_one_of(members: tuple[str, ...] | list[str], present: set[str]) -> str:
     """Член one_of, который берёт расчёт.
 
@@ -138,6 +139,7 @@ def choose_one_of(members: tuple[str, ...] | list[str], present: set[str]) -> st
             return name
     return min(pool)
 
+
 def dscr_denominator_plan(
     primaries: dict,
     interest_order: dict | None,
@@ -152,7 +154,9 @@ def dscr_denominator_plan(
     order = interest_order or {}
     if "debt_service" in primaries or not order.get("pf"):
         return ("cfads", "debt_service"), "debt_service", None, ()
-    chosen, warning = interest_choice(primaries, order["pf"], row_fallbacks=row_fallbacks)
+    chosen, warning = interest_choice(
+        primaries, order["pf"], row_fallbacks=row_fallbacks
+    )
     if "cfads" not in primaries:
         return ("cfads",), "debt_service", None, ()
     if chosen is None:
@@ -162,10 +166,12 @@ def dscr_denominator_plan(
     warnings = (warning,) if warning else ()
     return ("cfads", chosen, "principal"), chosen, (chosen, "principal"), warnings
 
+
 def _plan_rows(plan: Any, bindings: list[dict]) -> dict:
     from finance_analysis.domain.calculation.plan.resolved_plan import bound_rows
 
     return bound_rows(plan, bindings)
+
 
 def coverage_from_definition(definition, plan, **kwargs):
     """Частное по определению. Нерешённый план оставляет прежний статус, не исключение."""
@@ -178,9 +184,12 @@ def coverage_from_definition(definition, plan, **kwargs):
         **kwargs,
     ).result
 
+
 @implements("dscr", "dscr", implementation_version="dscr@1", inputs=DSCR_INPUTS)
 @implements("icr", "icr", implementation_version="icr@1", inputs=ICR_INPUTS)
-@implements("icr_ebit", "icr_ebit", implementation_version="icr_ebit@1", inputs=ICR_EBIT_INPUTS)
+@implements(
+    "icr_ebit", "icr_ebit", implementation_version="icr_ebit@1", inputs=ICR_EBIT_INPUTS
+)
 def coverage_ratio(
     *,
     metric: str,
@@ -228,12 +237,14 @@ def coverage_ratio(
         slots=slots,
     ).result
 
+
 def remembered(outcome: CalculationOutcome, collect: list | None) -> dict:
     """Кладёт улику в сбор анализа и возвращает прежний словарь результата."""
 
     if collect is not None and outcome.evidence is not None:
         collect.append(outcome.evidence)
     return outcome.result
+
 
 def calculate_coverage(
     *,
@@ -261,7 +272,6 @@ def calculate_coverage(
     Переданные слоты — единственный выбор one_of и запаса. Второй раз он не делается.
     """
 
-
     book = None
     if evidence:
         book = EvidenceBook(
@@ -269,7 +279,9 @@ def calculate_coverage(
             sign_convention=sign_convention,
             marker_class=marker_class,
             explicit_phases=explicit_phases,
-            plan_content_sha256=getattr(plan, "content_sha256", None) if plan is not None else None,
+            plan_content_sha256=getattr(plan, "content_sha256", None)
+            if plan is not None
+            else None,
             semantic_model_version=(
                 getattr(plan, "semantic_model_version", None)
                 if plan is not None
@@ -289,17 +301,27 @@ def calculate_coverage(
             return _finish(book, early)
         # Слоты уже несут ключ строки. plan.inputs здесь не читается.
         # https://www.w3.org/TR/prov-dm/#term-Plan
-        primaries = _rows_from_slots(slots, bindings) if slots is not None else _plan_rows(plan, bindings)
+        primaries = (
+            _rows_from_slots(slots, bindings)
+            if slots is not None
+            else _plan_rows(plan, bindings)
+        )
         # Текст предупреждения уже на слоте. plan.warnings здесь не читается.
         # https://www.w3.org/TR/prov-dm/#term-Plan
-        warnings = _warnings_from_slots(slots) if slots is not None else [item.as_dict() for item in plan.warnings]
+        warnings = (
+            _warnings_from_slots(slots)
+            if slots is not None
+            else [item.as_dict() for item in plan.warnings]
+        )
         if slots is not None or definition is not None:
             derived = _roles_from_definition(definition, plan, slots)
             if isinstance(derived, str):
                 return _finish(book, _not_computed(metric, derived))
             fallback_parts, needed, denominator_name, numerator_name = derived
         else:
-            fallback_parts, needed, denominator_name, numerator_name = _plan_roles(metric, plan)
+            fallback_parts, needed, denominator_name, numerator_name = _plan_roles(
+                metric, plan
+            )
         missing = [name for name in (*needed, numerator_name) if name not in primaries]
         ambiguous = []
     else:
@@ -312,8 +334,8 @@ def calculate_coverage(
         warnings = []
         fallback_parts = None
         if metric == "dscr":
-            needed, denominator_name, fallback_parts, plan_warnings = dscr_denominator_plan(
-                primaries, order, row_fallbacks
+            needed, denominator_name, fallback_parts, plan_warnings = (
+                dscr_denominator_plan(primaries, order, row_fallbacks)
             )
             warnings.extend(plan_warnings)
         elif metric in {"icr", "icr_ebit"}:
@@ -328,25 +350,39 @@ def calculate_coverage(
         else:
             return _finish(
                 book,
-                {"metric": metric, "rows": [], "needs_input": [], "warnings": [], "status": "missing_input"},
+                {
+                    "metric": metric,
+                    "rows": [],
+                    "needs_input": [],
+                    "warnings": [],
+                    "status": "missing_input",
+                },
             )
         missing = [name for name in needed if name not in primaries]
         numerator_name = None
         if metric == "icr_ebit":
-            numerator_name = choose_one_of(("ebit",), {name for name in ("ebit",) if name in primaries})
+            numerator_name = choose_one_of(
+                ("ebit",), {name for name in ("ebit",) if name in primaries}
+            )
             if numerator_name not in primaries:
                 missing.append(numerator_name)
         elif metric == "icr":
             present = {name for name in ("ebitda", "ebit") if name in primaries}
             numerator_name = choose_one_of(("ebitda", "ebit"), present)
             if numerator_name == "ebitda" and "ebit" in present:
-                warnings.append({"code": "icr_numerator", "params": {"concept": "ebitda"}})
+                warnings.append(
+                    {"code": "icr_numerator", "params": {"concept": "ebitda"}}
+                )
             elif numerator_name not in present:
                 missing.append(numerator_name)
         else:
             numerator_name = "cfads"
         watched = set(needed) | {"ebitda", "ebit"}
-        ambiguous = [name for name, rows in _groups(bindings).items() if len(rows) > 1 and name in watched]
+        ambiguous = [
+            name
+            for name, rows in _groups(bindings).items()
+            if len(rows) > 1 and name in watched
+        ]
         if not ambiguous:
             ambiguous = [
                 declared_concept(row)
@@ -361,7 +397,9 @@ def calculate_coverage(
             {
                 "metric": metric,
                 "rows": [],
-                "needs_input": [{"kind": "concept", "reason": "ambiguous", "subject": ambiguous[0]}],
+                "needs_input": [
+                    {"kind": "concept", "reason": "ambiguous", "subject": ambiguous[0]}
+                ],
                 "missing_inputs": missing or [ambiguous[0]],
                 "warnings": warnings,
                 "status": "needs_input",
@@ -369,15 +407,27 @@ def calculate_coverage(
         )
     if missing:
         subject = missing[0]
-        reason = "absent_in_book" if subject in absent_concepts(bindings, absent) else "concept_unknown"
+        reason = (
+            "absent_in_book"
+            if subject in absent_concepts(bindings, absent)
+            else "concept_unknown"
+        )
         if book is not None:
-            _consider(book, facts, _bound_rows(primaries, (*needed, numerator_name)), periods, "input")
+            _consider(
+                book,
+                facts,
+                _bound_rows(primaries, (*needed, numerator_name)),
+                periods,
+                "input",
+            )
         return _finish(
             book,
             {
                 "metric": metric,
                 "rows": [],
-                "needs_input": [{"kind": "concept", "reason": reason, "subject": subject}],
+                "needs_input": [
+                    {"kind": "concept", "reason": reason, "subject": subject}
+                ],
                 "missing_inputs": list(missing),
                 "warnings": warnings,
                 "status": "missing_input",
@@ -400,6 +450,7 @@ def calculate_coverage(
         book=book,
         sums=_sums,
     )
+
 
 @implements("dscr", "dscr.pf", implementation_version="dscr.pf@1", inputs=DSCR_INPUTS)
 def dscr_pf(
@@ -446,6 +497,7 @@ def dscr_pf(
         slots=slots,
         evidence=False,
     ).result
+
 
 def calculate_dscr_pf(
     *,
@@ -504,6 +556,7 @@ def calculate_dscr_pf(
             implementation=_registered_version("dscr", "dscr.pf"),
         ),
     )
+
 
 __all__ = [
     "DSCR_INPUTS",

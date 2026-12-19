@@ -37,6 +37,7 @@ class RunsMixin:
         queue: str | None = None,
     ):
         from finance_analysis.application.analyses import execution as execution_mod
+
         if "include" in body and body["include"] is not None:
             raise InvalidArgument("поле include не принимается")
         if "include" in body:
@@ -50,7 +51,8 @@ class RunsMixin:
             )
         if kind not in execution_mod.ANALYSIS_TYPES:
             raise InvalidArgument(
-                "type должен быть audit", extra={"supported": list(execution_mod.ANALYSIS_TYPES)}
+                "type должен быть audit",
+                extra={"supported": list(execution_mod.ANALYSIS_TYPES)},
             )
         metrics = None
         if kind == "ratios":

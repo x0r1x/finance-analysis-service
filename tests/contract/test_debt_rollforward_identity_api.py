@@ -26,43 +26,66 @@ def debt_book(builder, tmp_path):
         (7, "Возврат тела", "20"),
         (8, "Конец транша", "140"),
     ):
-        rows.append({
-            "row_key": f"{SHEET}|{number}|{AXIS}",
-            "sheet": SHEET,
-            "row": number,
-            "kind": "fact",
-            "label": label,
-            "parent_label": "Транш 1",
-            "label_path": ["Транш 1"],
-            "unit": "money",
-            "scale_factor": 1,
-            "hints": {"currency": "RUB", "unit": "money"},
-            "series": [{
-                "axis_id": AXIS,
-                "values": [value],
-                "value_statuses": ["cached"],
-            }],
-        })
+        rows.append(
+            {
+                "row_key": f"{SHEET}|{number}|{AXIS}",
+                "sheet": SHEET,
+                "row": number,
+                "kind": "fact",
+                "label": label,
+                "parent_label": "Транш 1",
+                "label_path": ["Транш 1"],
+                "unit": "money",
+                "scale_factor": 1,
+                "hints": {"currency": "RUB", "unit": "money"},
+                "series": [
+                    {
+                        "axis_id": AXIS,
+                        "values": [value],
+                        "value_statuses": ["cached"],
+                    }
+                ],
+            }
+        )
     context = {
         "schema_version": "1.15.0",
-        "axes": [{
-            "id": AXIS, "timeline_id": AXIS, "sheet": SHEET, "grain": "year",
-            "periods": [{"col": 3, "period_key": "2025", "text": "2025", "index": 0}],
-        }],
-        "blocks": [{
-            "block_id": AXIS, "sheet": SHEET, "kind": "timeline", "label_col": 1, "rows": rows,
-        }],
+        "axes": [
+            {
+                "id": AXIS,
+                "timeline_id": AXIS,
+                "sheet": SHEET,
+                "grain": "year",
+                "periods": [
+                    {"col": 3, "period_key": "2025", "text": "2025", "index": 0}
+                ],
+            }
+        ],
+        "blocks": [
+            {
+                "block_id": AXIS,
+                "sheet": SHEET,
+                "kind": "timeline",
+                "label_col": 1,
+                "rows": rows,
+            }
+        ],
     }
     (book / "context.json").write_text(json.dumps(context), encoding="utf-8")
-    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    (book / "graph.json").write_text(
+        '{"schema_version":"1.7.0","links":[]}', encoding="utf-8"
+    )
     builder.root = tmp_path
     return BOOK
 
 
-async def test_debt_rollforward_identity_runs_through_the_audit_api(debt_book, app, task_workers, local_service):
+async def test_debt_rollforward_identity_runs_through_the_audit_api(
+    debt_book, app, task_workers, local_service
+):
     """100 + 50 − 20 против опубликованных 140: дельта −10, адреса четырёх ячеек."""
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         loaded = await client.post(f"/v1/books/{debt_book}:load", headers=HEADERS)
         assert loaded.status_code == 200, loaded.text
         head = (await local_service.books.read_head(debt_book))[0]
@@ -77,26 +100,33 @@ async def test_debt_rollforward_identity_runs_through_the_audit_api(debt_book, a
         decided = await client.post(
             f"/v1/books/{debt_book}/decisions",
             headers=HEADERS,
-            json={"decisions": [
-                {
-                    "kind": "concept.set",
-                    "target": by_label[label]["binding_key"],
-                    "value": concept,
-                    "expected_seq": None,
-                }
-                for label, concept in concepts.items()
-            ]},
+            json={
+                "decisions": [
+                    {
+                        "kind": "concept.set",
+                        "target": by_label[label]["binding_key"],
+                        "value": concept,
+                        "expected_seq": None,
+                    }
+                    for label, concept in concepts.items()
+                ]
+            },
         )
         assert decided.status_code == 200, decided.text
-        assert [item["status"] for item in decided.json()["results"]] == ["accepted"] * 4
+        assert [item["status"] for item in decided.json()["results"]] == [
+            "accepted"
+        ] * 4
         audited = await client.post(
             f"/v1/books/{debt_book}/analyses",
             headers=HEADERS,
-            json={"type": "audit", "rules": [
-                "debt_rollforward_identity_break",
-                "debt_rollforward_carry_break",
-                "debt_rollforward_identity_unchecked",
-            ]},
+            json={
+                "type": "audit",
+                "rules": [
+                    "debt_rollforward_identity_break",
+                    "debt_rollforward_carry_break",
+                    "debt_rollforward_identity_unchecked",
+                ],
+            },
         )
         assert audited.status_code == 200, audited.text
     body = audited.json()
@@ -117,5 +147,10 @@ async def test_debt_rollforward_identity_runs_through_the_audit_api(debt_book, a
         "repayment": "Debt!C7",
         "closing": "Debt!C8",
     }
-    assert {item["cell_id"] for item in finding["locations"]} == {"Debt!C5", "Debt!C6", "Debt!C7", "Debt!C8"}
+    assert {item["cell_id"] for item in finding["locations"]} == {
+        "Debt!C5",
+        "Debt!C6",
+        "Debt!C7",
+        "Debt!C8",
+    }
     assert finding["evidence_complete"] is True

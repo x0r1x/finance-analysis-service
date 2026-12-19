@@ -30,12 +30,14 @@ from .metrics_sums import sums as _sums
 
 _TRACE_METRICS = {"dscr", "icr", "icr_ebit"}
 
+
 def _registered_version(metric: str, formula: str) -> str:
     """Версия берётся из ``@implements``. Второй карты здесь нет."""
 
     from finance_analysis.domain.calculation.plan.metric_contract import REGISTRY
 
     return REGISTRY[(metric, formula)].implementation_version
+
 
 def _step(steps: list, operation: str, refs, output, **parameters) -> None:
     steps.append(
@@ -48,12 +50,15 @@ def _step(steps: list, operation: str, refs, output, **parameters) -> None:
         )
     )
 
+
 step = _step
+
 
 def _finish(book: EvidenceBook | None, result: dict) -> CalculationOutcome:
     if book is None:
         return CalculationOutcome(result, None)
     return _seal(book, result)
+
 
 def _remember(
     book: EvidenceBook | None,
@@ -86,6 +91,7 @@ def _remember(
         )
     )
 
+
 def _seal(book: EvidenceBook, result: dict) -> CalculationOutcome:
     if book.metric not in _TRACE_METRICS:
         return CalculationOutcome(result, None)
@@ -117,7 +123,9 @@ def _seal(book: EvidenceBook, result: dict) -> CalculationOutcome:
     if book.opened_inputs is not None:
         used = tuple(
             dict.fromkeys(
-                item.cell_id if item.cell_id else f"fact:{item.axis_id}:{item.period_id}"
+                item.cell_id
+                if item.cell_id
+                else f"fact:{item.axis_id}:{item.period_id}"
                 for item in book.fact_uses or ()
             )
         )
@@ -133,6 +141,7 @@ def _seal(book: EvidenceBook, result: dict) -> CalculationOutcome:
         ),
     )
 
+
 def _exclusion(book: EvidenceBook | None, key) -> dict | None:
     if book is None:
         return None
@@ -140,6 +149,7 @@ def _exclusion(book: EvidenceBook | None, key) -> dict | None:
         if item.get("key") == key and item.get("reason") == "previous_ytd_missing":
             return item
     return None
+
 
 def _uses(book: EvidenceBook | None, concept: str | None, key, aligned: dict) -> tuple:
     if book is None or concept is None:
@@ -152,6 +162,7 @@ def _uses(book: EvidenceBook | None, concept: str | None, key, aligned: dict) ->
         if aligned.get(own, own) == key:
             found.append(item)
     return tuple(found)
+
 
 def _restate_step(steps: list, note: dict, refs=None) -> None:
     cells = tuple(note["current_cells"]) + tuple(note["previous_cells"])
@@ -173,13 +184,19 @@ def _restate_step(steps: list, note: dict, refs=None) -> None:
         reason=note["reason"],
     )
 
+
 restate_step = _restate_step
+
 
 def _scale_steps(steps: list, uses) -> None:
     for item in uses:
         if item.effective_value == item.raw_value:
             continue
-        ref = f"cell:{item.cell_id}" if item.cell_id else f"fact:{item.axis_id}:{item.period_id}"
+        ref = (
+            f"cell:{item.cell_id}"
+            if item.cell_id
+            else f"fact:{item.axis_id}:{item.period_id}"
+        )
         _step(
             steps,
             "scale_normalization",
@@ -189,18 +206,27 @@ def _scale_steps(steps: list, uses) -> None:
             raw=item.raw_value,
         )
 
+
 def _fact_ref(item) -> str:
-    return f"cell:{item.cell_id}" if item.cell_id else f"fact:{item.axis_id}:{item.period_id}"
+    return (
+        f"cell:{item.cell_id}"
+        if item.cell_id
+        else f"fact:{item.axis_id}:{item.period_id}"
+    )
+
 
 def _direct_inputs(steps, start: int, uses, source: tuple[str, ...]) -> tuple[str, ...]:
     """Шаг масштаба заменяет свою ячейку. Ячейка без шага остаётся входом."""
 
-    changed = [_fact_ref(item) for item in uses if item.effective_value != item.raw_value]
+    changed = [
+        _fact_ref(item) for item in uses if item.effective_value != item.raw_value
+    ]
     produced = tuple(f"step:{item.step_id}" for item in steps[start:])
     if len(produced) != len(changed):
         return produced or source
     changed_set = set(changed)
     return produced + tuple(ref for ref in source if ref not in changed_set)
+
 
 def _scale_index(steps) -> dict[str, str]:
     found = {}
@@ -210,15 +236,20 @@ def _scale_index(steps) -> dict[str, str]:
         found.setdefault(item.input_refs[0], f"step:{item.step_id}")
     return found
 
+
 def _rewrite(refs, scale_of: dict[str, str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(scale_of.get(ref, ref) for ref in refs))
+
 
 def _scale_missing(steps, observations) -> None:
     known = _scale_index(steps)
     pending = tuple(
-        item for item in observations if item.effective_value != item.raw_value and _fact_ref(item) not in known
+        item
+        for item in observations
+        if item.effective_value != item.raw_value and _fact_ref(item) not in known
     )
     _scale_steps(steps, pending)
+
 
 def _cell_observations(book, concept, cells) -> tuple:
     if book is None or concept is None or not cells:
@@ -227,7 +258,11 @@ def _cell_observations(book, concept, cells) -> tuple:
     found = []
     seen = set()
     for item in book.observations or []:
-        if item.concept != concept or item.cell_id not in wanted or item.considered is not None:
+        if (
+            item.concept != concept
+            or item.cell_id not in wanted
+            or item.considered is not None
+        ):
             continue
         ref = _fact_ref(item)
         if ref in seen:
@@ -236,7 +271,10 @@ def _cell_observations(book, concept, cells) -> tuple:
         found.append(item)
     return tuple(found)
 
-def _part_terminal(steps, book, concept, key, aligned, *, before=None, after=None, rule=None) -> tuple[str, ...]:
+
+def _part_terminal(
+    steps, book, concept, key, aligned, *, before=None, after=None, rule=None
+) -> tuple[str, ...]:
     """Узел части: последний шаг, если значение изменилось, иначе исходные ссылки.
 
     Масштаб прошлого периода — свой узел в этом же графе. Чужой ``step_id`` не цитируется.
@@ -245,13 +283,21 @@ def _part_terminal(steps, book, concept, key, aligned, *, before=None, after=Non
     uses = _uses(book, concept, key, aligned)
     source = _origin_refs(book, concept, key)
     known = _scale_index(steps)
-    pending = tuple(item for item in uses if item.effective_value != item.raw_value and _fact_ref(item) not in known)
+    pending = tuple(
+        item
+        for item in uses
+        if item.effective_value != item.raw_value and _fact_ref(item) not in known
+    )
     start = len(steps)
     _scale_steps(steps, pending)
-    direct = _rewrite(_direct_inputs(steps, start, pending, source), _scale_index(steps))
+    direct = _rewrite(
+        _direct_inputs(steps, start, pending, source), _scale_index(steps)
+    )
     note = _note(book, concept, key)
     if note is not None and note.get("reason") is None:
-        _scale_missing(steps, _cell_observations(book, concept, note.get("previous_cells")))
+        _scale_missing(
+            steps, _cell_observations(book, concept, note.get("previous_cells"))
+        )
         previous = tuple(f"cell:{cell}" for cell in note.get("previous_cells") or ())
         cited = _rewrite((*direct, *previous), _scale_index(steps))
         _restate_step(steps, note, cited or direct)
@@ -269,6 +315,7 @@ def _part_terminal(steps, book, concept, key, aligned, *, before=None, after=Non
         direct = (f"step:{steps[-1].step_id}",)
     return direct
 
+
 def _bound_rows(primaries, names) -> dict:
     """Строки, которые формула имеет право прочитать. Чужое имя пропускается."""
 
@@ -284,6 +331,7 @@ def _bound_rows(primaries, names) -> dict:
         except UndeclaredInput:
             continue
     return found
+
 
 def _consider(book, facts, named: dict, periods, check: str) -> None:
     """Факты, которые отказ прочитал до ряда. Использованием это не становится."""
@@ -308,6 +356,7 @@ def _consider(book, facts, named: dict, periods, check: str) -> None:
             considered=check,
         )
 
+
 def _adopt_side(book, period, aligned, names, keys, operand: str) -> None:
     if book is None or not names:
         return
@@ -315,6 +364,7 @@ def _adopt_side(book, period, aligned, names, keys, operand: str) -> None:
     roles = {name: operand for name in names}
     slots = tuple((operand, name, chosen) for name in names)
     _adopt(book, period, aligned, slots, _cell_roles(book, roles, chosen))
+
 
 def _skipped_restatement(steps, book, note, aligned) -> None:
     """Пересчёт пропущенного периода цитирует масштаб, если значение уже умножено."""
@@ -327,12 +377,16 @@ def _skipped_restatement(steps, book, note, aligned) -> None:
     cited = _rewrite((*current, *previous), _scale_index(steps))
     _restate_step(steps, note, cited or None)
 
+
 def _denominator_names(denominator_name, fallback_parts) -> tuple[str, ...]:
     if fallback_parts is None:
         return (denominator_name,)
     return (fallback_parts[0], "principal")
 
-def _period_steps(book, *, key, aligned, denominator_name, den, payment, sign_convention):
+
+def _period_steps(
+    book, *, key, aligned, denominator_name, den, payment, sign_convention
+):
     steps: list = []
     info = None if book is None else (book.fallback or {}).get(key)
     if info is not None:
@@ -378,18 +432,22 @@ def _period_steps(book, *, key, aligned, denominator_name, den, payment, sign_co
         )
     return steps
 
+
 def _origin_refs(book, concept, key) -> tuple[str, ...]:
     if book is None or concept is None:
         return ()
     origin = (book.origins or {}).get(concept, {}).get(key) or {}
     return tuple(origin.get("refs") or ())
 
+
 origin_refs = _origin_refs
+
 
 def _numerator_steps(steps, book, concept, key, aligned, value) -> None:
     direct = _part_terminal(steps, book, concept, key, aligned)
     if len(direct) > 1:
         _step(steps, "numerator_assembly", direct, value, side="numerator")
+
 
 def _cell_roles(book, roles: dict[str, str], keys) -> dict[tuple[str, str], str]:
     found: dict[tuple[str, str], str] = {}
@@ -400,10 +458,13 @@ def _cell_roles(book, roles: dict[str, str], keys) -> dict[tuple[str, str], str]
             note = _note(book, concept, key)
             if note is None:
                 continue
-            cells = tuple(note.get("current_cells") or ()) + tuple(note.get("previous_cells") or ())
+            cells = tuple(note.get("current_cells") or ()) + tuple(
+                note.get("previous_cells") or ()
+            )
             for cell in cells:
                 found[(concept, cell)] = operand
     return found
+
 
 def _adopt(book, period, aligned, slots, extra_cells) -> None:
     if book is None:
@@ -422,7 +483,14 @@ def _adopt(book, period, aligned, slots, extra_cells) -> None:
                     break
         if operand is None:
             continue
-        identity = (obs.cell_id, obs.concept, obs.axis_id, obs.period_id, result_period, operand)
+        identity = (
+            obs.cell_id,
+            obs.concept,
+            obs.axis_id,
+            obs.period_id,
+            result_period,
+            operand,
+        )
         if identity in taken:
             continue
         taken.add(identity)
@@ -449,7 +517,9 @@ def _adopt(book, period, aligned, slots, extra_cells) -> None:
             )
         )
 
+
 adopt = _adopt
+
 
 def _window_gap(ordered, period) -> tuple[tuple[str, ...], tuple[str, ...]]:
     end = period.get("period_end")
@@ -459,7 +529,10 @@ def _window_gap(ordered, period) -> tuple[tuple[str, ...], tuple[str, ...]]:
     found = [
         item
         for item in ordered
-        if item.get("period_start") and item.get("period_end") and item["period_start"] >= start and item["period_end"] <= end
+        if item.get("period_start")
+        and item.get("period_end")
+        and item["period_start"] >= start
+        and item["period_end"] <= end
     ]
     missing = []
     cursor = start
@@ -470,6 +543,7 @@ def _window_gap(ordered, period) -> tuple[tuple[str, ...], tuple[str, ...]]:
     if cursor <= end:
         missing.append(cursor.isoformat())
     return tuple(item["period_id"] for item in found), tuple(missing)
+
 
 TRACE_METRICS = _TRACE_METRICS
 

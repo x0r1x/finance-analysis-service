@@ -17,4 +17,6 @@ def configs_root(start: Path | None = None) -> Path:
     for parent in candidates:
         if (parent / "configs" / "concepts" / "core.yaml").is_file():
             return parent
-    raise FileNotFoundError("Каталог конфигов не найден: нет configs/concepts/core.yaml.")
+    raise FileNotFoundError(
+        "Каталог конфигов не найден: нет configs/concepts/core.yaml."
+    )

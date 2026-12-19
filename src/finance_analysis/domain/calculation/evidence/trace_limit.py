@@ -48,7 +48,9 @@ def check_retention_name(value: str) -> str:
         days = text.removeprefix("days:")
         if days.isdigit() and int(days) > 0:
             return text
-    raise ValueError("FAS_TRACE_RETENTION: analysis, sec_17a4, credit_org_395_1 или days:N")
+    raise ValueError(
+        "FAS_TRACE_RETENTION: analysis, sec_17a4, credit_org_395_1 или days:N"
+    )
 
 
 def retention_policy(value: str, *, now: datetime) -> TraceRetention | None:
@@ -61,7 +63,9 @@ def retention_policy(value: str, *, now: datetime) -> TraceRetention | None:
         return TraceRetention("GOVERNANCE", _add_years(now, 6), name)
     if name == "credit_org_395_1":
         return TraceRetention("GOVERNANCE", _add_years(now, 5), name)
-    return TraceRetention("GOVERNANCE", now + timedelta(days=int(name.removeprefix("days:"))), name)
+    return TraceRetention(
+        "GOVERNANCE", now + timedelta(days=int(name.removeprefix("days:"))), name
+    )
 
 
 def guard_traces(views: list[dict]) -> None:
@@ -87,7 +91,8 @@ def limit_trace(periods: list[dict], *, fact_uses: list[dict] | None = None) -> 
     for period in periods:
         item = {key: value for key, value in period.items() if key != "steps"}
         item["steps"] = [
-            {**step, "input_refs": list(step.get("input_refs") or [])} for step in period.get("steps") or []
+            {**step, "input_refs": list(step.get("input_refs") or [])}
+            for step in period.get("steps") or []
         ]
         copied.append(item)
     ordered: list[str] = []
@@ -187,9 +192,13 @@ def view_from_evidence(evidence: CalculationEvidence) -> dict:
     if evidence.actual_periods:
         limited["actual_periods"] = list(evidence.actual_periods)
     if evidence.actual_period_slots:
-        limited["actual_period_slots"] = [list(pair) for pair in evidence.actual_period_slots]
+        limited["actual_period_slots"] = [
+            list(pair) for pair in evidence.actual_period_slots
+        ]
     if evidence.profile_values:
-        limited["profile_values"] = [[name, _plain(value)] for name, value in evidence.profile_values]
+        limited["profile_values"] = [
+            [name, _plain(value)] for name, value in evidence.profile_values
+        ]
     if evidence.parent_evidence_ids:
         limited["parent_evidence_ids"] = list(evidence.parent_evidence_ids)
     if evidence.parent_period_ids:
@@ -249,7 +258,9 @@ def _strip_observation(item: dict) -> dict:
     return body
 
 
-def _cap_observations(observations: list[dict], limit: int) -> tuple[list[dict], list[dict]]:
+def _cap_observations(
+    observations: list[dict], limit: int
+) -> tuple[list[dict], list[dict]]:
     kept = []
     stripped = []
     for item in observations:
@@ -260,7 +271,9 @@ def _cap_observations(observations: list[dict], limit: int) -> tuple[list[dict],
     return kept, stripped
 
 
-def fit_object(view: dict, envelope: dict, *, byte_limit: int = OBJECT_BYTE_LIMIT) -> bytes:
+def fit_object(
+    view: dict, envelope: dict, *, byte_limit: int = OBJECT_BYTE_LIMIT
+) -> bytes:
     """Держит объект не больше предела. Сверх предела сначала теряет значения наблюдений.
 
     Если после этого тело всё ещё больше предела, сжимает использования, отброшенные
@@ -269,9 +282,15 @@ def fit_object(view: dict, envelope: dict, *, byte_limit: int = OBJECT_BYTE_LIMI
 
     view.setdefault("fact_observations", [])
     view.setdefault("dropped_observations", [])
-    view.setdefault("observation_count", len(view["fact_observations"]) + len(view["dropped_observations"]))
+    view.setdefault(
+        "observation_count",
+        len(view["fact_observations"]) + len(view["dropped_observations"]),
+    )
     view.setdefault("observation_dropped_count", len(view["dropped_observations"]))
-    view.setdefault("observation_status", "complete" if not view["dropped_observations"] else "truncated")
+    view.setdefault(
+        "observation_status",
+        "complete" if not view["dropped_observations"] else "truncated",
+    )
     for _ in range(10_000):
         body = _stable_dump(view, envelope)
         if len(body) <= byte_limit:
@@ -343,7 +362,9 @@ def _dump(view: dict, envelope: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False).encode()
 
 
-def not_supported_evidence(metric: str, implementation: str, sign_convention: str) -> CalculationEvidence:
+def not_supported_evidence(
+    metric: str, implementation: str, sign_convention: str
+) -> CalculationEvidence:
     """Явная отметка: метрика опубликована, улики расчёта у этой реализации нет."""
 
     book = EvidenceBook(

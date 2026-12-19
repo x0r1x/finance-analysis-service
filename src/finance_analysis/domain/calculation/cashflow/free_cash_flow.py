@@ -89,10 +89,18 @@ def free_cash_flow(
         )
     if plan is not None:
         if plan.status == "needs_input":
-            subject = plan.needs_input[0].subject if plan.needs_input else "operating_cash_flow"
+            subject = (
+                plan.needs_input[0].subject
+                if plan.needs_input
+                else "operating_cash_flow"
+            )
             return _finish(_ambiguous(subject), [], periods, book)
         if plan.status != "resolved":
-            subject = plan.needs_input[0].subject if plan.needs_input else "operating_cash_flow"
+            subject = (
+                plan.needs_input[0].subject
+                if plan.needs_input
+                else "operating_cash_flow"
+            )
             return _finish(_missing(subject), [], periods, book)
         from finance_analysis.domain.calculation.plan.resolved_plan import bound_rows
 
@@ -164,7 +172,9 @@ def free_cash_flow(
     ocf_flow = _flow(facts, ocf, aligned, periods)
     capex_flow = _flow(facts, capex, aligned, periods)
     paid_flow = _flow(facts, paid, aligned, periods) if paid is not None else {}
-    accrued_flow = _flow(facts, accrued, aligned, periods) if accrued is not None else {}
+    accrued_flow = (
+        _flow(facts, accrued, aligned, periods) if accrued is not None else {}
+    )
     ocf_axes = {
         fact.get("axis_id")
         for fact in facts

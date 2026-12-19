@@ -20,14 +20,18 @@ from tests.conftest import JOB
 pytestmark = pytest.mark.asyncio
 
 
-def _append_many(root: str, job: str, prefix: str, count: int, skew_minutes: int, queue: Queue) -> None:
+def _append_many(
+    root: str, job: str, prefix: str, count: int, skew_minutes: int, queue: Queue
+) -> None:
     async def _run() -> None:
         store = LocalStore(__import__("pathlib").Path(root))
         targets = frozenset(f"{prefix}-{index}" for index in range(count))
         guard = SemanticWriteGuard(store, targets=targets)
         actor = Actor(user_id="writer", client_id=prefix)
         for index in range(count):
-            when = datetime.now(UTC) + timedelta(minutes=random.randint(-skew_minutes, skew_minutes))
+            when = datetime.now(UTC) + timedelta(
+                minutes=random.randint(-skew_minutes, skew_minutes)
+            )
             result = await guard.append(
                 job,
                 target=f"{prefix}-{index}",
@@ -96,7 +100,10 @@ async def test_same_expected_seq_one_conflict(tmp_path):
     LocalStore(root)
     ctx = get_context("spawn")
     queue = ctx.Queue()
-    procs = [ctx.Process(target=_one_decision, args=(str(root), JOB, f"u{i}", queue)) for i in range(2)]
+    procs = [
+        ctx.Process(target=_one_decision, args=(str(root), JOB, f"u{i}", queue))
+        for i in range(2)
+    ]
     for proc in procs:
         proc.start()
     for proc in procs:
@@ -146,12 +153,22 @@ async def test_two_glossary_derive_keys(local_service):
     from tests.books import BUILDER_ROOT
 
     folder = BUILDER_ROOT / JOB
-    snapshot = parse_graph(json.loads((folder / "graph.json").read_text()), parse_context(json.loads((folder / "context.json").read_text())))
+    snapshot = parse_graph(
+        json.loads((folder / "graph.json").read_text()),
+        parse_context(json.loads((folder / "context.json").read_text())),
+    )
     projected, _warnings = project(snapshot, model_id=JOB, build=head.build_key)
-    first = await service.materialize_derived(JOB, glossary_version="g1", projected=projected)
-    second = await service.materialize_derived(JOB, glossary_version="g2", projected=projected)
+    first = await service.materialize_derived(
+        JOB, glossary_version="g1", projected=projected
+    )
+    second = await service.materialize_derived(
+        JOB, glossary_version="g2", projected=projected
+    )
     assert first != second
-    keys = [item.key async for item in service.store.list(f"books/{JOB}/{head.build_key}/derived")]
+    keys = [
+        item.key
+        async for item in service.store.list(f"books/{JOB}/{head.build_key}/derived")
+    ]
     assert any(f"/{first}/" in key for key in keys)
     assert any(f"/{second}/" in key for key in keys)
 
@@ -168,7 +185,9 @@ async def test_builder_flip_then_stable_and_unstable(settings, redis_runtime):
 
     store = await open_storage(settings)
     builder = FixtureBuilder(BUILDER_ROOT)
-    service = FasService(settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime)
+    service = FasService(
+        settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime
+    )
     summary, snapshot = await service.load_consistent(JOB, known_etag=None)
     assert summary.status == "succeeded"
     assert snapshot.rows

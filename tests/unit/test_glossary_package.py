@@ -195,7 +195,10 @@ _IDS = frozenset(
 
 
 def _body() -> dict:
-    return {"concepts": {"cfads": {"kind": "measure", "unit": "money"}}, "taxonomy": "core-1"}
+    return {
+        "concepts": {"cfads": {"kind": "measure", "unit": "money"}},
+        "taxonomy": "core-1",
+    }
 
 
 def _glossary(**extra) -> dict:
@@ -212,7 +215,10 @@ def test_package_resolves_display_labels_and_keeps_ranges_as_text():
     assert package.ids == _IDS
     assert package.concepts["debt_service"].not_all_zero is True
     assert package.concepts["debt_service"].composed_of == ("interest", "principal")
-    assert package.concepts["lease_payments"].composed_of == ("lease_principal", "lease_interest")
+    assert package.concepts["lease_payments"].composed_of == (
+        "lease_principal",
+        "lease_interest",
+    )
     assert package.concepts["cfads"].related_to == ("dscr",)
     assert package.concepts["cfads"].broader is None
     assert package.concepts["cfads"].broader_than == ()
@@ -238,7 +244,10 @@ def test_second_pref_on_one_language_fails():
         build_package(
             _body(),
             _glossary(pref={"ru": ["одна", "вторая"], "en": "Cash flow"}),
-            {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}},
+            {
+                "flows": {"inflow": ["приток"]},
+                "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]},
+            },
         )
     assert caught.value.labels == ["одна", "вторая"]
 
@@ -248,7 +257,10 @@ def test_same_label_in_pref_and_alt_fails():
         build_package(
             _body(),
             _glossary(alt={"ru": ["Денежный поток"]}),
-            {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}},
+            {
+                "flows": {"inflow": ["приток"]},
+                "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]},
+            },
         )
     assert caught.value.labels == ["Денежный поток", "Денежный поток"]
 
@@ -258,7 +270,10 @@ def test_alt_without_pref_in_that_language_fails():
         build_package(
             _body(),
             _glossary(alt={"de": ["ДПОД"]}),
-            {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}},
+            {
+                "flows": {"inflow": ["приток"]},
+                "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]},
+            },
         )
     assert caught.value.labels == ["ДПОД"]
 
@@ -282,14 +297,18 @@ def test_replace_upload_reads_and_profile_list(tmp_path):
         assert "cfads" in (await gloss.concepts())["concepts"]
         diff = await gloss.diff(head["active"], made["version"])
         assert any(item["text"] == "Replaced flow" for item in diff["diff"])
-        assert (await gloss.release_view(made["version"]))["release"]["version"] == made["version"]
+        assert (await gloss.release_view(made["version"]))["release"][
+            "version"
+        ] == made["version"]
         saved = await gloss.put_profile(
             "bank",
             {"sign_convention": "outflow_positive", "marker_class": "actual"},
             if_match=None,
             if_none_match="*",
         )
-        assert {"id": "bank", "etag": saved["etag"]} in (await gloss.list_profiles())["profiles"]
+        assert {"id": "bank", "etag": saved["etag"]} in (await gloss.list_profiles())[
+            "profiles"
+        ]
 
     asyncio.run(run())
 
@@ -320,7 +339,10 @@ def test_null_clears_actuals_end_and_sheet_class_and_omission_keeps_them(tmp_pat
             if_none_match=None,
         )
         assert kept["body"]["actuals_end"] == "2020Q4"
-        assert kept["body"]["sheet_class"] == {"Отчёт": "reporting", "Предпосылки": "assumptions"}
+        assert kept["body"]["sheet_class"] == {
+            "Отчёт": "reporting",
+            "Предпосылки": "assumptions",
+        }
         cleared = await gloss.put_profile(
             "bank",
             {"actuals_end": None, "sheet_class": None},
@@ -412,13 +434,21 @@ def test_two_decision_kinds_stay_and_a_failed_proposal_stays_open(tmp_path):
         )
         events = await journal.read_all(job)
         kinds = {event["type"] for event in fold(events).values()}
-        assert {"sign.set", "concept.set", "unit.set", "concept.absent", "profile.set"} <= kinds
+        assert {
+            "sign.set",
+            "concept.set",
+            "unit.set",
+            "concept.absent",
+            "profile.set",
+        } <= kinds
         _human, _ignored, absent, _accepted, _marks, _automatic = _decisions(events)
         assert "capex" in absent
 
         gloss = GlossaryStore(store)
         head = await gloss.bootstrap()
-        proposal = await gloss.add_proposal({"concept": "missing", "kind": "alt", "lang": "en", "text": "nope"})
+        proposal = await gloss.add_proposal(
+            {"concept": "missing", "kind": "alt", "lang": "en", "text": "nope"}
+        )
         try:
             await gloss.decide_proposals([{"id": proposal["id"], "decision": "accept"}])
         except InvalidArgument:
@@ -431,7 +461,10 @@ def test_two_decision_kinds_stay_and_a_failed_proposal_stays_open(tmp_path):
     asyncio.run(run())
 
 
-_DICTS = {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}}
+_DICTS = {
+    "flows": {"inflow": ["приток"]},
+    "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]},
+}
 
 
 def _measure(**extra) -> dict:
@@ -458,7 +491,9 @@ def test_catalog_relations_match_the_identity_file():
     from finance_analysis.application.catalog import load_identities
 
     package = load_catalog()
-    assert load_identities()["debt_service"] == list(package.concepts["debt_service"].composed_of)
+    assert load_identities()["debt_service"] == list(
+        package.concepts["debt_service"].composed_of
+    )
 
 
 def test_legacy_composition_is_read_and_metric_ids_in_related_are_dropped():
@@ -500,7 +535,9 @@ def test_unknown_and_reserved_relation_types_fail():
 
 def test_duplicate_missing_and_cyclic_relations_fail():
     with pytest.raises(GlossaryInvalid) as duplicate:
-        _concepts({"a": _measure(relations={"related_to": ["b", "b"]}), "b": _measure()})
+        _concepts(
+            {"a": _measure(relations={"related_to": ["b", "b"]}), "b": _measure()}
+        )
     assert "duplicate:related_to" in duplicate.value.labels
     with pytest.raises(GlossaryInvalid) as missing:
         _concepts({"a": _measure(relations={"related_to": ["missing"]})})

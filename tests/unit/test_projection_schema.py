@@ -21,10 +21,22 @@ def test_fact_observation_keeps_existing_columns_and_appends_normalization_prove
     names = [column["name"] for column in doc["columns"]]
     assert doc["version"] == "1.2"
     assert names[names.index("axis_id") + 1] == "axis_kind"
-    assert names[-3:] == ["value_status", "value_source_cell", "normalized_value_supplied"]
+    assert names[-3:] == [
+        "value_status",
+        "value_source_cell",
+        "normalized_value_supplied",
+    ]
     source, supplied = doc["columns"][-2:]
-    assert (source["type"], source["nullable"], source["since"]) == ("string", True, "1.1")
-    assert (supplied["type"], supplied["nullable"], supplied["since"]) == ("bool", True, "1.2")
+    assert (source["type"], source["nullable"], source["since"]) == (
+        "string",
+        True,
+        "1.1",
+    )
+    assert (supplied["type"], supplied["nullable"], supplied["since"]) == (
+        "bool",
+        True,
+        "1.2",
+    )
 
 
 def test_dim_period_schema_has_timeline_fields():
@@ -61,7 +73,13 @@ def test_ignored_fields_and_missing_index():
     assert not hasattr(period, "group_key")
     assert not hasattr(snapshot.axes["years"], "header_row")
     broken = {
-        "axes": [{"id": "years", "sheet": "Model", "periods": [{"col": 4, "period_key": "2024", "text": "2024"}]}],
+        "axes": [
+            {
+                "id": "years",
+                "sheet": "Model",
+                "periods": [{"col": 4, "period_key": "2024", "text": "2024"}],
+            }
+        ],
         "blocks": [],
     }
     with pytest.raises(UnsupportedBuilderShape) as caught:
@@ -77,7 +95,13 @@ def test_timeline_mismatch_does_not_copy_flags():
                 "sheet": "A",
                 "timeline_id": "canon",
                 "periods": [
-                    {"col": 4, "text": "Y1", "period_key": "Y1", "index": 1, "flags": {"operation": True}},
+                    {
+                        "col": 4,
+                        "text": "Y1",
+                        "period_key": "Y1",
+                        "index": 1,
+                        "flags": {"operation": True},
+                    },
                 ],
             },
             {
@@ -91,7 +115,9 @@ def test_timeline_mismatch_does_not_copy_flags():
         ],
         "blocks": [],
     }
-    tables, warnings = project(parse_context(context), model_id=JOB, build="0123456789abcdef")
+    tables, warnings = project(
+        parse_context(context), model_id=JOB, build="0123456789abcdef"
+    )
     other = next(row for row in tables["dim_period"] if row["axis_id"] == "other")
     assert json.loads(other["flags_json"]) == {}
     assert other["flags_source"] is None
@@ -131,26 +157,41 @@ def test_period_templates_ignore_phase():
             "phase": None,
         },
     ]
-    assert [item["period_id"] for item in _match_periods("2024", rows)] == ["2024", "2024@факт"]
-    assert [item["period_id"] for item in _match_periods("факт 2024", rows)] == ["2024@факт"]
+    assert [item["period_id"] for item in _match_periods("2024", rows)] == [
+        "2024",
+        "2024@факт",
+    ]
+    assert [item["period_id"] for item in _match_periods("факт 2024", rows)] == [
+        "2024@факт"
+    ]
     assert [item["period_id"] for item in _match_periods("2030-2035", rows)] == ["2032"]
     assert _match_periods("первый операционный год", rows) == []
 
 
 def test_concept_measure_keeps_only_primary_row():
-    mdl = build_mdl(JOB, {name: f"/tmp/{JOB}/{name}.parquet" for name in (
-        "fact_observation",
-        "dim_row",
-        "dim_period",
-        "bindings",
-        "row_semantics",
-        "period_semantics",
-    )})
+    mdl = build_mdl(
+        JOB,
+        {
+            name: f"/tmp/{JOB}/{name}.parquet"
+            for name in (
+                "fact_observation",
+                "dim_row",
+                "dim_period",
+                "bindings",
+                "row_semantics",
+                "period_semantics",
+            )
+        },
+    )
     expression = mdl["cubes"][0]["dimensions"]
     concept = next(item for item in expression if item["name"] == "concept")
-    measure = next(item for item in mdl["cubes"][0]["measures"] if item["name"] == "value_sum")
+    measure = next(
+        item for item in mdl["cubes"][0]["measures"] if item["name"] == "value_sum"
+    )
     assert concept["expression"] == "CASE WHEN is_primary THEN effective_concept END"
-    assert measure["expression"] == "sum(CASE WHEN is_primary THEN normalized_value END)"
+    assert (
+        measure["expression"] == "sum(CASE WHEN is_primary THEN normalized_value END)"
+    )
     import duckdb
 
     table = duckdb.sql(

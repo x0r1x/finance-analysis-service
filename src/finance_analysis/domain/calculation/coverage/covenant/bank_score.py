@@ -30,7 +30,19 @@ from .bank_lease import depreciation_grain_mismatch as _depreciation_grain_misma
 from .bank_lease import sign_name as _sign_name
 
 
-def _bank_scored(formula, names, warnings, dep_grains, mode, profile, primaries, facts, periods, sign_convention, marker_class):
+def _bank_scored(
+    formula,
+    names,
+    warnings,
+    dep_grains,
+    mode,
+    profile,
+    primaries,
+    facts,
+    periods,
+    sign_convention,
+    marker_class,
+):
     bases = {basis_of(primaries[name])[0] for name in names}
     if len(bases) != 1:
         return _ask("icr", "period_basis", "basis_mismatch")
@@ -75,7 +87,10 @@ def _bank_scored(formula, names, warnings, dep_grains, mode, profile, primaries,
                     )
                 )
                 continue
-            if attested_period is not None and period.get("period_id") != attested_period:
+            if (
+                attested_period is not None
+                and period.get("period_id") != attested_period
+            ):
                 rows.append(
                     _line(
                         "icr",
@@ -106,15 +121,37 @@ def _bank_scored(formula, names, warnings, dep_grains, mode, profile, primaries,
                     )
                 )
                 continue
-            number, den, reason = _bank_pair(formula, series, period, ordered, aligned, basis, sign_convention)
+            number, den, reason = _bank_pair(
+                formula, series, period, ordered, aligned, basis, sign_convention
+            )
             if reason == "partial_window" and basis != "ytd":
                 rows.append(
-                    _line("icr", period, None, "not_computed", "partial_window", names, "LTM", variant="bank")
+                    _line(
+                        "icr",
+                        period,
+                        None,
+                        "not_computed",
+                        "partial_window",
+                        names,
+                        "LTM",
+                        variant="bank",
+                    )
                 )
                 continue
             if number is None or den is None:
                 published = reason if reason in _FISCAL_REASONS else "needs_input"
-                rows.append(_line("icr", period, None, "needs_input", published, names, "LTM", variant="bank"))
+                rows.append(
+                    _line(
+                        "icr",
+                        period,
+                        None,
+                        "needs_input",
+                        published,
+                        names,
+                        "LTM",
+                        variant="bank",
+                    )
+                )
                 continue
             if den == 0:
                 rows.append(
@@ -146,16 +183,30 @@ def _bank_scored(formula, names, warnings, dep_grains, mode, profile, primaries,
                 )
                 continue
             value = _ratio(number, den)
-            row = _line("icr", period, value, "computed", None, names, "LTM", variant="bank")
+            row = _line(
+                "icr", period, value, "computed", None, names, "LTM", variant="bank"
+            )
             if number <= 0:
                 warnings.append(
                     {
                         "code": "negative_numerator",
-                        "params": {"period_id": period["period_id"], "ebitda_sign": _sign_name(number)},
+                        "params": {
+                            "period_id": period["period_id"],
+                            "ebitda_sign": _sign_name(number),
+                        },
                     }
                 )
             rows.append(row)
-            step = _bank_pair(formula, series, period, ordered, aligned, basis, sign_convention, quarter=True)
+            step = _bank_pair(
+                formula,
+                series,
+                period,
+                ordered,
+                aligned,
+                basis,
+                sign_convention,
+                quarter=True,
+            )
             if (
                 grain_months(period.get("grain")) == 3
                 and basis != "ltm"
@@ -183,22 +234,44 @@ def _bank_scored(formula, names, warnings, dep_grains, mode, profile, primaries,
             status = "needs_input"
         elif any(row.get("reason") == "no_interest" for row in ltm):
             status = "missing_input"
-        elif any(row.get("reason") in {"invalid_denominator", "depreciation_period_mismatch"} for row in ltm):
+        elif any(
+            row.get("reason") in {"invalid_denominator", "depreciation_period_mismatch"}
+            for row in ltm
+        ):
             status = "not_computed"
         elif any(row.get("reason") == "partial_window" for row in ltm):
             status = "partial_window"
-    return {"metric": "icr", "rows": rows, "needs_input": [], "warnings": warnings, "status": status}
+    return {
+        "metric": "icr",
+        "rows": rows,
+        "needs_input": [],
+        "warnings": warnings,
+        "status": status,
+    }
 
 
-def _bank_pair(formula, series, period, ordered, aligned, basis, sign, *, quarter: bool = False):
+def _bank_pair(
+    formula, series, period, ordered, aligned, basis, sign, *, quarter: bool = False
+):
     parts = {}
-    names = (*formula.numerator.plus, *formula.numerator.minus, *formula.denominator.plus, *formula.denominator.minus)
+    names = (
+        *formula.numerator.plus,
+        *formula.numerator.minus,
+        *formula.denominator.plus,
+        *formula.denominator.minus,
+    )
     for name in dict.fromkeys(names):
-        value, problem = _concept_amount(name, series, period, ordered, aligned, basis, quarter)
+        value, problem = _concept_amount(
+            name, series, period, ordered, aligned, basis, quarter
+        )
         if value is None:
             if problem in _FISCAL_REASONS:
                 return None, None, problem
-            return None, None, "partial_window" if basis != "ytd" and not quarter else "needs_input"
+            return (
+                None,
+                None,
+                "partial_window" if basis != "ytd" and not quarter else "needs_input",
+            )
         parts[name] = value
     number = Decimal(0)
     for name in formula.numerator.plus:

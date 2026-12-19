@@ -26,7 +26,11 @@ def _vector(item: dict) -> list[float]:
         raise ModelDegraded("embed", "schema")
     values = []
     for coordinate in vector:
-        if isinstance(coordinate, bool) or not isinstance(coordinate, int | float) or not math.isfinite(float(coordinate)):
+        if (
+            isinstance(coordinate, bool)
+            or not isinstance(coordinate, int | float)
+            or not math.isfinite(float(coordinate))
+        ):
             raise ModelDegraded("embed", "schema")
         values.append(float(coordinate))
     return values
@@ -43,7 +47,9 @@ class HttpEmbed:
     async def embed(self, texts: list[str], *, deadline: Deadline) -> list[list[float]]:
         if not texts:
             return []
-        body = await self.endpoint.post("/v1/embeddings", {"model": self.model, "input": texts}, deadline=deadline)
+        body = await self.endpoint.post(
+            "/v1/embeddings", {"model": self.model, "input": texts}, deadline=deadline
+        )
         data = body.get("data") if isinstance(body, dict) else None
         if not isinstance(data, list) or len(data) != len(texts):
             raise ModelDegraded("embed", "schema")

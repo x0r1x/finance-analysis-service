@@ -22,6 +22,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _SRC = _ROOT / "src"
 _DOMAIN = _SRC / "finance_analysis" / "domain"
 
+
 def _module_name(path: Path) -> str:
     parts = list(path.relative_to(_SRC).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -33,7 +34,10 @@ def _exports_map(tree: ast.AST, barrel: str) -> dict[str, str] | None:
     for node in tree.body:
         if not isinstance(node, ast.Assign):
             continue
-        if not any(isinstance(target, ast.Name) and target.id == "_EXPORTS" for target in node.targets):
+        if not any(
+            isinstance(target, ast.Name) and target.id == "_EXPORTS"
+            for target in node.targets
+        ):
             continue
         assert isinstance(node.value, ast.Dict), f"{barrel}: _EXPORTS не словарь"
         found: dict[str, str] = {}
@@ -71,7 +75,9 @@ def _barrel_names(tree: ast.AST, barrel: str) -> set[str]:
         if node.module == barrel:
             for alias in node.names:
                 if alias.name == "*":
-                    raise AssertionError(f"звёздный импорт бочки {barrel} не раскрыть по именам")
+                    raise AssertionError(
+                        f"звёздный импорт бочки {barrel} не раскрыть по именам"
+                    )
                 names.add(alias.name)
         elif node.module == "finance_analysis.domain" and "." not in short:
             for alias in node.names:
@@ -102,7 +108,9 @@ def _reveal_barrel(graph: grimp.ImportGraph, domain: set[str]) -> None:
                     raise AssertionError(f"{importer}: {name} нет в _EXPORTS {barrel}")
                 target = f"{barrel}.{relative}"
                 if target not in domain:
-                    raise AssertionError(f"{importer}: {name} не разрешилось в модуль {target}")
+                    raise AssertionError(
+                        f"{importer}: {name} не разрешилось в модуль {target}"
+                    )
                 graph.add_import(importer=importer, imported=target)
 
 
@@ -112,7 +120,8 @@ def _domain_graph() -> grimp.ImportGraph:
     domain = {
         module
         for module in full.modules
-        if module == "finance_analysis.domain" or module.startswith("finance_analysis.domain.")
+        if module == "finance_analysis.domain"
+        or module.startswith("finance_analysis.domain.")
     }
     for module in domain:
         graph.add_module(module)
@@ -162,9 +171,14 @@ def test_calculation_modules_do_not_import_their_barrel() -> None:
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Import):
                     hits.extend(
-                        f"import {alias.name}" for alias in node.names if alias.name == barrel
+                        f"import {alias.name}"
+                        for alias in node.names
+                        if alias.name == barrel
                     )
-                elif isinstance(node, ast.ImportFrom) and _import_base(package, node) == barrel:
+                elif (
+                    isinstance(node, ast.ImportFrom)
+                    and _import_base(package, node) == barrel
+                ):
                     names = ", ".join(alias.name for alias in node.names)
                     hits.append(f"from {barrel} import {names}")
             if hits:
@@ -208,6 +222,8 @@ def test_findings_does_not_import_audit_identities_or_calculation() -> None:
                     f"{base}.{alias.name}" for alias in node.names if alias.name != "*"
                 )
             for module in modules:
-                if any(module == name or module.startswith(f"{name}.") for name in banned):
+                if any(
+                    module == name or module.startswith(f"{name}.") for name in banned
+                ):
                     hits.append(module)
     assert hits == []

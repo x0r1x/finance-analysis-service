@@ -29,7 +29,9 @@ def _expr(**kwargs) -> MetricExpression:
     return MetricExpression(**kwargs)
 
 
-def _definition(metric: str, expression: MetricExpression, *, executor_key: str, **kwargs):
+def _definition(
+    metric: str, expression: MetricExpression, *, executor_key: str, **kwargs
+):
     return compile_definition(
         CatalogMetricRecord(
             metric_id=metric,
@@ -50,7 +52,14 @@ def _flags(fees: bool = False, swaps: bool = False, addback: bool = False) -> di
     }
 
 
-def _plan(metric: str, concepts: tuple[str, ...], definition_hash: str, *, variant=None, source="formula"):
+def _plan(
+    metric: str,
+    concepts: tuple[str, ...],
+    definition_hash: str,
+    *,
+    variant=None,
+    source="formula",
+):
     return seal(
         metric_id=metric,
         variant=variant,
@@ -61,7 +70,8 @@ def _plan(metric: str, concepts: tuple[str, ...], definition_hash: str, *, varia
         model_id=None,
         status="resolved",
         inputs=tuple(
-            ResolvedInput(name, "all_of", "formula", name, name, None, False, True) for name in concepts
+            ResolvedInput(name, "all_of", "formula", name, name, None, False, True)
+            for name in concepts
         ),
         diagnostic=(),
         rejected=(),
@@ -83,8 +93,16 @@ def test_each_specialized_branch_has_its_own_definition():
         branch_for("dscr", variant="housing", profile=_flags()),
         branch_for("adscr", variant="housing", profile=_flags(fees=True)),
         branch_for("dscr_min", variant="housing", profile=_flags(swaps=True)),
-        branch_for("dscr_avg", variant="housing", profile=_flags(fees=True, swaps=True)),
-        branch_for("icr", variant="bank", profile={"icr_definition": {"variant": "bank", "lease_mode": "in_interest"}}),
+        branch_for(
+            "dscr_avg", variant="housing", profile=_flags(fees=True, swaps=True)
+        ),
+        branch_for(
+            "icr",
+            variant="bank",
+            profile={
+                "icr_definition": {"variant": "bank", "lease_mode": "in_interest"}
+            },
+        ),
         branch_for(
             "icr",
             variant="bank",
@@ -119,7 +137,9 @@ def test_each_specialized_branch_has_its_own_definition():
     assert "dscr_min" in ids and "dscr_avg" in ids
     assert "dscr.housing" in ids
     assert "adscr.housing.fees" in ids
-    assert "llcr" in ids and "plcr" in ids and "llcr.cbr590" in ids and "llcr.domrf" in ids
+    assert (
+        "llcr" in ids and "plcr" in ids and "llcr.cbr590" in ids and "llcr.domrf" in ids
+    )
     assert "npv" in ids and "irr" in ids
     assert "icr_lease.direct" in ids and "icr_lease.pair" in ids
 
@@ -136,7 +156,9 @@ def test_dynamic_names_is_not_the_branch_check():
     names, _missing = dynamic_names(REGISTRY[("dscr", "dscr.housing")], REGISTRY, set())
     assert "senior_fees" in names and "senior_swaps" in names
     branch = housing_branch(False, False)
-    assert "senior_fees" not in set(branch.required_inputs) | set(branch.optional_inputs)
+    assert "senior_fees" not in set(branch.required_inputs) | set(
+        branch.optional_inputs
+    )
     with use_branch(branch, _flags()):
         claim("cfo_statement")
         with pytest.raises(UndeclaredInput) as raised:
@@ -172,7 +194,10 @@ def test_a_read_is_checked_against_the_active_branch():
     bare = housing_branch(False, False)
     fees = housing_branch(True, False)
     trace = trace_for(bare, _flags())
-    with use_branch(fees, _flags(fees=True)), pytest.raises(ExecutionContractError) as raised:
+    with (
+        use_branch(fees, _flags(fees=True)),
+        pytest.raises(ExecutionContractError) as raised,
+    ):
         read_input(bare, trace, "cfo_statement")
     assert raised.value.reason == "branch_mismatch"
 
@@ -199,13 +224,17 @@ def test_an_undeclared_plan_concept_refuses_before_the_calculator(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("adscr")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.cover_metrics.adscr", boom)
+    monkeypatch.setattr(
+        "finance_analysis.domain.calculation.coverage.engine.cover_metrics.adscr", boom
+    )
     definition = _definition(
         "adscr",
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
         executor_key="adscr",
     )
-    plan = _plan("adscr", ("cfads", "debt_service", "ebitda"), definition.definition_hash)
+    plan = _plan(
+        "adscr", ("cfads", "debt_service", "ebitda"), definition.definition_hash
+    )
     from finance_analysis.domain.calculation import (
         CalculationRequest,
         MetricExecutionContext,
@@ -225,7 +254,10 @@ def test_an_unexecutable_housing_formula_is_not_computed(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("housing_dscr")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.housing_dscr.housing_dscr", boom)
+    monkeypatch.setattr(
+        "finance_analysis.domain.calculation.coverage.engine.housing_dscr.housing_dscr",
+        boom,
+    )
     definition = _definition(
         "dscr",
         _expr(numerator_plus=("ebitda",), denominator_plus=("debt_service",)),
@@ -449,14 +481,47 @@ def test_effective_rate_is_read_only_on_the_escrow_branch():
         }
     ]
     bindings = [
-        {"effective_concept": "debt_outstanding", "row_key": "d", "is_primary": True, "status": "bound"},
-        {"effective_concept": "escrow_balance", "row_key": "e", "is_primary": True, "status": "bound"},
-        {"effective_concept": "effective_rate", "row_key": "r", "is_primary": True, "status": "bound"},
+        {
+            "effective_concept": "debt_outstanding",
+            "row_key": "d",
+            "is_primary": True,
+            "status": "bound",
+        },
+        {
+            "effective_concept": "escrow_balance",
+            "row_key": "e",
+            "is_primary": True,
+            "status": "bound",
+        },
+        {
+            "effective_concept": "effective_rate",
+            "row_key": "r",
+            "is_primary": True,
+            "status": "bound",
+        },
     ]
     facts = [
-        {"row_key": "d", "axis_id": "a", "period_id": "2025", "normalized_value": Decimal(100), "cell_id": "d!2025"},
-        {"row_key": "e", "axis_id": "a", "period_id": "2025", "normalized_value": Decimal(40), "cell_id": "e!2025"},
-        {"row_key": "r", "axis_id": "a", "period_id": "2025", "normalized_value": Decimal("0.20"), "cell_id": "r!2025"},
+        {
+            "row_key": "d",
+            "axis_id": "a",
+            "period_id": "2025",
+            "normalized_value": Decimal(100),
+            "cell_id": "d!2025",
+        },
+        {
+            "row_key": "e",
+            "axis_id": "a",
+            "period_id": "2025",
+            "normalized_value": Decimal(40),
+            "cell_id": "e!2025",
+        },
+        {
+            "row_key": "r",
+            "axis_id": "a",
+            "period_id": "2025",
+            "normalized_value": Decimal("0.20"),
+            "cell_id": "r!2025",
+        },
     ]
     housing_cover(
         "escrow_blended_rate",
@@ -539,7 +604,13 @@ async def test_compute_metrics_keeps_the_branch_trace_off_the_public_row(monkeyp
     from finance_analysis.domain.kernel import NotFound
     from finance_analysis.domain.model_types import Effective
 
-    kept = ExecutionTrace("dscr_min", ("cfads", "debt_service"), ("a!c",), ("2025",), (("llcr_basis", "period_end"),))
+    kept = ExecutionTrace(
+        "dscr_min",
+        ("cfads", "debt_service"),
+        ("a!c",),
+        ("2025",),
+        (("llcr_basis", "period_end"),),
+    )
 
     def fake(*_args, **_kwargs):
         return CalculationOutcome(
@@ -562,7 +633,9 @@ async def test_compute_metrics_keeps_the_branch_trace_off_the_public_row(monkeyp
             kept,
         )
 
-    monkeypatch.setattr("finance_analysis.application.analyses.execution.run_calculation", fake)
+    monkeypatch.setattr(
+        "finance_analysis.application.analyses.execution.run_calculation", fake
+    )
 
     class _Guard:
         async def read_all(self, _job_id):
@@ -574,12 +647,29 @@ async def test_compute_metrics_keeps_the_branch_trace_off_the_public_row(monkeyp
 
     class _Service:
         async def dataset_rows(self, _job_id, _head, dataset):
-            if dataset in {"bindings", "fact_observation", "dim_period", "dim_row", "period_semantics", "graph_links"}:
+            if dataset in {
+                "bindings",
+                "fact_observation",
+                "dim_period",
+                "dim_row",
+                "period_semantics",
+                "graph_links",
+            }:
                 return []
             raise NotFound(dataset)
 
         async def resolve_model_type(self, _job_id, _head):
-            return Effective(("corporate",), "corporate", "confirmed", None, 1, None, 1.0, {"corporate": 1.0}, ())
+            return Effective(
+                ("corporate",),
+                "corporate",
+                "confirmed",
+                None,
+                1,
+                None,
+                1.0,
+                {"corporate": 1.0},
+                (),
+            )
 
     service = _Service()
     service.model_types = load_model_types()
@@ -594,7 +684,9 @@ async def test_compute_metrics_keeps_the_branch_trace_off_the_public_row(monkeyp
     assert got["rows"][0].get("trace") is None
     assert "trace" not in got["rows"][0]
     assert got["branch_traces"] == [{"metric": "dscr", "trace": kept}]
-    assert got["branch_traces"][0]["trace"].profile_values == (("llcr_basis", "period_end"),)
+    assert got["branch_traces"][0]["trace"].profile_values == (
+        ("llcr_basis", "period_end"),
+    )
 
 
 def test_an_aligned_axis_keeps_the_fact_the_result_used():
@@ -662,9 +754,27 @@ def _llcr_book(limit: str | None):
     )
 
     periods = [
-        {"axis_id": "a", "period_id": "Q1", "period_index": 1, "timeline_id": "t", "grain": "quarter"},
-        {"axis_id": "a", "period_id": "Q2", "period_index": 2, "timeline_id": "t", "grain": "quarter"},
-        {"axis_id": "b", "period_id": "B1", "period_index": 1, "timeline_id": "t", "grain": "quarter"},
+        {
+            "axis_id": "a",
+            "period_id": "Q1",
+            "period_index": 1,
+            "timeline_id": "t",
+            "grain": "quarter",
+        },
+        {
+            "axis_id": "a",
+            "period_id": "Q2",
+            "period_index": 2,
+            "timeline_id": "t",
+            "grain": "quarter",
+        },
+        {
+            "axis_id": "b",
+            "period_id": "B1",
+            "period_index": 1,
+            "timeline_id": "t",
+            "grain": "quarter",
+        },
     ]
     roles = (
         ("cfo_statement", "cfo"),

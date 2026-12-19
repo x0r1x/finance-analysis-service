@@ -9,7 +9,14 @@ from datetime import (
 )
 
 # Длина периода по `grain` оси builder. Неизвестный grain — длина неизвестна.
-GRAIN_MONTHS = {"year": 12, "model_year": 12, "half": 6, "half_year": 6, "quarter": 3, "month": 1}
+GRAIN_MONTHS = {
+    "year": 12,
+    "model_year": 12,
+    "half": 6,
+    "half_year": 6,
+    "quarter": 3,
+    "month": 1,
+}
 
 
 _GRAIN_MONTHS = GRAIN_MONTHS
@@ -29,7 +36,9 @@ def basis_of(binding: dict) -> tuple[str, str]:
             evidence = loaded if isinstance(loaded, dict) else {}
         else:
             evidence = {}
-    return str(evidence.get("period_basis") or "period"), str(evidence.get("period_basis_source") or "")
+    return str(evidence.get("period_basis") or "period"), str(
+        evidence.get("period_basis_source") or ""
+    )
 
 
 def keys_for_basis(keys: list, binding: dict) -> list:

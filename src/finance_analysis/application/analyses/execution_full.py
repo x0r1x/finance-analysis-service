@@ -144,7 +144,9 @@ class FullMixin:
             finding_row(job_id, target.build, head.state_seq, analysis_id, item)
             for item in findings
         ]
-        stored_ratios = execution_mod.ratio_stored(job_id, target, analysis_id, head, got["rows"])
+        stored_ratios = execution_mod.ratio_stored(
+            job_id, target, analysis_id, head, got["rows"]
+        )
         tables = {}
         if stored:
             tables["findings"] = stored

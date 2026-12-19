@@ -25,13 +25,31 @@ async def test_header_insert_keeps_concept_set(tmp_path, settings, redis_runtime
     root = tmp_path / "builder"
     shutil.copytree(BUILDER_ROOT / JOB, root / JOB)
     store = await open_storage(settings)
-    service = FasService(settings, store, PyarrowParquet(), FixtureBuilder(root), WrenQuery(settings), redis_runtime)
+    service = FasService(
+        settings,
+        store,
+        PyarrowParquet(),
+        FixtureBuilder(root),
+        WrenQuery(settings),
+        redis_runtime,
+    )
     head = await service.perform_load(JOB, actor=Actor(), fence=1)
     rows = await service.books.dataset_rows(JOB, head, "dim_row")
-    debt = next(row for row in rows if row["label"] == "Debt service" and row["kind"] == "fact")
+    debt = next(
+        row for row in rows if row["label"] == "Debt service" and row["kind"] == "fact"
+    )
     posted = await service.submit_decisions(
         JOB,
-        {"decisions": [{"kind": "concept.set", "target": debt["binding_key"], "value": "debt_service", "expected_seq": None}]},
+        {
+            "decisions": [
+                {
+                    "kind": "concept.set",
+                    "target": debt["binding_key"],
+                    "value": "debt_service",
+                    "expected_seq": None,
+                }
+            ]
+        },
         Actor(user_id="alex", client_id="desk"),
         wait_sec=60,
     )
@@ -49,31 +67,65 @@ async def test_label_removal_drops_only_inferred(local_service):
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     head = (await local_service.books.read_head(RVI))[0]
     rows = await local_service.books.dataset_rows(RVI, head, "dim_row")
-    cfads = next(row for row in rows if row["label"] == "CFADS" and row["kind"] == "fact")
-    debt = next(row for row in rows if row["label"] == "Total debt service" and row["kind"] == "fact")
+    cfads = next(
+        row for row in rows if row["label"] == "CFADS" and row["kind"] == "fact"
+    )
+    debt = next(
+        row
+        for row in rows
+        if row["label"] == "Total debt service" and row["kind"] == "fact"
+    )
     posted = await local_service.submit_decisions(
         RVI,
-        {"decisions": [{"kind": "concept.set", "target": debt["binding_key"], "value": "debt_service", "expected_seq": None}]},
+        {
+            "decisions": [
+                {
+                    "kind": "concept.set",
+                    "target": debt["binding_key"],
+                    "value": "debt_service",
+                    "expected_seq": None,
+                }
+            ]
+        },
         Actor(user_id="alex", client_id="desk"),
         wait_sec=60,
     )
     assert posted["results"][0]["status"] == "accepted", posted
     state = await local_service.glossary.bootstrap()
     released = await local_service.glossary.release(
-        [{"op": "remove_label", "concept": "cfads", "kind": "alt", "lang": "en", "text": "CFADS"}],
+        [
+            {
+                "op": "remove_label",
+                "concept": "cfads",
+                "kind": "alt",
+                "lang": "en",
+                "text": "CFADS",
+            }
+        ],
         f"h-{state['seq']}",
     )
     # «CFADS» — единственная сильная строка cfads. Снятие alt роняет покрытие.
     with pytest.raises(GlossaryRegression) as blocked:
-        await local_service.glossary.transition(released["version"], "active", released["etag"])
-    assert any(reason.startswith("coverage_down:") for reason in blocked.value.extra["shadow"]["reasons"])
+        await local_service.glossary.transition(
+            released["version"], "active", released["etag"]
+        )
+    assert any(
+        reason.startswith("coverage_down:")
+        for reason in blocked.value.extra["shadow"]["reasons"]
+    )
     await local_service.glossary.transition(
-        released["version"], "active", released["etag"], force=True, reason="тест ремапа после снятия метки"
+        released["version"],
+        "active",
+        released["etag"],
+        force=True,
+        reason="тест ремапа после снятия метки",
     )
     await local_service.remap_glossary()
     fresh = (await local_service.books.read_head(RVI))[0]
     bindings = await local_service.books.dataset_rows(RVI, fresh, "bindings")
-    dropped = next(row for row in bindings if row["binding_key"] == cfads["binding_key"])
+    dropped = next(
+        row for row in bindings if row["binding_key"] == cfads["binding_key"]
+    )
     kept = next(row for row in bindings if row["binding_key"] == debt["binding_key"])
     assert dropped["status"] == "unknown"
     assert kept["source"] == "confirmed" and kept["effective_concept"] == "debt_service"

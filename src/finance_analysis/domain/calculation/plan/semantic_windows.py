@@ -40,13 +40,15 @@ def _opening_controls(metric, active, bindings, confirmed, absent, row_keys):
 
 
 # Метрики со средним остатком. Само понятие остатка берётся из знаменателя формулы.
-AVERAGE_STOCK_METRICS = frozenset({
-    "asset_turnover",
-    "inventory_turnover",
-    "receivables_turnover",
-    "payables_turnover",
-    "working_capital_turnover",
-})
+AVERAGE_STOCK_METRICS = frozenset(
+    {
+        "asset_turnover",
+        "inventory_turnover",
+        "receivables_turnover",
+        "payables_turnover",
+        "working_capital_turnover",
+    }
+)
 
 
 _OPENING_SCOPE = ("perimeter", "company", "forecast_version")
@@ -93,7 +95,11 @@ def inventory_window_inputs(
 
 
 def _opening_candidate(
-    row: Mapping[str, Any], stock: str, scenario, flow_evidence: Mapping[str, Any], primary_key,
+    row: Mapping[str, Any],
+    stock: str,
+    scenario,
+    flow_evidence: Mapping[str, Any],
+    primary_key,
 ) -> bool:
     evidence = _binding_evidence(row)
     # Часть самого выбранного остатка не заменяет его. Часть другого итога
@@ -108,7 +114,10 @@ def _opening_candidate(
         and evidence.get("component_of") != primary_key
         and evidence.get("scenario") == scenario
         and evidence.get("match_strength") in (None, "exact")
-        and all(_marked(evidence, name) == _marked(flow_evidence, name) for name in _OPENING_SCOPE)
+        and all(
+            _marked(evidence, name) == _marked(flow_evidence, name)
+            for name in _OPENING_SCOPE
+        )
     )
 
 
@@ -120,7 +129,9 @@ def _row_identity(
 ) -> tuple[str | None, str | None]:
     raw = row.get("binding_key")
     binding_key = str(raw) if raw else None
-    row_key = str(row.get("row_key") or (row_keys or {}).get(binding_key or "") or "") or None
+    row_key = (
+        str(row.get("row_key") or (row_keys or {}).get(binding_key or "") or "") or None
+    )
     return binding_key, row_key
 
 

@@ -42,11 +42,15 @@ def test_src_imports_wren_through_the_facade():
 
 
 def test_series_ref_sql_and_mdl_resources_load():
-    sql = files("finance_analysis.adapters.wren").joinpath("sql", "series_ref.sql").read_text(
-        encoding="utf-8"
+    sql = (
+        files("finance_analysis.adapters.wren")
+        .joinpath("sql", "series_ref.sql")
+        .read_text(encoding="utf-8")
     )
-    mdl = files("finance_analysis.adapters.wren").joinpath("mdl", "series_mdl.json").read_text(
-        encoding="utf-8"
+    mdl = (
+        files("finance_analysis.adapters.wren")
+        .joinpath("mdl", "series_mdl.json")
+        .read_text(encoding="utf-8")
     )
     assert "{fact}" in sql
     assert "{dim_row}" in sql
@@ -55,7 +59,9 @@ def test_series_ref_sql_and_mdl_resources_load():
     assert "{row_sem}" in sql
     assert "{period_sem}" in sql
     assert '"catalog": "fas"' in mdl
-    source = (_ROOT / "src/finance_analysis/adapters/wren/query.py").read_text(encoding="utf-8")
+    source = (_ROOT / "src/finance_analysis/adapters/wren/query.py").read_text(
+        encoding="utf-8"
+    )
     assert "FROM read_parquet('{fact}')" not in source
     assert '"catalog": "fas"' not in source
 
@@ -64,8 +70,10 @@ def test_series_ref_sql_escapes_quotes_and_matches_template():
     paths = dict(_PATHS)
     paths["fact_observation"] = f"/tmp/{JOB}/o'reilly.parquet"
     sql = series_ref_sql(paths)
-    template = files("finance_analysis.adapters.wren").joinpath("sql", "series_ref.sql").read_text(
-        encoding="utf-8"
+    template = (
+        files("finance_analysis.adapters.wren")
+        .joinpath("sql", "series_ref.sql")
+        .read_text(encoding="utf-8")
     )
     expected = template.removesuffix("\n").format(
         fact=paths["fact_observation"].replace("'", "''"),
@@ -88,8 +96,10 @@ def test_build_mdl_returns_a_fresh_copy():
     first["catalog"] = "mutated"
     first["models"][0]["refSql"] = "mutated"
     second = build_mdl(JOB, _PATHS)
-    template = files("finance_analysis.adapters.wren").joinpath("mdl", "series_mdl.json").read_text(
-        encoding="utf-8"
+    template = (
+        files("finance_analysis.adapters.wren")
+        .joinpath("mdl", "series_mdl.json")
+        .read_text(encoding="utf-8")
     )
     expected = json.loads(template)
     expected["models"][0]["refSql"] = series_ref_sql(_PATHS)

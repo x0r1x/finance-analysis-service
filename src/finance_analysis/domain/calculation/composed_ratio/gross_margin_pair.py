@@ -42,8 +42,12 @@ class _Operand:
         return self.current + self.previous
 
     def amount(self, *, sheet: bool) -> Decimal:
-        current = sum((_figure_taken(fact, sheet=sheet)[0] for fact in self.current), Decimal(0))
-        previous = sum((_figure_taken(fact, sheet=sheet)[0] for fact in self.previous), Decimal(0))
+        current = sum(
+            (_figure_taken(fact, sheet=sheet)[0] for fact in self.current), Decimal(0)
+        )
+        previous = sum(
+            (_figure_taken(fact, sheet=sheet)[0] for fact in self.previous), Decimal(0)
+        )
         return current - previous
 
 
@@ -69,12 +73,17 @@ class GrossMarginPeriod:
 
 def _perimeter(row: dict) -> tuple:
     parts = str(row.get("row_key") or "").split("|")
-    parent = tuple(part.strip() for part in str(row.get("label_path_text") or "").split("›") if part.strip())[:-1]
+    parent = tuple(
+        part.strip()
+        for part in str(row.get("label_path_text") or "").split("›")
+        if part.strip()
+    )[:-1]
     # Ключ без листа и блока не называется периметром: иначе имя понятия
     # разводит единственную пару числителя и выручки.
     if len(parts) < 3:
         return "", "", parent
     return parts[0], parts[-1], parent
+
 
 perimeter = _perimeter
 
@@ -82,23 +91,33 @@ perimeter = _perimeter
 def _scenario(row: dict) -> str:
     return str(_binding_evidence(row).get("scenario") or "base")
 
+
 scenario = _scenario
 
 
 def _eligible(bindings: list[dict], concept: str, absent: frozenset[str]) -> list[dict]:
     return [
-        row for row in bindings
-        if declared_concept(row) == concept and row.get("status") in _BOUND and not row.get("stale")
+        row
+        for row in bindings
+        if declared_concept(row) == concept
+        and row.get("status") in _BOUND
+        and not row.get("stale")
         and (
             row.get("source") in HUMAN_SOURCES
-            or (concept not in absent and _binding_evidence(row).get("role") not in _DROPPED_ROLES)
+            or (
+                concept not in absent
+                and _binding_evidence(row).get("role") not in _DROPPED_ROLES
+            )
         )
     ]
+
 
 eligible = _eligible
 
 
-def _pairs(profits: list[dict], revenues: list[dict], axes: dict[str, set[str]]) -> list[_Pair]:
+def _pairs(
+    profits: list[dict], revenues: list[dict], axes: dict[str, set[str]]
+) -> list[_Pair]:
     profit_primary = [row for row in profits if row.get("is_primary")]
     revenue_primary = [row for row in revenues if row.get("is_primary")]
     pairs = []
@@ -107,11 +126,17 @@ def _pairs(profits: list[dict], revenues: list[dict], axes: dict[str, set[str]])
         basis = basis_of(profit)[0]
         perimeter = _perimeter(profit)
         for revenue in revenues:
-            if (_scenario(revenue), basis_of(revenue)[0], _perimeter(revenue)) != (scenario, basis, perimeter):
+            if (_scenario(revenue), basis_of(revenue)[0], _perimeter(revenue)) != (
+                scenario,
+                basis,
+                perimeter,
+            ):
                 continue
-            shared = axes.get(profit["row_key"], set()) & axes.get(revenue["row_key"], set())
+            shared = axes.get(profit["row_key"], set()) & axes.get(
+                revenue["row_key"], set()
+            )
             if len(shared) == 1:
-                axis, = shared
+                (axis,) = shared
                 primary = profit_primary == [profit] and revenue_primary == [revenue]
                 pairs.append(_Pair(profit, revenue, axis, scenario, basis, primary))
     return pairs
@@ -126,6 +151,7 @@ def _period_key(period: dict) -> tuple:
         return start, end, grain, marker
     # Без календарных границ сопоставление ограничено физической осью.
     return period["axis_id"], period["period_id"]
+
 
 period_key = _period_key
 
@@ -146,7 +172,12 @@ def _operands(row: dict, periods: list[dict], observations: dict) -> tuple[dict,
     return operands, {note["key"]: note for note in notes}
 
 
-def _ytd_gap(numerator: _Operand | None, denominator: _Operand | None, profit_note: dict | None, revenue_note: dict | None) -> bool:
+def _ytd_gap(
+    numerator: _Operand | None,
+    denominator: _Operand | None,
+    profit_note: dict | None,
+    revenue_note: dict | None,
+) -> bool:
     """Оба входа есть, но вычитание накопительного итога не из чего сделать."""
 
     def ready(value: _Operand | None, note: dict | None) -> bool:
@@ -158,25 +189,37 @@ def _ytd_gap(numerator: _Operand | None, denominator: _Operand | None, profit_no
         return False
     if not ready(numerator, profit_note) or not ready(denominator, revenue_note):
         return False
-    return any(note is not None and note.get("reason") == "previous_ytd_missing" for note in (profit_note, revenue_note))
+    return any(
+        note is not None and note.get("reason") == "previous_ytd_missing"
+        for note in (profit_note, revenue_note)
+    )
 
 
-def _comparability(pair: _Pair, numerator: _Operand, denominator: _Operand) -> str | None:
+def _comparability(
+    pair: _Pair, numerator: _Operand, denominator: _Operand
+) -> str | None:
     profit_facts = numerator.facts()
     revenue_facts = denominator.facts()
     sources = ((pair.profit, profit_facts), (pair.revenue, revenue_facts))
     units = {
         str(unit).strip().casefold()
-        for row, facts in sources for fact in facts
+        for row, facts in sources
+        for fact in facts
         if (unit := fact.get("unit") or row.get("unit"))
     }
     currencies = {
         str(currency).strip().casefold()
-        for row, facts in sources for fact in facts
+        for row, facts in sources
+        for fact in facts
         if (currency := fact.get("currency") or row.get("currency"))
     }
-    if len(units - {"money"}) > 1 or len(currencies) > 1 or (
-        "money" in units and units & {"rate", "ratio", "percent", "price", "count", "date", "%", "x"}
+    if (
+        len(units - {"money"}) > 1
+        or len(currencies) > 1
+        or (
+            "money" in units
+            and units & {"rate", "ratio", "percent", "price", "count", "date", "%", "x"}
+        )
     ):
         return "unit_mismatch"
     if unconfirmed_scale(profit_facts + revenue_facts, [pair.profit, pair.revenue]):
@@ -184,7 +227,9 @@ def _comparability(pair: _Pair, numerator: _Operand, denominator: _Operand) -> s
     return None
 
 
-def _preferred(complete: list[GrossMarginPeriod], *, pinned: bool) -> list[GrossMarginPeriod]:
+def _preferred(
+    complete: list[GrossMarginPeriod], *, pinned: bool
+) -> list[GrossMarginPeriod]:
     if not pinned:
         primary = [item for item in complete if item.pair.primary]
         if primary:
@@ -215,7 +260,9 @@ def select_gross_margin_pairs(
 
     row_keys = {row["row_key"] for row in profits + revenues}
     axes: dict[str, set[str]] = defaultdict(set)
-    observations: dict[str, dict[tuple, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    observations: dict[str, dict[tuple, list[dict]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
     for fact in facts:
         row_key = fact.get("row_key")
         if row_key not in row_keys:
@@ -238,7 +285,10 @@ def select_gross_margin_pairs(
     # Периоды осей исходных пар нужны и для диагностики пропусков после закрепления.
     by_period: dict[tuple, list[dict]] = defaultdict(list)
     for axis in sorted(periods_by_axis):
-        for period in sorted(periods_by_axis[axis], key=lambda item: (item.get("period_index") or 0, item["period_id"])):
+        for period in sorted(
+            periods_by_axis[axis],
+            key=lambda item: (item.get("period_index") or 0, item["period_id"]),
+        ):
             marker = period.get("marker_class")
             if not (marker_class and marker and marker != marker_class):
                 by_period[_period_key(period)].append(period)
@@ -246,13 +296,19 @@ def select_gross_margin_pairs(
     pairs_by_axis: dict[str, list[_Pair]] = defaultdict(list)
     operands = {}
     for pair in pairs:
-        if (pinned_profits and pair.profit not in pinned_profits) or (pinned_revenues and pair.revenue not in pinned_revenues):
+        if (pinned_profits and pair.profit not in pinned_profits) or (
+            pinned_revenues and pair.revenue not in pinned_revenues
+        ):
             continue
         pairs_by_axis[pair.axis].append(pair)
         for row in (pair.profit, pair.revenue):
             key = (row["row_key"], pair.axis)
             if key not in operands:
-                on_axis = {key: items for key, items in observations[row["row_key"]].items() if key[0] == pair.axis}
+                on_axis = {
+                    key: items
+                    for key, items in observations[row["row_key"]].items()
+                    if key[0] == pair.axis
+                }
                 operands[key] = _operands(row, periods_by_axis[pair.axis], on_axis)
 
     results = []
@@ -269,7 +325,9 @@ def select_gross_margin_pairs(
                 profit = profit_values.get(key)
                 revenue = revenue_values.get(key)
                 if profit is None or revenue is None:
-                    if _ytd_gap(profit, revenue, profit_notes.get(key), revenue_notes.get(key)):
+                    if _ytd_gap(
+                        profit, revenue, profit_notes.get(key), revenue_notes.get(key)
+                    ):
                         gaps.append((period, pair))
                     continue
                 problem = _comparability(pair, profit, revenue)
@@ -283,17 +341,30 @@ def select_gross_margin_pairs(
             continue
         if not preferred and not reasons and len(gaps) == 1:
             period, pair = gaps[0]
-            results.append(GrossMarginPeriod(period, pair=pair, reason="no_binding", ytd_gap=True))
+            results.append(
+                GrossMarginPeriod(period, pair=pair, reason="no_binding", ytd_gap=True)
+            )
             continue
-        reason = "ambiguous_pair" if preferred else next(
-            (item for item in ("unit_mismatch", "scale_unconfirmed") if item in reasons), "no_binding"
+        reason = (
+            "ambiguous_pair"
+            if preferred
+            else next(
+                (
+                    item
+                    for item in ("unit_mismatch", "scale_unconfirmed")
+                    if item in reasons
+                ),
+                "no_binding",
+            )
         )
         results.append(GrossMarginPeriod(slots[0], reason=reason))
-    results.sort(key=lambda item: (
-        _as_date(item.period.get("period_end")) or date.max,
-        _as_date(item.period.get("period_start")) or date.max,
-        item.period["axis_id"],
-        item.period.get("period_index") or 0,
-        item.period["period_id"],
-    ))
+    results.sort(
+        key=lambda item: (
+            _as_date(item.period.get("period_end")) or date.max,
+            _as_date(item.period.get("period_start")) or date.max,
+            item.period["axis_id"],
+            item.period.get("period_index") or 0,
+            item.period["period_id"],
+        )
+    )
     return results, None

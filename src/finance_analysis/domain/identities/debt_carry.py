@@ -113,7 +113,8 @@ def _following(prior: dict, rest: list[dict]) -> dict | None:
 
 def _period_rows(data: AuditInput, axis: str) -> list[dict]:
     rows = [
-        period for period in data.periods
+        period
+        for period in data.periods
         if period.get("axis_id") == axis and period.get("axis_kind") != "params"
     ]
 
@@ -121,7 +122,11 @@ def _period_rows(data: AuditInput, axis: str) -> list[dict]:
         bounds = _bounds(period)
         start = bounds[0].toordinal() if bounds else 10**9
         raw = period.get("period_index")
-        return (start, 0 if raw is None else int(raw), str(period.get("period_id") or ""))
+        return (
+            start,
+            0 if raw is None else int(raw),
+            str(period.get("period_id") or ""),
+        )
 
     found: list[dict] = []
     seen: set[str] = set()
@@ -137,8 +142,13 @@ def _axes(group: list[_Line]) -> list[str]:
     return sorted({axis for line in group for axis in line.facts})
 
 
-def _group_checks(data: AuditInput, lines: list[_Line], group: list[_Line], busy: set[str]) -> list[DebtCheck]:
-    by_role = {role: [line for line in group if line.role == role] for role in (*_NEEDED, *_EXTRAS)}
+def _group_checks(
+    data: AuditInput, lines: list[_Line], group: list[_Line], busy: set[str]
+) -> list[DebtCheck]:
+    by_role = {
+        role: [line for line in group if line.role == role]
+        for role in (*_NEEDED, *_EXTRAS)
+    }
     checks = []
     instrument = _instrument(group[0].row)
     scenario = _scenario(group[0])
@@ -147,21 +157,45 @@ def _group_checks(data: AuditInput, lines: list[_Line], group: list[_Line], busy
         for period in periods:
             name = str(period.get("period_id") or "")
             if any(_has_value(by_role[role], axis, name) for role in _NEEDED):
-                checks.append(_within(data, lines, group, by_role, axis, name, instrument, scenario, busy))
+                checks.append(
+                    _within(
+                        data,
+                        lines,
+                        group,
+                        by_role,
+                        axis,
+                        name,
+                        instrument,
+                        scenario,
+                        busy,
+                    )
+                )
         for prior, nxt in _successor_pairs(periods):
             relation = _relation(prior, nxt)
             if relation not in {"next", "gap"}:
                 continue
-            prior_id, next_id = str(prior.get("period_id") or ""), str(nxt.get("period_id") or "")
-            if _has_value(by_role["closing"], axis, prior_id) and _has_value(by_role["opening"], axis, next_id):
+            prior_id, next_id = (
+                str(prior.get("period_id") or ""),
+                str(nxt.get("period_id") or ""),
+            )
+            if _has_value(by_role["closing"], axis, prior_id) and _has_value(
+                by_role["opening"], axis, next_id
+            ):
                 issue = None if relation == "next" else "period_gap"
                 checks.append(_carry(by_role, axis, prior_id, next_id, issue))
     return checks
 
 
 def _within(
-    data: AuditInput, lines: list[_Line], group: list[_Line], by_role: dict, axis: str, period: str,
-    instrument: str, scenario: str, busy: set[str],
+    data: AuditInput,
+    lines: list[_Line],
+    group: list[_Line],
+    by_role: dict,
+    axis: str,
+    period: str,
+    instrument: str,
+    scenario: str,
+    busy: set[str],
 ) -> DebtCheck:
     anchor = by_role["closing"][0] if by_role["closing"] else by_role["opening"][0]
     check = DebtCheck("within_period", anchor.key, axis, period)
@@ -187,18 +221,41 @@ def _within(
                 _locate(check, valued[0], peers[0].key)
                 continue
         if role == "opening" and own_movement:
-            check.issues.append({"role": role, "reason": "missing_row" if not peers else "missing_value"})
+            check.issues.append(
+                {
+                    "role": role,
+                    "reason": "missing_row" if not peers else "missing_value",
+                }
+            )
             continue
-        foreign = _foreign(lines, role, axis, period, instrument, scenario, {line.key for line in group}, busy)
+        foreign = _foreign(
+            lines,
+            role,
+            axis,
+            period,
+            instrument,
+            scenario,
+            {line.key for line in group},
+            busy,
+        )
         if foreign is not None:
             kind, line, fact = foreign
-            check.issues.append({
-                "role": role,
-                "reason": "scenario_mismatch" if kind == "scenario" else "instrument_mismatch",
-            })
+            check.issues.append(
+                {
+                    "role": role,
+                    "reason": "scenario_mismatch"
+                    if kind == "scenario"
+                    else "instrument_mismatch",
+                }
+            )
             _locate(check, fact, line.key)
         else:
-            check.issues.append({"role": role, "reason": "missing_row" if not peers else "missing_value"})
+            check.issues.append(
+                {
+                    "role": role,
+                    "reason": "missing_row" if not peers else "missing_value",
+                }
+            )
     if check.issues:
         return check
     closing = chosen["closing"]
@@ -214,7 +271,9 @@ def _within(
         if raw is None or factor is None:
             check.issues.append({"role": role, "reason": "missing_value"})
             continue
-        check.inputs.append(DebtInput(role, declared_concept(line.binding), fact, raw, factor, raw))
+        check.inputs.append(
+            DebtInput(role, declared_concept(line.binding), fact, raw, factor, raw)
+        )
     if check.issues:
         check.inputs.clear()
         return check
@@ -242,7 +301,11 @@ def _within(
     with localcontext() as ctx:
         ctx.prec = 38
         ctx.rounding = "ROUND_HALF_EVEN"
-        check.expected = by_input["opening"].value + by_input["draw"].value + by_input["repayment"].value * sign
+        check.expected = (
+            by_input["opening"].value
+            + by_input["draw"].value
+            + by_input["repayment"].value * sign
+        )
         check.published = by_input["closing"].value
         check.delta = check.expected - check.published
     check.repayment_sign = "subtract" if sign < 0 else "add"
@@ -251,7 +314,9 @@ def _within(
     return check
 
 
-def _foreign(lines, role, axis, period, instrument, scenario, home: set[str], busy: set[str]):
+def _foreign(
+    lines, role, axis, period, instrument, scenario, home: set[str], busy: set[str]
+):
     scenario_hit = None
     instrument_hit = None
     for line in lines:
@@ -277,11 +342,17 @@ def _components(data, group, chosen, axis, period) -> list[str]:
         if line.role in _EXTRAS and _valued(line, axis, period):
             found.append(line.role)
     closing = chosen["closing"][1]
-    link = data.link_cells.get(closing["cell_id"]) if data.graph_links_available else None
+    link = (
+        data.link_cells.get(closing["cell_id"]) if data.graph_links_available else None
+    )
     if link is None or link.truncated or not link.formula:
         return sorted(set(found))
     known = {chosen[role][1]["cell_id"] for role in _NEEDED}
-    extras = set(link.refs) - condition_only_refs(link.formula, closing["cell_id"], set(link.refs)) - known
+    extras = (
+        set(link.refs)
+        - condition_only_refs(link.formula, closing["cell_id"], set(link.refs))
+        - known
+    )
     for ref in extras:
         found.append(_concept_at(data, ref) or ref)
     return sorted(set(found))
@@ -306,19 +377,29 @@ def _no_formula(data: AuditInput, line: _Line, fact: dict) -> bool:
     link = data.link_cells.get(fact["cell_id"]) if data.graph_links_available else None
     if link is not None:
         return bool(
-            not link.truncated and link.formula and str(link.formula).strip()
-            and link.row_key in (None, line.key) and link.period_id in (None, fact["period_id"])
+            not link.truncated
+            and link.formula
+            and str(link.formula).strip()
+            and link.row_key in (None, line.key)
+            and link.period_id in (None, fact["period_id"])
         )
     row = line.row
     return (
-        row.get("has_formula") is False and not row.get("formula")
-        and all(item.get("axis_id") == fact["axis_id"] for item in data.facts_by_row.get(line.key, ()))
-        and not row.get("formula_exceptions") and not row.get("formula_exceptions_truncated")
+        row.get("has_formula") is False
+        and not row.get("formula")
+        and all(
+            item.get("axis_id") == fact["axis_id"]
+            for item in data.facts_by_row.get(line.key, ())
+        )
+        and not row.get("formula_exceptions")
+        and not row.get("formula_exceptions_truncated")
         and row.get("formula_exceptions_json") in (None, "", "[]")
     )
 
 
-def _repayment_sign(data: AuditInput, chosen: dict[str, tuple[_Line, dict]]) -> tuple[int | None, str | None]:
+def _repayment_sign(
+    data: AuditInput, chosen: dict[str, tuple[_Line, dict]]
+) -> tuple[int | None, str | None]:
     closing_line, closing_fact = chosen["closing"]
     if not _no_formula(data, closing_line, closing_fact):
         return None, "formula_evidence_unavailable"
@@ -326,7 +407,11 @@ def _repayment_sign(data: AuditInput, chosen: dict[str, tuple[_Line, dict]]) -> 
     if amount is None:
         return None, "missing_value"
     data_sign = -1 if amount > 0 else 1
-    link = data.link_cells.get(closing_fact["cell_id"]) if data.graph_links_available else None
+    link = (
+        data.link_cells.get(closing_fact["cell_id"])
+        if data.graph_links_available
+        else None
+    )
     if link is None:
         return (-1 if amount == 0 else data_sign), None
     cells = {role: chosen[role][1]["cell_id"] for role in _NEEDED if role != "closing"}
@@ -334,7 +419,11 @@ def _repayment_sign(data: AuditInput, chosen: dict[str, tuple[_Line, dict]]) -> 
     if not selected.issubset(set(link.refs)):
         return None, "formula_operands_unconfirmed"
     signed = signed_refs(link.formula, closing_fact["cell_id"], selected, complete=True)
-    if signed is None or {cell for cell, _sign in signed} != selected or len(signed) != len(selected):
+    if (
+        signed is None
+        or {cell for cell, _sign in signed} != selected
+        or len(signed) != len(selected)
+    ):
         return None, "formula_operands_unconfirmed"
     signs = dict(signed)
     if signs[cells["opening"]] != 1 or signs[cells["draw"]] != 1:
@@ -345,7 +434,9 @@ def _repayment_sign(data: AuditInput, chosen: dict[str, tuple[_Line, dict]]) -> 
     return None, "sign_evidence_conflict"
 
 
-def _carry(by_role: dict, axis: str, prior: str, period: str, relation: str | None = None) -> DebtCheck:
+def _carry(
+    by_role: dict, axis: str, prior: str, period: str, relation: str | None = None
+) -> DebtCheck:
     closing_lines = by_role["closing"]
     opening_lines = by_role["opening"]
     anchor = opening_lines[0] if opening_lines else closing_lines[0]
@@ -366,8 +457,12 @@ def _carry(by_role: dict, axis: str, prior: str, period: str, relation: str | No
             _locate(check, fact, line.key)
         for fact, line in ((fact, opening_lines[0]) for fact in opened[:1]):
             _locate(check, fact, line.key)
-        reason = "ambiguous_value" if len(closed) > 1 or len(opened) > 1 else "missing_value"
-        check.issues.append({"role": "opening" if len(opened) != 1 else "closing", "reason": reason})
+        reason = (
+            "ambiguous_value" if len(closed) > 1 or len(opened) > 1 else "missing_value"
+        )
+        check.issues.append(
+            {"role": "opening" if len(opened) != 1 else "closing", "reason": reason}
+        )
         return check
     closing = closing_lines[0], closed[0]
     opening = opening_lines[0], opened[0]
@@ -386,7 +481,9 @@ def _carry(by_role: dict, axis: str, prior: str, period: str, relation: str | No
         if reason or raw is None or scale is None:
             check.issues.append({"role": role, "reason": reason or "missing_value"})
             continue
-        check.inputs.append(DebtInput(role, declared_concept(line.binding), fact, raw, scale, raw))
+        check.inputs.append(
+            DebtInput(role, declared_concept(line.binding), fact, raw, scale, raw)
+        )
     if check.issues:
         check.inputs.clear()
         return check

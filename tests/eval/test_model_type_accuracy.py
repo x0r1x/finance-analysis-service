@@ -27,7 +27,9 @@ from tests.workbook_labels import resolved_workbook
 
 pytestmark = pytest.mark.eval
 
-_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "model_type_eval" / "cases.yaml"
+_ROOT = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "model_type_eval" / "cases.yaml"
+)
 _REPORT = Path(__file__).resolve().parents[2] / "eval" / "model_type" / "report.json"
 _REPORT_MD = Path(__file__).resolve().parents[2] / "eval" / "model_type" / "report.md"
 
@@ -56,8 +58,12 @@ async def _inputs(service, case: dict) -> tuple[frozenset[str], frozenset[str]]:
         accept=service.settings.model_type_accept,
         gap=service.settings.model_type_gap,
     )
-    assert verdict.source == "inferred" and verdict.primary == guessed.primary, case["id"]
-    return frozenset(_primaries(bindings)), frozenset(str(row["sheet"]) for row in rows if row.get("sheet"))
+    assert verdict.source == "inferred" and verdict.primary == guessed.primary, case[
+        "id"
+    ]
+    return frozenset(_primaries(bindings)), frozenset(
+        str(row["sheet"]) for row in rows if row.get("sheet")
+    )
 
 
 async def test_model_type_accuracy_matches_the_snapshot(local_service, settings):
@@ -68,9 +74,20 @@ async def test_model_type_accuracy_matches_the_snapshot(local_service, settings)
     cases = []
     for case in spec["cases"]:
         bound, sheets = await _inputs(local_service, case)
-        got = infer(local_service.model_types, bound=bound, sheets=sheets, accept=accept, gap=gap)
+        got = infer(
+            local_service.model_types,
+            bound=bound,
+            sheets=sheets,
+            accept=accept,
+            gap=gap,
+        )
         cases.append((case["id"], _expectation(case["expect"]), got))
-    report = build_report(cases, accept=accept, gap=gap, type_ids=tuple(sorted(local_service.model_types.ids)))
+    report = build_report(
+        cases,
+        accept=accept,
+        gap=gap,
+        type_ids=tuple(sorted(local_service.model_types.ids)),
+    )
     payload = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     markdown = render_markdown(report)
     assert "k3" not in {row["id"] for row in report["cases"]}

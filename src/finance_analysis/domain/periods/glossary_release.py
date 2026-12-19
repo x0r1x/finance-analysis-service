@@ -28,7 +28,9 @@ def package_of(document: dict):
             document["dictionaries"],
         )
     except GlossaryInvalid as exc:
-        raise InvalidArgument("пакет глоссария не сходится", extra={"labels": exc.labels}) from exc
+        raise InvalidArgument(
+            "пакет глоссария не сходится", extra={"labels": exc.labels}
+        ) from exc
 
 
 def apply_ops(document: dict, ops: list[dict]) -> dict:
@@ -97,7 +99,13 @@ def label_diff(before: dict, after: dict) -> list[dict]:
 
 def _change(key: tuple, change: str) -> dict:
     concept, kind, lang, text, scope = key
-    row = {"concept": concept, "kind": kind, "lang": lang, "text": text, "change": change}
+    row = {
+        "concept": concept,
+        "kind": kind,
+        "lang": lang,
+        "text": text,
+        "change": change,
+    }
     if scope:
         row["scope"] = scope
     return row
@@ -142,7 +150,11 @@ def _label_bucket(glossary: dict, kind: str, scope) -> dict:
         return _bucket(glossary, kind)
     if kind not in {"alt", "hidden"}:
         raise InvalidArgument("метка профиля: alt или hidden")
-    if not isinstance(scope, str) or not scope.startswith("profile:") or scope == "profile:":
+    if (
+        not isinstance(scope, str)
+        or not scope.startswith("profile:")
+        or scope == "profile:"
+    ):
         raise InvalidArgument("scope: profile:{id}")
     profile = scope.split(":", 1)[1]
     block = glossary.setdefault("scoped", {}).setdefault(profile, {})
@@ -219,16 +231,25 @@ def summarize_stats(
     delta = (((shadow or {}).get("eval") or {}).get("delta") or {}).get("all") or {}
     books = (shadow or {}).get("books") or []
     return {
-        "unknown_by_month": {key: _share(cell, "unknown") for key, cell in sorted(by_month.items())},
-        "ambiguous_by_month": {key: _share(cell, "ambiguous") for key, cell in sorted(by_month.items())},
+        "unknown_by_month": {
+            key: _share(cell, "unknown") for key, cell in sorted(by_month.items())
+        },
+        "ambiguous_by_month": {
+            key: _share(cell, "ambiguous") for key, cell in sorted(by_month.items())
+        },
         "by_profile": {
-            key: {"unknown": _share(cell, "unknown"), "ambiguous": _share(cell, "ambiguous")}
+            key: {
+                "unknown": _share(cell, "unknown"),
+                "ambiguous": _share(cell, "ambiguous"),
+            }
             for key, cell in sorted(by_profile.items())
         },
         "auto": {
             "labels": auto_labels,
             "rejected_30d": auto_rejected,
-            "rollback_rate": None if not auto_labels else round(auto_rejected / auto_labels, 6),
+            "rollback_rate": None
+            if not auto_labels
+            else round(auto_rejected / auto_labels, 6),
         },
         "review": {
             "open": sum(1 for item in proposals if item.get("status") == "open"),

@@ -35,7 +35,13 @@ from finance_analysis.domain.kernel import FasError
 
 
 async def _finish(
-    rt, op_id: str, attempt: int | None, status: str, *, stale_attempt: int | None = None, **fields,
+    rt,
+    op_id: str,
+    attempt: int | None,
+    status: str,
+    *,
+    stale_attempt: int | None = None,
+    **fields,
 ) -> bool:
     if attempt is not None:
         current = int(await rt.redis.get(f"fas:op:{op_id}:attempt") or 0)
@@ -43,7 +49,9 @@ async def _finish(
             return False
     try:
         # Фиксируем длину журнала до повторной проверки состояния.
-        events = await read_events(rt.store, op_id) if stale_attempt is not None else None
+        events = (
+            await read_events(rt.store, op_id) if stale_attempt is not None else None
+        )
         operation = await read_op(rt.store, op_id)
     except (FasError, OSError, ValueError, TypeError):
         return False
@@ -55,9 +63,13 @@ async def _finish(
     elif events is not None:
         if operation.get("run_attempt") != stale_attempt:
             return False
-        if not await _stale(rt, op_id, require_heartbeat=True, attempt=stale_attempt, events=events):
+        if not await _stale(
+            rt, op_id, require_heartbeat=True, attempt=stale_attempt, events=events
+        ):
             return False
-        if not await try_append_reconcile_failure(rt.store, op_id, after=len(events), error=event["error"]):
+        if not await try_append_reconcile_failure(
+            rt.store, op_id, after=len(events), error=event["error"]
+        ):
             return False
     else:
         await append_event(rt.store, op_id, event)
@@ -66,6 +78,7 @@ async def _finish(
     except redis_async.RedisError:
         pass
     return True
+
 
 async def _release_fair(rt, payload: dict) -> None:
     queue = payload.get("queue")
@@ -76,9 +89,15 @@ async def _release_fair(rt, payload: dict) -> None:
     if nxt:
         await _deliver(rt, user, nxt)
 
+
 async def _kick(broker, payload: dict) -> None:
     task = broker.find_task(RUN_TASK)
-    await task.kicker().with_labels(queue_name=payload.get("queue") or INTERACTIVE).kiq(payload)
+    await (
+        task.kicker()
+        .with_labels(queue_name=payload.get("queue") or INTERACTIVE)
+        .kiq(payload)
+    )
+
 
 async def _deliver(rt, user: str, payload: dict) -> bool:
     """Ставит payload в поток, если эту операцию ещё не забрал другой процесс."""
@@ -91,6 +110,7 @@ async def _deliver(rt, user: str, payload: dict) -> bool:
         rt.redis, INTERACTIVE, user, op_id, lambda: _kick(rt.broker, payload)
     )
 
+
 def _wait_body(raw) -> dict | None:
     text = raw.decode() if isinstance(raw, bytes) else raw
     try:
@@ -100,6 +120,7 @@ def _wait_body(raw) -> dict | None:
     if isinstance(body, dict):
         return body
     return None
+
 
 async def _recover_interactive(rt, payloads: list[dict]) -> int:
     """Восстанавливает interactive по конкретной операции, а не по любому сообщению."""
@@ -117,8 +138,10 @@ async def _recover_interactive(rt, payloads: list[dict]) -> int:
         resent += await _recover_user(rt, user, items)
     return resent
 
+
 def _op_id(payload: dict) -> str:
     return str(payload.get("op_id") or "")
+
 
 async def _waiting(redis, wait_key: str) -> tuple[set[str], dict | None]:
     waiting: set[str] = set()
@@ -133,6 +156,7 @@ async def _waiting(redis, wait_key: str) -> tuple[set[str], dict | None]:
             head = body
     return waiting, head
 
+
 def _lost(items: list[dict], holding: set[str], waiting: set[str]) -> list[dict]:
     return [
         payload
@@ -140,12 +164,15 @@ def _lost(items: list[dict], holding: set[str], waiting: set[str]) -> list[dict]
         if _op_id(payload) not in holding and _op_id(payload) not in waiting
     ]
 
+
 async def _park(redis, user: str, payloads: list[dict]) -> None:
     for payload in payloads:
         await park_once(redis, INTERACTIVE, user, payload)
 
+
 def _resolving(items: list[dict]) -> set[str]:
     return {op_id for payload in items if (op_id := _op_id(payload))}
+
 
 async def _recover_user(rt, user: str, items: list[dict]) -> int:
     redis = rt.redis
@@ -158,17 +185,23 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
     chosen = next((payload for payload in lost if _op_id(payload) == reserved), None)
     if holding:
         await _park(redis, user, lost)
-        await release_if_holder_gone(redis, INTERACTIVE, user, covered=holding, resolving=resolving)
+        await release_if_holder_gone(
+            redis, INTERACTIVE, user, covered=holding, resolving=resolving
+        )
         return 0
     if chosen is not None:
         await _park(redis, user, [payload for payload in lost if payload is not chosen])
-        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+        await release_if_holder_gone(
+            redis, INTERACTIVE, user, keep=1, resolving=resolving
+        )
         if await _deliver(rt, user, chosen):
             return 1
         return 0
     if head is not None:
         await _park(redis, user, lost)
-        nxt = await release_if_holder_gone(redis, INTERACTIVE, user, resolving=resolving)
+        nxt = await release_if_holder_gone(
+            redis, INTERACTIVE, user, resolving=resolving
+        )
         if not nxt:
             return 0
         if await _deliver(rt, user, nxt):
@@ -181,11 +214,15 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
     op_id = _op_id(target)
     if not await claim_delivery(redis, INTERACTIVE, user, op_id):
         await _park(redis, user, lost[1:])
-        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+        await release_if_holder_gone(
+            redis, INTERACTIVE, user, keep=1, resolving=resolving
+        )
         return 0
     try:
         await _park(redis, user, lost[1:])
-        await release_if_holder_gone(redis, INTERACTIVE, user, keep=1, resolving=resolving)
+        await release_if_holder_gone(
+            redis, INTERACTIVE, user, keep=1, resolving=resolving
+        )
     except Exception:
         await release_claim(redis, INTERACTIVE, user, op_id, delivered=False)
         raise
@@ -193,6 +230,7 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
         return 1
     await release_claim(redis, INTERACTIVE, user, op_id, delivered=False)
     return 0
+
 
 def _awaiting_first_heartbeat(settings, attempt: int, events: list[dict]) -> bool:
     """Только run.started текущей попытки открывает окно. Progress его не продлевает."""
@@ -202,11 +240,21 @@ def _awaiting_first_heartbeat(settings, attempt: int, events: list[dict]) -> boo
             return False
         if event.get("type") == "run.started":
             age = _age(event.get("at"))
-            return event.get("run_attempt") == attempt and age is not None and 0 <= age < window
+            return (
+                event.get("run_attempt") == attempt
+                and age is not None
+                and 0 <= age < window
+            )
     return False
 
+
 async def _stale(
-    rt, op_id: str, *, require_heartbeat: bool = False, attempt: int | None = None, events: list[dict] | None = None,
+    rt,
+    op_id: str,
+    *,
+    require_heartbeat: bool = False,
+    attempt: int | None = None,
+    events: list[dict] | None = None,
 ) -> bool:
     raw = await rt.redis.get(f"fas:op:{op_id}:hb")
     text = raw.decode() if isinstance(raw, bytes) else str(raw or "")
@@ -227,12 +275,14 @@ async def _stale(
         return True
     return age >= rt.settings.op_stale_sec
 
+
 async def _created_age(rt, op_id: str) -> float | None:
     try:
         operation = await read_op(rt.store, op_id)
     except (FasError, OSError, ValueError, TypeError):
         return None
     return _age(operation.get("created_at"))
+
 
 def _age(raw: str | None) -> float | None:
     if not isinstance(raw, str):
@@ -242,6 +292,7 @@ def _age(raw: str | None) -> float | None:
     except ValueError:
         return None
     return (datetime.now(UTC) - stamp).total_seconds()
+
 
 created_age = _created_age
 finish = _finish

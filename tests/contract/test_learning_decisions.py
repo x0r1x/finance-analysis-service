@@ -16,17 +16,28 @@ pytestmark = pytest.mark.asyncio
 RVI = job_id("rvi")
 
 
-async def test_models_add_candidates_and_decisions_feed_learning(settings, redis_runtime, builder):
-    service = await _service(settings, redis_runtime, builder, Models(embed=FakeEmbed(), rerank=FakeRerank(), clm=FakeClm()))
+async def test_models_add_candidates_and_decisions_feed_learning(
+    settings, redis_runtime, builder
+):
+    service = await _service(
+        settings,
+        redis_runtime,
+        builder,
+        Models(embed=FakeEmbed(), rerank=FakeRerank(), clm=FakeClm()),
+    )
     await service.perform_load(RVI, actor=Actor(), fence=1)
     await service.settle()
     head = (await service.books.read_head(RVI))[0]
     bindings = await service.books.dataset_rows(RVI, head, "bindings")
     rows = await service.books.dataset_rows(RVI, head, "dim_row")
     assert len(bindings) == sum(1 for row in rows if row["kind"] == "fact")
-    with_candidates = [row for row in bindings if json.loads(row["evidence_json"]).get("candidates")]
+    with_candidates = [
+        row for row in bindings if json.loads(row["evidence_json"]).get("candidates")
+    ]
     assert with_candidates, "у строк без точной метки есть кандидаты моделей"
-    lexical = next(row for row in bindings if row["label_path_text"].endswith(" › CFADS"))
+    lexical = next(
+        row for row in bindings if row["label_path_text"].endswith(" › CFADS")
+    )
     assert json.loads(lexical["evidence_json"])["label"]["id"].startswith("cfads/")
     questions = await service.questions_view(RVI, Actor(), wait_sec=5)
     for item in questions["questions"]:
@@ -35,15 +46,36 @@ async def test_models_add_candidates_and_decisions_feed_learning(settings, redis
         assert item["subject"] in service.catalog.ids
         assert all("binding_key" in cand for cand in item["candidates"])
 
-    target = next(row for row in rows if row["label"] == "Total debt service" and row["kind"] == "fact")
+    target = next(
+        row
+        for row in rows
+        if row["label"] == "Total debt service" and row["kind"] == "fact"
+    )
     posted = await service.submit_decisions(
-        RVI, {"decisions": [{"kind": "concept.set", "target": target["binding_key"], "value": "debt_service"}]}, Actor(user_id="u1"), wait_sec=60
+        RVI,
+        {
+            "decisions": [
+                {
+                    "kind": "concept.set",
+                    "target": target["binding_key"],
+                    "value": "debt_service",
+                }
+            ]
+        },
+        Actor(user_id="u1"),
+        wait_sec=60,
     )
     assert posted["results"][0]["status"] == "accepted", posted
     await service.settle()
     examples = await service.examples.active()
-    assert [(row["binding_key"], row["concept"]) for row in examples] == [(target["binding_key"], "debt_service")]
+    assert [(row["binding_key"], row["concept"]) for row in examples] == [
+        (target["binding_key"], "debt_service")
+    ]
     signals = await service.learning.signals.rows()
-    assert any(row["kind"] in {"human.confirmed", "human.corrected"} and row["concept"] == "debt_service" for row in signals)
+    assert any(
+        row["kind"] in {"human.confirmed", "human.corrected"}
+        and row["concept"] == "debt_service"
+        for row in signals
+    )
     unmapped = await service.learning.unmapped.rows()
     assert unmapped and all(row["job_id"] == RVI for row in unmapped)

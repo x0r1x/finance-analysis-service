@@ -18,5 +18,5 @@ def join_model_url(base_url: str, path: str) -> str:
     parts = urlsplit(base)
     base_path = parts.path
     if base_path.endswith("/v1") and (route == "/v1" or route.startswith("/v1/")):
-        route = route[len("/v1"):]
+        route = route[len("/v1") :]
     return urlunsplit((parts.scheme, parts.netloc, f"{base_path}{route}", "", ""))

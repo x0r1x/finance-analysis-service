@@ -90,8 +90,12 @@ class Journal:
         target = event.get("target") or event.get("binding_key")
         event_type = event.get("type")
         if target and event_type:
-            canon = json.dumps(event.get("value"), ensure_ascii=False, sort_keys=True, default=str)
-            self._values.setdefault(job_id, {})[(str(target), str(event_type), canon)] = event
+            canon = json.dumps(
+                event.get("value"), ensure_ascii=False, sort_keys=True, default=str
+            )
+            self._values.setdefault(job_id, {})[
+                (str(target), str(event_type), canon)
+            ] = event
         request_id = event.get("request_id")
         if request_id:
             self._requests.setdefault(job_id, {})[str(request_id)] = event
@@ -117,9 +121,14 @@ class Journal:
         found = self._values.get(job_id, {}).get((target, event_type, canon))
         if found is None:
             return None
-        if found.get("source") == "auto_confirmed" and incoming_source != "auto_confirmed":
+        if (
+            found.get("source") == "auto_confirmed"
+            and incoming_source != "auto_confirmed"
+        ):
             return None
-        if self._keys.get(job_id, {}).get(_slot(event_type, target)) != found.get("seq"):
+        if self._keys.get(job_id, {}).get(_slot(event_type, target)) != found.get(
+            "seq"
+        ):
             return None
         if not _same_meaning(found, meaning):
             return None
@@ -176,13 +185,20 @@ class Journal:
             while True:
                 await self._sync(job_id)
                 meaning = operating_profit_stamp(event_type, value)
-                identity = classify_actor(actor, claimed_type=claimed_type, service_subjects=service_subjects)
+                identity = classify_actor(
+                    actor, claimed_type=claimed_type, service_subjects=service_subjects
+                )
                 incoming = (
                     "auto_confirmed"
-                    if identity.actor_type == "service" and event_type in {"concept.set", "concept.confirmed"}
+                    if identity.actor_type == "service"
+                    and event_type in {"concept.set", "concept.confirmed"}
                     else None
                 )
-                if evidence is not None and event_type in {"concept.set", "concept.confirmed"} and isinstance(value, str):
+                if (
+                    evidence is not None
+                    and event_type in {"concept.set", "concept.confirmed"}
+                    and isinstance(value, str)
+                ):
                     problem = depreciation_evidence_error(value, evidence)
                     if problem:
                         raise InvalidArgument(problem)

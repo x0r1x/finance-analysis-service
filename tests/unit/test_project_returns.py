@@ -97,10 +97,24 @@ def _returns(book: dict, *, field: str, book_npv: str | None, book_irr: str | No
         periods.append(_period("irr", None, axis="p"))
     common = _common(facts, bindings, periods)
     npv = select_ratio(
-        "npv", None, common, profile={}, profile_ref=None, composed=catalog.composed, concepts=catalog.concepts, money=frozenset()
+        "npv",
+        None,
+        common,
+        profile={},
+        profile_ref=None,
+        composed=catalog.composed,
+        concepts=catalog.concepts,
+        money=frozenset(),
     )
     irr = select_ratio(
-        "irr", None, common, profile={}, profile_ref=None, composed=catalog.composed, concepts=catalog.concepts, money=frozenset()
+        "irr",
+        None,
+        common,
+        profile={},
+        profile_ref=None,
+        composed=catalog.composed,
+        concepts=catalog.concepts,
+        money=frozenset(),
     )
     return npv, irr
 
@@ -184,13 +198,19 @@ def test_ppp_and_escrow_keep_their_type_beside_an_investment_score():
         accept=0.6,
         gap=0.15,
     )
-    assert ppp.confident is True and ppp.primary == "ppp_concession" and ppp.labels == ("ppp_concession",)
+    assert (
+        ppp.confident is True
+        and ppp.primary == "ppp_concession"
+        and ppp.labels == ("ppp_concession",)
+    )
     assert escrow.confident is True and escrow.primary == "development_escrow"
 
 
 def test_an_empty_book_does_not_score_investment_just_because_debt_is_absent():
     catalog = _catalog()
-    got = infer(catalog, bound=frozenset(), sheets=frozenset({"Model"}), accept=0.6, gap=0.15)
+    got = infer(
+        catalog, bound=frozenset(), sheets=frozenset({"Model"}), accept=0.6, gap=0.15
+    )
     assert got.scores["investment_project"] == 0.0
     assert got.confident is False
 
@@ -216,12 +236,16 @@ def test_toll_road_min_dscr_matches_the_published_minimum():
     lowest = min(computed)
     assert lowest == quantize_ratio(Decimal(book["min_dscr"]))
     assert round(lowest, 2) == Decimal("0.88")
-    assert len(computed) == sum(1 for item in book["years"] if Decimal(item["debt_service"]) != 0)
+    assert len(computed) == sum(
+        1 for item in book["years"] if Decimal(item["debt_service"]) != 0
+    )
 
 
 def test_port_npv_and_irr_match_the_book():
     book = _load("port.json")
-    npv, irr = _returns(book, field="project_fcf", book_npv=book["npv"], book_irr=book["project_irr"])
+    npv, irr = _returns(
+        book, field="project_fcf", book_npv=book["npv"], book_irr=book["project_irr"]
+    )
     assert npv["status"] == "succeeded"
     assert irr["status"] == "succeeded"
     assert npv["warnings"] == []
@@ -233,14 +257,22 @@ def test_port_npv_and_irr_match_the_book():
 def test_toll_road_npv_and_irr_use_the_year_index():
     book = _load("toll_road.json")
     book = {**book, "discount_rate": book["wacc"]}
-    npv, irr = _returns(book, field="fcff", book_npv=book["npv"], book_irr=book["project_irr"])
+    npv, irr = _returns(
+        book, field="fcff", book_npv=book["npv"], book_irr=book["project_irr"]
+    )
     assert npv["warnings"] == []
     assert irr["warnings"] == []
     assert abs(npv["rows"][0]["value"] - Decimal(book["npv"])) <= _NPV_TOL
     assert abs(irr["rows"][0]["value"] - Decimal(book["project_irr"])) <= _IRR_TOL
 
 
-def _quote(flows: list[tuple[int, str | None]], *, rate: str = "0.10", rates: list[str] | None = None, book: list[str] | None = None):
+def _quote(
+    flows: list[tuple[int, str | None]],
+    *,
+    rate: str = "0.10",
+    rates: list[str] | None = None,
+    book: list[str] | None = None,
+):
     catalog = _catalog()
     facts, periods = [], []
     bindings = [_bind("project_fcf"), _bind("discount_rate")]
@@ -343,7 +375,14 @@ def _identity(variant, rows, *, convention="outflow_negative"):
 def test_vk477_identity_normalizes_a_negative_capex_and_skips_interest():
     got = _identity(
         "vk477",
-        [{"operating_cash_flow": "100", "capex": "-30", "project_fcf": "70", "net_interest": "10"}],
+        [
+            {
+                "operating_cash_flow": "100",
+                "capex": "-30",
+                "project_fcf": "70",
+                "net_interest": "10",
+            }
+        ],
     )
     assert got["status"] == "succeeded"
     assert got["warnings"] == []
@@ -385,11 +424,19 @@ def test_fcff_identity_matches_interest_after_tax_and_a_shift_warns_without_repl
 
 async def test_optional_identity_without_a_variant_is_not_a_completed_check():
     got = await _ratios(["npv", "irr", "fcf_identity"])
-    identity = next(item for item in got["applicability"] if item["metric"] == "fcf_identity")
-    assert identity == {"metric": "fcf_identity", "applicability": "optional", "skipped": "variant_absent"}
+    identity = next(
+        item for item in got["applicability"] if item["metric"] == "fcf_identity"
+    )
+    assert identity == {
+        "metric": "fcf_identity",
+        "applicability": "optional",
+        "skipped": "variant_absent",
+    }
     assert [item["code"] for item in got["warnings"]] == ["fcf_identity_variant_absent"]
     assert not any(row["metric"] == "fcf_identity" for row in got["rows"])
-    recorded = [item for item in got["applicability"] if item["metric"] in {"npv", "irr"}]
+    recorded = [
+        item for item in got["applicability"] if item["metric"] in {"npv", "irr"}
+    ]
     assert recorded == [
         {"metric": "npv", "applicability": "required"},
         {"metric": "irr", "applicability": "required"},
@@ -419,7 +466,9 @@ async def test_another_not_computed_identity_stays_a_completed_check(monkeypatch
         facts=[_fact("project_fcf", "Y0", "1"), _fact("project_fcf", "Y2", "1")],
         periods=[_period("Y0", 0), _period("Y1", 1), _period("Y2", 2)],
     )
-    assert got["applicability"] == [{"metric": "fcf_identity", "applicability": "optional"}]
+    assert got["applicability"] == [
+        {"metric": "fcf_identity", "applicability": "optional"}
+    ]
     assert [item["code"] for item in got["warnings"]] == ["project_return_incomplete"]
     assert got["rows"] == []
 
@@ -480,7 +529,9 @@ def test_unnamed_identity_variant_does_not_warn():
     assert [item["code"] for item in got["warnings"]] == ["fcf_identity_variant_absent"]
     assert unknown["status"] == "not_computed"
     assert unknown["rows"] == []
-    assert [item["code"] for item in unknown["warnings"]] == ["fcf_identity_variant_absent"]
+    assert [item["code"] for item in unknown["warnings"]] == [
+        "fcf_identity_variant_absent"
+    ]
 
 
 def test_full_lease_payment_does_not_match_the_interest_portion():
@@ -574,8 +625,18 @@ def test_two_axes_of_project_fcf_are_not_added():
     ]
     facts.extend(
         [
-            {"row_key": "operating_cash_flow", "axis_id": "base", "period_id": "Y1", "normalized_value": "10"},
-            {"row_key": "capex", "axis_id": "base", "period_id": "Y1", "normalized_value": "3"},
+            {
+                "row_key": "operating_cash_flow",
+                "axis_id": "base",
+                "period_id": "Y1",
+                "normalized_value": "10",
+            },
+            {
+                "row_key": "capex",
+                "axis_id": "base",
+                "period_id": "Y1",
+                "normalized_value": "3",
+            },
         ]
     )
     identity = fcf_identity(

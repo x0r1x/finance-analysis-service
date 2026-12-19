@@ -33,7 +33,10 @@ def _marked(number: int, concept: str, **binding):
     cells = [f"S!C{number}", f"S!D{number}", f"S!E{number}"]
     periods = ("2024", "2025", "2026@план")
     formulas = (f"C{number}+1", f"D{number}+2", f"E{number}+3")
-    facts = [fact(key, cell, period, "1") for cell, period in zip(cells, periods, strict=True)]
+    facts = [
+        fact(key, cell, period, "1")
+        for cell, period in zip(cells, periods, strict=True)
+    ]
     links = []
     for cell, formula, period in zip(cells, formulas, periods, strict=True):
         links += link(cell, formula, key, period)
@@ -92,8 +95,18 @@ def _book():
         facts=facts,
         links=links,
         bindings=[
-            {"status": "bound", "is_primary": True, "effective_concept": "dscr", "row_key": dscr},
-            {"status": "bound", "is_primary": True, "effective_concept": "cfads", "row_key": cfads},
+            {
+                "status": "bound",
+                "is_primary": True,
+                "effective_concept": "dscr",
+                "row_key": dscr,
+            },
+            {
+                "status": "bound",
+                "is_primary": True,
+                "effective_concept": "cfads",
+                "row_key": cfads,
+            },
         ],
         applicable_metrics=frozenset({"dscr"}),
     )
@@ -102,21 +115,38 @@ def _book():
 
 def test_direct_inputs_stay_short_and_the_chain_is_complete():
     data, driver = _book()
-    findings = execute_rules(select_rules(load_rules(), ["formula_pattern_break", "literal_in_formula"]), data).findings
+    findings = execute_rules(
+        select_rules(load_rules(), ["formula_pattern_break", "literal_in_formula"]),
+        data,
+    ).findings
     view = origin_view(
         data,
         findings,
-        {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))},
+        {
+            "dscr": MetricExpression(
+                numerator_plus=("cfads",), denominator_plus=("debt_service",)
+            )
+        },
     )
     [metric] = view["metrics"]
     assert metric["metric"] == "dscr"
     labels = [item["label"] for item in metric["direct"]]
     assert labels == ["CFADS"]
-    driver_marks = {item.fingerprint for item in findings if any(loc.row_key == driver for loc in item.locations)}
+    driver_marks = {
+        item.fingerprint
+        for item in findings
+        if any(loc.row_key == driver for loc in item.locations)
+    }
     inherited = [item for item in view["chain"] if item["fingerprint"] in driver_marks]
     assert [item["depth"] for item in inherited] == [2]
     assert all(item["metric"] == "dscr" for item in view["chain"])
-    text = render_markdown({"analysis_id": "a", "status": "succeeded", "result_data": {"formula_origin": view}})
+    text = render_markdown(
+        {
+            "analysis_id": "a",
+            "status": "succeeded",
+            "result_data": {"formula_origin": view},
+        }
+    )
     assert "Происхождение формул" in text
     assert "CFADS" in text
     assert "драйвер" not in text
@@ -146,20 +176,37 @@ def test_truncated_ref_range_does_not_make_the_chain_complete():
                 "truncated": True,
             }
         ],
-        bindings=[{"status": "bound", "is_primary": True, "effective_concept": "cfads", "row_key": key}],
+        bindings=[
+            {
+                "status": "bound",
+                "is_primary": True,
+                "effective_concept": "cfads",
+                "row_key": key,
+            }
+        ],
         applicable_metrics=frozenset({"dscr"}),
     )
     assert data.link_cells["S!C10"].truncated is True
     assert data.link_cells["S!C10"].refs == ("S!A10",)
     _findings, view = _view(
         data,
-        {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))},
+        {
+            "dscr": MetricExpression(
+                numerator_plus=("cfads",), denominator_plus=("debt_service",)
+            )
+        },
     )
     assert view["chain"] == []
     assert view["physical_lineage_complete"] is False
     assert view["truncated_links"] == 1
     assert view["note"] == "цепь может быть неполной: обрезано ссылок 1"
-    text = render_markdown({"analysis_id": "a", "status": "succeeded", "result_data": {"formula_origin": view}})
+    text = render_markdown(
+        {
+            "analysis_id": "a",
+            "status": "succeeded",
+            "result_data": {"formula_origin": view},
+        }
+    )
     assert "цепь может быть неполной: обрезано ссылок 1" in text
 
 
@@ -169,7 +216,13 @@ def test_missing_graph_links_is_not_a_complete_chain():
     assert view["physical_lineage_complete"] is False
     assert view["truncated_links"] == 0
     assert view["note"] == "физическая трассировка недоступна: graph_links не загружен"
-    text = render_markdown({"analysis_id": "a", "status": "succeeded", "result_data": {"formula_origin": view}})
+    text = render_markdown(
+        {
+            "analysis_id": "a",
+            "status": "succeeded",
+            "result_data": {"formula_origin": view},
+        }
+    )
     assert "физическая трассировка недоступна: graph_links не загружен" in text
 
 
@@ -179,12 +232,20 @@ def test_loaded_empty_graph_links_stays_complete():
     assert view["physical_lineage_complete"] is True
     assert view["truncated_links"] == 0
     assert view["note"] is None
-    text = render_markdown({"analysis_id": "a", "status": "succeeded", "result_data": {"formula_origin": view}})
+    text = render_markdown(
+        {
+            "analysis_id": "a",
+            "status": "succeeded",
+            "result_data": {"formula_origin": view},
+        }
+    )
     assert "недоступна" not in text
 
 
 def _view(data, expressions):
-    findings = execute_rules(select_rules(load_rules(), ["formula_pattern_break"]), data).findings
+    findings = execute_rules(
+        select_rules(load_rules(), ["formula_pattern_break"]), data
+    ).findings
     view = origin_view(data, findings, expressions, interest_order=_orders())
     return findings, view
 
@@ -208,11 +269,24 @@ def test_icr_with_both_numerators_does_not_inherit_ebit():
     assert "ebit" not in sources
     assert sources["interest"] == "formula"
     ebit_key = parts[1][0]
-    ebit_marks = {item.fingerprint for item in findings if any(loc.row_key == ebit_key for loc in item.locations)}
+    ebit_marks = {
+        item.fingerprint
+        for item in findings
+        if any(loc.row_key == ebit_key for loc in item.locations)
+    }
     assert ebit_marks
     assert not any(item["fingerprint"] in ebit_marks for item in view["chain"])
-    assert any(item["input"] == "ebitda" and item["source"] == "formula" for item in view["chain"])
-    text = render_markdown({"analysis_id": "a", "status": "succeeded", "result_data": {"formula_origin": view}})
+    assert any(
+        item["input"] == "ebitda" and item["source"] == "formula"
+        for item in view["chain"]
+    )
+    text = render_markdown(
+        {
+            "analysis_id": "a",
+            "status": "succeeded",
+            "result_data": {"formula_origin": view},
+        }
+    )
     assert "вход ebitda: formula" in text
     assert "вход ebit:" not in text
 
@@ -230,11 +304,22 @@ def test_stale_or_non_primary_binding_is_not_a_seed():
         bindings=[item[4] for item in parts],
         applicable_metrics=frozenset({"dscr"}),
     )
-    findings, view = _view(data, {"dscr": MetricExpression(numerator_plus=("cfads",), denominator_plus=("debt_service",))})
+    findings, view = _view(
+        data,
+        {
+            "dscr": MetricExpression(
+                numerator_plus=("cfads",), denominator_plus=("debt_service",)
+            )
+        },
+    )
     [metric] = view["metrics"]
     assert [item["row_key"] for item in metric["inputs"]] == [fresh[0]]
     marks = {
-        item[0]: {found.fingerprint for found in findings if any(loc.row_key == item[0] for loc in found.locations)}
+        item[0]: {
+            found.fingerprint
+            for found in findings
+            if any(loc.row_key == item[0] for loc in found.locations)
+        }
         for item in parts
     }
     inherited = {item["fingerprint"] for item in view["chain"]}
@@ -245,8 +330,22 @@ def test_stale_or_non_primary_binding_is_not_a_seed():
 
 def test_dscr_and_adscr_variants_seed_only_that_variant():
     expressions = _expressions()
-    names = ("cfads", "debt_service", "ebitda", "cash_taxes", "capex", "interest", "principal")
-    housing = ("cfo_statement", "cfi_statement", "financing_inflows", "senior_principal", "senior_interest_paid")
+    names = (
+        "cfads",
+        "debt_service",
+        "ebitda",
+        "cash_taxes",
+        "capex",
+        "interest",
+        "principal",
+    )
+    housing = (
+        "cfo_statement",
+        "cfi_statement",
+        "financing_inflows",
+        "senior_principal",
+        "senior_interest_paid",
+    )
     parts = [_marked(30 + index, name) for index, name in enumerate((*names, *housing))]
     rows = [item[1] for item in parts]
     facts = [fact for item in parts for fact in item[2]]
@@ -302,7 +401,12 @@ def test_dscr_and_adscr_variants_seed_only_that_variant():
 
 def test_dscr_fallback_seeds_only_the_chosen_parts():
     expressions = _expressions()
-    parts = [_marked(40, "cfads"), _marked(41, "interest_paid"), _marked(42, "principal"), _marked(43, "ebitda")]
+    parts = [
+        _marked(40, "cfads"),
+        _marked(41, "interest_paid"),
+        _marked(42, "principal"),
+        _marked(43, "ebitda"),
+    ]
     data = AuditInput(
         rows=[item[1] for item in parts],
         periods=PERIODS,
@@ -315,9 +419,22 @@ def test_dscr_fallback_seeds_only_the_chosen_parts():
     _findings, view = _view(data, expressions)
     [metric] = view["metrics"]
     sources = {item["concept"]: item["source"] for item in metric["inputs"]}
-    assert sources == {"cfads": "variant:pf", "interest_paid": "fallback", "principal": "fallback"}
-    assert any(item["input"] == "interest_paid" and item["source"] == "fallback" for item in view["chain"])
-    text = render_markdown({"analysis_id": "a", "status": "succeeded", "result_data": {"formula_origin": view}})
+    assert sources == {
+        "cfads": "variant:pf",
+        "interest_paid": "fallback",
+        "principal": "fallback",
+    }
+    assert any(
+        item["input"] == "interest_paid" and item["source"] == "fallback"
+        for item in view["chain"]
+    )
+    text = render_markdown(
+        {
+            "analysis_id": "a",
+            "status": "succeeded",
+            "result_data": {"formula_origin": view},
+        }
+    )
     assert "вход interest_paid: fallback" in text
 
 
@@ -375,11 +492,15 @@ async def test_formula_origin_is_absent_on_ratios_and_present_on_audit_and_full(
     analyses.input = lambda *_args, **_kwargs: _empty_input()
     head = Head(build_key="b", state_seq=1, derive_key="d", versions={})
     target = Target(head, "b", {"builder_ref": {}}, False, "d")
-    ratios = await analyses.execute_ratios("job", target, "ratios", ["dscr"], {}, Actor())
+    ratios = await analyses.execute_ratios(
+        "job", target, "ratios", ["dscr"], {}, Actor()
+    )
     assert "formula_origin" not in ratios["result_data"]
     audit = analyses._envelope("job", target, "audit", [], AuditInput(), [], [])
     assert "formula_origin" in audit["result_data"]
-    await analyses.execute_full("job", target, "full", ["dscr"], None, {"rules": []}, Actor(), "")
+    await analyses.execute_full(
+        "job", target, "full", ["dscr"], None, {"rules": []}, Actor(), ""
+    )
     assert "formula_origin" in saved["envelope"]["result_data"]
 
 
@@ -445,7 +566,9 @@ async def test_audit_input_threads_graph_links_availability():
     service = Svc()
     analyses = Analyses(service, service)
     head = Head(build_key="b", state_seq=1, derive_key="d", versions={})
-    missing = Target(head, "b", {"files": {"a/1/projection/dim_row.parquet": {}}}, False, "d")
+    missing = Target(
+        head, "b", {"files": {"a/1/projection/dim_row.parquet": {}}}, False, "d"
+    )
     empty = Target(
         head,
         "b",
@@ -482,7 +605,9 @@ async def test_book_without_formulas_publishes_empty_graph_links_and_stays_compl
     job = "a" * 64
     build = "0123456789abcdef"
     attempt = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-    tables, _warnings = project(WorkbookSnapshot(axes={}, rows=()), model_id=job, build=build)
+    tables, _warnings = project(
+        WorkbookSnapshot(axes={}, rows=()), model_id=job, build=build
+    )
     assert tables["graph_links"] == []
 
     class Store:
@@ -502,7 +627,9 @@ async def test_book_without_formulas_publishes_empty_graph_links_and_stays_compl
     assert rel in files
     assert files[rel]["rows"] == 0
     assert files[rel]["schema"] == "graph_links@1.0"
-    table = pq.read_table(io.BytesIO(store.data[projection_key(job, build, attempt, "graph_links")]))
+    table = pq.read_table(
+        io.BytesIO(store.data[projection_key(job, build, attempt, "graph_links")])
+    )
     assert table.num_rows == 0
     field = table.schema.field("truncated")
     assert field.type == pa.bool_()
@@ -551,7 +678,9 @@ async def test_book_without_formulas_publishes_empty_graph_links_and_stays_compl
     service.store = store
     analyses = Analyses(service, service)
     head = Head(build_key=build, state_seq=1, derive_key="d", versions={})
-    published = await analyses.input(job, Target(head, build, {"files": files}, False, "d"), frozenset({"links"}))
+    published = await analyses.input(
+        job, Target(head, build, {"files": files}, False, "d"), frozenset({"links"})
+    )
     assert published.links == [] and published.graph_links_available is True
     complete = origin_view(published, [], {})
     assert complete["physical_lineage_complete"] is True

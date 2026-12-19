@@ -34,9 +34,13 @@ def _sse(body: str) -> list[tuple[str, str]]:
 
 async def test_event_stream_is_not_acceptable_on_json_routes(app):
     async with _client(app, timeout=120) as client:
-        denied = await client.get("/v1/capabilities", headers={**HEADERS, "Accept": "text/event-stream"})
+        denied = await client.get(
+            "/v1/capabilities", headers={**HEADERS, "Accept": "text/event-stream"}
+        )
         assert denied.status_code == 406, denied.text
-        glossary = await client.get("/v1/glossary/events", headers={**HEADERS, "Accept": "text/event-stream"})
+        glossary = await client.get(
+            "/v1/glossary/events", headers={**HEADERS, "Accept": "text/event-stream"}
+        )
         assert glossary.status_code == 406, glossary.text
 
 
@@ -46,12 +50,16 @@ async def _ready_analysis(client, local_service) -> str:
     await local_service.perform_load(RVI, actor=Actor(), fence=1)
     await local_service.settle()
     full = await client.post(
-        f"/v1/books/{RVI}/analyses", headers=HEADERS, json={"type": "full", "metrics": ["dscr"]},
+        f"/v1/books/{RVI}/analyses",
+        headers=HEADERS,
+        json={"type": "full", "metrics": ["dscr"]},
     )
     assert full.status_code == 202, full.text
     assert full.json()["kind"] == "analysis"
     op_id = full.json()["id"]
-    done = await client.get(f"/v1/operations/{op_id}", headers=HEADERS, params={"wait_ms": 30000})
+    done = await client.get(
+        f"/v1/operations/{op_id}", headers=HEADERS, params={"wait_ms": 30000}
+    )
     body = done.json()
     assert body["status"] == "succeeded", done.text
     assert body["kind"] == "analysis"
@@ -59,7 +67,9 @@ async def _ready_analysis(client, local_service) -> str:
     return op_id
 
 
-async def test_operation_events_resume_after_the_first_id(app, local_service, task_workers):
+async def test_operation_events_resume_after_the_first_id(
+    app, local_service, task_workers
+):
     async with _client(app, timeout=120) as client:
         op_id = await _ready_analysis(client, local_service)
         stream = await client.get(
@@ -72,7 +82,11 @@ async def test_operation_events_resume_after_the_first_id(app, local_service, ta
         assert events[-1][1] == "done"
         resumed = await client.get(
             f"/v1/operations/{op_id}/events",
-            headers={**HEADERS, "Accept": "text/event-stream", "Last-Event-ID": events[0][0]},
+            headers={
+                **HEADERS,
+                "Accept": "text/event-stream",
+                "Last-Event-ID": events[0][0],
+            },
         )
         tail = _sse(resumed.text)
         assert tail
@@ -81,7 +95,10 @@ async def test_operation_events_resume_after_the_first_id(app, local_service, ta
 
 
 async def test_sse_disabled_hides_the_stream_and_keeps_the_operation(
-    app, local_service, settings, task_workers,
+    app,
+    local_service,
+    settings,
+    task_workers,
 ):
     async with _client(app, timeout=120) as client:
         op_id = await _ready_analysis(client, local_service)
@@ -98,7 +115,9 @@ async def test_sse_disabled_hides_the_stream_and_keeps_the_operation(
             settings.sse_enabled = True
 
 
-async def test_sse_reads_the_store_when_pubsub_is_quiet(app, local_service, redis_runtime, settings):
+async def test_sse_reads_the_store_when_pubsub_is_quiet(
+    app, local_service, redis_runtime, settings
+):
     settings.sse_heartbeat_sec = 1
     real = redis_runtime.messages
     entered = asyncio.Event()
@@ -115,7 +134,9 @@ async def test_sse_reads_the_store_when_pubsub_is_quiet(app, local_service, redi
     redis_runtime.messages = quiet
     task: asyncio.Task | None = None
     try:
-        op = await local_service.ops.create_op("analysis", None, Actor(), {"type": "full"})
+        op = await local_service.ops.create_op(
+            "analysis", None, Actor(), {"type": "full"}
+        )
         async with _client(app, timeout=120) as client:
             task = asyncio.create_task(
                 client.get(
@@ -125,7 +146,9 @@ async def test_sse_reads_the_store_when_pubsub_is_quiet(app, local_service, redi
             )
             await asyncio.wait_for(entered.wait(), timeout=5)
             await local_service.ops.finish_op(
-                op["id"], "succeeded", result={"analysis_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV"}
+                op["id"],
+                "succeeded",
+                result={"analysis_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
             )
             response = await asyncio.wait_for(task, timeout=5)
         assert response.status_code == 200, response.text

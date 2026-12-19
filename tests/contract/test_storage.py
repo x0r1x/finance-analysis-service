@@ -124,7 +124,10 @@ async def test_two_processes_one_cas(tmp_path):
     ctx = get_context("spawn")
     queue = ctx.Queue()
     procs = [
-        ctx.Process(target=_cas_worker, args=(str(current.root), meta.etag, f"p{i}".encode(), queue))
+        ctx.Process(
+            target=_cas_worker,
+            args=(str(current.root), meta.etag, f"p{i}".encode(), queue),
+        )
         for i in range(2)
     ]
     for proc in procs:

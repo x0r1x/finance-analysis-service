@@ -32,10 +32,21 @@ class RedisIdempotency:
     redis: redis_async.Redis
 
     def _idem_pending_ttl(self) -> int:
-        return max(int(self.settings.lock_ttl_ms / 1000), int(self.settings.load_sync_sec) + 30, 30)
+        return max(
+            int(self.settings.lock_ttl_ms / 1000),
+            int(self.settings.load_sync_sec) + 30,
+            30,
+        )
 
     async def idem_begin(
-        self, actor: Actor, method: str, route: str, key: str, body: bytes, *, owner: str | None = None,
+        self,
+        actor: Actor,
+        method: str,
+        route: str,
+        key: str,
+        body: bytes,
+        *,
+        owner: str | None = None,
     ) -> dict | None:
         digest = hashlib.sha256(body).hexdigest()
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
@@ -47,23 +58,38 @@ class RedisIdempotency:
             if existing:
                 stored = json.loads(existing)
                 if stored["hash"] != digest:
-                    raise IdempotencyReused("ключ идемпотентности использован с другим телом")
+                    raise IdempotencyReused(
+                        "ключ идемпотентности использован с другим телом"
+                    )
                 if stored["status"] == "pending":
-                    raise RequestInProgress("запрос с этим ключом ещё выполняется", extra={"retry_after": 1})
+                    raise RequestInProgress(
+                        "запрос с этим ключом ещё выполняется", extra={"retry_after": 1}
+                    )
                 return stored
             try:
                 ok = await self.redis.set(
-                    redis_key, _pending_idem(digest, owner), nx=True, ex=self._idem_pending_ttl()
+                    redis_key,
+                    _pending_idem(digest, owner),
+                    nx=True,
+                    ex=self._idem_pending_ttl(),
                 )
             except redis_async.RedisError as exc:
                 raise DependencyUnavailable("Redis недоступен") from exc
             if ok:
                 return None
-        raise RequestInProgress("запрос с этим ключом ещё выполняется", extra={"retry_after": 1})
+        raise RequestInProgress(
+            "запрос с этим ключом ещё выполняется", extra={"retry_after": 1}
+        )
 
     @asynccontextmanager
     async def idem_keepalive(
-        self, actor: Actor, method: str, route: str, key: str, body: bytes, owner: str,
+        self,
+        actor: Actor,
+        method: str,
+        route: str,
+        key: str,
+        body: bytes,
+        owner: str,
     ) -> AsyncIterator[None]:
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
         expected = _pending_idem(hashlib.sha256(body).hexdigest(), owner)
@@ -74,7 +100,9 @@ class RedisIdempotency:
                 await asyncio.sleep(ttl / 3)
                 try:
                     # One old owner cannot extend a replacement even for the same body.
-                    if not await self._script("renew")(keys=[redis_key], args=[expected, ttl * 1000]):
+                    if not await self._script("renew")(
+                        keys=[redis_key], args=[expected, ttl * 1000]
+                    ):
                         return
                 except redis_async.RedisError:
                     # A transient outage can recover before the lease expires.
@@ -89,7 +117,14 @@ class RedisIdempotency:
                 await task
 
     async def idem_abort(
-        self, actor: Actor, method: str, route: str, key: str, body: bytes, *, owner: str | None = None,
+        self,
+        actor: Actor,
+        method: str,
+        route: str,
+        key: str,
+        body: bytes,
+        *,
+        owner: str | None = None,
     ) -> None:
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
         try:
@@ -102,15 +137,32 @@ class RedisIdempotency:
             return
 
     async def idem_finish(
-        self, actor: Actor, method: str, route: str, key: str, body: bytes, response: dict, status: int,
-        *, owner: str | None = None,
+        self,
+        actor: Actor,
+        method: str,
+        route: str,
+        key: str,
+        body: bytes,
+        response: dict,
+        status: int,
+        *,
+        owner: str | None = None,
     ) -> None:
         digest = hashlib.sha256(body).hexdigest()
         redis_key = f"fas:idem:{actor.user_id}:{actor.client_id}:{method}:{route}:{key}"
-        payload = json.dumps({"hash": digest, "status": "done", "response": response, "http_status": status})
+        payload = json.dumps(
+            {
+                "hash": digest,
+                "status": "done",
+                "response": response,
+                "http_status": status,
+            }
+        )
         if owner is None:
             try:
-                await self.redis.set(redis_key, payload, ex=self.settings.idempotency_ttl)
+                await self.redis.set(
+                    redis_key, payload, ex=self.settings.idempotency_ttl
+                )
             except redis_async.RedisError:
                 pass
             return
@@ -121,14 +173,20 @@ class RedisIdempotency:
                 # A zero result means we no longer own the pending reservation
                 # (including an earlier successful write with a lost ACK).
                 await self._script("finish_pending")(
-                    keys=[redis_key], args=[expected, payload, self.settings.idempotency_ttl]
+                    keys=[redis_key],
+                    args=[expected, payload, self.settings.idempotency_ttl],
                 )
                 return
             except (redis_async.ConnectionError, redis_async.TimeoutError):
                 if attempt < 2:
                     await asyncio.sleep(0.05 * (attempt + 1))
                     continue
-                LOG.warning("не удалось сохранить исход идемпотентного запроса после повторов", exc_info=True)
+                LOG.warning(
+                    "не удалось сохранить исход идемпотентного запроса после повторов",
+                    exc_info=True,
+                )
             except redis_async.RedisError:
-                LOG.warning("не удалось сохранить исход идемпотентного запроса", exc_info=True)
+                LOG.warning(
+                    "не удалось сохранить исход идемпотентного запроса", exc_info=True
+                )
                 return

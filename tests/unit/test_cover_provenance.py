@@ -34,11 +34,18 @@ def _quarters() -> tuple[list[dict], list[dict]]:
                 end=end,
             )
         )
-    series = {"cfads": ["25", "25", "25", "25"], "debt_service": ["20", "20", "20", "20"]}
+    series = {
+        "cfads": ["25", "25", "25", "25"],
+        "debt_service": ["20", "20", "20", "20"],
+    }
     facts = []
     for name, column in series.items():
         for period, value in zip(periods, column, strict=True):
-            facts.append(_fact(name, value, period_id=period["period_id"], axis=period["axis_id"]))
+            facts.append(
+                _fact(
+                    name, value, period_id=period["period_id"], axis=period["axis_id"]
+                )
+            )
     return periods, facts
 
 
@@ -65,7 +72,9 @@ def test_adscr_evidence_names_the_window_and_the_sums():
     assert [item.metric for item in collected] == ["dscr", "adscr"]
     published = next(row for row in traced["rows"] if row["period_id"] == "2025Q4")
     evidence = next(item for item in collected if item.metric == "adscr")
-    period = next(item for item in evidence.period_results if item.period_id == "2025Q4")
+    period = next(
+        item for item in evidence.period_results if item.period_id == "2025Q4"
+    )
     step = period.steps[0]
     assert step.operation == "adscr_window"
     assert step.output_value == published["value"]
@@ -95,7 +104,9 @@ def test_adscr_evidence_names_the_window_and_the_sums():
         if ref.startswith(("cell:", "fact:"))
     }
     observed = {
-        f"cell:{item.cell_id}" if item.cell_id else f"fact:{item.axis_id}:{item.period_id}"
+        f"cell:{item.cell_id}"
+        if item.cell_id
+        else f"fact:{item.axis_id}:{item.period_id}"
         for item in evidence.fact_observations
     }
     assert cited & observed
@@ -161,7 +172,10 @@ def test_reduction_is_separate_per_axis_and_keeps_scale():
     assert traced["rows"] == plain["rows"]
     assert {row["axis_id"] for row in traced["rows"]} == {"Sheet!a", "Sheet!b"}
     evidence = next(item for item in collected if item.metric == "dscr_min")
-    assert {item.cell_id for item in evidence.fact_observations} >= {"A!Y1:cfads", "B!Y1:debt_service"}
+    assert {item.cell_id for item in evidence.fact_observations} >= {
+        "A!Y1:cfads",
+        "B!Y1:debt_service",
+    }
     assert any(item.scale_factor is not None for item in evidence.fact_observations)
     summaries = [item for item in evidence.period_results if item.period_id is None]
     assert {item.axis_id for item in summaries} == {"Sheet!a", "Sheet!b"}
@@ -169,7 +183,9 @@ def test_reduction_is_separate_per_axis_and_keeps_scale():
         assert summary.steps
         for step in summary.steps:
             assert step.input_refs
-            assert all(ref.startswith(f"period:{summary.axis_id}:") for ref in step.input_refs)
+            assert all(
+                ref.startswith(f"period:{summary.axis_id}:") for ref in step.input_refs
+            )
 
 
 def _node_id(period) -> str:
@@ -207,19 +223,31 @@ def _available_evidence(metric: str, version: str):
     }
     if version == "dscr.pf@1":
         return calculate_dscr_pf(
-            facts=[_fact("cfads", "10", period_id="2025"), _fact("debt_service", "5", period_id="2025")],
+            facts=[
+                _fact("cfads", "10", period_id="2025"),
+                _fact("debt_service", "5", period_id="2025"),
+            ],
             bindings=[_bind("cfads"), _bind("debt_service")],
             evidence=True,
             **shared,
         ).evidence
     if metric == "icr":
-        facts = [_fact("ebitda", "10", period_id="2025"), _fact("interest", "2", period_id="2025")]
+        facts = [
+            _fact("ebitda", "10", period_id="2025"),
+            _fact("interest", "2", period_id="2025"),
+        ]
         bindings = [_bind("ebitda"), _bind("interest")]
     elif metric == "icr_ebit":
-        facts = [_fact("ebit", "10", period_id="2025"), _fact("interest", "2", period_id="2025")]
+        facts = [
+            _fact("ebit", "10", period_id="2025"),
+            _fact("interest", "2", period_id="2025"),
+        ]
         bindings = [_bind("ebit"), _bind("interest")]
     else:
-        facts = [_fact("cfads", "10", period_id="2025"), _fact("debt_service", "5", period_id="2025")]
+        facts = [
+            _fact("cfads", "10", period_id="2025"),
+            _fact("debt_service", "5", period_id="2025"),
+        ]
         bindings = [_bind("cfads"), _bind("debt_service")]
     return calculate_coverage(
         metric=metric,

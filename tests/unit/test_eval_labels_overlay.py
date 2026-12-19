@@ -18,16 +18,31 @@ def test_eval_set_merges_local_labels_and_sets_id(tmp_path):
         encoding="utf-8",
     )
     (committed / "rvi.json").write_text(
-        json.dumps({"schema_version": "1", "id": "rvi", "job_id": "job-rvi", "by_path": {}}),
+        json.dumps(
+            {"schema_version": "1", "id": "rvi", "job_id": "job-rvi", "by_path": {}}
+        ),
         encoding="utf-8",
     )
     # Local private book + override of an existing job_id (local wins).
     (local / "private.json").write_text(
-        json.dumps({"schema_version": "1", "job_id": "job-private", "by_path": {"A › B": "cfads"}}),
+        json.dumps(
+            {
+                "schema_version": "1",
+                "job_id": "job-private",
+                "by_path": {"A › B": "cfads"},
+            }
+        ),
         encoding="utf-8",
     )
     (local / "rvi.json").write_text(
-        json.dumps({"schema_version": "1", "id": "rvi-local", "job_id": "job-rvi", "by_path": {"X": "NIL"}}),
+        json.dumps(
+            {
+                "schema_version": "1",
+                "id": "rvi-local",
+                "job_id": "job-rvi",
+                "by_path": {"X": "NIL"},
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -44,11 +59,15 @@ def test_eval_set_rejects_duplicate_label_id(tmp_path):
     labels = tmp_path / "labels"
     labels.mkdir(parents=True)
     (labels / "a.json").write_text(
-        json.dumps({"schema_version": "1", "id": "same", "job_id": "job-a", "by_path": {}}),
+        json.dumps(
+            {"schema_version": "1", "id": "same", "job_id": "job-a", "by_path": {}}
+        ),
         encoding="utf-8",
     )
     (labels / "b.json").write_text(
-        json.dumps({"schema_version": "1", "id": "same", "job_id": "job-b", "by_path": {}}),
+        json.dumps(
+            {"schema_version": "1", "id": "same", "job_id": "job-b", "by_path": {}}
+        ),
         encoding="utf-8",
     )
     service = SimpleNamespace(settings=SimpleNamespace(fas_eval_dir=str(tmp_path)))

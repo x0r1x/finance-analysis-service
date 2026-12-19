@@ -83,7 +83,9 @@ async def _unused_ensure(*_args, **_kwargs):
 
 
 def _head() -> Head:
-    return Head(build_key=_BUILD, state_seq=3, derive_key=_DERIVE, versions={"glossary": "g-1"})
+    return Head(
+        build_key=_BUILD, state_seq=3, derive_key=_DERIVE, versions={"glossary": "g-1"}
+    )
 
 
 def _put_book(store: _Store, parquet: _Parquet) -> None:
@@ -112,8 +114,12 @@ def _put_book(store: _Store, parquet: _Parquet) -> None:
             files_done[rel] = {}
         else:
             files_manifest[rel] = {}
-    store.objects[keys.manifest_key(_JOB, _BUILD)] = json.dumps({"files": files_manifest}).encode()
-    store.objects[keys.derived_done(_JOB, _BUILD, _DERIVE)] = json.dumps({"files": files_done}).encode()
+    store.objects[keys.manifest_key(_JOB, _BUILD)] = json.dumps(
+        {"files": files_manifest}
+    ).encode()
+    store.objects[keys.derived_done(_JOB, _BUILD, _DERIVE)] = json.dumps(
+        {"files": files_done}
+    ).encode()
 
 
 def _book():
@@ -144,13 +150,25 @@ async def test_projection_paths_stay_on_the_manifest_and_coverage_stays_on_done(
     head = _head()
     pinned = await reader.pin(_JOB, head)
     assert pinned["paths"]["dim_row"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_DIM}"
-    assert pinned["paths"]["dim_period"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_PERIOD}"
-    assert pinned["paths"]["fact_observation"] == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_FACTS}"
+    assert (
+        pinned["paths"]["dim_period"]
+        == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_PERIOD}"
+    )
+    assert (
+        pinned["paths"]["fact_observation"]
+        == f"phys:books/{_JOB}/{_BUILD}/{_MANIFEST_FACTS}"
+    )
     assert "graph_links" not in pinned["paths"]
     assert pinned["paths"]["coverage"] == f"phys:books/{_JOB}/{_BUILD}/{_DONE_COVERAGE}"
-    assert await reader.dataset_rows(_JOB, head, "coverage") == [{"side": "done", "name": "coverage"}]
-    assert await reader.dataset_rows(_JOB, head, "dim_row") == [{"side": "manifest", "name": "dim_row"}]
-    assert await reader.dataset_rows(_JOB, head, "graph_links") == [{"side": "manifest", "name": "graph_links"}]
+    assert await reader.dataset_rows(_JOB, head, "coverage") == [
+        {"side": "done", "name": "coverage"}
+    ]
+    assert await reader.dataset_rows(_JOB, head, "dim_row") == [
+        {"side": "manifest", "name": "dim_row"}
+    ]
+    assert await reader.dataset_rows(_JOB, head, "graph_links") == [
+        {"side": "manifest", "name": "graph_links"}
+    ]
 
 
 def test_paths_omit_coverage_when_done_has_no_coverage_parquet():
@@ -254,7 +272,14 @@ async def test_head_ready_unwraps_ensure_without_a_facade():
         return ensure.answer
 
     settings = SimpleNamespace(load_sync_sec=2)
-    reader = BookReader(_Store(), _Parquet(), SimpleNamespace(), object(), ensure=ensure, settings=settings)
+    reader = BookReader(
+        _Store(),
+        _Parquet(),
+        SimpleNamespace(),
+        object(),
+        ensure=ensure,
+        settings=settings,
+    )
     ensure.answer = accepted
     assert await reader.head_ready(_JOB, Actor(), 10) is accepted
     ensure.answer = Freshness(head)
@@ -298,19 +323,27 @@ async def test_served_keeps_freshness_and_an_empty_head():
 def _imports_service(tree: ast.AST) -> list[int]:
     found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "finance_analysis.application.service":
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "finance_analysis.application.service"
+        ):
             found.append(node.lineno)
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "finance_analysis.application.service" or alias.name.startswith(
-                    "finance_analysis.application.service."
+                if (
+                    alias.name == "finance_analysis.application.service"
+                    or alias.name.startswith("finance_analysis.application.service.")
                 ):
                     found.append(node.lineno)
     return found
 
 
 def _service_attributes(tree: ast.AST) -> list[int]:
-    return [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "service"]
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr == "service"
+    ]
 
 
 def test_analyses_and_compare_do_not_import_or_touch_service():

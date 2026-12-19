@@ -25,7 +25,9 @@ class NumpyIndex:
     async def size(self) -> int:
         return len(self._payloads)
 
-    async def search(self, vectors: list[list[float]], k: int) -> list[list[tuple[float, dict]]]:
+    async def search(
+        self, vectors: list[list[float]], k: int
+    ) -> list[list[tuple[float, dict]]]:
         if not vectors or not self._payloads:
             return [[] for _ in vectors]
         matrix = self._matrix
