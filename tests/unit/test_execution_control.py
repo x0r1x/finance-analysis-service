@@ -48,7 +48,9 @@ def _loan_bindings(debt_row: str = "debt") -> list[dict]:
 
 
 def _roles(plan) -> set[tuple[str, str]]:
-    return {(item.concept, item.role) for item in getattr(plan, "execution_control", ())}
+    return {
+        (item.concept, item.role) for item in getattr(plan, "execution_control", ())
+    }
 
 
 def test_llcr_and_plcr_record_debt_service_as_execution_control():
@@ -111,11 +113,17 @@ def test_basis_changes_run_identity_not_the_plan_hash():
     assert start.execution_identity
     assert end.execution_identity != start.execution_identity
     assert end.execution_identity == repeat.execution_identity
-    signed = _execute("llcr", "period_end", {**common, "sign_convention": "outflow_positive"}, plan)
+    signed = _execute(
+        "llcr", "period_end", {**common, "sign_convention": "outflow_positive"}, plan
+    )
     phased = _execute("llcr", "period_end", {**common, "explicit_phases": True}, plan)
     marked = _execute("llcr", "period_end", {**common, "marker_class": "actual"}, plan)
-    defined = _execute("llcr", "period_end", common, plan, profile={"llcr_definition": "discounted"})
-    unread = _execute("llcr", "period_end", common, plan, profile={"lease_mode": "direct"})
+    defined = _execute(
+        "llcr", "period_end", common, plan, profile={"llcr_definition": "discounted"}
+    )
+    unread = _execute(
+        "llcr", "period_end", common, plan, profile={"lease_mode": "direct"}
+    )
     assert signed.execution_identity != end.execution_identity
     assert phased.execution_identity != end.execution_identity
     assert marked.execution_identity != end.execution_identity
@@ -227,8 +235,12 @@ def test_explicit_variant_leaves_llcr_definition_unread():
     }
     domrf = {"llcr_definition": {"variant": "domrf"}}
     nominal = {"llcr_definition": {"variant": "cbr590"}}
-    first = _execute("llcr", "period_end", common, plan, profile=domrf, variant="cbr590")
-    second = _execute("llcr", "period_end", common, plan, profile=nominal, variant="cbr590")
+    first = _execute(
+        "llcr", "period_end", common, plan, profile=domrf, variant="cbr590"
+    )
+    second = _execute(
+        "llcr", "period_end", common, plan, profile=nominal, variant="cbr590"
+    )
     assert first.execution_identity == second.execution_identity
     for profile in (domrf, nominal):
         branch = branch_for("llcr", variant="cbr590", profile=profile)
@@ -247,7 +259,9 @@ def test_stale_debt_service_keeps_stale_binding():
     plan = resolve_metric_plan("llcr", bindings, _LOAN)
     assert plan is not None
     assert plan.status == "missing_input"
-    assert {item.reason for item in plan.needs_input if item.subject == "debt_service"} == {"stale_binding"}
+    assert {
+        item.reason for item in plan.needs_input if item.subject == "debt_service"
+    } == {"stale_binding"}
     absent = resolve_metric_plan(
         "llcr",
         [
@@ -259,7 +273,9 @@ def test_stale_debt_service_keeps_stale_binding():
         absent=frozenset({"debt_service"}),
     )
     assert absent is not None
-    assert {item.reason for item in absent.needs_input if item.subject == "debt_service"} == {"absent_in_book"}
+    assert {
+        item.reason for item in absent.needs_input if item.subject == "debt_service"
+    } == {"absent_in_book"}
 
 
 def test_extra_semantic_formula_does_not_require_debt_service():
@@ -285,7 +301,8 @@ def test_missing_debt_service_is_not_a_resolved_plan():
         assert plan.status == "missing_input"
         assert plan.status != "resolved"
         assert any(
-            item.subject == "debt_service" and item.reason == "concept_unknown" for item in plan.needs_input
+            item.subject == "debt_service" and item.reason == "concept_unknown"
+            for item in plan.needs_input
         )
 
 

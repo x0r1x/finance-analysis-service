@@ -11,7 +11,9 @@ from finance_analysis.domain.book import SEP
 _AXIS = re.compile(r"^(?P<sheet>.*)!r(?P<row>\d+)$")
 
 
-def fingerprint(code: str, subject: str, period_key_base: str, marker: str, axis_ordinal: str) -> str:
+def fingerprint(
+    code: str, subject: str, period_key_base: str, marker: str, axis_ordinal: str
+) -> str:
     """sha1(code › binding_key › period_key_base › marker › axis_ordinal), §6.1."""
 
     material = SEP.join([code, subject, period_key_base, marker, axis_ordinal])
@@ -28,7 +30,11 @@ def axis_ordinals(axis_ids: Iterable[str]) -> dict[str, int]:
     by_sheet: dict[str, list[tuple[int, str]]] = {}
     for axis_id in set(axis_ids):
         matched = _AXIS.fullmatch(axis_id)
-        sheet, row = (matched.group("sheet"), int(matched.group("row"))) if matched else (axis_id, 0)
+        sheet, row = (
+            (matched.group("sheet"), int(matched.group("row")))
+            if matched
+            else (axis_id, 0)
+        )
         by_sheet.setdefault(sheet, []).append((row, axis_id))
     ordinals = {}
     for items in by_sheet.values():

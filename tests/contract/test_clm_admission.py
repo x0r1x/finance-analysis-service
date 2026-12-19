@@ -26,21 +26,48 @@ class Tied(FakeEmbed):
 def answer(request):
     criteria = json.loads(request.content)["questions"]["concept"]["criteria"]
     choice = next(iter(criteria))
-    return httpx.Response(200, json={"answers": {"concept": {"choice": choice, "probabilities": {choice: 1.0}}}})
+    return httpx.Response(
+        200,
+        json={
+            "answers": {"concept": {"choice": choice, "probabilities": {choice: 1.0}}}
+        },
+    )
 
 
 @asynccontextmanager
 async def mapping(settings, handler, *, slots=4, timeout=1, limit=300):
-    settings = settings.model_copy(update={"clm_max_concurrency": slots, "clm_max_calls_per_book": limit, "recall_top_k": 2})
+    settings = settings.model_copy(
+        update={
+            "clm_max_concurrency": slots,
+            "clm_max_calls_per_book": limit,
+            "recall_top_k": 2,
+        }
+    )
     breaker = CircuitBreaker("clm", failures=1, window_sec=60, open_sec=60)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        endpoint = Endpoint("clm", "http://clm", concurrency=slots, timeout=timeout, breaker=breaker, retries=0, budget=None, client=client)
-        yield MappingPipeline(Models(embed=Tied(), clm=HttpClm(endpoint, "test")), settings=settings)
+        endpoint = Endpoint(
+            "clm",
+            "http://clm",
+            concurrency=slots,
+            timeout=timeout,
+            breaker=breaker,
+            retries=0,
+            budget=None,
+            client=client,
+        )
+        yield MappingPipeline(
+            Models(embed=Tied(), clm=HttpClm(endpoint, "test")), settings=settings
+        )
 
 
 async def score(pipeline, n, book="sample", ms=10000):
-    rows = [{"kind": "fact", "binding_key": str(i), "label": f"Статья сметы {i}"} for i in range(n)]
-    return await pipeline.score(book, "run", rows, CATALOG, glossary_version="v", deadline=Deadline.after_ms(ms))
+    rows = [
+        {"kind": "fact", "binding_key": str(i), "label": f"Статья сметы {i}"}
+        for i in range(n)
+    ]
+    return await pipeline.score(
+        book, "run", rows, CATALOG, glossary_version="v", deadline=Deadline.after_ms(ms)
+    )
 
 
 def reasons(result):
@@ -69,7 +96,9 @@ async def test_open_breaker_does_not_spend_the_run_cap(settings):
         quota = _BookBudget(limit=1)
         endpoint.breaker.failure()
         with pytest.raises(ModelDegraded) as caught:
-            await endpoint.post_admitted("/x", {}, deadline=Deadline.after_ms(5000), reserve=quota.reserve)
+            await endpoint.post_admitted(
+                "/x", {}, deadline=Deadline.after_ms(5000), reserve=quota.reserve
+            )
         assert caught.value.reason == "circuit_open" and quota.used == 0
         endpoint.breaker.success()
         assert (await score(pipeline, 2)).clm_calls == 1
@@ -168,7 +197,9 @@ async def test_breaker_opened_during_reserve_is_not_sent(settings):
             endpoint.breaker.failure()
 
         with pytest.raises(ModelDegraded) as caught:
-            await endpoint.post_admitted("/x", {}, deadline=Deadline.after_ms(2000), reserve=trip)
+            await endpoint.post_admitted(
+                "/x", {}, deadline=Deadline.after_ms(2000), reserve=trip
+            )
         assert caught.value.reason == "circuit_open" and quota.used == 1
         assert endpoint.breaker.state() == "open"
 
@@ -183,7 +214,9 @@ async def test_ordinary_choice_still_uses_short_slot_wait(settings):
         assert (await pending).clm_calls == 1
 
 
-async def test_load_renews_lock_and_rejects_older_publication(settings, redis_runtime, builder):
+async def test_load_renews_lock_and_rejects_older_publication(
+    settings, redis_runtime, builder
+):
     from finance_analysis.adapters.api.app import create_app
     from finance_analysis.domain.kernel import PreconditionFailed
     from tests.conftest import JOB
@@ -203,13 +236,21 @@ async def test_load_renews_lock_and_rejects_older_publication(settings, redis_ru
         service = await _service(settings, redis_runtime, builder, pipeline.models)
         app = create_app(settings, service=service, support=redis_runtime)
         async with _client(app) as client:
-            loaded = await client.post(f"/v1/books/{JOB}:load", headers={"X-User-Id": "alex", "X-Client-Id": "desk"})
+            loaded = await client.post(
+                f"/v1/books/{JOB}:load",
+                headers={"X-User-Id": "alex", "X-Client-Id": "desk"},
+            )
             assert loaded.status_code == 200, loaded.text[:300]
         await service.settle()
         assert len(owners) == 2 and owners[0] and owners[0] == owners[1]
         head, token = await service.books.read_head(JOB)
         bindings = await service.books.dataset_rows(JOB, head, "bindings")
-        assert sum(bool(json.loads(b["evidence_json"]).get("clm_choice")) for b in bindings) == 1
+        assert (
+            sum(
+                bool(json.loads(b["evidence_json"]).get("clm_choice")) for b in bindings
+            )
+            == 1
+        )
         with pytest.raises(PreconditionFailed, match="fencing"):
             await service._publish_head(JOB, {}, None, head.fence - 1)
         assert await service.books.read_head(JOB) == (head, token)
@@ -246,7 +287,14 @@ async def test_slow_first_row_does_not_hold_next_wave_or_swap_choices(settings):
         body = json.loads(request.content)
         if "сметы 0" in body["state"]:
             await asyncio.wait_for(third.wait(), 2)
-            return httpx.Response(200, json={"answers": {"concept": {"choice": "none", "probabilities": {"none": 1}}}})
+            return httpx.Response(
+                200,
+                json={
+                    "answers": {
+                        "concept": {"choice": "none", "probabilities": {"none": 1}}
+                    }
+                },
+            )
         if "сметы 2" in body["state"]:
             third.set()
         return answer(request)

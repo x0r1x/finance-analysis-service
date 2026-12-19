@@ -84,7 +84,11 @@ _PHRASES = {
         "1240",
         "стр. 1240",
     ),
-    "vat_receivable": ("Налог на добавленную стоимость по приобретенным ценностям", "1220", "стр. 1220"),
+    "vat_receivable": (
+        "Налог на добавленную стоимость по приобретенным ценностям",
+        "1220",
+        "стр. 1220",
+    ),
     "other_noncurrent_assets": ("Прочие внеоборотные активы", "1190", "стр. 1190"),
     "other_current_assets": ("Прочие оборотные активы", "1260", "стр. 1260"),
     "share_premium": ("Добавочный капитал (без переоценки)", "1350", "стр. 1350"),
@@ -92,10 +96,19 @@ _PHRASES = {
     "other_lt_liabilities": ("Прочие долгосрочные обязательства", "1450", "стр. 1450"),
     "other_st_liabilities": ("Прочие краткосрочные обязательства", "1550", "стр. 1550"),
     "admin_expenses": ("Административные расходы", "2220", "стр. 2220"),
-    "participation_income": ("Доходы от участия в других организациях", "2310", "стр. 2310"),
+    "participation_income": (
+        "Доходы от участия в других организациях",
+        "2310",
+        "стр. 2310",
+    ),
     "interest_income": ("Проценты к получению", "2320", "стр. 2320"),
     "dividends_paid": ("Дивиденды уплаченные", "4322", "стр. 4322"),
-    "noncurrent_assets_total": ("Итого внеоборотных активов", "Итого по разделу I", "1100", "стр. 1100"),
+    "noncurrent_assets_total": (
+        "Итого внеоборотных активов",
+        "Итого по разделу I",
+        "1100",
+        "стр. 1100",
+    ),
     "current_assets_total": (
         "Итого оборотных активов",
         "Итого по разделу II",
@@ -112,26 +125,40 @@ _PHRASES = {
         "Приобретения организаций",
         "Acquisition of subsidiaries",
     ),
-    "construction_in_progress": ("Незавершенное строительство", "Construction in progress"),
+    "construction_in_progress": (
+        "Незавершенное строительство",
+        "Construction in progress",
+    ),
     "other_payables": ("Прочие кредиторы", "Other payables"),
     "interest_coverage": ("ISCR",),
     "debt_to_ebitda": ("Долг/EBITDA", "Debt/EBITDA"),
     "return_on_assets": ("Рентабельность активов", "Return on assets"),
     "return_on_sales": ("Рентабельность продаж",),
     "other_gains_losses": ("Прочие доходы и расходы",),
-    "operating_overhead": ("Общехозяйственные, административные, коммерческие и прочие операционные расходы",),
+    "operating_overhead": (
+        "Общехозяйственные, административные, коммерческие и прочие операционные расходы",
+    ),
     "equity_issuance": ("Proceeds from issuance of shares",),
     "other_investing_cash": ("Прочие инвестиции, поступления от продажи активов",),
     "financial_investments_change": ("Изменение в финансовых вложениях",),
-    "noncurrent_liabilities_total": ("Итого долгосрочные обязательства", "Итого долгосрочные обязательства:"),
+    "noncurrent_liabilities_total": (
+        "Итого долгосрочные обязательства",
+        "Итого долгосрочные обязательства:",
+    ),
     "current_liabilities_total": (
         "Итого краткосрочные обязательства",
         "Итого краткосрочные обязательства:",
         "Total short-term liabilities",
         "Обязательства краткосрочные",
     ),
-    "provisions": ("Резервы предстоящих расходов и платежей", "Оценочные обязательства", "1540"),
-    "subscribed_capital_unpaid": ("Задолженность участников (учредителей) по взносам в уставный капитал",),
+    "provisions": (
+        "Резервы предстоящих расходов и платежей",
+        "Оценочные обязательства",
+        "1540",
+    ),
+    "subscribed_capital_unpaid": (
+        "Задолженность участников (учредителей) по взносам в уставный капитал",
+    ),
     "inventory_finished_goods": ("Готовая продукция и товары для перепродажи",),
     "trade_receivables": ("Покупатели и заказчики",),
     "trade_payables": ("Поставщики и подрядчики",),
@@ -151,7 +178,10 @@ _PHRASES = {
     ),
     "income_investments": ("Доходные вложения в материальные ценности", "1160"),
     "other_revenue": ("Прочая выручка", "Other revenue"),
-    "ppe_purchases": ("Приобретение основных средств", "Purchase of property, plant and equipment"),
+    "ppe_purchases": (
+        "Приобретение основных средств",
+        "Purchase of property, plant and equipment",
+    ),
 }
 
 
@@ -233,12 +263,19 @@ def test_inventory_stock_requires_context_for_a_breakdown_total():
     got = assign_rows(
         [
             _row("days", "Запасы", label_path_json='["Оборачиваемость"]'),
-            _row("stock", "Запасы, в т.ч.,", parent_label="II. ОБОРОТНЫЕ АКТИВЫ", unit=None),
+            _row(
+                "stock",
+                "Запасы, в т.ч.,",
+                parent_label="II. ОБОРОТНЫЕ АКТИВЫ",
+                unit=None,
+            ),
             _row("no_context", "Запасы, в т.ч.,", unit=None),
         ],
         [],
         package,
-        evidence={"days": RowEvidence(candidates=(Candidate("inventory", lexical=True),))},
+        evidence={
+            "days": RowEvidence(candidates=(Candidate("inventory", lexical=True),))
+        },
     )
     assert got["stock"].concept == got["no_context"].concept == "inventory"
     assert got["stock"].status == got["no_context"].status == "ambiguous"
@@ -249,12 +286,16 @@ def test_inventory_stock_requires_context_for_a_breakdown_total():
 
 def test_unmatched_label_binds_by_stated_line_code():
     package = load_catalog()
-    coded = assign_rows([_row("tax", "Прочая строка", line_code="стр. 4124")], [], package)["tax"]
+    coded = assign_rows(
+        [_row("tax", "Прочая строка", line_code="стр. 4124")], [], package
+    )["tax"]
     assert coded.concept == "cash_taxes"
     assert coded.status == "bound"
     assert coded.source == "inferred"
     assert coded.evidence.get("line_code") == "стр. 4124"
-    bare = assign_rows([_row("bare", "Прочая строка", line_code="4124")], [], package)["bare"]
+    bare = assign_rows([_row("bare", "Прочая строка", line_code="4124")], [], package)[
+        "bare"
+    ]
     assert bare.concept == "cash_taxes"
     assert bare.status == "bound"
     named = assign_rows([_row("named", "4124")], [], package)["named"]
@@ -267,9 +308,13 @@ def test_universal_alias_binds_when_the_row_has_no_code():
     package = load_catalog()
     paid = assign_rows([_row("paid", "Income tax paid")], [], package)["paid"]
     assert paid.concept == "cash_taxes" and paid.status == "bound" and paid.is_primary
-    russian = assign_rows([_row("ru", "Уплаченный налог на прибыль")], [], package)["ru"]
+    russian = assign_rows([_row("ru", "Уплаченный налог на прибыль")], [], package)[
+        "ru"
+    ]
     assert russian.concept == "cash_taxes"
-    expense = assign_rows([_row("expense", "Income tax expense")], [], package)["expense"]
+    expense = assign_rows([_row("expense", "Income tax expense")], [], package)[
+        "expense"
+    ]
     assert expense.concept == "income_tax"
 
 
@@ -333,7 +378,9 @@ def test_repeated_line_with_different_values_stays_ambiguous():
         },
     )
     assert assigned["first"].status == assigned["second"].status == "ambiguous"
-    assert assigned["first"].is_primary is False and assigned["second"].is_primary is False
+    assert (
+        assigned["first"].is_primary is False and assigned["second"].is_primary is False
+    )
 
 
 def test_same_periods_are_not_a_copy_and_order_is_not_priority():
@@ -347,7 +394,10 @@ def test_same_periods_are_not_a_copy_and_order_is_not_priority():
         periods={"later": series, "earlier": dict(series)},
     )
     assert assigned["later"].concept == assigned["earlier"].concept == "share_premium"
-    assert assigned["later"].is_primary is False and assigned["earlier"].is_primary is False
+    assert (
+        assigned["later"].is_primary is False
+        and assigned["earlier"].is_primary is False
+    )
     assert assigned["later"].status == assigned["earlier"].status == "ambiguous"
 
 
@@ -411,7 +461,10 @@ def test_bare_repayment_phrase_is_not_loan_principal():
     phrase = "Погашение обязательств"
     occupied = {key for label in _fixture_labels() for key in label_keys(label)}
     assert not set(label_keys(phrase)) & occupied
-    assert package.resolve(phrase) is None or package.resolve(phrase).concept != "principal"
+    assert (
+        package.resolve(phrase) is None
+        or package.resolve(phrase).concept != "principal"
+    )
     credit = "Погашение обязательств по привлеченным кредитам"
     assert package.resolve(credit).concept == "principal"
     rows = [
@@ -479,7 +532,11 @@ def test_numbered_balance_totals_beat_a_blank_heading_and_a_neighbor_statement()
 
 def test_heading_and_assumption_sheet_are_not_a_line():
     package = load_catalog()
-    roles = SheetRoles(statement=("Баланс",), outputs=("Outputs",), assumptions=("Inputs", "Предпосылки"))
+    roles = SheetRoles(
+        statement=("Баланс",),
+        outputs=("Outputs",),
+        assumptions=("Inputs", "Предпосылки"),
+    )
     rows = [
         _row("head", "Коэффициент", sheet="Outputs"),
         _row("driver", "Объём", sheet="Inputs_base"),
@@ -503,7 +560,9 @@ def test_numeric_line_on_an_assumption_sheet_stays_a_line():
     """Число, формула или период не дают снять строку по имени листа предпосылок."""
 
     package = load_catalog()
-    roles = SheetRoles(statement=("Баланс",), outputs=("Outputs",), assumptions=("Inputs",))
+    roles = SheetRoles(
+        statement=("Баланс",), outputs=("Outputs",), assumptions=("Inputs",)
+    )
     rows = [
         _row("capex", "CAPEX", sheet="Inputs_base", has_formula=True),
         _row("cfads", "CFADS", sheet="Inputs_base"),
@@ -522,10 +581,14 @@ def test_numeric_line_on_an_assumption_sheet_stays_a_line():
 
 def test_assumption_sheet_does_not_hide_the_row_from_model_candidates():
     package = load_catalog()
-    roles = SheetRoles(statement=("Баланс",), outputs=("Outputs",), assumptions=("Inputs",))
+    roles = SheetRoles(
+        statement=("Баланс",), outputs=("Outputs",), assumptions=("Inputs",)
+    )
     evidence = {
         "driver": RowEvidence(
-            candidates=(Candidate("capex", recall_cos=0.92, rerank_rank=1, rerank_gap=0.6),)
+            candidates=(
+                Candidate("capex", recall_cos=0.92, rerank_rank=1, rerank_gap=0.6),
+            )
         )
     }
     assigned = assign_rows(
@@ -552,7 +615,9 @@ def test_known_line_code_binds_without_the_page_mark():
     }
     for digits, concept in expected.items():
         for raw in (digits, int(digits)):
-            item = assign_rows([_row(f"{digits}-{raw}", "Прочая строка", line_code=raw)], [], package)
+            item = assign_rows(
+                [_row(f"{digits}-{raw}", "Прочая строка", line_code=raw)], [], package
+            )
             got = item[f"{digits}-{raw}"]
             assert got.concept == concept, (raw, got.concept)
             assert got.status == "bound"
@@ -561,7 +626,9 @@ def test_known_line_code_binds_without_the_page_mark():
 
 def test_unknown_line_code_does_not_bind():
     package = load_catalog()
-    item = assign_rows([_row("bare", "Прочая строка", line_code="9999")], [], package)["bare"]
+    item = assign_rows([_row("bare", "Прочая строка", line_code="9999")], [], package)[
+        "bare"
+    ]
     assert item.concept is None
     assert item.status == "unknown"
     assert package.concepts_for_code("9999") == ()
@@ -575,7 +642,9 @@ def test_ambiguous_line_code_does_not_choose_a_concept():
         LabelHit("financial_investments_st", "alt", "7771"),
     )
     shared = replace_package(package, ambiguous)
-    item = assign_rows([_row("bare", "Прочая строка", line_code=7771)], [], shared)["bare"]
+    item = assign_rows([_row("bare", "Прочая строка", line_code=7771)], [], shared)[
+        "bare"
+    ]
     assert item.concept is None
     assert item.status == "ambiguous"
     assert set(shared.concepts_for_code("7771")) == {
@@ -595,7 +664,11 @@ def test_open_books_keep_glossary_hits_on_real_rows():
 
     package = load_catalog()
     root = Path(__file__).resolve().parents[1] / "fixtures" / "builder"
-    coded = {code for code in ("1170", "1240", "4124", "4311") if package.concepts_for_code(code)}
+    coded = {
+        code
+        for code in ("1170", "1240", "4124", "4311")
+        if package.concepts_for_code(code)
+    }
     assert coded == {"1170", "1240", "4124", "4311"}
     owners = {package.concepts_for_code(code)[0] for code in coded}
     scanned = 0
@@ -607,7 +680,13 @@ def test_open_books_keep_glossary_hits_on_real_rows():
             if hit is None or hit.concept not in owners:
                 continue
             assigned = assign_rows(
-                [_row(row["row_key"], row["label"], sheet=row.get("sheet") or "Statement")],
+                [
+                    _row(
+                        row["row_key"],
+                        row["label"],
+                        sheet=row.get("sheet") or "Statement",
+                    )
+                ],
                 [],
                 package,
             )

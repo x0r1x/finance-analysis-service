@@ -72,7 +72,9 @@ def _write_all(fd: int, data: bytes) -> None:
 
 
 def _meta(key: str, data: bytes, mtime: datetime | None, etag: str | None) -> ObjMeta:
-    return ObjMeta(key=key, size=len(data) if data is not None else 0, etag=etag, mtime=mtime)
+    return ObjMeta(
+        key=key, size=len(data) if data is not None else 0, etag=etag, mtime=mtime
+    )
 
 
 class _StoreBase:
@@ -104,6 +106,15 @@ class _StoreBase:
             raise DependencyUnavailable("хранилище не вернуло токен условной записи")
         await self.put_if_match(token_key, b"d", first.etag)
         await self.delete_prefix(token_key)
+
+    async def put_if_absent(self, key: str, data: bytes) -> ObjMeta:
+        raise NotImplementedError
+
+    async def put_if_match(self, key: str, data: bytes, token: str) -> ObjMeta:
+        raise NotImplementedError
+
+    async def delete_prefix(self, prefix: str) -> int:
+        raise NotImplementedError
 
 
 class LocalStore(_StoreBase):
@@ -176,7 +187,9 @@ class LocalStore(_StoreBase):
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             handle.close()
-        return ObjMeta(key=key, size=len(data), etag=_hash(data), mtime=datetime.now(UTC))
+        return ObjMeta(
+            key=key, size=len(data), etag=_hash(data), mtime=datetime.now(UTC)
+        )
 
     def _put_absent_sync(self, key: str, data: bytes) -> ObjMeta:
         path = self._path(key)
@@ -201,7 +214,9 @@ class LocalStore(_StoreBase):
             tmp.unlink(missing_ok=True)
             raise
         tmp.unlink(missing_ok=True)
-        return ObjMeta(key=key, size=len(data), etag=_hash(data), mtime=datetime.now(UTC))
+        return ObjMeta(
+            key=key, size=len(data), etag=_hash(data), mtime=datetime.now(UTC)
+        )
 
     def _put_match_sync(self, key: str, data: bytes, token: str) -> ObjMeta:
         path = self._path(key)
@@ -216,7 +231,9 @@ class LocalStore(_StoreBase):
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             handle.close()
-        return ObjMeta(key=key, size=len(data), etag=_hash(data), mtime=datetime.now(UTC))
+        return ObjMeta(
+            key=key, size=len(data), etag=_hash(data), mtime=datetime.now(UTC)
+        )
 
     async def list(self, prefix: str) -> AsyncIterator[ObjMeta]:
         scope = _list_prefix(prefix)
@@ -234,7 +251,12 @@ class LocalStore(_StoreBase):
                 # list may already be scoped
                 pass
             name = rel.rsplit("/", 1)[-1]
-            if not rel or rel.endswith("/") or name.endswith(".lock") or name.startswith("."):
+            if (
+                not rel
+                or rel.endswith("/")
+                or name.endswith(".lock")
+                or name.startswith(".")
+            ):
                 continue
             stat = await self.stat(rel)
             if stat is not None:
@@ -292,7 +314,11 @@ class S3Store(_StoreBase):
 
     def physical(self, key: str) -> str:
         _reject_key(key)
-        base = f"s3://{self.bucket}/{self.prefix}" if self.prefix else f"s3://{self.bucket}"
+        base = (
+            f"s3://{self.bucket}/{self.prefix}"
+            if self.prefix
+            else f"s3://{self.bucket}"
+        )
         return f"{base}/{key}"
 
     async def get(self, key: str) -> bytes:
@@ -372,7 +398,9 @@ class S3Store(_StoreBase):
             except (ConditionNotMatch, OdalNotFound, OdalExists) as exc:
                 last_error = exc
                 continue
-        raise PreconditionFailed("токен не совпал", extra={"etag": token}) from last_error
+        raise PreconditionFailed(
+            "токен не совпал", extra={"etag": token}
+        ) from last_error
 
     async def _retry_write(self, key: str, data: bytes, **conds) -> None:
         last: BaseException | None = None
@@ -454,7 +482,9 @@ async def open_storage(settings: Settings) -> LocalStore | S3Store:
         await store.selftest()
     except Exception as exc:
         if store.backend == "s3":
-            raise DependencyUnavailable(f"самотест условных записей не прошёл: {exc}") from exc
+            raise DependencyUnavailable(
+                f"самотест условных записей не прошёл: {exc}"
+            ) from exc
         raise
     return store
 

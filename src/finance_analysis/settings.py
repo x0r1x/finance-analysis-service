@@ -64,17 +64,27 @@ class Settings(BaseSettings):
     retry_max: int = Field(default=2, ge=0, alias="RETRY_MAX")
     user_max_queued: int = Field(default=20, alias="USER_MAX_QUEUED")
     taskiq_idle_timeout_ms: int = Field(default=60_000, alias="TASKIQ_IDLE_TIMEOUT_MS")
-    taskiq_lease_refresh_sec: float = Field(default=15, alias="TASKIQ_LEASE_REFRESH_SEC")
-    taskiq_reclaim_interval_sec: float = Field(default=10, alias="TASKIQ_RECLAIM_INTERVAL_SEC")
+    taskiq_lease_refresh_sec: float = Field(
+        default=15, alias="TASKIQ_LEASE_REFRESH_SEC"
+    )
+    taskiq_reclaim_interval_sec: float = Field(
+        default=10, alias="TASKIQ_RECLAIM_INTERVAL_SEC"
+    )
     taskiq_reclaim_lock_sec: float = Field(default=30, alias="TASKIQ_RECLAIM_LOCK_SEC")
     taskiq_stream_maxlen: int = Field(default=100_000, alias="TASKIQ_STREAM_MAXLEN")
     op_heartbeat_sec: float = Field(default=15, alias="OP_HEARTBEAT_SEC")
     op_stale_sec: float = Field(default=120, alias="OP_STALE_SEC")
     task_retry_max: int = Field(default=2, alias="TASK_RETRY_MAX")
     task_retry_base_sec: float = Field(default=5, alias="TASK_RETRY_BASE_SEC")
-    task_retry_max_delay_sec: float = Field(default=300, alias="TASK_RETRY_MAX_DELAY_SEC")
-    heavy_stage_timeout_sec: float = Field(default=1800, alias="HEAVY_STAGE_TIMEOUT_SEC")
-    heavy_stage_kill_grace_sec: float = Field(default=5, alias="HEAVY_STAGE_KILL_GRACE_SEC")
+    task_retry_max_delay_sec: float = Field(
+        default=300, alias="TASK_RETRY_MAX_DELAY_SEC"
+    )
+    heavy_stage_timeout_sec: float = Field(
+        default=1800, alias="HEAVY_STAGE_TIMEOUT_SEC"
+    )
+    heavy_stage_kill_grace_sec: float = Field(
+        default=5, alias="HEAVY_STAGE_KILL_GRACE_SEC"
+    )
     heavy_stage_memory_mb: int = Field(default=4096, alias="HEAVY_STAGE_MEMORY_MB")
     cb_failures: int = Field(default=5, gt=0, alias="CB_FAILURES")
     cb_open_sec: int = Field(default=30, gt=0, alias="CB_OPEN_SEC")
@@ -91,10 +101,14 @@ class Settings(BaseSettings):
     llm_model: str = Field(default="", alias="LLM_MODEL")
     embed_base_url: str | None = Field(default=None, alias="EMBED_BASE_URL")
     rerank_base_url: str | None = Field(default=None, alias="RERANK_BASE_URL")
-    rerank_dialect: str = Field(default="cohere", pattern="^(cohere|tei)$", alias="RERANK_DIALECT")
+    rerank_dialect: str = Field(
+        default="cohere", pattern="^(cohere|tei)$", alias="RERANK_DIALECT"
+    )
     clm_base_url: str | None = Field(default=None, alias="CLM_BASE_URL")
     clm_api_key: str | None = Field(default=None, alias="CLM_API_KEY")
-    embed_auth_mode: Literal["x-api-key", "bearer"] = Field(default="x-api-key", alias="EMBED_AUTH_MODE")
+    embed_auth_mode: Literal["x-api-key", "bearer"] = Field(
+        default="x-api-key", alias="EMBED_AUTH_MODE"
+    )
     embed_api_key: str | None = Field(default=None, alias="EMBED_API_KEY")
     rerank_api_key: str | None = Field(default=None, alias="RERANK_API_KEY")
     llm_base_url: str | None = Field(default=None, alias="LLM_BASE_URL")
@@ -109,39 +123,59 @@ class Settings(BaseSettings):
     clm_max_concurrency: int = Field(default=4, gt=0, alias="CLM_MAX_CONCURRENCY")
     cb_window_sec: float = Field(default=30, gt=0, alias="CB_WINDOW_SEC")
     retry_budget_per_min: int = Field(default=60, ge=0, alias="RETRY_BUDGET_PER_MIN")
-    clm_max_calls_per_book: int = Field(default=50, ge=0, alias="CLM_MAX_CALLS_PER_BOOK")
+    clm_max_calls_per_book: int = Field(
+        default=50, ge=0, alias="CLM_MAX_CALLS_PER_BOOK"
+    )
     mapping_deadline_ms: int = Field(default=60_000, alias="MAPPING_DEADLINE_MS")
     recall_top_k: int = Field(default=20, alias="RECALL_TOP_K")
     rerank_top_k: int = Field(default=5, alias="RERANK_TOP_K")
     question_max_candidates: int = Field(default=5, alias="QUESTION_MAX_CANDIDATES")
     # Стартовые пороги вывода типа модели. Калибровка — позже, на eval-корпусе (§5.10.6).
-    model_type_accept: float = Field(default=0.6, ge=0, le=1, alias="FAS_MODEL_TYPE_ACCEPT")
+    model_type_accept: float = Field(
+        default=0.6, ge=0, le=1, alias="FAS_MODEL_TYPE_ACCEPT"
+    )
     model_type_gap: float = Field(default=0.15, ge=0, le=1, alias="FAS_MODEL_TYPE_GAP")
-    model_type_max_labels: int = Field(default=3, ge=1, alias="FAS_MODEL_TYPE_MAX_LABELS")
+    model_type_max_labels: int = Field(
+        default=3, ge=1, alias="FAS_MODEL_TYPE_MAX_LABELS"
+    )
     knn_k: int = Field(default=5, alias="KNN_K")
     examples_refresh_sec: float = Field(default=60, alias="EXAMPLES_REFRESH_SEC")
 
     propose_min_books: int = Field(default=3, alias="PROPOSE_MIN_BOOKS")
-    unmapped_cluster_cron: str = Field(default="0 4 * * *", alias="UNMAPPED_CLUSTER_CRON")
+    unmapped_cluster_cron: str = Field(
+        default="0 4 * * *", alias="UNMAPPED_CLUSTER_CRON"
+    )
     unmapped_min_cluster: int = Field(default=2, ge=2, alias="UNMAPPED_MIN_CLUSTER")
     glossary_mine_cron: str = Field(default="30 4 * * *", alias="GLOSSARY_MINE_CRON")
     compact_cron: str = Field(default="0 2 * * *", alias="COMPACT_CRON")
     glossary_auto_promote: bool = Field(default=False, alias="GLOSSARY_AUTO_PROMOTE")
     glossary_auto_min_books: int = Field(default=3, alias="GLOSSARY_AUTO_MIN_BOOKS")
-    glossary_auto_min_confirmations: int = Field(default=2, alias="GLOSSARY_AUTO_MIN_CONFIRMATIONS")
-    glossary_shadow_recent_books: int = Field(default=50, alias="GLOSSARY_SHADOW_RECENT_BOOKS")
-    glossary_canary_share: int = Field(default=10, ge=0, le=100, alias="GLOSSARY_CANARY_SHARE")
+    glossary_auto_min_confirmations: int = Field(
+        default=2, alias="GLOSSARY_AUTO_MIN_CONFIRMATIONS"
+    )
+    glossary_shadow_recent_books: int = Field(
+        default=50, alias="GLOSSARY_SHADOW_RECENT_BOOKS"
+    )
+    glossary_canary_share: int = Field(
+        default=10, ge=0, le=100, alias="GLOSSARY_CANARY_SHARE"
+    )
     glossary_canary_hours: int = Field(default=48, alias="GLOSSARY_CANARY_HOURS")
-    glossary_canary_min_books: int = Field(default=10, alias="GLOSSARY_CANARY_MIN_BOOKS")
+    glossary_canary_min_books: int = Field(
+        default=10, alias="GLOSSARY_CANARY_MIN_BOOKS"
+    )
     glossary_canary_min_rows: int = Field(default=200, alias="GLOSSARY_CANARY_MIN_ROWS")
-    glossary_canary_max_hours: int = Field(default=168, alias="GLOSSARY_CANARY_MAX_HOURS")
+    glossary_canary_max_hours: int = Field(
+        default=168, alias="GLOSSARY_CANARY_MAX_HOURS"
+    )
     remap_batch_books: int = Field(default=20, gt=0, alias="REMAP_BATCH_BOOKS")
     remap_books_per_min: int = Field(default=60, gt=0, alias="REMAP_BOOKS_PER_MIN")
     recalibrate_every: int = Field(default=500, alias="RECALIBRATE_EVERY")
     calibrator_max_risk: float = Field(default=0.02, alias="CALIBRATOR_MAX_RISK")
     fas_eval_dir: str = Field(default="eval", alias="FAS_EVAL_DIR")
     fas_admin_token: str | None = Field(default=None, alias="FAS_ADMIN_TOKEN")
-    fas_require_admin_token: bool = Field(default=False, alias="FAS_REQUIRE_ADMIN_TOKEN")
+    fas_require_admin_token: bool = Field(
+        default=False, alias="FAS_REQUIRE_ADMIN_TOKEN"
+    )
     # COMPLIANCE ставит только оператор бакета (mc mb --with-lock, mc retention set).
     fas_trace_retention: str = Field(default="analysis", alias="FAS_TRACE_RETENTION")
     fas_service_subjects: str = Field(default="system", alias="FAS_SERVICE_SUBJECTS")
@@ -152,7 +186,9 @@ class Settings(BaseSettings):
         bucket = self.fas_s3_bucket
         key = self.fas_s3_access_key
         secret = self.fas_s3_secret_key
-        if (bucket or key or secret or self.fas_s3_endpoint) and not (bucket and key and secret):
+        if (bucket or key or secret or self.fas_s3_endpoint) and not (
+            bucket and key and secret
+        ):
             raise ValueError(
                 "частичная конфигурация S3: нужны FAS_S3_BUCKET, FAS_S3_ACCESS_KEY и FAS_S3_SECRET_KEY"
             )
@@ -180,11 +216,17 @@ class Settings(BaseSettings):
         как человек. Служебную учётку нужно назвать в списке явно.
         """
 
-        return frozenset(part.strip() for part in self.fas_service_subjects.split(",") if part.strip())
+        return frozenset(
+            part.strip()
+            for part in self.fas_service_subjects.split(",")
+            if part.strip()
+        )
 
     @property
     def s3_enabled(self) -> bool:
-        return bool(self.fas_s3_bucket and self.fas_s3_access_key and self.fas_s3_secret_key)
+        return bool(
+            self.fas_s3_bucket and self.fas_s3_access_key and self.fas_s3_secret_key
+        )
 
     @property
     def wren_source(self) -> str:

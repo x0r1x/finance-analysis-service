@@ -15,11 +15,17 @@ from finance_analysis.domain.periods import (
     with_profile,
 )
 
-_DICTS = {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}}
+_DICTS = {
+    "flows": {"inflow": ["приток"]},
+    "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]},
+}
 
 
 def _body() -> dict:
-    return {"concepts": {"cfads": {"kind": "measure", "unit": "money"}}, "taxonomy": "core-1"}
+    return {
+        "concepts": {"cfads": {"kind": "measure", "unit": "money"}},
+        "taxonomy": "core-1",
+    }
 
 
 def _glossary(**extra) -> dict:
@@ -31,7 +37,9 @@ def _glossary(**extra) -> dict:
 def test_trailing_paren_abbreviation_matches_phrase_and_the_abbreviation():
     package = load_catalog()
     raw = "Cash Flow Available for Debt Service (CFADS)"
-    assert normalize_label(raw) == normalize_label("Cash flow available for debt service")
+    assert normalize_label(raw) == normalize_label(
+        "Cash flow available for debt service"
+    )
     assert package.resolve(raw).concept == "cfads"
     assert package.resolve("Whatever else (CFADS)").concept == "cfads"
     assert label_features(raw).unit is None
@@ -130,15 +138,22 @@ def test_body_and_abbreviation_of_different_concepts_do_not_bind():
 def test_profile_overlay_uses_the_same_normalization():
     document = load_git_document()
     package = load_catalog()
-    document["glossaries"]["interest"].setdefault("scoped", {})["bank"] = {"alt": {"en": ["Coupon, %"]}}
+    document["glossaries"]["interest"].setdefault("scoped", {})["bank"] = {
+        "alt": {"en": ["Coupon, %"]}
+    }
     assert package.resolve("Coupon, %") is None
-    assert with_profile(package, document, "bank").resolve("Coupon, %").concept == "interest"
+    assert (
+        with_profile(package, document, "bank").resolve("Coupon, %").concept
+        == "interest"
+    )
 
 
 def test_profile_does_not_take_another_concepts_key():
     document = load_git_document()
     package = load_catalog()
-    document["glossaries"]["interest"].setdefault("scoped", {})["bank"] = {"alt": {"en": ["Coupon (CFADS)"]}}
+    document["glossaries"]["interest"].setdefault("scoped", {})["bank"] = {
+        "alt": {"en": ["Coupon (CFADS)"]}
+    }
     scoped = with_profile(package, document, "bank")
     assert scoped.resolve("Coupon").concept == "interest"
     assert scoped.resolve("CFADS").concept == "cfads"
@@ -190,7 +205,10 @@ def test_interest_form_codes_bind_and_a_stray_number_does_not():
     assert hit.concept == "interest" and strength == "exact"
     hit, strength = package.resolve_match("Проценты к уплате (2330)")
     assert hit.concept == "interest" and strength == "exact"
-    assert package.resolve("Выручка (1000)") is None or package.resolve("Выручка (1000)").concept != "interest"
+    assert (
+        package.resolve("Выручка (1000)") is None
+        or package.resolve("Выручка (1000)").concept != "interest"
+    )
     assert package.resolve("(1000)") is None
 
 
@@ -243,11 +261,23 @@ def test_stripped_unit_and_period_land_in_row_evidence():
 def test_collapsed_alts_keep_separate_provenance():
     short = "Операционная прибыль"
     longer = "Операционная прибыль (убыток)"
-    assert label_id("operating_profit", "alt", short) != label_id("operating_profit", "alt", longer)
+    assert label_id("operating_profit", "alt", short) != label_id(
+        "operating_profit", "alt", longer
+    )
     added = provenance_of(
         [
-            {"concept": "operating_profit", "kind": "alt", "text": short, "change": "add"},
-            {"concept": "operating_profit", "kind": "alt", "text": longer, "change": "add"},
+            {
+                "concept": "operating_profit",
+                "kind": "alt",
+                "text": short,
+                "change": "add",
+            },
+            {
+                "concept": "operating_profit",
+                "kind": "alt",
+                "text": longer,
+                "change": "add",
+            },
         ],
         {},
         origin="base_git",
@@ -256,7 +286,14 @@ def test_collapsed_alts_keep_separate_provenance():
         proposals=None,
     )
     left = provenance_of(
-        [{"concept": "operating_profit", "kind": "alt", "text": longer, "change": "remove"}],
+        [
+            {
+                "concept": "operating_profit",
+                "kind": "alt",
+                "text": longer,
+                "change": "remove",
+            }
+        ],
         added,
         origin="review",
         seq=2,

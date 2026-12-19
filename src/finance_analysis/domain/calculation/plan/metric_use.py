@@ -49,24 +49,41 @@ def metric_use(
     if role is None:
         return blocked(MetricUse(formula_id, "undeclared", None, codes), compatibility)
     if role == "dynamic_branch":
-        return blocked(MetricUse(formula_id, "declared_inactive", "dynamic", codes), compatibility)
+        return blocked(
+            MetricUse(formula_id, "declared_inactive", "dynamic", codes), compatibility
+        )
     if concept in set(interest_order):
         chosen, warning = interest_choice(primaries, interest_order)
-        if concept == chosen and isinstance(warning, dict) and warning.get("code") == "interest_basis_fallback":
-            return blocked(MetricUse(formula_id, "fallback", role, ("interest_basis_fallback", *codes)), compatibility)
+        if (
+            concept == chosen
+            and isinstance(warning, dict)
+            and warning.get("code") == "interest_basis_fallback"
+        ):
+            return blocked(
+                MetricUse(
+                    formula_id, "fallback", role, ("interest_basis_fallback", *codes)
+                ),
+                compatibility,
+            )
         if concept == chosen:
             return blocked(MetricUse(formula_id, "usable", role, codes), compatibility)
-        return blocked(MetricUse(formula_id, "declared_inactive", role, codes), compatibility)
+        return blocked(
+            MetricUse(formula_id, "declared_inactive", role, codes), compatibility
+        )
     if concept in primaries:
         return blocked(MetricUse(formula_id, "usable", role, codes), compatibility)
-    return blocked(MetricUse(formula_id, "declared_inactive", role, codes), compatibility)
+    return blocked(
+        MetricUse(formula_id, "declared_inactive", role, codes), compatibility
+    )
 
 
 def _implementation(formula_id: str, registry: Mapping) -> object | None:
     exact = registry.get((formula_id, formula_id))
     if exact is not None:
         return exact
-    found = [item for (_metric_id, name), item in registry.items() if name == formula_id]
+    found = [
+        item for (_metric_id, name), item in registry.items() if name == formula_id
+    ]
     if not found:
         return None
     if len(found) > 1:
@@ -104,4 +121,3 @@ def _paid_codes(concept: str, row: dict | None, paid_row) -> tuple[str, ...]:
     if paid_row(row, frozenset()):
         return ("paid_line_4123",)
     return ()
-

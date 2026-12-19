@@ -22,7 +22,8 @@ def test_ports_are_async():
     methods = [
         node
         for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name != "__init__"
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name != "__init__"
     ]
     assert methods
     sync = [node.name for node in methods if not isinstance(node, ast.AsyncFunctionDef)]
@@ -78,14 +79,17 @@ def _named(path: Path, name: str):
     found = [
         node
         for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == name
     ]
     assert len(found) == 1, name
     return found[0]
 
 
 def _statement_calls(node):
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+    if isinstance(
+        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+    ):
         return
     if isinstance(node, ast.Call):
         yield node
@@ -133,7 +137,10 @@ def _before_await(fn) -> list[str]:
     blocked = []
     for stmt in fn.body:
         for node in _statement_calls(stmt):
-            if first is not None and (node.lineno, node.col_offset) >= (first.lineno, first.col_offset):
+            if first is not None and (node.lineno, node.col_offset) >= (
+                first.lineno,
+                first.col_offset,
+            ):
                 continue
             name = _blocking(node)
             if name is not None:
@@ -152,7 +159,9 @@ def test_health_ready_does_not_block_before_ping():
 
     live = _named(ROOT / "adapters" / "api" / "app.py", "live")
     route = _named(ROOT / "adapters" / "api" / "app.py", "ready")
-    service = _named(ROOT / "application" / "service" / "book_views" / "health.py", "ready")
+    service = _named(
+        ROOT / "application" / "service" / "book_views" / "health.py", "ready"
+    )
     assert isinstance(live, ast.AsyncFunctionDef)
     assert isinstance(route, ast.AsyncFunctionDef)
     assert isinstance(service, ast.AsyncFunctionDef)
@@ -173,7 +182,9 @@ def test_health_ready_does_not_block_before_ping():
 
 
 @pytest.mark.asyncio
-async def test_ready_ping_yields_to_one_waiter(settings, local_service, redis_runtime, monkeypatch):
+async def test_ready_ping_yields_to_one_waiter(
+    settings, local_service, redis_runtime, monkeypatch
+):
     """Ping готовности будит одну задачу. Это уступка ping, не весь путь /health.
 
     Ждущий стоит на Event и не крутится, пока идёт запрос:
@@ -207,7 +218,9 @@ async def test_ready_ping_yields_to_one_waiter(settings, local_service, redis_ru
     task = asyncio.create_task(waiter())
     await parked.wait()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://fas"
+        ) as client:
             response = await client.get("/health/ready")
         assert response.status_code in {200, 503}
         assert release.is_set()

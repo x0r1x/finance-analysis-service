@@ -17,7 +17,9 @@ def register(app, settings, *, book_get, read, op_headers) -> None:
         return await book_get(
             job_id,
             request,
-            lambda checked, who: service.semantics_view(checked, who, wait_sec=settings.load_sync_sec),
+            lambda checked, who: service.semantics_view(
+                checked, who, wait_sec=settings.load_sync_sec
+            ),
         )
 
     @app.get("/v1/books/{job_id}/mapping")
@@ -26,7 +28,10 @@ def register(app, settings, *, book_get, read, op_headers) -> None:
             job_id,
             request,
             lambda checked, who: service.mapping_view(
-                checked, who, wait_sec=settings.load_sync_sec, query=dict(request.query_params),
+                checked,
+                who,
+                wait_sec=settings.load_sync_sec,
+                query=dict(request.query_params),
             ),
         )
 
@@ -43,14 +48,21 @@ def register(app, settings, *, book_get, read, op_headers) -> None:
         end_period: str | None = None,
     ):
         query = CashProfileQuery(
-            row_key=row_key, before_row_key=before_row_key, after_row_key=after_row_key,
-            axis_id=axis_id, start_period=start_period, end_period=end_period,
+            row_key=row_key,
+            before_row_key=before_row_key,
+            after_row_key=after_row_key,
+            axis_id=axis_id,
+            start_period=start_period,
+            end_period=end_period,
         )
         return await book_get(
             job_id,
             request,
             lambda checked, who: service.cash_balance_profile_view(
-                checked, who, wait_sec=settings.load_sync_sec, query=query,
+                checked,
+                who,
+                wait_sec=settings.load_sync_sec,
+                query=query,
             ),
         )
 
@@ -59,7 +71,9 @@ def register(app, settings, *, book_get, read, op_headers) -> None:
         return await book_get(
             job_id,
             request,
-            lambda checked, who: service.questions_view(checked, who, wait_sec=settings.load_sync_sec),
+            lambda checked, who: service.questions_view(
+                checked, who, wait_sec=settings.load_sync_sec
+            ),
         )
 
     @app.get("/v1/books/{job_id}/coverage")
@@ -67,7 +81,9 @@ def register(app, settings, *, book_get, read, op_headers) -> None:
         return await book_get(
             job_id,
             request,
-            lambda checked, who: service.coverage_view(checked, who, wait_sec=settings.load_sync_sec),
+            lambda checked, who: service.coverage_view(
+                checked, who, wait_sec=settings.load_sync_sec
+            ),
         )
 
     @app.get("/v1/books/{job_id}/metrics/{metric_id}/trace")
@@ -101,11 +117,17 @@ def register(app, settings, *, book_get, read, op_headers) -> None:
         checked = check_job(job_id)
         return await read(
             request,
-            lambda _who: service.list_decisions(checked, page_size=page_size, page_token=page_token),
+            lambda _who: service.list_decisions(
+                checked, page_size=page_size, page_token=page_token
+            ),
         )
 
     @app.post("/v1/books/{job_id}/mapping:infer")
     async def mapping_infer(job_id: str, request: Request, service: ServiceDep):
         checked = check_job(job_id)
-        result = await read(request, lambda who: service.infer_mapping(checked, who, queue=INTERACTIVE))
-        return JSONResponse(result.operation, status_code=202, headers=op_headers(result))
+        result = await read(
+            request, lambda who: service.infer_mapping(checked, who, queue=INTERACTIVE)
+        )
+        return JSONResponse(
+            result.operation, status_code=202, headers=op_headers(result)
+        )

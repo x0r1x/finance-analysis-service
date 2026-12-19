@@ -19,9 +19,22 @@ def test_component_labels_resolve_and_old_debt_labels_stay():
     package = load_catalog()
     assert package.resolve("Строка 1410").concept == "long_term_borrowings"
     assert package.resolve("Строка 1510").concept == "short_term_borrowings"
-    assert package.resolve("Прочая финансовая задолженность").concept == "other_financial_debt"
-    assert package.resolve("Забалансовые обязательства по обязательствам третьих лиц").concept == "off_balance_third_party"
-    assert package.resolve("Забалансовые обязательства по договорам финансового лизинга").concept == "off_balance_lease"
+    assert (
+        package.resolve("Прочая финансовая задолженность").concept
+        == "other_financial_debt"
+    )
+    assert (
+        package.resolve(
+            "Забалансовые обязательства по обязательствам третьих лиц"
+        ).concept
+        == "off_balance_third_party"
+    )
+    assert (
+        package.resolve(
+            "Забалансовые обязательства по договорам финансового лизинга"
+        ).concept
+        == "off_balance_lease"
+    )
     # «Долгосрочные/Краткосрочные заемные средства» уже у borrowings_lt/st. «Займы и кредиты» эта метрика не забирает.
     assert package.resolve("Долгосрочные заемные средства").concept == "borrowings_lt"
     assert package.resolve("Краткосрочные заемные средства").concept == "borrowings_st"
@@ -61,7 +74,9 @@ def _bind(concept: str, row: str, *, primary: bool = True) -> dict:
     }
 
 
-def _fact(row: str, period: str, value: str, *, status: str | None = None, axis: str = "a") -> dict:
+def _fact(
+    row: str, period: str, value: str, *, status: str | None = None, axis: str = "a"
+) -> dict:
     item = {
         "row_key": row,
         "axis_id": axis,
@@ -74,7 +89,13 @@ def _fact(row: str, period: str, value: str, *, status: str | None = None, axis:
 
 
 def _year(period: str = "Y1") -> dict:
-    return {"axis_id": "a", "period_id": period, "period_index": 1, "grain": "year", "timeline_id": "t"}
+    return {
+        "axis_id": "a",
+        "period_id": period,
+        "period_index": 1,
+        "grain": "year",
+        "timeline_id": "t",
+    }
 
 
 def test_sum_adds_bound_rows_and_zeros_a_missing_component():
@@ -100,7 +121,10 @@ def test_sum_adds_bound_rows_and_zeros_a_missing_component():
     assert got["rows"][0]["value"] == "162"
     assert Decimal(got["rows"][0]["components"]["other_financial_debt"]) == Decimal(15)
     assert got["warnings"] == [
-        {"code": "component_absent", "params": {"concepts": ["off_balance_third_party"]}}
+        {
+            "code": "component_absent",
+            "params": {"concepts": ["off_balance_third_party"]},
+        }
     ]
 
 
@@ -135,7 +159,11 @@ def test_a_missing_bound_fact_is_a_gap_and_an_explicit_zero_counts():
     assert "Y2" not in rows
     assert {
         "code": "component_gap",
-        "params": {"concept": "other_financial_debt", "axis_id": "a", "period_id": "Y2"},
+        "params": {
+            "concept": "other_financial_debt",
+            "axis_id": "a",
+            "period_id": "Y2",
+        },
     } in got["warnings"]
     filled = debt_incl_off_balance(
         components=_COMPONENTS,
@@ -143,7 +171,10 @@ def test_a_missing_bound_fact_is_a_gap_and_an_explicit_zero_counts():
         bindings=bindings,
         periods=[_year("Y1"), _year("Y2")],
     )
-    assert {row["period_id"]: row["value"] for row in filled["rows"]} == {"Y1": "160", "Y2": "185"}
+    assert {row["period_id"]: row["value"] for row in filled["rows"]} == {
+        "Y1": "160",
+        "Y2": "185",
+    }
     assert filled["warnings"] == []
     errored = debt_incl_off_balance(
         components=_COMPONENTS,
@@ -172,7 +203,11 @@ def test_no_bound_component_is_missing_input():
     assert got["status"] == "missing_input"
     assert got["rows"] == []
     assert got["needs_input"] == [
-        {"kind": "concept", "reason": "concept_unknown", "subject": "debt_incl_off_balance"}
+        {
+            "kind": "concept",
+            "reason": "concept_unknown",
+            "subject": "debt_incl_off_balance",
+        }
     ]
 
 
@@ -202,7 +237,10 @@ def test_metric_is_a_money_sum_optional_only_for_corporate():
     for type_id in catalog.types:
         if type_id == "corporate":
             continue
-        assert applicability(catalog, (type_id,), "debt_incl_off_balance") == "not_applicable"
+        assert (
+            applicability(catalog, (type_id,), "debt_incl_off_balance")
+            == "not_applicable"
+        )
     got = select_ratio(
         "debt_incl_off_balance",
         None,

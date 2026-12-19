@@ -20,12 +20,19 @@ from finance_analysis.domain.periods import (
 
 _YEAR_RANGE = re.compile(r"^(\d{4})\s*[-–—]\s*(\d{4})$")
 
-_MARKED_YEAR = re.compile(r"^(факт|план|прогноз|actual|plan|estimate)\s+(\d{4})$", re.IGNORECASE)
+_MARKED_YEAR = re.compile(
+    r"^(факт|план|прогноз|actual|plan|estimate)\s+(\d{4})$", re.IGNORECASE
+)
 
 _YEAR_ONLY = re.compile(r"^(\d{4})$")
 
-async def resolve_periods(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
-    ensured = await self.ensure(job_id, actor, wait_sec=min(wait_sec, self.settings.load_sync_sec))
+
+async def resolve_periods(
+    self, job_id: str, body: dict, actor: Actor, *, wait_sec: float
+) -> dict | Accepted:
+    ensured = await self.ensure(
+        job_id, actor, wait_sec=min(wait_sec, self.settings.load_sync_sec)
+    )
     if isinstance(ensured, Accepted):
         return ensured
     head, fresh = serve(ensured)
@@ -35,7 +42,11 @@ async def resolve_periods(self, job_id: str, body: dict, actor: Actor, *, wait_s
             resolved = {
                 "periods": [],
                 "needs_input": [
-                    {"kind": "concept", "reason": "concept_unknown", "subject": "debt_service"}
+                    {
+                        "kind": "concept",
+                        "reason": "concept_unknown",
+                        "subject": "debt_service",
+                    }
                 ],
             }
         else:
@@ -70,10 +81,15 @@ async def resolve_periods(self, job_id: str, body: dict, actor: Actor, *, wait_s
     )
     rows = _unique_periods(table.to_pylist())
     picked = _match_periods(text, rows)
-    payload = {"periods": picked, "build_key": head.build_key, "is_latest": None if fresh else True}
+    payload = {
+        "periods": picked,
+        "build_key": head.build_key,
+        "is_latest": None if fresh else True,
+    }
     if fresh:
         payload["warnings"] = freshness_warning()
     return payload
+
 
 def _unique_periods(rows: list[dict]) -> list[dict]:
     seen = set()
@@ -86,12 +102,17 @@ def _unique_periods(rows: list[dict]) -> list[dict]:
         out.append(row)
     return out
 
+
 def _match_periods(text: str, rows: list[dict]) -> list[dict]:
     query = text.strip()
     matched = _YEAR_RANGE.fullmatch(query)
     if matched:
         start, end = int(matched.group(1)), int(matched.group(2))
-        return [_period_ref(row) for row in rows if _year_of(row) is not None and start <= _year_of(row) <= end]
+        return [
+            _period_ref(row)
+            for row in rows
+            if (year := _year_of(row)) is not None and start <= year <= end
+        ]
     matched = _MARKED_YEAR.fullmatch(query)
     if matched:
         klass = marker_class(matched.group(1))
@@ -107,22 +128,28 @@ def _match_periods(text: str, rows: list[dict]) -> list[dict]:
         return [_period_ref(row) for row in rows if _year_of(row) == year]
     return []
 
+
 def _year_of(row: dict) -> int | None:
     if row.get("calendar_year"):
         return int(row["calendar_year"])
-    base, _marker = split_period_key(str(row.get("period_key_base") or row.get("period_id") or ""))
+    base, _marker = split_period_key(
+        str(row.get("period_key_base") or row.get("period_id") or "")
+    )
     if len(base) >= 4 and base[:4].isdigit():
         return int(base[:4])
     return None
 
+
 def _period_ref(row: dict) -> dict:
     start = row.get("period_start")
     end = row.get("period_end")
+    start_iso = getattr(start, "isoformat", None)
+    end_iso = getattr(end, "isoformat", None)
     return {
         "axis_id": row["axis_id"],
         "period_id": row["period_id"],
         "period_key_base": row.get("period_key_base"),
         "period_marker": row.get("period_marker"),
-        "period_start": start.isoformat() if hasattr(start, "isoformat") else start,
-        "period_end": end.isoformat() if hasattr(end, "isoformat") else end,
+        "period_start": start_iso() if callable(start_iso) else start,
+        "period_end": end_iso() if callable(end_iso) else end,
     }

@@ -15,7 +15,10 @@ from finance_analysis.domain.periods import (
     package_of,
 )
 
-_DICTS = {"flows": {"inflow": ["приток"]}, "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]}}
+_DICTS = {
+    "flows": {"inflow": ["приток"]},
+    "markers": {"actual": ["факт"], "plan": ["план"], "estimate": ["e"]},
+}
 _FORECAST = (
     "Прогнозный тариф",
     "ожидаемая цена реализации",
@@ -88,7 +91,9 @@ def test_ambiguous_label_keeps_both_candidates():
         "unit": "price",
     }
     item = assign_rows([row], [], package)["bk"]
-    assert item.status == "ambiguous" and item.concept is None and item.is_primary is False
+    assert (
+        item.status == "ambiguous" and item.concept is None and item.is_primary is False
+    )
     assert {candidate["concept"] for candidate in item.evidence["candidates"]} == {
         "energy_tariff",
         "forecast_energy_tariff",
@@ -121,14 +126,19 @@ def test_real_and_nominal_merchant_prices_keep_their_own_surface():
     ]
     assigned = assign_rows(rows, [], package)
     terms = {"real": "real", "nominal": "nominal"}
-    for key, label in (("real", "Merchant price (real)"), ("nominal", "Merchant price (nominal)")):
+    for key, label in (
+        ("real", "Merchant price (real)"),
+        ("nominal", "Merchant price (nominal)"),
+    ):
         item = assigned[key]
         assert item.concept == "forecast_energy_tariff"
         assert item.status == "bound" and item.is_primary is False
         assert item.evidence["selection"] == "price_terms"
         assert item.matched_label == label
         assert item.evidence["label"]["text"] == label
-        assert item.evidence["label"]["id"] == label_id("forecast_energy_tariff", "alt", label)
+        assert item.evidence["label"]["id"] == label_id(
+            "forecast_energy_tariff", "alt", label
+        )
         assert item.evidence["price_terms"] == terms[key]
         assert item.evidence["price_terms_source"] == "label"
         assert "match_provenance" not in item.evidence
@@ -142,7 +152,10 @@ def test_real_and_nominal_merchant_prices_keep_their_own_surface():
     )
     assert same["a"].status == "ambiguous" and same["b"].status == "ambiguous"
     assert same["a"].is_primary is False and same["b"].is_primary is False
-    assert same["a"].evidence["price_terms"] == "real" and same["b"].evidence["price_terms"] == "real"
+    assert (
+        same["a"].evidence["price_terms"] == "real"
+        and same["b"].evidence["price_terms"] == "real"
+    )
 
 
 def test_ambiguous_label_stays_known_through_resolve_and_release():
@@ -192,7 +205,9 @@ def test_ambiguous_label_stays_known_through_resolve_and_release():
     assert package_of(removed).resolve("electricity price").concept == "energy_tariff"
 
 
-async def test_glossary_resolve_lists_ambiguous_candidates_and_skips_the_model(tmp_path):
+async def test_glossary_resolve_lists_ambiguous_candidates_and_skips_the_model(
+    tmp_path,
+):
     from copy import deepcopy
 
     from finance_analysis.adapters.storage.store import LocalStore
@@ -203,20 +218,29 @@ async def test_glossary_resolve_lists_ambiguous_candidates_and_skips_the_model(t
     document = deepcopy(load_git_document())
     phrase = "shared electricity price"
     for concept in ("energy_tariff", "forecast_energy_tariff"):
-        document["glossaries"][concept]["alt"]["en"].append({"text": phrase, "ambiguous": True})
+        document["glossaries"][concept]["alt"]["en"].append(
+            {"text": phrase, "ambiguous": True}
+        )
     saved = await gloss.release([], f"h-{head['seq']}", document=document)
     seen: list[str] = []
 
     async def rank(row, package, version):
         seen.append(row["label"])
 
-    result = await gloss.resolve({"label": phrase, "version": saved["version"]}, rank=rank)
+    result = await gloss.resolve(
+        {"label": phrase, "version": saved["version"]}, rank=rank
+    )
     body = result["results"][0]
     assert seen == []
     assert body["match"] is None
-    assert {item["concept"] for item in body["candidates"]} == {"energy_tariff", "forecast_energy_tariff"}
+    assert {item["concept"] for item in body["candidates"]} == {
+        "energy_tariff",
+        "forecast_energy_tariff",
+    }
     assert all(item["text"] == phrase for item in body["candidates"])
-    missed = await gloss.resolve({"label": "нет такой цены", "version": saved["version"]}, rank=rank)
+    missed = await gloss.resolve(
+        {"label": "нет такой цены", "version": saved["version"]}, rank=rank
+    )
     assert seen == ["нет такой цены"]
     assert missed["results"][0]["candidates"] == []
 
@@ -227,24 +251,48 @@ _HEADING = ["Electricity price forecast (real terms)"]
 def test_generic_case_rows_follow_the_section_and_leave_a_labeled_row_alone():
     package = load_catalog()
     rows = [
-        _fact("real", "Merchant price (real)", ["Revenue", "Revenue prices", "Merchant"]),
-        _fact("nominal", "Merchant price (nominal)", ["Revenue", "Revenue prices", "Merchant"]),
+        _fact(
+            "real", "Merchant price (real)", ["Revenue", "Revenue prices", "Merchant"]
+        ),
+        _fact(
+            "nominal",
+            "Merchant price (nominal)",
+            ["Revenue", "Revenue prices", "Merchant"],
+        ),
         _fact("mid", "Mid case", _HEADING),
         _fact("low", "Low case", _HEADING),
         _fact("applied", "Applied (real terms)", _HEADING),
         _fact("ppa", "PPA Power Price", _HEADING),
-        _fact("index", "Escalation / inflation index merchant forecast", ["Merchant price forecast"]),
+        _fact(
+            "index",
+            "Escalation / inflation index merchant forecast",
+            ["Merchant price forecast"],
+        ),
         _fact("opex", "Mid case", ["Operating costs"]),
-        _fact("ancestor", "Low case", ["Electricity price forecast (real terms)", "Spare block"]),
+        _fact(
+            "ancestor",
+            "Low case",
+            ["Electricity price forecast (real terms)", "Spare block"],
+        ),
     ]
     assigned = assign_rows(rows, [], package)
     real = assigned["real"]
-    assert real.concept == "forecast_energy_tariff" and real.status == "bound" and real.is_primary is False
-    assert real.evidence["price_terms"] == "real" and real.evidence["selection"] == "price_terms"
+    assert (
+        real.concept == "forecast_energy_tariff"
+        and real.status == "bound"
+        and real.is_primary is False
+    )
+    assert (
+        real.evidence["price_terms"] == "real"
+        and real.evidence["selection"] == "price_terms"
+    )
     assert "match_provenance" not in real.evidence
     nominal = assigned["nominal"]
     assert nominal.status == "bound" and nominal.is_primary is False
-    assert nominal.evidence["price_terms"] == "nominal" and nominal.evidence["selection"] == "price_terms"
+    assert (
+        nominal.evidence["price_terms"] == "nominal"
+        and nominal.evidence["selection"] == "price_terms"
+    )
     sources = {"mid": "section_heading", "low": "section_heading", "applied": "label"}
     for key, source in sources.items():
         item = assigned[key]
@@ -252,15 +300,24 @@ def test_generic_case_rows_follow_the_section_and_leave_a_labeled_row_alone():
         assert item.status == "bound" and item.is_primary is False, key
         assert item.evidence["match_provenance"] == "section_heading", key
         assert item.evidence["match_strength"] == "section_heading", key
-        assert item.evidence["section_heading"] == "Electricity price forecast (real terms)", key
+        assert (
+            item.evidence["section_heading"]
+            == "Electricity price forecast (real terms)"
+        ), key
         assert item.matched_label == "Electricity price forecast", key
-        assert item.evidence["price_terms"] == "real" and item.evidence["price_terms_source"] == source, key
+        assert (
+            item.evidence["price_terms"] == "real"
+            and item.evidence["price_terms_source"] == source
+        ), key
     ppa = assigned["ppa"]
     assert ppa.concept == "energy_tariff" and ppa.status == "bound" and ppa.is_primary
     assert "match_provenance" not in ppa.evidence and "price_terms" not in ppa.evidence
     assert assigned["index"].status == "unknown" and assigned["index"].concept is None
     assert assigned["opex"].status == "unknown" and assigned["opex"].concept is None
-    assert assigned["ancestor"].status == "unknown" and assigned["ancestor"].concept is None
+    assert (
+        assigned["ancestor"].status == "unknown"
+        and assigned["ancestor"].concept is None
+    )
 
 
 def test_one_generic_row_under_a_resolving_heading_is_the_primary():
@@ -309,7 +366,9 @@ def test_heading_rows_that_share_terms_stay_a_tie():
 
 def test_generic_label_under_an_ambiguous_heading_stays_unbound():
     package = _pair(ambiguous=True)
-    item = assign_rows([_fact("mid", "Mid case", ["electricity price"])], [], package)["mid"]
+    item = assign_rows([_fact("mid", "Mid case", ["electricity price"])], [], package)[
+        "mid"
+    ]
     assert item.status == "unknown" and item.concept is None
     shared = assign_rows([_fact("shared", "electricity price")], [], package)["shared"]
     assert shared.status == "ambiguous" and shared.concept is None
@@ -320,7 +379,13 @@ def test_generic_label_under_an_ambiguous_heading_stays_unbound():
 
 
 def _fact(key: str, label: str, path: list[str] | None = None) -> dict:
-    row = {"kind": "fact", "label": label, "binding_key": key, "row_key": key, "unit": "EUR/MWh"}
+    row = {
+        "kind": "fact",
+        "label": label,
+        "binding_key": key,
+        "row_key": key,
+        "unit": "EUR/MWh",
+    }
     if path is not None:
         row["label_path"] = list(path)
     return row
@@ -347,7 +412,10 @@ def _release_document() -> dict:
         "glossaries": {
             "energy_tariff": {
                 "concept": "energy_tariff",
-                "pref": {"en": "Contracted energy tariff", "ru": "Тариф по договору на энергию"},
+                "pref": {
+                    "en": "Contracted energy tariff",
+                    "ru": "Тариф по договору на энергию",
+                },
                 "alt": {"en": ["PPA Power Price", shared]},
             },
             "forecast_energy_tariff": {
@@ -361,7 +429,11 @@ def _release_document() -> dict:
 
 
 def _pair(*, ambiguous: bool):
-    shared: object = {"text": "electricity price", "ambiguous": True} if ambiguous else "electricity price"
+    shared: object = (
+        {"text": "electricity price", "ambiguous": True}
+        if ambiguous
+        else "electricity price"
+    )
     concepts = {
         "energy_tariff": {
             "semantic_role": "parameter",
@@ -379,7 +451,10 @@ def _pair(*, ambiguous: bool):
     glossaries = {
         "energy_tariff": {
             "concept": "energy_tariff",
-            "pref": {"en": "Contracted energy tariff", "ru": "Тариф по договору на энергию"},
+            "pref": {
+                "en": "Contracted energy tariff",
+                "ru": "Тариф по договору на энергию",
+            },
             "alt": {"en": ["PPA Power Price", shared]},
         },
         "forecast_energy_tariff": {
@@ -388,4 +463,6 @@ def _pair(*, ambiguous: bool):
             "alt": {"en": ["Merchant price (nominal)", shared]},
         },
     }
-    return build_package({"taxonomy": "core-1", "concepts": concepts}, glossaries, _DICTS)
+    return build_package(
+        {"taxonomy": "core-1", "concepts": concepts}, glossaries, _DICTS
+    )

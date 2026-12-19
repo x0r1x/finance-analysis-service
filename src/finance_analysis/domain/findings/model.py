@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from finance_analysis.domain.periods import GlossaryPackage, split_period_key
 
@@ -126,6 +127,11 @@ class AuditInput:
     # Точные метки явно названных строк отчёта без числового ряда.
     glossary: GlossaryPackage | None = None
 
+    if TYPE_CHECKING:
+        # Ставятся после создания: rule_engine и formula_shape. Не поля dataclass.
+        selected_rule_codes: frozenset[str] = frozenset()
+        _formula_shapes: object = None
+
     @cached_property
     def rows_by_key(self) -> dict[str, dict]:
         return {row["row_key"]: row for row in self.rows}
@@ -175,7 +181,10 @@ class AuditInput:
     def cycles(self) -> list[tuple[str, ...]]:
         """Сильно связные компоненты графа формул: ячейки циклов, по возрастанию."""
 
-        edges = {cell: [ref for ref in link.refs if ref in self.link_cells] for cell, link in self.link_cells.items()}
+        edges = {
+            cell: [ref for ref in link.refs if ref in self.link_cells]
+            for cell, link in self.link_cells.items()
+        }
         return strongly_connected(edges)
 
     @cached_property

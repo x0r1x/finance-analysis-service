@@ -19,6 +19,67 @@ from .composed_messages import STOCK_DISAGREE as _STOCK_DISAGREE
 from .fold import line as _line
 
 
+def _turnover_sheet_stock(
+    facts,
+    periods,
+    aligned,
+    primaries,
+    home_name,
+    book,
+    earlier,
+    axis,
+    axis_series,
+    borrowed_rows,
+    opening_rows,
+    chosen_row,
+):
+    stock_binding = primaries[home_name]
+    stock_facts = facts
+    if earlier is not None and axis == earlier[0]:
+        _ignored, _first, stock_binding, stock_facts = earlier
+    if book is not None and book.observations is not None:
+        owner = stock_binding.get("binding_key")
+        book.observations = [
+            obs
+            for obs in book.observations
+            if obs.concept != home_name
+            or (owner is not None and obs.binding_key != owner)
+        ]
+    rebuilt = _sums(
+        stock_facts,
+        stock_binding,
+        aligned,
+        periods,
+        sheet=False,
+        book=book,
+        concept=home_name,
+    )
+    den_series = {**axis_series, home_name: rebuilt}
+    if not borrowed_rows:
+        return den_series, None
+    prepared, ambiguous = _usable_openings(
+        facts,
+        opening_rows,
+        chosen_row,
+        periods,
+        aligned,
+        False,
+        None,
+        home_name,
+    )
+    borrowed, owners, slots = _borrowed_openings(rebuilt, prepared, ambiguous)
+    den_openings = (
+        borrowed,
+        [
+            item
+            for item in periods
+            if (item.get("axis_id"), item.get("period_id")) in slots
+        ],
+    )
+    den_owners = {key: _binding_id(owner) for key, owner in owners.items()}
+    return den_series, (den_openings, den_owners, owners)
+
+
 def choose_turnover(
     *,
     metric,
@@ -86,50 +147,74 @@ def choose_turnover(
         window_name=window_name,
     )
     if flow_problem:
-        return {"stop": _line(
-            metric, period, None, "not_computed", flow_problem, inputs, window,
-            message=_FLOW_REASONS.get(flow_problem),
-            ), "scale_assumed": scale_assumed}
+        return {
+            "stop": _line(
+                metric,
+                period,
+                None,
+                "not_computed",
+                flow_problem,
+                inputs,
+                window,
+                message=_FLOW_REASONS.get(flow_problem),
+            ),
+            "scale_assumed": scale_assumed,
+        }
     if chosen is not None:
-        rekeyed, numerator_alias, numerator_binding, chosen_row, keys, window, row_basis = chosen
+        (
+            rekeyed,
+            numerator_alias,
+            numerator_binding,
+            chosen_row,
+            keys,
+            window,
+            row_basis,
+        ) = chosen
         fold_basis = {**basis, "cogs": row_basis}
         numerator_series = {**series, "cogs": rekeyed}
         if sheet:
-            stock_binding = primaries[home_name]
-            stock_facts = facts
-            if earlier is not None and axis == earlier[0]:
-                _ignored, _first, stock_binding, stock_facts = earlier
-            if book is not None and book.observations is not None:
-                owner = stock_binding.get("binding_key")
-                book.observations = [
-                    obs for obs in book.observations
-                    if obs.concept != home_name or (owner is not None and obs.binding_key != owner)
-                ]
-            rebuilt = _sums(
-                stock_facts, stock_binding, aligned, periods, sheet=False, book=book, concept=home_name,
+            den_series, rebuilt = _turnover_sheet_stock(
+                facts,
+                periods,
+                aligned,
+                primaries,
+                home_name,
+                book,
+                earlier,
+                axis,
+                axis_series,
+                borrowed_rows,
+                opening_rows,
+                chosen_row,
             )
-            den_series = {**axis_series, home_name: rebuilt}
-            if borrowed_rows:
-                prepared, ambiguous = _usable_openings(
-                    facts, opening_rows, chosen_row, periods, aligned, False, None, home_name,
-                )
-                borrowed, owners, slots = _borrowed_openings(rebuilt, prepared, ambiguous)
-                den_openings = (
-                    borrowed,
-                    [
-                        item for item in periods
-                        if (item.get("axis_id"), item.get("period_id")) in slots
-                    ],
-                )
-                den_owners = {key: _binding_id(owner) for key, owner in owners.items()}
-                den_rows = owners
+            if rebuilt is not None:
+                den_openings, den_owners, den_rows = rebuilt
     elif held_problem:
-        return {"stop": _line(metric, period, None, "not_computed", held_problem, inputs, window, message=held_message), "scale_assumed": scale_assumed}
+        return {
+            "stop": _line(
+                metric,
+                period,
+                None,
+                "not_computed",
+                held_problem,
+                inputs,
+                window,
+                message=held_message,
+            ),
+            "scale_assumed": scale_assumed,
+        }
     elif (
         len(span_periods) == len(keys)
         and _rekey_flow(
-            primaries["cogs"], facts, periods, aligned, span_periods, keys, False,
-        ) is not None
+            primaries["cogs"],
+            facts,
+            periods,
+            aligned,
+            span_periods,
+            keys,
+            False,
+        )
+        is not None
     ):
         issue = _flow_conflict(
             primaries["cogs"],
@@ -142,17 +227,35 @@ def choose_turnover(
             opening_end,
         )
         if issue:
-            return {"stop": _line(
-                metric, period, None, "not_computed", issue, inputs, window,
-                message=_FLOW_REASONS.get(issue),
-                ), "scale_assumed": scale_assumed}
+            return {
+                "stop": _line(
+                    metric,
+                    period,
+                    None,
+                    "not_computed",
+                    issue,
+                    inputs,
+                    window,
+                    message=_FLOW_REASONS.get(issue),
+                ),
+                "scale_assumed": scale_assumed,
+            }
         if sheet:
             scale_assumed = True
     elif all(key in (series.get("cogs") or {}) for key in keys):
-        return {"stop": _line(
-            metric, period, None, "not_computed", "window_dates", inputs, window,
-            message=_FLOW_REASONS["window_dates"],
-            ), "scale_assumed": scale_assumed}
+        return {
+            "stop": _line(
+                metric,
+                period,
+                None,
+                "not_computed",
+                "window_dates",
+                inputs,
+                window,
+                message=_FLOW_REASONS["window_dates"],
+            ),
+            "scale_assumed": scale_assumed,
+        }
     stock_row = primaries[home_name]
     if earlier is not None and axis == earlier[0]:
         _ignored_axis, _first, stock_row, _stock_facts = earlier
@@ -179,13 +282,23 @@ def choose_turnover(
         concept=home_name,
     )
     if stock_problem:
-        return {"stop": _line(
-            metric, period, None, "not_computed", stock_problem, inputs, window,
-            message={
-            "incomparable_inputs": _STOCK_DISAGREE,
-            "ambiguous_stock": _AMBIGUOUS_STOCK,
-            }.get(stock_problem) or _FLOW_REASONS.get(stock_problem),
-            ), "scale_assumed": scale_assumed}
+        return {
+            "stop": _line(
+                metric,
+                period,
+                None,
+                "not_computed",
+                stock_problem,
+                inputs,
+                window,
+                message={
+                    "incomparable_inputs": _STOCK_DISAGREE,
+                    "ambiguous_stock": _AMBIGUOUS_STOCK,
+                }.get(stock_problem)
+                or _FLOW_REASONS.get(stock_problem),
+            ),
+            "scale_assumed": scale_assumed,
+        }
     if picked is not None:
         den_series = {**den_series, home_name: picked[0]}
         if picked[1] is not None:

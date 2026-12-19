@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import os
 import signal
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 
 from taskiq.acks import AcknowledgeType
@@ -56,11 +56,19 @@ async def serve(
                 exhausted=fail_exhausted,
             )
         else:
-            broker = broker_cls(settings.fas_redis_url, settings=settings, queue_name=queue)
-            broker.add_middlewares(
-                FasRetryMiddleware(settings=settings, schedule_source=schedule, on_exhausted=fail_exhausted)
+            broker = broker_cls(
+                settings.fas_redis_url, settings=settings, queue_name=queue
             )
-            register_tasks(broker, schedules=False, cron=settings.gc_cron, settings=settings)
+            broker.add_middlewares(
+                FasRetryMiddleware(
+                    settings=settings,
+                    schedule_source=schedule,
+                    on_exhausted=fail_exhausted,
+                )
+            )
+            register_tasks(
+                broker, schedules=False, cron=settings.gc_cron, settings=settings
+            )
         stack.push_async_callback(broker.shutdown)
         store = await open_storage(settings)
         runtime_mod.RUNTIME = configure(
@@ -91,10 +99,8 @@ async def serve(
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
-            try:
+            with suppress(NotImplementedError):
                 loop.add_signal_handler(sig, stop.set)
-            except NotImplementedError:
-                pass
         await receiver.listen(stop)
 
 

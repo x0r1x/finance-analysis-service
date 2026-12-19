@@ -53,7 +53,10 @@ class FakeRerank:
         if self.fail:
             raise ModelDegraded("rerank", "circuit_open")
         q = text_vector(query)
-        scored = [(index, sum(a * b for a, b in zip(q, text_vector(doc), strict=True))) for index, doc in enumerate(documents)]
+        scored = [
+            (index, sum(a * b for a, b in zip(q, text_vector(doc), strict=True)))
+            for index, doc in enumerate(documents)
+        ]
         scored.sort(key=lambda pair: -pair[1])
         return scored[:top_n]
 
@@ -79,7 +82,12 @@ class FakeClm:
             criteria = list(question["criteria"])
             choice = self.choice if self.choice in criteria else criteria[0]
             rest = (1 - 0.8) / max(len(criteria) - 1, 1)
-            out[name] = {"choice": choice, "probabilities": {key: 0.8 if key == choice else rest for key in criteria}}
+            out[name] = {
+                "choice": choice,
+                "probabilities": {
+                    key: 0.8 if key == choice else rest for key in criteria
+                },
+            }
         return out
 
 
@@ -88,4 +96,3 @@ class FakeLlm:
 
     async def complete(self, messages, *, deadline, max_tokens=800):
         return '{"pref": {"ru": "Комиссия агента", "en": "Agency fee"}, "definition": "", "broader": "debt_service", "unit": "money", "expected_sign": "outflow"}'
-

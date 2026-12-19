@@ -10,7 +10,9 @@ async def test_guard_rejects_and_duplicates(tmp_path):
     from finance_analysis.domain.book import Actor
 
     store = LocalStore(tmp_path / "store")
-    guard = SemanticWriteGuard(store, catalog=frozenset({"revenue"}), targets=frozenset({"row-1"}))
+    guard = SemanticWriteGuard(
+        store, catalog=frozenset({"revenue"}), targets=frozenset({"row-1"})
+    )
     unknown = await guard.append(
         JOB,
         target="row-1",
@@ -36,8 +38,18 @@ async def test_guard_rejects_and_duplicates(tmp_path):
     assert outside.code == "concept_not_in_catalog"
     tables = {
         "bindings": [
-            {"concept": "revenue", "effective_concept": "revenue", "is_primary": True, "row_key": "row-1"},
-            {"concept": "revenue", "effective_concept": "revenue", "is_primary": True, "row_key": "row-2"},
+            {
+                "concept": "revenue",
+                "effective_concept": "revenue",
+                "is_primary": True,
+                "row_key": "row-1",
+            },
+            {
+                "concept": "revenue",
+                "effective_concept": "revenue",
+                "is_primary": True,
+                "row_key": "row-2",
+            },
         ]
     }
     primary = guard.review_derived(tables, row_keys=frozenset({"row-1", "row-2"}))
@@ -46,8 +58,18 @@ async def test_guard_rejects_and_duplicates(tmp_path):
     remapped = check_derived(
         {
             "bindings": [
-                {"concept": "a", "effective_concept": "b", "is_primary": True, "row_key": "row-1"},
-                {"concept": "c", "effective_concept": "b", "is_primary": True, "row_key": "row-2"},
+                {
+                    "concept": "a",
+                    "effective_concept": "b",
+                    "is_primary": True,
+                    "row_key": "row-1",
+                },
+                {
+                    "concept": "c",
+                    "effective_concept": "b",
+                    "is_primary": True,
+                    "row_key": "row-2",
+                },
             ]
         },
         catalog=frozenset({"a", "b", "c"}),
@@ -55,7 +77,16 @@ async def test_guard_rejects_and_duplicates(tmp_path):
     )
     assert remapped.code == "concept_already_bound"
     foreign = guard.review_derived(
-        {"bindings": [{"concept": "other", "effective_concept": "other", "is_primary": False, "row_key": "row-1"}]},
+        {
+            "bindings": [
+                {
+                    "concept": "other",
+                    "effective_concept": "other",
+                    "is_primary": False,
+                    "row_key": "row-1",
+                }
+            ]
+        },
         row_keys=frozenset({"row-1"}),
     )
     assert foreign.code == "concept_not_in_catalog"

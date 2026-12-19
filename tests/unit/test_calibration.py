@@ -28,21 +28,30 @@ def _pairs(n_books: int = 6, per_book: int = 40, seed: int = 3) -> list[Training
             label = int(rng.random() < 0.5)
             rank = 1 if label else int(rng.integers(2, 6))
             cos = float(np.clip(rng.normal(0.8 if label else 0.55, 0.08), 0, 1))
-            candidate = Candidate("cfads", recall_cos=cos, rerank_rank=rank, rerank_gap=0.2 if label else -0.1)
+            candidate = Candidate(
+                "cfads",
+                recall_cos=cos,
+                rerank_rank=rank,
+                rerank_gap=0.2 if label else -0.1,
+            )
             out.append(TrainingPair(f"b{book}", tuple(candidate.features()), label))
     return out
 
 
 def test_platt_recovers_monotone_mapping():
     scores = np.linspace(-4, 4, 400)
-    y = (np.random.default_rng(1).random(400) < 1 / (1 + np.exp(-2 * scores))).astype(float)
+    y = (np.random.default_rng(1).random(400) < 1 / (1 + np.exp(-2 * scores))).astype(
+        float
+    )
     a, b = fit_platt(scores, y)
     assert 1.2 < a < 3.0
     assert abs(b) < 0.6
 
 
 def test_isotonic_is_monotone():
-    xs, ys = fit_isotonic(np.array([0.1, 0.2, 0.3, 0.4, 0.5]), np.array([0, 1, 0, 1, 1]))
+    xs, ys = fit_isotonic(
+        np.array([0.1, 0.2, 0.3, 0.4, 0.5]), np.array([0, 1, 0, 1, 1])
+    )
     assert list(ys) == sorted(ys)
     assert xs[0] == 0.1 and xs[-1] == 0.5
 
@@ -73,7 +82,12 @@ def test_train_needs_two_books_and_both_labels():
 
 
 def test_temperature_scaling_keeps_argmax():
-    rows = [{"cfads": 0.99, "none": 0.01}, {"cfads": 0.98, "none": 0.02}, {"cfads": 0.97, "none": 0.03}, {"cfads": 0.99, "none": 0.01}]
+    rows = [
+        {"cfads": 0.99, "none": 0.01},
+        {"cfads": 0.98, "none": 0.02},
+        {"cfads": 0.97, "none": 0.03},
+        {"cfads": 0.99, "none": 0.01},
+    ]
     labels = ["cfads", "none", "none", "cfads"]
     temperature = fit_temperature(rows, labels)
     assert temperature > 1.0
@@ -102,6 +116,8 @@ def test_bootstrap_flags_clear_regression_only():
 
 def test_heuristic_prefers_lexical_and_top_rank():
     lexical = heuristic_probability(Candidate("x", lexical=True))
-    ranked = heuristic_probability(Candidate("x", recall_cos=0.9, rerank_rank=1, rerank_gap=0.5))
+    ranked = heuristic_probability(
+        Candidate("x", recall_cos=0.9, rerank_rank=1, rerank_gap=0.5)
+    )
     weak = heuristic_probability(Candidate("x", recall_cos=0.55, rerank_rank=4))
     assert lexical > ranked > weak

@@ -28,11 +28,14 @@ PROPOSALS = "glossary/proposals.json"
 
 INDEX = "glossary/_label_index.json"
 
+
 def _dumps(payload: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()
 
+
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 
 def _token(value: str | None) -> str | None:
     if value is None:
@@ -41,6 +44,7 @@ def _token(value: str | None) -> str | None:
     if text.startswith("W/"):
         text = text[2:].strip()
     return text.strip('"') or None
+
 
 def state_of(head: dict) -> dict:
     return {
@@ -56,8 +60,15 @@ def state_of(head: dict) -> dict:
         "history": list(head.get("history") or []),
     }
 
+
 def provenance_of(
-    diff: list[dict], inherited: dict, *, origin: str, seq: int, version: str, proposals: list[str] | None
+    diff: list[dict],
+    inherited: dict,
+    *,
+    origin: str,
+    seq: int,
+    version: str,
+    proposals: list[str] | None,
 ) -> dict:
     """Провенанс меток (§5.11.3): родитель ⊕ diff. Удалённые метки уходят, добавленные получают origin."""
 
@@ -70,11 +81,12 @@ def provenance_of(
         out[ident] = {
             "origin": origin,
             "event_seq": seq,
-            "proposal_id": (proposals or [None])[0] if proposals and len(proposals) == 1 else None,
+            "proposal_id": proposals[0] if proposals and len(proposals) == 1 else None,
             "proposals": list(proposals or []),
             "promoted_in": version,
         }
     return out
+
 
 async def _write_allowed(may_commit: Callable[[], Awaitable[bool]] | None) -> bool:
     """Решает, можно ли менять голову глоссария после теневой проверки.
@@ -90,12 +102,17 @@ async def _write_allowed(may_commit: Callable[[], Awaitable[bool]] | None) -> bo
         return True
     return bool(await may_commit())
 
+
 def _shadow_summary(report: dict) -> dict:
-    return {key: report.get(key) for key in ("passed", "reasons", "eval", "books", "path")}
+    return {
+        key: report.get(key) for key in ("passed", "reasons", "eval", "books", "path")
+    }
+
 
 async def peek(self) -> dict | None:
     head, _etag = await self._read()
     return head
+
 
 async def ensure(self) -> dict:
     """Читает голову. Без релиза — `NotFound`, git-базу не публикует."""
@@ -105,6 +122,7 @@ async def ensure(self) -> dict:
         raise NotFound("глоссарий не инициализирован")
     return head
 
+
 async def _ensure_locked(self) -> tuple[dict, str | None]:
     """Читает голову под замком вызывающего. Без релиза — `NotFound`."""
 
@@ -113,6 +131,7 @@ async def _ensure_locked(self) -> tuple[dict, str | None]:
         raise NotFound("глоссарий не инициализирован")
     return head, etag
 
+
 async def _read(self) -> tuple[dict | None, str | None]:
     try:
         raw = await self.store.get(HEAD)
@@ -120,6 +139,7 @@ async def _read(self) -> tuple[dict | None, str | None]:
         return None, None
     meta = await self.store.stat(HEAD)
     return json.loads(raw), None if meta is None else meta.etag
+
 
 async def _write_head(self, head: dict, etag: str | None) -> None:
     data = _dumps(head)
@@ -135,11 +155,15 @@ async def _write_head(self, head: dict, etag: str | None) -> None:
         extra = {"state": state_of(fresh)} if fresh else {}
         raise PreconditionFailed("голова глоссария изменилась", extra=extra) from None
 
+
 async def _document(self, version: str) -> dict:
     try:
-        return json.loads(await self.store.get(f"glossary/releases/{version}/glossary.json"))
+        return json.loads(
+            await self.store.get(f"glossary/releases/{version}/glossary.json")
+        )
     except NotFound:
         raise NotFound("релиз не найден") from None
+
 
 async def _release_record(self, version: str) -> dict:
     try:
@@ -147,8 +171,10 @@ async def _release_record(self, version: str) -> dict:
     except NotFound:
         raise NotFound("релиз не найден") from None
 
+
 def _release_key(self, version: str) -> str:
     return f"glossary/releases/{version}/release.json"
+
 
 async def _put_release(self, version: str, release: dict, document: dict) -> None:
     await self._put_absent_or_same(
@@ -156,6 +182,7 @@ async def _put_release(self, version: str, release: dict, document: dict) -> Non
         canonical_json(document).encode(),
     )
     await self._put_absent_or_same(self._release_key(version), _dumps(release))
+
 
 async def _put_absent_or_same(self, key: str, data: bytes) -> None:
     """Пишет объект один раз; повтор с теми же байтами — успех, иначе конфликт."""
@@ -167,12 +194,14 @@ async def _put_absent_or_same(self, key: str, data: bytes) -> None:
         if existing != data:
             raise PreconditionFailed(f"конфликт объекта {key}") from None
 
+
 async def _event(self, seq: int, payload: dict) -> None:
     body = {"seq": seq, "at_utc": _now(), **payload}
     try:
         await self.store.put_if_absent(f"glossary/events/{seq:020d}.json", _dumps(body))
     except AlreadyExists:
         return
+
 
 async def _profile(self, profile: str) -> tuple[dict | None, str | None]:
     key = f"profiles/{profile}/_head.json"
@@ -183,7 +212,10 @@ async def _profile(self, profile: str) -> tuple[dict | None, str | None]:
     meta = await self.store.stat(key)
     return json.loads(raw), None if meta is None else meta.etag
 
-async def _write_profile(self, profile: str, seq: int, body: dict, etag: str | None) -> dict:
+
+async def _write_profile(
+    self, profile: str, seq: int, body: dict, etag: str | None
+) -> dict:
     text = yaml.safe_dump(body, allow_unicode=True, sort_keys=True).encode()
     await self.store.put(f"profiles/{profile}/v/{seq:06d}.yaml", text)
     saved = {"id": profile, "seq": seq, "etag": f"p-{seq}", "body": body}
@@ -195,6 +227,7 @@ async def _write_profile(self, profile: str, seq: int, body: dict, etag: str | N
         await self.store.put_if_match(key, data, etag)
     return saved
 
+
 async def _proposals(self) -> tuple[dict, str | None]:
     try:
         raw = await self.store.get(PROPOSALS)
@@ -203,6 +236,7 @@ async def _proposals(self) -> tuple[dict, str | None]:
     meta = await self.store.stat(PROPOSALS)
     payload = json.loads(raw)
     return dict(payload.get("items") or {}), None if meta is None else meta.etag
+
 
 async def _write_json(self, key: str, payload: dict, etag: str | None) -> None:
     data = _dumps(payload)
@@ -214,6 +248,7 @@ async def _write_json(self, key: str, payload: dict, etag: str | None) -> None:
             await self.store.put_if_match(key, data, meta.etag)
     else:
         await self.store.put_if_match(key, data, etag)
+
 
 dumps = _dumps
 now = _now

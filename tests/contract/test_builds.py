@@ -12,7 +12,9 @@ from tests.conftest import JOB
 pytestmark = pytest.mark.asyncio
 
 
-async def test_build_history_lists_only_the_index(settings, local_service, redis_runtime):
+async def test_build_history_lists_only_the_index(
+    settings, local_service, redis_runtime
+):
     actor = Actor(user_id="reader", client_id="desk")
     head = await local_service.perform_load(JOB, actor=actor, fence=1)
     seen: list[str] = []
@@ -25,7 +27,9 @@ async def test_build_history_lists_only_the_index(settings, local_service, redis
 
     local_service.store.list = tracking
     app = create_app(settings, service=local_service, support=redis_runtime)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         listing = await client.get(f"/v1/books/{JOB}/builds")
         history = list(seen)
         seen.clear()

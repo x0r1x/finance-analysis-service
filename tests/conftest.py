@@ -20,7 +20,9 @@ from finance_analysis.settings import Settings
 from tests.books import ALIASES, BUILDER_ROOT
 
 JOB = ALIASES["packt"]
-REDIS_SERVER = os.environ.get("FAS_REDIS_SERVER", "/tmp/redis-src/redis-8.6.8/src/redis-server")
+REDIS_SERVER = os.environ.get(
+    "FAS_REDIS_SERVER", "/tmp/redis-src/redis-8.6.8/src/redis-server"
+)
 REDIS_PORT = int(os.environ.get("FAS_TEST_REDIS_PORT", "6381"))
 _STARTED_URL: str | None = None
 
@@ -35,7 +37,11 @@ def redis_url() -> str:
 
 
 def _redis_86(version: str | None) -> bool:
-    return bool(version) and version_at_least(version, (8, 6, 5)) and not version_at_least(version, (8, 7, 0))
+    return (
+        bool(version)
+        and version_at_least(version, (8, 6, 5))
+        and not version_at_least(version, (8, 7, 0))
+    )
 
 
 def _port_open(port: int) -> bool:
@@ -214,7 +220,9 @@ async def task_workers(settings, local_service, tmp_path):
     local_service.jobs = jobs
     extra = {"FAS_FIXTURE_DIR": str(local_service.builder.root)}
     glossary = WorkerProc(settings, tmp_path, "glossary", queue=GLOSSARY, extra=extra)
-    interactive = WorkerProc(settings, tmp_path, "interactive", queue=INTERACTIVE, extra=extra)
+    interactive = WorkerProc(
+        settings, tmp_path, "interactive", queue=INTERACTIVE, extra=extra
+    )
     try:
         glossary.wait_ready(40)
         interactive.wait_ready(40)
@@ -274,7 +282,15 @@ def minio_endpoint():
         }
     )
     proc = subprocess.Popen(
-        [str(binary), "server", str(data), "--address", "127.0.0.1:9000", "--console-address", "127.0.0.1:9001"],
+        [
+            str(binary),
+            "server",
+            str(data),
+            "--address",
+            "127.0.0.1:9000",
+            "--console-address",
+            "127.0.0.1:9001",
+        ],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -302,7 +318,10 @@ def minio_endpoint():
     )
     buckets = {item["Name"] for item in client.list_buckets().get("Buckets", [])}
     if "fas" not in buckets:
-        client.create_bucket(Bucket="fas", CreateBucketConfiguration={"LocationConstraint": "ap-northeast-1"})
+        client.create_bucket(
+            Bucket="fas",
+            CreateBucketConfiguration={"LocationConstraint": "ap-northeast-1"},
+        )
     yield "http://127.0.0.1:9000"
     proc.terminate()
     try:
@@ -315,7 +334,12 @@ def minio_endpoint():
 async def s3_store(minio_endpoint, tmp_path):
     settings = s3_settings(tmp_path, minio_endpoint, bucket=f"fas-{os.getpid()}")
     # общий бакет fas: префикс уникален на тест
-    settings = settings.model_copy(update={"fas_s3_bucket": "fas", "fas_s3_prefix": f"t{os.getpid()}{id(tmp_path)}"})
+    settings = settings.model_copy(
+        update={
+            "fas_s3_bucket": "fas",
+            "fas_s3_prefix": f"t{os.getpid()}{id(tmp_path)}",
+        }
+    )
     store = S3Store(
         bucket=settings.fas_s3_bucket,
         prefix=settings.fas_s3_prefix,

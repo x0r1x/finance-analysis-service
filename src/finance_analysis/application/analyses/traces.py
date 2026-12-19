@@ -142,7 +142,7 @@ class TracesMixin(_TracesBase):
         Книга LLCR пишется рядом и в список evidences не входит: там остаётся заглушка.
         """
 
-        records = []
+        records: list[object] = []
         if not evidences:
             return records
         pointer = getattr(self.host, "trace_pointer", None)
@@ -322,7 +322,7 @@ class TracesMixin(_TracesBase):
                 execution_id=execution_id,
             )
             if book is None:
-                extra = {"formats": [LLCR_TRACE_MEDIA, "json"]}
+                extra: dict[str, object] = {"formats": [LLCR_TRACE_MEDIA, "json"]}
                 reason = await llcr_unavailable_reason(
                     self.store,
                     self.host.trace_pointer,

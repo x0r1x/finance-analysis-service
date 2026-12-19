@@ -24,7 +24,9 @@ from finance_analysis.domain.calculation.cashflow.net_cash_flow import (
 )
 from finance_analysis.domain.mapping import MISSING_NO_PRIMARY, MISSING_STALE
 
-_SCHEMA_PATH = files("finance_analysis.domain.calculation.cashflow.contracts").joinpath("meta_layer_graphs.json")
+_SCHEMA_PATH = files("finance_analysis.domain.calculation.cashflow.contracts").joinpath(
+    "meta_layer_graphs.json"
+)
 
 MISSING_METRIC_UNKNOWN = "metric_unknown"
 MISSING_NO_CELL = "no_cell"
@@ -40,6 +42,8 @@ MISSING_CODES = frozenset(
         MISSING_DIM_UNAVAILABLE,
     }
 )
+
+
 class GraphTraceError(ValueError):
     """Нарушение инварианта трассировки или контракта рёбер."""
 
@@ -126,7 +130,9 @@ def edge_digest(*parts: str) -> str:
     return hashlib.sha1(payload).hexdigest()[:16]
 
 
-def physical_edge_id(model_id: str, build_key: str, cell: str | None, ref_cell: str | None) -> str:
+def physical_edge_id(
+    model_id: str, build_key: str, cell: str | None, ref_cell: str | None
+) -> str:
     return f"excel:link:{edge_digest(model_id, build_key, cell or '', ref_cell or '')}"
 
 
@@ -140,7 +146,9 @@ def semantic_relation_edge_id(rel_type: str, source: str, target: str) -> str:
     return f"sem:rel:{rel_type}:{source}->{target}"
 
 
-def metric_input_edge_id(metric_id: str, role: str, concept: str, *, variant: str | None = None) -> str:
+def metric_input_edge_id(
+    metric_id: str, role: str, concept: str, *, variant: str | None = None
+) -> str:
     if role not in {"all_of", "one_of"}:
         raise GraphTraceError(f"unknown metric edge role: {role!r}")
     owner = f"{metric_id}.{variant}" if variant else metric_id
@@ -158,9 +166,13 @@ def metric_formula_edges(
 
     edges: list[str] = []
     for concept in all_of:
-        edges.append(metric_input_edge_id(metric_id, "all_of", concept, variant=variant))
+        edges.append(
+            metric_input_edge_id(metric_id, "all_of", concept, variant=variant)
+        )
     for concept in one_of:
-        edges.append(metric_input_edge_id(metric_id, "one_of", concept, variant=variant))
+        edges.append(
+            metric_input_edge_id(metric_id, "one_of", concept, variant=variant)
+        )
     return edges
 
 
@@ -201,14 +213,18 @@ def trace_metric(
         resolve_semantic_inputs,
     )
 
-    resolved_model, resolved_build = _book_keys(bindings, rows, facts, model_id, build_key)
+    resolved_model, resolved_build = _book_keys(
+        bindings, rows, facts, model_id, build_key
+    )
     status = lineage_completeness(
         graph_links_available=graph_links_available,
         truncated_links=sum(
-            1 for link in _same_build(graph_links, resolved_build) if link.get("truncated")
+            1
+            for link in _same_build(graph_links, resolved_build)
+            if link.get("truncated")
         ),
     )
-    base = {
+    base: dict[str, Any] = {
         "metric_id": metric_id,
         "variant": variant,
         "build_key": resolved_build,
@@ -219,11 +235,17 @@ def trace_metric(
         "physical_lineage_complete": status.physical_lineage_complete,
     }
     if inputs is None and expressions is None:
-        return MetricTrace(**base, steps=(), missing_trace=MISSING_METRIC_UNKNOWN, integrity=())
+        return MetricTrace(
+            **base, steps=(), missing_trace=MISSING_METRIC_UNKNOWN, integrity=()
+        )
     if not rows_available:
-        return MetricTrace(**base, steps=(), missing_trace=MISSING_DIM_UNAVAILABLE, integrity=())
+        return MetricTrace(
+            **base, steps=(), missing_trace=MISSING_DIM_UNAVAILABLE, integrity=()
+        )
     if not facts_available:
-        return MetricTrace(**base, steps=(), missing_trace=MISSING_FACT_UNAVAILABLE, integrity=())
+        return MetricTrace(
+            **base, steps=(), missing_trace=MISSING_FACT_UNAVAILABLE, integrity=()
+        )
 
     scoped_bindings = _same_build(bindings, resolved_build)
     scoped_rows = _same_build(rows, resolved_build)
@@ -247,7 +269,9 @@ def trace_metric(
             statement_sheets=statement_sheets,
         )
     if resolved_inputs is None:
-        return MetricTrace(**base, steps=(), missing_trace=MISSING_METRIC_UNKNOWN, integrity=())
+        return MetricTrace(
+            **base, steps=(), missing_trace=MISSING_METRIC_UNKNOWN, integrity=()
+        )
 
     # Сначала привязки → row_key, затем факты/ссылки только по нужным строкам.
     needed_rows = {item.row_key for item in resolved_inputs if item.row_key}
@@ -283,8 +307,8 @@ def trace_metric(
         source_findings.extend(findings)
     if metric_id == "ncf":
         for dashed in dashed_lines(
-            list(scoped_bindings),
-            list(scoped_facts),
+            [dict(row) for row in scoped_bindings],
+            [dict(row) for row in scoped_facts],
             statement_sheets,
             absent,
             plan=plan,
@@ -316,7 +340,9 @@ def trace_metric(
     )
 
 
-def validate_metric_traces(traces: Sequence[MetricTrace]) -> list[TraceIntegrityFinding]:
+def validate_metric_traces(
+    traces: Sequence[MetricTrace],
+) -> list[TraceIntegrityFinding]:
     """Инвариант DTO: primary binding → cell_ids или явный missing_trace."""
 
     findings: list[TraceIntegrityFinding] = []
@@ -431,7 +457,9 @@ def _trace_validator() -> Draft202012Validator:
 
 
 def validate_metric_trace_document(body: Mapping[str, Any]) -> None:
-    errors = sorted(_trace_validator().iter_errors(dict(body)), key=lambda err: list(err.path))
+    errors = sorted(
+        _trace_validator().iter_errors(dict(body)), key=lambda err: list(err.path)
+    )
     if errors:
         raise GraphTraceError(errors[0].message)
 
@@ -445,7 +473,9 @@ def _dash_step(row: Mapping[str, Any], *, model_id: str, build_key: str) -> Trac
         metric_edge_id=metric_input_edge_id("ncf", "all_of", concept),
         binding_key=binding_key or None,
         binding_edge_id=(
-            semantic_binding_edge_id(model_id, build_key, binding_key) if binding_key else None
+            semantic_binding_edge_id(model_id, build_key, binding_key)
+            if binding_key
+            else None
         ),
         row_key=str(row.get("row_key") or "") or None,
         cell_ids=tuple(row.get("cell_ids") or ()),
@@ -495,7 +525,9 @@ def _step_for_resolved(
         )
     cell_ids = cells_by_row.get(item.row_key or "", ())
     missing_cell = None if cell_ids else MISSING_NO_CELL
-    links = _excel_links_for_cells(graph_links, cell_ids, model_id=model_id, build_key=build_key)
+    links = _excel_links_for_cells(
+        graph_links, cell_ids, model_id=model_id, build_key=build_key
+    )
     return (
         TraceStep(
             concept=item.concept,
@@ -572,7 +604,11 @@ def _excel_links_for_cells(
                 edge_id=edge,
                 cell=cell_s,
                 ref_cell=ref_s,
-                formula_class=(str(link["formula_class"]) if link.get("formula_class") is not None else None),
+                formula_class=(
+                    str(link["formula_class"])
+                    if link.get("formula_class") is not None
+                    else None
+                ),
                 truncated=bool(link.get("truncated")),
             )
         )
@@ -613,8 +649,12 @@ def _book_keys(
         return model_id, build_key
     for source in (bindings, rows, facts):
         for row in source:
-            mid = model_id or (str(row["model_id"]) if row.get("model_id") is not None else None)
-            bkey = build_key or (str(row["build_key"]) if row.get("build_key") is not None else None)
+            mid = model_id or (
+                str(row["model_id"]) if row.get("model_id") is not None else None
+            )
+            bkey = build_key or (
+                str(row["build_key"]) if row.get("build_key") is not None else None
+            )
             if mid and bkey:
                 return mid, bkey
             model_id, build_key = mid, bkey

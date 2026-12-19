@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 
 RESERVE_SEC = 0.05
@@ -34,11 +34,11 @@ class Deadline:
 _REQUEST: ContextVar[Deadline | None] = ContextVar("fas_request_deadline", default=None)
 
 
-def bind_request_deadline(deadline: Deadline | None):
+def bind_request_deadline(deadline: Deadline | None) -> Token[Deadline | None]:
     return _REQUEST.set(deadline)
 
 
-def reset_request_deadline(token) -> None:
+def reset_request_deadline(token: Token[Deadline | None]) -> None:
     _REQUEST.reset(token)
 
 

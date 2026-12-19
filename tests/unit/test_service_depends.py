@@ -13,14 +13,16 @@ from finance_analysis.domain.kernel import DependencyUnavailable
 from finance_analysis.settings import Settings
 
 # Служебные маршруты без сервиса: живость, метрики процесса и страницы документации.
-_WITHOUT_SERVICE = frozenset({
-    "/openapi.json",
-    "/docs",
-    "/docs/oauth2-redirect",
-    "/redoc",
-    "/health/live",
-    "/metrics",
-})
+_WITHOUT_SERVICE = frozenset(
+    {
+        "/openapi.json",
+        "/docs",
+        "/docs/oauth2-redirect",
+        "/redoc",
+        "/health/live",
+        "/metrics",
+    }
+)
 # 55 обработчиков route/ плюс ready и capabilities.
 _SERVICE_ROUTE_COUNT = 57
 
@@ -67,7 +69,9 @@ async def test_ready_and_metrics_see_the_override() -> None:
 
     app.fastapi.dependency_overrides[get_service] = boom
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://fas"
+        ) as client:
             ready = await client.get("/health/ready")
             metrics = await client.get("/v1/metrics")
     finally:
@@ -119,12 +123,16 @@ class _Stub:
 
 async def test_calc_and_write_use_the_override() -> None:
     stub = _Stub()
-    built = create_app(Settings(_env_file=None), service=_UnusedState(), support=_Support())
+    built = create_app(
+        Settings(_env_file=None), service=_UnusedState(), support=_Support()
+    )
     app = built.fastapi
     app.dependency_overrides[get_service] = lambda: stub
     job = "a" * 64
     try:
-        async with AsyncClient(transport=ASGITransport(app=built), base_url="http://fas") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=built), base_url="http://fas"
+        ) as client:
             series = await client.post(f"/v1/books/{job}/series", json={})
             resolve = await client.post("/v1/glossary:resolve", json={"q": "cash"})
     finally:

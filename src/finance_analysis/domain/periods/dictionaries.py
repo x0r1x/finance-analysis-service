@@ -42,7 +42,9 @@ def dictionaries_file() -> Path:
 
 
 @lru_cache(maxsize=8)
-def load_dictionaries(path: str | None = None) -> Mapping[str, Mapping[str, tuple[str, ...]]]:
+def load_dictionaries(
+    path: str | None = None,
+) -> Mapping[str, Mapping[str, tuple[str, ...]]]:
     """Читает и строго валидирует dictionaries.yaml.
 
     path — явный файл; иначе ``dictionaries_file()``. Вложенные группы
@@ -72,7 +74,10 @@ def marker_token_sets(
 
     raw = markers if markers is not None else load_dictionaries()["markers"]
     parsed = parse_dictionary_groups(raw, "markers")
-    return {key: frozenset(item.casefold() for item in values) for key, values in parsed.items()}
+    return {
+        key: frozenset(item.casefold() for item in values)
+        for key, values in parsed.items()
+    }
 
 
 def plain_dictionaries(

@@ -23,7 +23,13 @@ def test_false_positive_is_the_confident_label_that_gold_does_not_have():
             (
                 "toy",
                 Expectation("type", "project_finance", ("project_finance",)),
-                _infer(True, None, ("corporate",), "corporate", {"corporate": 1.0, "project_finance": 0.0}),
+                _infer(
+                    True,
+                    None,
+                    ("corporate",),
+                    "corporate",
+                    {"corporate": 1.0, "project_finance": 0.0},
+                ),
             )
         ],
         accept=0.6,
@@ -56,7 +62,13 @@ def test_a_question_stays_out_of_primary_accuracy_and_raises_the_question_share(
             (
                 "typed",
                 Expectation("type", "project_finance", ("project_finance",)),
-                _infer(True, None, ("project_finance",), "project_finance", {"project_finance": 1.0, "corporate": 0.0}),
+                _infer(
+                    True,
+                    None,
+                    ("project_finance",),
+                    "project_finance",
+                    {"project_finance": 1.0, "corporate": 0.0},
+                ),
             ),
         ],
         accept=0.6,
@@ -82,7 +94,13 @@ def test_wrong_question_reason_is_not_a_correct_decision():
             (
                 "ask",
                 Expectation("question", reason="unknown"),
-                _infer(False, "ambiguous", (), "corporate", {"corporate": 1.0, "project_finance": 1.0}),
+                _infer(
+                    False,
+                    "ambiguous",
+                    (),
+                    "corporate",
+                    {"corporate": 1.0, "project_finance": 1.0},
+                ),
             )
         ],
         accept=0.6,
@@ -125,7 +143,11 @@ def test_a_below_gap_question_names_a_row_only_when_the_runner_up_also_clears_ac
                     "ambiguous",
                     (),
                     "corporate",
-                    {"corporate": 0.6, "project_finance": 0.5, "investment_project": 0.0},
+                    {
+                        "corporate": 0.6,
+                        "project_finance": 0.5,
+                        "investment_project": 0.0,
+                    },
                 ),
             )
         ],
@@ -138,7 +160,13 @@ def test_a_below_gap_question_names_a_row_only_when_the_runner_up_also_clears_ac
             (
                 "tie",
                 Expectation("question", reason="ambiguous"),
-                _infer(False, "ambiguous", (), "corporate", {"corporate": 1.0, "project_finance": 0.9}),
+                _infer(
+                    False,
+                    "ambiguous",
+                    (),
+                    "corporate",
+                    {"corporate": 1.0, "project_finance": 0.9},
+                ),
             )
         ],
         accept=0.6,

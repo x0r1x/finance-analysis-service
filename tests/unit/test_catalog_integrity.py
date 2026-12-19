@@ -40,7 +40,9 @@ def _repo_payload():
         documents[file.stem] = yaml.safe_load(file.read_text(encoding="utf-8"))
     return {
         "concepts": package.ids,
-        "concept_dimensions": {name: item.dimension for name, item in package.concepts.items()},
+        "concept_dimensions": {
+            name: item.dimension for name, item in package.concepts.items()
+        },
         "dimensions": load_dimensions(),
         "model_documents": documents,
         "metric_inputs": inputs,
@@ -68,23 +70,34 @@ def test_interest_order_rejects_undeclared_phantom_id(tmp_path):
     path = tmp_path / "coverage.yaml"
     path.write_text(yaml.safe_dump(body, allow_unicode=True), encoding="utf-8")
     with pytest.raises(ModelTypeInvalid, match="ghost_paid"):
-        load_interest_order(path, concepts=load_catalog().ids, fallbacks=load_row_fallbacks(path))
+        load_interest_order(
+            path, concepts=load_catalog().ids, fallbacks=load_row_fallbacks(path)
+        )
 
 
 def test_interest_order_rejects_non_interest_concept():
     payload = _repo_payload()
-    payload["interest_order"] = {**payload["interest_order"], "icr": ("ebitda", "interest_paid")}
+    payload["interest_order"] = {
+        **payload["interest_order"],
+        "icr": ("ebitda", "interest_paid"),
+    }
     with pytest.raises(CatalogIntegrityError, match="не interest"):
         validate_catalog_integrity(**payload)
 
 
 def test_interest_order_rejects_unknown_slot_and_duplicates():
     payload = _repo_payload()
-    payload["interest_order"] = {**payload["interest_order"], "net_debt_ebitda": ("interest",)}
+    payload["interest_order"] = {
+        **payload["interest_order"],
+        "net_debt_ebitda": ("interest",),
+    }
     with pytest.raises(CatalogIntegrityError, match="неизвестные слоты"):
         validate_catalog_integrity(**payload)
     payload = _repo_payload()
-    payload["interest_order"] = {**payload["interest_order"], "icr": ("interest", "interest")}
+    payload["interest_order"] = {
+        **payload["interest_order"],
+        "icr": ("interest", "interest"),
+    }
     with pytest.raises(CatalogIntegrityError, match="повторы"):
         validate_catalog_integrity(**payload)
 
@@ -92,7 +105,9 @@ def test_interest_order_rejects_unknown_slot_and_duplicates():
 def test_row_fallback_must_not_shadow_a_concept():
     payload = _repo_payload()
     payload["row_fallbacks"] = {
-        "interest": RowFallback("interest", "ebitda", "interest", "interest_basis_paid"),
+        "interest": RowFallback(
+            "interest", "ebitda", "interest", "interest_basis_paid"
+        ),
     }
     with pytest.raises(CatalogIntegrityError, match="совпадает с concept_id"):
         validate_catalog_integrity(**payload)
@@ -110,7 +125,9 @@ def test_unknown_matching_rule_is_rejected():
 def test_metric_input_cannot_be_only_a_fallback():
     payload = _repo_payload()
     payload["row_fallbacks"] = {
-        "extra_paid": RowFallback("extra_paid", "interest", "extra_paid", "interest_basis_paid"),
+        "extra_paid": RowFallback(
+            "extra_paid", "interest", "extra_paid", "interest_basis_paid"
+        ),
     }
     payload["metric_inputs"] = {
         **payload["metric_inputs"],
@@ -122,7 +139,11 @@ def test_metric_input_cannot_be_only_a_fallback():
 
 def test_metric_dependency_cycle_including_variant_is_rejected():
     payload = _repo_payload()
-    payload["metric_bases"] = {**payload["metric_bases"], "adscr": "dscr_min", "dscr_min": "adscr"}
+    payload["metric_bases"] = {
+        **payload["metric_bases"],
+        "adscr": "dscr_min",
+        "dscr_min": "adscr",
+    }
     with pytest.raises(CatalogIntegrityError, match="цикл зависимостей"):
         validate_catalog_integrity(**payload)
     payload = _repo_payload()
@@ -160,7 +181,13 @@ def test_composed_side_rejects_incompatible_units():
         validate_catalog_integrity(**payload)
 
 
-def _cover(payload, metric: str, variant: str | None = None, drop: tuple[str, ...] = (), **fields):
+def _cover(
+    payload,
+    metric: str,
+    variant: str | None = None,
+    drop: tuple[str, ...] = (),
+    **fields,
+):
     document = dict(payload["coverage_document"])
     metrics = dict(document["metrics"])
     body = dict(metrics[metric])
@@ -200,13 +227,19 @@ def test_formula_contract_fields_pass_on_metric_and_variant():
 
 
 def test_formula_contract_fields_are_declared_together():
-    payload = _cover(_repo_payload(), "dscr", drop=("formula_id",), definition_version="dscr@1")
+    payload = _cover(
+        _repo_payload(), "dscr", drop=("formula_id",), definition_version="dscr@1"
+    )
     with pytest.raises(CatalogIntegrityError, match="объявляются вместе"):
         validate_catalog_integrity(**payload)
-    payload = _cover(_repo_payload(), "dscr", drop=("definition_version",), formula_id="dscr")
+    payload = _cover(
+        _repo_payload(), "dscr", drop=("definition_version",), formula_id="dscr"
+    )
     with pytest.raises(CatalogIntegrityError, match="объявляются вместе"):
         validate_catalog_integrity(**payload)
-    payload = _cover(_repo_payload(), "dscr", variant="housing", definition_version="dscr.housing@1")
+    payload = _cover(
+        _repo_payload(), "dscr", variant="housing", definition_version="dscr.housing@1"
+    )
     with pytest.raises(CatalogIntegrityError, match="объявляются вместе"):
         validate_catalog_integrity(**payload)
     payload = _cover(_repo_payload(), "dscr", variant="pf", formula_id="dscr.pf")
@@ -257,12 +290,18 @@ def test_formula_id_must_match_metric_or_variant():
 
 def test_definition_version_suffix_is_an_integer():
     for version in ("dscr@1.0", "dscr@v1", "dscr@01", "dscr@-1", "dscr@ 1"):
-        payload = _cover(_repo_payload(), "dscr", formula_id="dscr", definition_version=version)
+        payload = _cover(
+            _repo_payload(), "dscr", formula_id="dscr", definition_version=version
+        )
         with pytest.raises(CatalogIntegrityError, match="целое"):
             validate_catalog_integrity(**payload)
-    payload = _cover(_repo_payload(), "dscr", formula_id="dscr", definition_version="dscr@2")
+    payload = _cover(
+        _repo_payload(), "dscr", formula_id="dscr", definition_version="dscr@2"
+    )
     validate_catalog_integrity(**payload)
-    payload = _cover(_repo_payload(), "dscr", formula_id="dscr", definition_version="dscr@0")
+    payload = _cover(
+        _repo_payload(), "dscr", formula_id="dscr", definition_version="dscr@0"
+    )
     validate_catalog_integrity(**payload)
 
 
@@ -318,14 +357,16 @@ def test_coverage_tolerance_is_not_a_catalog_key():
     payload["coverage_document"] = document
     with pytest.raises(CatalogIntegrityError, match="tolerance"):
         validate_catalog_integrity(**payload)
-    assert _MISMATCH == Decimal("0.005")
+    assert Decimal("0.005") == _MISMATCH
 
 
 def test_unused_row_fallback_is_rejected():
     payload = _repo_payload()
     payload["row_fallbacks"] = {
         **payload["row_fallbacks"],
-        "extra_paid": RowFallback("extra_paid", "interest", "extra_paid", "interest_basis_paid"),
+        "extra_paid": RowFallback(
+            "extra_paid", "interest", "extra_paid", "interest_basis_paid"
+        ),
     }
     with pytest.raises(CatalogIntegrityError, match="не используется"):
         validate_catalog_integrity(**payload)

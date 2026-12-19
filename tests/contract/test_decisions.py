@@ -30,7 +30,10 @@ async def test_packt_semantics_mapping_and_one_fold(app, local_service, task_wor
     async with _client(app) as client:
         semantics = await client.get(f"/v1/books/{JOB}/semantics", headers=HEADERS)
         assert semantics.status_code == 200, semantics.text
-        assert any(row["excluded"] and row["exclusion_reason"] == "check_row" for row in semantics.json()["rows"])
+        assert any(
+            row["excluded"] and row["exclusion_reason"] == "check_row"
+            for row in semantics.json()["rows"]
+        )
         assert all(row["phase"] is None for row in semantics.json()["periods"])
         mapping = await client.get(f"/v1/books/{JOB}/mapping", headers=HEADERS)
         assert mapping.status_code == 200, mapping.text
@@ -52,14 +55,28 @@ async def test_packt_semantics_mapping_and_one_fold(app, local_service, task_wor
     old_derive = head.derive_key
     before = local_service.fold_runs
     rows = await local_service.books.dataset_rows(JOB, head, "dim_row")
-    debt = next(row for row in rows if row["label"] == "Debt service" and row["kind"] == "fact")
-    ebitda = next(row for row in rows if row["label"] == "EBITDA" and row["kind"] == "fact")
+    debt = next(
+        row for row in rows if row["label"] == "Debt service" and row["kind"] == "fact"
+    )
+    ebitda = next(
+        row for row in rows if row["label"] == "EBITDA" and row["kind"] == "fact"
+    )
     posted = await local_service.submit_decisions(
         JOB,
         {
             "decisions": [
-                {"kind": "sign.set", "target": debt["binding_key"], "value": "outflow", "expected_seq": None},
-                {"kind": "unit.set", "target": debt["binding_key"], "value": "money", "expected_seq": None},
+                {
+                    "kind": "sign.set",
+                    "target": debt["binding_key"],
+                    "value": "outflow",
+                    "expected_seq": None,
+                },
+                {
+                    "kind": "unit.set",
+                    "target": debt["binding_key"],
+                    "value": "money",
+                    "expected_seq": None,
+                },
             ]
         },
         Actor(),
@@ -67,21 +84,43 @@ async def test_packt_semantics_mapping_and_one_fold(app, local_service, task_wor
     )
     assert [item["status"] for item in posted["results"]] == ["accepted", "accepted"]
     assert local_service.fold_runs == before + 1
-    view = await local_service.book_view(JOB, Actor(), wait_sec=30, min_state_seq=posted["pending_state_seq"])
+    view = await local_service.book_view(
+        JOB, Actor(), wait_sec=30, min_state_seq=posted["pending_state_seq"]
+    )
     assert view.body["derive_key"] != old_derive
-    waiting = await local_service.book_view(JOB, Actor(), wait_sec=30, min_state_seq=posted["pending_state_seq"] + 1)
+    waiting = await local_service.book_view(
+        JOB, Actor(), wait_sec=30, min_state_seq=posted["pending_state_seq"] + 1
+    )
     assert isinstance(waiting, Accepted)
 
     taken = await local_service.submit_decisions(
         JOB,
-        {"decisions": [{"kind": "concept.set", "target": debt["binding_key"], "value": "debt_service", "expected_seq": None}]},
+        {
+            "decisions": [
+                {
+                    "kind": "concept.set",
+                    "target": debt["binding_key"],
+                    "value": "debt_service",
+                    "expected_seq": None,
+                }
+            ]
+        },
         Actor(),
         wait_sec=30,
     )
     assert taken["results"][0]["status"] == "accepted"
     clash = await local_service.submit_decisions(
         JOB,
-        {"decisions": [{"kind": "concept.set", "target": ebitda["binding_key"], "value": "debt_service", "expected_seq": None}]},
+        {
+            "decisions": [
+                {
+                    "kind": "concept.set",
+                    "target": ebitda["binding_key"],
+                    "value": "debt_service",
+                    "expected_seq": None,
+                }
+            ]
+        },
         Actor(),
         wait_sec=30,
     )
@@ -128,9 +167,14 @@ async def test_packt_semantics_mapping_and_one_fold(app, local_service, task_wor
     )
     assert kept["results"][0]["status"] == "accepted"
     events = await local_service.guard.read_all(JOB)
-    assert any(event.get("type") == "concept.set" and event.get("supersedes") == inferred for event in events)
     assert any(
-        event.get("type") == "concept.set" and event.get("target") == debt["binding_key"] and event.get("value") == "debt_service"
+        event.get("type") == "concept.set" and event.get("supersedes") == inferred
+        for event in events
+    )
+    assert any(
+        event.get("type") == "concept.set"
+        and event.get("target") == debt["binding_key"]
+        and event.get("value") == "debt_service"
         for event in events
     )
 
@@ -138,7 +182,15 @@ async def test_packt_semantics_mapping_and_one_fold(app, local_service, task_wor
         stale = await client.post(
             f"/v1/books/{JOB}/decisions",
             headers={**HEADERS, "If-Match": "s-999"},
-            json={"decisions": [{"kind": "sign.set", "target": debt["binding_key"], "value": "inflow"}]},
+            json={
+                "decisions": [
+                    {
+                        "kind": "sign.set",
+                        "target": debt["binding_key"],
+                        "value": "inflow",
+                    }
+                ]
+            },
         )
         assert stale.status_code == 412
         assert stale.json()["etag"] == f"s-{stale.json()['state_seq']}"

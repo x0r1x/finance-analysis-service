@@ -10,7 +10,9 @@ from finance_analysis.adapters.ml.transport.client import open_endpoint
 from finance_analysis.settings import Settings
 
 
-def build_embed(settings: Settings, *, budget: RetryBudget, tls_context: ssl.SSLContext | None) -> HttpEmbed | None:
+def build_embed(
+    settings: Settings, *, budget: RetryBudget, tls_context: ssl.SSLContext | None
+) -> HttpEmbed | None:
     if not (settings.embed_base_url and settings.embed_model):
         return None
     headers = None

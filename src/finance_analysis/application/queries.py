@@ -25,11 +25,17 @@ from finance_analysis.domain.kernel import (
 
 
 class QueryRead(Protocol):
-    async def series(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted: ...
+    async def series(
+        self, job_id: str, body: dict, actor: Actor, *, wait_sec: float
+    ) -> dict | Accepted: ...
 
-    async def slice(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted: ...
+    async def slice(
+        self, job_id: str, body: dict, actor: Actor, *, wait_sec: float
+    ) -> dict | Accepted: ...
 
-    async def expression(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted: ...
+    async def expression(
+        self, job_id: str, body: dict, actor: Actor, *, wait_sec: float
+    ) -> dict | Accepted: ...
 
 
 class Queries:
@@ -37,7 +43,9 @@ class Queries:
         self.books = books
         self.query = query
 
-    async def series(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
+    async def series(
+        self, job_id: str, body: dict, actor: Actor, *, wait_sec: float
+    ) -> dict | Accepted:
         opened = await self.books.served(job_id, actor, wait_sec)
         if isinstance(opened, Accepted):
             return opened
@@ -66,13 +74,21 @@ class Queries:
             job_id,
             head,
             pin["manifest"],
-            {"findings": [], "ratios": [], "series": series_rows, "expression": None, "impact": None},
+            {
+                "findings": [],
+                "ratios": [],
+                "series": series_rows,
+                "expression": None,
+                "impact": None,
+            },
             citations,
             notes,
             is_latest=None if fresh else True,
         )
 
-    async def slice(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
+    async def slice(
+        self, job_id: str, body: dict, actor: Actor, *, wait_sec: float
+    ) -> dict | Accepted:
         opened = await self.books.served(job_id, actor, wait_sec)
         if isinstance(opened, Accepted):
             return opened
@@ -85,7 +101,9 @@ class Queries:
         columns = list(table.column_names)
         # to_pylist returns dicts
         dict_rows = table.to_pylist()
-        data_rows = [[_cell(item.get(column)) for column in columns] for item in dict_rows]
+        data_rows = [
+            [_cell(item.get(column)) for column in columns] for item in dict_rows
+        ]
         return _result_envelope(
             job_id,
             head,
@@ -102,7 +120,9 @@ class Queries:
             is_latest=None if fresh else True,
         )
 
-    async def expression(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
+    async def expression(
+        self, job_id: str, body: dict, actor: Actor, *, wait_sec: float
+    ) -> dict | Accepted:
         opened = await self.books.served(job_id, actor, wait_sec)
         if isinstance(opened, Accepted):
             return opened
@@ -113,7 +133,7 @@ class Queries:
         bindings = body.get("bindings") or {}
         if not isinstance(bindings, dict):
             raise InvalidArgument("bindings должен быть объектом")
-        node = parse_expression(text)
+        node = parse_expression(text if isinstance(text, str) else "")
         used = names_of(node)
         missing = [name for name in used if name not in bindings]
         if missing:
@@ -143,7 +163,12 @@ class Queries:
             scales.add(row.get("scale"))
             citations.append(_citation(row))
             inputs.append(
-                {"name": name, "cell_id": row["cell_id"], "value": _decimal_text(number), "value_status": status}
+                {
+                    "name": name,
+                    "cell_id": row["cell_id"],
+                    "value": _decimal_text(number),
+                    "value_status": status,
+                }
             )
             if number is not None:
                 values[name] = Decimal(number)
@@ -151,21 +176,56 @@ class Queries:
         notes = freshness_warning() if fresh else []
         latest = None if fresh else True
         if empty:
-            expr = {"result": None, "status": "empty_input", "inputs": inputs, "literals": literals}
-            return _result_envelope(job_id, head, manifest, _expr_data(expr), citations, notes, is_latest=latest)
+            expr = {
+                "result": None,
+                "status": "empty_input",
+                "inputs": inputs,
+                "literals": literals,
+            }
+            return _result_envelope(
+                job_id,
+                head,
+                manifest,
+                _expr_data(expr),
+                citations,
+                notes,
+                is_latest=latest,
+            )
         if len(units) > 1:
-            expr = {"result": None, "status": "unit_mismatch", "inputs": inputs, "literals": literals}
-            return _result_envelope(job_id, head, manifest, _expr_data(expr), citations, notes, is_latest=latest)
+            expr = {
+                "result": None,
+                "status": "unit_mismatch",
+                "inputs": inputs,
+                "literals": literals,
+            }
+            return _result_envelope(
+                job_id,
+                head,
+                manifest,
+                _expr_data(expr),
+                citations,
+                notes,
+                is_latest=latest,
+            )
         if len(scales) > 1:
             values = {}
             for name in used:
                 spec = bindings[name]
-                table, _pin = await self._query_series_table(job_id, head, _binding_where(spec))
+                table, _pin = await self._query_series_table(
+                    job_id, head, _binding_where(spec)
+                )
                 row = table.to_pylist()[0]
                 values[name] = Decimal(row["normalized_value"] or 0)
         result = evaluate(node, values)
-        expr = {"result": _decimal_text(result), "status": "succeeded", "inputs": inputs, "literals": literals}
-        return _result_envelope(job_id, head, manifest, _expr_data(expr), citations, notes, is_latest=latest)
+        expr = {
+            "result": _decimal_text(result),
+            "status": "succeeded",
+            "inputs": inputs,
+            "literals": literals,
+        }
+        return _result_envelope(
+            job_id, head, manifest, _expr_data(expr), citations, notes, is_latest=latest
+        )
 
     async def _query_series_table(self, job_id: str, head: Head, where_sql: str):
         pin = await self.books.pin(job_id, head)
@@ -288,7 +348,9 @@ def _series_where(body: dict) -> tuple[str, list]:
     binding_keys = body.get("binding_keys") or []
     concepts = body.get("concepts") or []
     if concepts:
-        warnings.append({"code": "concepts_unmapped_in_phase0", "params": {"concepts": concepts}})
+        warnings.append(
+            {"code": "concepts_unmapped_in_phase0", "params": {"concepts": concepts}}
+        )
         clauses.append("effective_concept IN (" + _sql_list(list(concepts)) + ")")
     if row_keys:
         clauses.append("row_key IN (" + _sql_list(list(row_keys)) + ")")
@@ -299,7 +361,11 @@ def _series_where(body: dict) -> tuple[str, list]:
     periods = body.get("periods") or []
     if periods:
         clauses.append(
-            "(period_id IN (" + _sql_list(list(periods)) + ") OR period_key_base IN (" + _sql_list(list(periods)) + "))"
+            "(period_id IN ("
+            + _sql_list(list(periods))
+            + ") OR period_key_base IN ("
+            + _sql_list(list(periods))
+            + "))"
         )
     marker = body.get("marker")
     if marker:
@@ -325,7 +391,15 @@ def _binding_where(spec: dict) -> str:
 
 
 _MEASURES = {"value_sum", "value_last", "cells"}
-_DIMS = {"row_key", "sheet", "label_path", "concept", "period_id", "phase", "period_marker"}
+_DIMS = {
+    "row_key",
+    "sheet",
+    "label_path",
+    "concept",
+    "period_id",
+    "phase",
+    "period_marker",
+}
 _OPS = {"eq", "contains", "is_null", "gt", "lt", "gte", "lte", "in"}
 
 
@@ -336,7 +410,11 @@ def _slice_query(body: dict) -> dict:
         raise InvalidArgument("measures вне белого списка")
     if any(item not in _DIMS for item in dimensions):
         raise InvalidArgument("dimensions вне белого списка")
-    query: dict = {"cube": "series_cube", "measures": list(measures), "dimensions": list(dimensions)}
+    query: dict = {
+        "cube": "series_cube",
+        "measures": list(measures),
+        "dimensions": list(dimensions),
+    }
     filters = []
     for item in body.get("filters") or []:
         if item.get("dimension") not in _DIMS or item.get("operator") not in _OPS:
@@ -350,7 +428,14 @@ def _slice_query(body: dict) -> dict:
 
 
 def _expr_data(expr: dict) -> dict:
-    return {"findings": [], "ratios": [], "series": [], "expression": expr, "impact": None}
+    return {
+        "findings": [],
+        "ratios": [],
+        "series": [],
+        "expression": expr,
+        "impact": None,
+    }
+
 
 DIMS = _DIMS
 MEASURES = _MEASURES

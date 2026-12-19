@@ -163,14 +163,19 @@ def _counters(parsed: SummaryIn) -> dict:
         "missing_cached_values": parsed.missing_cached_values,
         "dangling_classes": dict(parsed.dangling_classes or {}),
         "cycles": [
-            {"id": item.id, "class": item.cycle_class, "members": item.members} for item in parsed.cycles or []
+            {"id": item.id, "class": item.cycle_class, "members": item.members}
+            for item in parsed.cycles or []
         ],
     }
     if parsed.cycles is None:
         counters["cycles"] = None
     for name in ("unresolved", "external", "dangling"):
         found = getattr(parsed, name)
-        counters[name] = None if found is None else {"count": found.count, "ids": _strings(found.ids)}
+        counters[name] = (
+            None
+            if found is None
+            else {"count": found.count, "ids": _strings(found.ids)}
+        )
     return counters
 
 
@@ -189,7 +194,9 @@ def _warnings(raw) -> tuple[str, ...]:
 def parse_summary(payload: dict, *, etag: str, job_id: str | None = None) -> Summary:
     del job_id
     if not isinstance(payload, dict):
-        raise UnsupportedBuilderShape("summary не объект", extra={"fields": ["summary"]})
+        raise UnsupportedBuilderShape(
+            "summary не объект", extra={"fields": ["summary"]}
+        )
     try:
         parsed = SummaryIn.model_validate(payload)
     except ValidationError as exc:
@@ -246,7 +253,9 @@ def _periods(
         if require_index and parsed.index is None:
             missing.append(f"{item_path}.index")
             continue
-        periods.append(_period(parsed, index=parsed.index if parsed.index is not None else index))
+        periods.append(
+            _period(parsed, index=parsed.index if parsed.index is not None else index)
+        )
     return periods
 
 
@@ -271,7 +280,9 @@ def _axis_pairs(axes_raw, missing: list[str]) -> list[tuple[str, dict]]:
     return []
 
 
-def _axis_from(key: str, axis: dict, missing: list[str], max_col: dict[str, int]) -> SnapshotAxis | None:
+def _axis_from(
+    key: str, axis: dict, missing: list[str], max_col: dict[str, int]
+) -> SnapshotAxis | None:
     path = f"axes.{key}"
     before = len(missing)
     try:
@@ -307,7 +318,9 @@ def parse_context(payload: dict) -> WorkbookSnapshot:
         if step is not PAUSE:
             snapshot = step
     if not isinstance(snapshot, WorkbookSnapshot):
-        raise UnsupportedBuilderShape("context.json не объект", extra={"fields": ["context"]})
+        raise UnsupportedBuilderShape(
+            "context.json не объект", extra={"fields": ["context"]}
+        )
     return snapshot
 
 
@@ -315,7 +328,9 @@ def context_steps(payload: dict):
     """Шаги разбора. Между пачками строк — PAUSE, в конце — снимок."""
     missing: list[str] = []
     if not isinstance(payload, dict):
-        raise UnsupportedBuilderShape("context.json не объект", extra={"fields": ["context"]})
+        raise UnsupportedBuilderShape(
+            "context.json не объект", extra={"fields": ["context"]}
+        )
     max_row: dict[str, int] = {}
     max_col: dict[str, int] = {}
     axes: dict[str, SnapshotAxis] = {}
@@ -323,7 +338,11 @@ def context_steps(payload: dict):
         built = _axis_from(key, axis, missing, max_col)
         if built is not None:
             axes[built.id] = built
-    time_axes = {axis_id: axis for axis_id, axis in axes.items() if axis.axis_kind == "time" and axis.periods}
+    time_axes = {
+        axis_id: axis
+        for axis_id, axis in axes.items()
+        if axis.axis_kind == "time" and axis.periods
+    }
     blocks_raw = payload.get("blocks")
     if not isinstance(blocks_raw, list):
         missing.append("blocks")
@@ -347,9 +366,9 @@ def context_steps(payload: dict):
         for rindex, row in enumerate(parsed.rows):
             if rindex and rindex % _ROW_SLICE == 0:
                 yield PAUSE
-            built = _read_row(row, parsed, bindex, rindex, missing, max_row)
-            if built is not None:
-                rows.append(built)
+            parsed_row = _read_row(row, parsed, bindex, rindex, missing, max_row)
+            if parsed_row is not None:
+                rows.append(parsed_row)
         if not known_kind and len(missing) == before:
             block_rows = rows[row_start:]
             if (
@@ -359,32 +378,47 @@ def context_steps(payload: dict):
             ):
                 rows[row_start:] = [replace(row, axisless=True) for row in block_rows]
             else:
-                _read_new_block_axis(block, parsed, bindex, block_rows, time_axes, axes, missing, max_col)
+                _read_new_block_axis(
+                    block, parsed, bindex, block_rows, time_axes, axes, missing, max_col
+                )
     if missing:
         raise UnsupportedBuilderShape(
             "форма context.json не поддерживается",
             extra={"fields": missing},
         )
-    used = {sheet: (max_row.get(sheet, 1), max_col.get(sheet, 1)) for sheet in set(max_row) | set(max_col)}
+    used = {
+        sheet: (max_row.get(sheet, 1), max_col.get(sheet, 1))
+        for sheet in set(max_row) | set(max_col)
+    }
     yield WorkbookSnapshot(axes=axes, rows=tuple(rows), links=(), used_range=used)
 
 
 def _is_heading_only_block(block: BlockIn, rows: list[SnapshotRow]) -> bool:
-    return bool(rows) and not block.periods and all(
-        row.kind == "abstract"
-        and not (row.values or row.value_statuses or row.normalized_values or row.formula or row.formula_exceptions)
+    return (
+        bool(rows)
+        and not block.periods
         and all(
-            series.axis_id == block.block_id
+            row.kind == "abstract"
             and not (
-                series.values
-                or series.value_statuses
-                or series.normalized_values
-                or series.formula
-                or series.formula_exceptions
+                row.values
+                or row.value_statuses
+                or row.normalized_values
+                or row.formula
+                or row.formula_exceptions
             )
-            for series in row.series
+            and all(
+                series.axis_id == block.block_id
+                and not (
+                    series.values
+                    or series.value_statuses
+                    or series.normalized_values
+                    or series.formula
+                    or series.formula_exceptions
+                )
+                for series in row.series
+            )
+            for row in rows
         )
-        for row in rows
     )
 
 
@@ -402,7 +436,8 @@ def _read_new_block_axis(
     path = f"blocks[{bindex}]"
     declared = raw.get("axis_ids")
     if declared is not None and (
-        not isinstance(declared, list) or any(not isinstance(axis_id, str) or not axis_id for axis_id in declared)
+        not isinstance(declared, list)
+        or any(not isinstance(axis_id, str) or not axis_id for axis_id in declared)
     ):
         missing.append(f"{path}.axis_ids")
         return
@@ -411,24 +446,38 @@ def _read_new_block_axis(
         return
 
     references = {series.axis_id for row in rows for series in row.series}
-    if not declared and block.periods and block.block_id and block.block_id not in axes and (
-        not rows or references == {block.block_id}
+    if (
+        not declared
+        and block.periods
+        and block.block_id
+        and block.block_id not in axes
+        and (not rows or references == {block.block_id})
     ):
         _synthesize_axis(raw, block, bindex, axes, missing, max_col)
         return
 
     selected = references if declared is None else set(declared)
-    if not selected or not references <= selected or any(
-        axis_id not in time_axes or time_axes[axis_id].sheet != block.sheet for axis_id in selected
+    if (
+        not selected
+        or not references <= selected
+        or any(
+            axis_id not in time_axes or time_axes[axis_id].sheet != block.sheet
+            for axis_id in selected
+        )
     ):
         missing.append(path)
         return
     if block.periods:
         local = _periods(block.periods, path, missing, require_index=False)
-        columns = [(period.period_key, period.col) for period in sorted(local, key=lambda item: item.index)]
+        columns = [
+            (period.period_key, period.col)
+            for period in sorted(local, key=lambda item: item.index)
+        ]
         if len(selected) != 1 or columns != [
             (period.period_key, period.col)
-            for period in sorted(time_axes[next(iter(selected))].periods, key=lambda item: item.index)
+            for period in sorted(
+                time_axes[next(iter(selected))].periods, key=lambda item: item.index
+            )
         ]:
             missing.append(f"{path}.periods")
 
@@ -444,7 +493,12 @@ def _synthesize_axis(
     """Колонки блока без глобальной оси хранятся в локальном `periods`."""
 
     periods_raw = raw.get("periods")
-    if not block.block_id or block.block_id in axes or not isinstance(periods_raw, list) or not periods_raw:
+    if (
+        not block.block_id
+        or block.block_id in axes
+        or not isinstance(periods_raw, list)
+        or not periods_raw
+    ):
         return
     before = len(missing)
     periods = _periods(
@@ -486,7 +540,7 @@ def _read_row(
         missing.extend(_fields(exc, path))
         return None
     series: list[SnapshotSeries] = []
-    for sindex, item in enumerate(parsed.series or []):
+    for _sindex, item in enumerate(parsed.series or []):
         values = _seq(item.values)
         statuses = _seq(item.value_statuses)
         if not statuses:
@@ -548,10 +602,14 @@ def parse_links(payload: dict | None) -> tuple[GraphLink, ...]:
     if not payload:
         return ()
     if not isinstance(payload, dict):
-        raise UnsupportedBuilderShape("graph.json не объект", extra={"fields": ["graph"]})
+        raise UnsupportedBuilderShape(
+            "graph.json не объект", extra={"fields": ["graph"]}
+        )
     links_raw = payload.get("links") or []
     if not isinstance(links_raw, list):
-        raise UnsupportedBuilderShape("graph.links не список", extra={"fields": ["links"]})
+        raise UnsupportedBuilderShape(
+            "graph.links не список", extra={"fields": ["links"]}
+        )
     links: list[GraphLink] = []
     missing: list[str] = []
     for index, item in enumerate(links_raw):
@@ -576,7 +634,9 @@ def parse_links(payload: dict | None) -> tuple[GraphLink, ...]:
             )
         )
     if missing:
-        raise UnsupportedBuilderShape("форма graph.json не поддерживается", extra={"fields": missing})
+        raise UnsupportedBuilderShape(
+            "форма graph.json не поддерживается", extra={"fields": missing}
+        )
     return tuple(links)
 
 
@@ -621,5 +681,7 @@ def parse_trace(payload: dict) -> dict:
     try:
         parsed = TraceIn.model_validate(payload)
     except ValidationError as exc:
-        raise UnsupportedBuilderShape("форма trace не поддерживается", extra={"fields": _fields(exc, "trace")}) from exc
+        raise UnsupportedBuilderShape(
+            "форма trace не поддерживается", extra={"fields": _fields(exc, "trace")}
+        ) from exc
     return parsed.model_dump()

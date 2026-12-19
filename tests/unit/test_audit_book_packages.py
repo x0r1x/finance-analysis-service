@@ -129,12 +129,16 @@ def test_audit_and_book_facades_keep_previous_all():
     assert book.__all__ == _BOOK_ALL
     for name in _AUDIT_ALL:
         assert getattr(audit, name) is getattr(
-            importlib.import_module(f"finance_analysis.domain.audit.{_AUDIT_HOMES[name]}"),
+            importlib.import_module(
+                f"finance_analysis.domain.audit.{_AUDIT_HOMES[name]}"
+            ),
             name,
         )
     for name in _BOOK_ALL:
         assert getattr(book, name) is getattr(
-            importlib.import_module(f"finance_analysis.domain.book.{_BOOK_HOMES[name]}"),
+            importlib.import_module(
+                f"finance_analysis.domain.book.{_BOOK_HOMES[name]}"
+            ),
             name,
         )
 
@@ -146,9 +150,15 @@ def test_audit_and_book_names_live_in_semantic_modules():
         assert "def " not in source
         assert "class " not in source
         for name, module in homes.items():
-            loaded = importlib.import_module(f"finance_analysis.domain.{package}.{module}")
+            loaded = importlib.import_module(
+                f"finance_analysis.domain.{package}.{module}"
+            )
             assert hasattr(loaded, name), f"{package}.{module}.{name}"
             value = getattr(loaded, name)
-            home = getattr(value, "__module__", f"finance_analysis.domain.{package}.{module}")
-            if not name.startswith("_") and not isinstance(value, (str, frozenset, int)):
+            home = getattr(
+                value, "__module__", f"finance_analysis.domain.{package}.{module}"
+            )
+            if not name.startswith("_") and not isinstance(
+                value, (str, frozenset, int)
+            ):
                 assert home == f"finance_analysis.domain.{package}.{module}"

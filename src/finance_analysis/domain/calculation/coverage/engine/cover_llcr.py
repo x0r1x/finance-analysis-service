@@ -23,7 +23,9 @@ from .cover_rows import ctx as _ctx
 from .cover_rows import row as _row
 
 # Черновик улики LLCR между внутренним расчётом и печатью следа.
-_llcr_draft: ContextVar[EvidenceBook | None] = ContextVar("llcr_evidence_draft", default=None)
+_llcr_draft: ContextVar[EvidenceBook | None] = ContextVar(
+    "llcr_evidence_draft", default=None
+)
 
 
 LOAN_LIFE_INPUTS = ("debt_service", "cfads", "debt_outstanding", "discount_rate")
@@ -42,7 +44,9 @@ def _debt_service_pinned(plan) -> bool:
     return {"coverage_test_eligibility", "horizon_boundary"} <= roles
 
 
-def _open_llcr_book(plan, sign_convention: str, marker_class, explicit_phases: bool) -> EvidenceBook | None:
+def _open_llcr_book(
+    plan, sign_convention: str, marker_class, explicit_phases: bool
+) -> EvidenceBook | None:
     """Книга LLCR. Способ показа периода здесь не сверяется, basis_sides остаётся пустым."""
 
     if not _debt_service_pinned(plan):
@@ -57,7 +61,16 @@ def _open_llcr_book(plan, sign_convention: str, marker_class, explicit_phases: b
     )
 
 
-def _emit(rows: list[dict], book: EvidenceBook | None, metric: str, period, value, status: str, reason, **extra) -> None:
+def _emit(
+    rows: list[dict],
+    book: EvidenceBook | None,
+    metric: str,
+    period,
+    value,
+    status: str,
+    reason,
+    **extra,
+) -> None:
     numerator = extra.pop("numerator", None)
     denominator = extra.pop("denominator", None)
     steps = extra.pop("steps", ())
@@ -79,7 +92,9 @@ def _emit(rows: list[dict], book: EvidenceBook | None, metric: str, period, valu
     )
 
 
-def _npv_step(book: EvidenceBook, window, total: Decimal, audit: dict) -> TransformationStep:
+def _npv_step(
+    book: EvidenceBook, window, total: Decimal, audit: dict
+) -> TransformationStep:
     refs: list[str] = []
     origins = (book.origins or {}).get("cfads", {})
     for _period, key in window:
@@ -104,7 +119,10 @@ def _llcr_audit_ready(book: EvidenceBook) -> bool:
     computed = [item for item in book.periods or [] if item.status == "computed"]
     if not book.observations or not book.fact_uses or not computed:
         return False
-    return all(item.numerator is not None and item.denominator is not None and item.steps for item in computed)
+    return all(
+        item.numerator is not None and item.denominator is not None and item.steps
+        for item in computed
+    )
 
 
 def _stage_llcr_evidence(result: dict, plan) -> None:
@@ -117,7 +135,11 @@ def _stage_llcr_evidence(result: dict, plan) -> None:
 
     book = _llcr_draft.get()
     _llcr_draft.set(None)
-    if result.get("status") != "succeeded" or not _debt_service_pinned(plan) or book is None:
+    if (
+        result.get("status") != "succeeded"
+        or not _debt_service_pinned(plan)
+        or book is None
+    ):
         return
     if not _llcr_audit_ready(book):
         return
@@ -171,7 +193,15 @@ def _fractions(ordered: list[dict]) -> list[Decimal] | None:
 fractions = _fractions
 
 
-def _npv(window, fractions, cfads, rate_by_key, rates, valuation_key, audit: dict | None = None) -> tuple[Decimal, int, str | None]:
+def _npv(
+    window,
+    fractions,
+    cfads,
+    rate_by_key,
+    rates,
+    valuation_key,
+    audit: dict | None = None,
+) -> tuple[Decimal, int, str | None]:
     """NPV CFADS окна на дату оценки; дисконт накапливается по периодам.
 
     Период окна без CFADS — `no_binding`, как у DSCR: ноль вместо факта не

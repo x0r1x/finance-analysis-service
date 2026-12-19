@@ -102,7 +102,9 @@ class MetricExecutor(Protocol):
 
 
 # Идентификатор ветви, которую сейчас исполняет контекст. Пусто — охранник не сверяет.
-_branch_context: ContextVar[str | None] = ContextVar("execution_branch_id", default=None)
+_branch_context: ContextVar[str | None] = ContextVar(
+    "execution_branch_id", default=None
+)
 
 
 def bind_branch(branch_id: str | None):
@@ -132,28 +134,43 @@ def compile_definition(
 
     expressions = _expression_map(record, catalog)
     override = profile.expression if profile is not None else None
-    active_map = with_profile_dscr(record.metric_id, expressions, record.variant, override)
+    active_map = with_profile_dscr(
+        record.metric_id, expressions, record.variant, override
+    )
     chosen = _active(record.metric_id, record.variant, active_map or {})
     if chosen is None:
         raise ExecutionContractError("unknown_metric")
     expression, variant_source, source_key = chosen
     source_record = _record_map(record, catalog).get(source_key, record)
-    window = profile.window if profile is not None and expression is profile.expression else source_record.window
+    window = (
+        profile.window
+        if profile is not None and expression is profile.expression
+        else source_record.window
+    )
     normalized = _from_expression(expression, window)
     source = (
         "profile"
-        if profile is not None and record.metric_id == "dscr" and expression is profile.expression
+        if profile is not None
+        and record.metric_id == "dscr"
+        and expression is profile.expression
         else "catalog"
     )
-    ref = _profile_ref(profile.profile_ref, profile.basis_ref) if source == "profile" else None
+    ref = (
+        _profile_ref(profile.profile_ref, profile.basis_ref)
+        if source == "profile" and profile is not None
+        else None
+    )
     if covenant is not None:
+        profile_raw = covenant.get("profile")
+        profile_ref_raw = covenant.get("profile_ref")
+        composed_raw = covenant.get("composed")
         composed, covenant_source, covenant_ref, _notes = resolve_covenant(
-            covenant.get("profile") if isinstance(covenant.get("profile"), dict) else None,
-            covenant.get("profile_ref") if isinstance(covenant.get("profile_ref"), str) else None,
+            profile_raw if isinstance(profile_raw, dict) else None,
+            profile_ref_raw if isinstance(profile_ref_raw, str) else None,
             _default_composed(covenant),
             concepts=_frozen(covenant.get("concepts")),
             money=_frozen(covenant.get("money")),
-            composed=covenant.get("composed") if isinstance(covenant.get("composed"), dict) else None,
+            composed=composed_raw if isinstance(composed_raw, dict) else None,
         )
         normalized = _overlay(normalized, composed)
         source = covenant_source
@@ -200,7 +217,9 @@ def compile_definition(
     )
 
 
-def _sign_policy(expression: NormalizedExpression, outflows: frozenset[str] | None) -> frozenset[str]:
+def _sign_policy(
+    expression: NormalizedExpression, outflows: frozenset[str] | None
+) -> frozenset[str]:
     """Плюс-термы с expected_sign outflow. Имя метрики не выбирает знак.
 
     Признак живёт на понятии каталога. SKOS описывает понятие, не показатель:
@@ -219,7 +238,9 @@ def trace_for(
 ) -> ExecutionTrace:
     """Значение каждой профильной зависимости. Пропуск имени — отказ, не дырка в следе."""
 
-    missing = [name for name in branch.profile_dependencies if name not in profile_values]
+    missing = [
+        name for name in branch.profile_dependencies if name not in profile_values
+    ]
     if missing:
         raise ExecutionContractError("missing_profile")
     values = tuple((name, profile_values[name]) for name in branch.profile_dependencies)
@@ -258,7 +279,10 @@ def execute_bound(
 
     if plan.metric_id != definition.metric_id:
         raise ExecutionContractError("metric_mismatch")
-    if plan.variant != definition.variant or plan.variant_source != definition.variant_source:
+    if (
+        plan.variant != definition.variant
+        or plan.variant_source != definition.variant_source
+    ):
         raise ExecutionContractError("variant_mismatch")
     if plan.definition_hash != definition.definition_hash:
         raise ExecutionContractError("definition_mismatch")
@@ -318,7 +342,9 @@ def _record_key(record: CatalogMetricRecord) -> str:
     return record.metric_id
 
 
-def _from_expression(expression: MetricExpression, window: str | None) -> NormalizedExpression:
+def _from_expression(
+    expression: MetricExpression, window: str | None
+) -> NormalizedExpression:
     return NormalizedExpression(
         numerator_plus=expression.numerator_plus,
         numerator_minus=expression.numerator_minus,
@@ -335,10 +361,13 @@ def _from_expression(expression: MetricExpression, window: str | None) -> Normal
         add_back=expression.add_back,
     )
 
+
 from_expression = _from_expression
 
 
-def _overlay(expression: NormalizedExpression, composed: Composed) -> NormalizedExpression:
+def _overlay(
+    expression: NormalizedExpression, composed: Composed
+) -> NormalizedExpression:
     return replace(
         expression,
         numerator_plus=composed.numerator.plus,
@@ -350,7 +379,9 @@ def _overlay(expression: NormalizedExpression, composed: Composed) -> Normalized
     )
 
 
-def _profile_ref(profile_ref: str | None, basis_ref: str | None = None) -> Mapping[str, str | None]:
+def _profile_ref(
+    profile_ref: str | None, basis_ref: str | None = None
+) -> Mapping[str, str | None]:
     """Версия профиля, если она есть. Пустая строка не становится именем ``profile``."""
 
     version = profile_ref if isinstance(profile_ref, str) and profile_ref else None
@@ -418,5 +449,6 @@ def _definition_body(
         "variant": variant or "",
         "variant_source": variant_source,
     }
+
 
 contract_from_expression = _from_expression

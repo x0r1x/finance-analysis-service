@@ -53,7 +53,9 @@ def test_russian_cash_flow_alias_with_ebitda_and_interest_is_corporate():
     official = infer(
         catalog,
         bound=frozenset({"ebitda", "interest"}),
-        sheets=frozenset({"Отчет о финансовых результатах", "Бухгалтерский баланс", "ОДДС"}),
+        sheets=frozenset(
+            {"Отчет о финансовых результатах", "Бухгалтерский баланс", "ОДДС"}
+        ),
         accept=0.6,
         gap=0.15,
     )
@@ -61,7 +63,13 @@ def test_russian_cash_flow_alias_with_ebitda_and_interest_is_corporate():
     folded = infer(
         catalog,
         bound=frozenset({"ebitda", "interest"}),
-        sheets=frozenset({"Отчёт о финансовых результатах", "Бухгалтерский баланс", "Отчёт о движении денежных средств"}),
+        sheets=frozenset(
+            {
+                "Отчёт о финансовых результатах",
+                "Бухгалтерский баланс",
+                "Отчёт о движении денежных средств",
+            }
+        ),
         accept=0.6,
         gap=0.15,
     )
@@ -107,7 +115,9 @@ def test_gap_below_threshold_asks_and_unions_candidates():
 
 def test_nothing_fired_does_not_drop_a_metric():
     catalog = _catalog()
-    got = infer(catalog, bound=frozenset(), sheets=frozenset({"Model"}), accept=0.6, gap=0.15)
+    got = infer(
+        catalog, bound=frozenset(), sheets=frozenset({"Model"}), accept=0.6, gap=0.15
+    )
     assert got.confident is False
     assert got.reason == "unknown"
     assert applicability(catalog, (), "dscr") == "required"
@@ -116,13 +126,19 @@ def test_nothing_fired_does_not_drop_a_metric():
 
 def test_book_fact_beats_profile_and_profile_beats_a_weak_guess():
     catalog = _catalog()
-    weak = infer(catalog, bound=frozenset(), sheets=frozenset({"Model"}), accept=0.6, gap=0.15)
+    weak = infer(
+        catalog, bound=frozenset(), sheets=frozenset({"Model"}), accept=0.6, gap=0.15
+    )
     profile = {"labels": ["corporate"], "primary": "corporate"}
-    used = effective(weak, confirmed=None, profile_default=profile, profile_version="bank@p-1")
+    used = effective(
+        weak, confirmed=None, profile_default=profile, profile_version="bank@p-1"
+    )
     assert used.source == "profile"
     assert used.primary == "corporate"
     confirmed = {"labels": ["project_finance"], "primary": "project_finance", "seq": 4}
-    over = effective(weak, confirmed=confirmed, profile_default=profile, profile_version="bank@p-1")
+    over = effective(
+        weak, confirmed=confirmed, profile_default=profile, profile_version="bank@p-1"
+    )
     assert over.source == "confirmed"
     assert over.primary == "project_finance"
     assert over.seq == 4
@@ -138,7 +154,9 @@ def test_profile_conflict_asks_instead_of_applying_the_profile():
         gap=0.15,
     )
     profile = {"labels": ["corporate"], "primary": "corporate"}
-    used = effective(strong, confirmed=None, profile_default=profile, profile_version="bank@p-2")
+    used = effective(
+        strong, confirmed=None, profile_default=profile, profile_version="bank@p-2"
+    )
     assert used.source == "unresolved"
     assert used.reason == "profile_conflict"
     assert contradicts_signals(strong.scores, "corporate") is True
@@ -150,7 +168,12 @@ def test_profile_conflict_asks_instead_of_applying_the_profile():
 def test_corporate_book_does_not_raise_missing_total_row_for_cfads():
     data = AuditInput(
         bindings=[
-            {"row_key": None, "effective_concept": "cfads", "status": "unknown", "source": "confirmed"},
+            {
+                "row_key": None,
+                "effective_concept": "cfads",
+                "status": "unknown",
+                "source": "confirmed",
+            },
         ],
         applicable_metrics=frozenset({"icr"}),
     )
@@ -176,8 +199,12 @@ def test_flat_sheet_group_fails_check_config(tmp_path, monkeypatch):
     shutil.copytree(model_types_dir(), folder)
     body = yaml.safe_load((folder / "corporate.yaml").read_text(encoding="utf-8"))
     body["signals"][0]["groups"] = ["ОПиУ", "Баланс", "ДДС"]
-    (folder / "corporate.yaml").write_text(yaml.safe_dump(body, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    monkeypatch.setattr("finance_analysis.application.model_types.model_types_dir", lambda: folder)
+    (folder / "corporate.yaml").write_text(
+        yaml.safe_dump(body, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        "finance_analysis.application.model_types.model_types_dir", lambda: folder
+    )
     with pytest.raises(SystemExit) as caught:
         _check_config()
     assert caught.value.code == 1

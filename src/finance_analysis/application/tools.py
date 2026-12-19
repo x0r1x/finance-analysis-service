@@ -15,7 +15,12 @@ from finance_analysis.application.analyses import (
 from finance_analysis.application.report import REPORT_FORMATS
 
 _BOOK = "/v1/books/{job_id}"
-_EMPTY = {"type": "object", "additionalProperties": False, "properties": {}, "required": []}
+_EMPTY = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {},
+    "required": [],
+}
 
 
 def _text(description: str) -> dict:
@@ -31,7 +36,11 @@ def _int_or_null(description: str) -> dict:
 
 
 def _enum_or_null(values, description: str) -> dict:
-    return {"type": ["string", "null"], "enum": [*values, None], "description": description}
+    return {
+        "type": ["string", "null"],
+        "enum": [*values, None],
+        "description": description,
+    }
 
 
 def _strings(description: str, *, enum=None, min_items: int | None = None) -> dict:
@@ -44,7 +53,9 @@ def _strings(description: str, *, enum=None, min_items: int | None = None) -> di
     return schema
 
 
-def _closed(properties: dict, *, description: str | None = None, nullable: bool = False) -> dict:
+def _closed(
+    properties: dict, *, description: str | None = None, nullable: bool = False
+) -> dict:
     schema: dict = {
         "type": ["object", "null"] if nullable else "object",
         "additionalProperties": False,
@@ -56,7 +67,16 @@ def _closed(properties: dict, *, description: str | None = None, nullable: bool 
     return schema
 
 
-def _tool(name: str, description: str, method: str, path: str, parameters: dict, where: dict, *, strict: bool = True) -> dict:
+def _tool(
+    name: str,
+    description: str,
+    method: str,
+    path: str,
+    parameters: dict,
+    where: dict,
+    *,
+    strict: bool = True,
+) -> dict:
     return {
         "name": name,
         "description": description,
@@ -80,11 +100,16 @@ def _shared_fields() -> dict:
             "items": {"type": "string"},
             "description": "Коды правил. null — все, пустой список — ни одного.",
         },
-        "flag": {"type": "boolean", "description": "true — ответить 202 и считать в операции."},
+        "flag": {
+            "type": "boolean",
+            "description": "true — ответить 202 и считать в операции.",
+        },
     }
 
 
-def _book_schemas(*, measures: tuple[str, ...], dims: tuple[str, ...], ops: tuple[str, ...]) -> dict:
+def _book_schemas(
+    *, measures: tuple[str, ...], dims: tuple[str, ...], ops: tuple[str, ...]
+) -> dict:
     scope_fields = {
         "sheets": {**_strings("Листы."), "type": ["array", "null"]},
         "row_keys": {**_strings("Строки."), "type": ["array", "null"]},
@@ -132,7 +157,11 @@ def _book_schemas(*, measures: tuple[str, ...], dims: tuple[str, ...], ops: tupl
     )
     time_item = _closed(
         {
-            "dimension": {"type": "string", "enum": ["period_start"], "description": "Измерение времени."},
+            "dimension": {
+                "type": "string",
+                "enum": ["period_start"],
+                "description": "Измерение времени.",
+            },
             "granularity": _text("Шаг."),
             "dateRange": _strings("Границы диапазона."),
         }
@@ -142,8 +171,16 @@ def _book_schemas(*, measures: tuple[str, ...], dims: tuple[str, ...], ops: tupl
         "description": "Фильтры среза. Пустой список — без фильтра.",
         "items": _closed(
             {
-                "dimension": {"type": "string", "enum": list(dims), "description": "Измерение."},
-                "operator": {"type": "string", "enum": list(ops), "description": "Оператор."},
+                "dimension": {
+                    "type": "string",
+                    "enum": list(dims),
+                    "description": "Измерение.",
+                },
+                "operator": {
+                    "type": "string",
+                    "enum": list(ops),
+                    "description": "Оператор.",
+                },
                 "value": _text_or_null("Значение. null для is_null."),
             }
         ),
@@ -153,7 +190,11 @@ def _book_schemas(*, measures: tuple[str, ...], dims: tuple[str, ...], ops: tupl
             "measures": _strings("Меры среза.", enum=measures, min_items=1),
             "dimensions": _strings("Группировка. Пустой список допустим.", enum=dims),
             "filters": filters,
-            "time": {"type": ["array", "null"], "items": time_item, "description": "Ось времени. null — без неё."},
+            "time": {
+                "type": ["array", "null"],
+                "items": time_item,
+                "description": "Ось времени. null — без неё.",
+            },
         }
     )
     expression = _closed(
@@ -183,11 +224,17 @@ def _book_schemas(*, measures: tuple[str, ...], dims: tuple[str, ...], ops: tupl
 def _analysis_schemas(book: dict) -> dict:
     analysis = _closed(
         {
-            "type": {"type": "string", "enum": list(ANALYSIS_TYPES), "description": "Вид анализа."},
+            "type": {
+                "type": "string",
+                "enum": list(ANALYSIS_TYPES),
+                "description": "Вид анализа.",
+            },
             "render": _enum_or_null(REPORT_FORMATS, "Формат отчёта."),
             "build_key": _text_or_null("Сборка. null — текущая голова."),
             "min_state_seq": {
-                **_int_or_null("Минимальная опубликованная версия решений. null — без явной границы."),
+                **_int_or_null(
+                    "Минимальная опубликованная версия решений. null — без явной границы."
+                ),
                 "minimum": 0,
             },
             "async": book["flag"],
@@ -195,7 +242,9 @@ def _analysis_schemas(book: dict) -> dict:
             "scope": book["scope"],
             "metrics": book["metrics"],
             "target": book["target"],
-            "direction": _enum_or_null(("precedents", "dependents"), "Направление графа для impact."),
+            "direction": _enum_or_null(
+                ("precedents", "dependents"), "Направление графа для impact."
+            ),
             "depth": _int_or_null("Глубина графа. null — глубина по умолчанию."),
         }
     )
@@ -242,15 +291,26 @@ def _analysis_schemas(book: dict) -> dict:
 def _decision_schema(decision_kinds: tuple[str, ...]) -> dict:
     decision = _closed(
         {
-            "kind": {"type": "string", "enum": list(decision_kinds), "description": "Вид решения."},
+            "kind": {
+                "type": "string",
+                "enum": list(decision_kinds),
+                "description": "Вид решения.",
+            },
             "target": _text("Цель: строка, период или book."),
             "value": {
                 "type": ["string", "object", "null"],
                 "additionalProperties": False,
                 "description": "Строка решения. Для model_type.set — объект {labels, primary}.",
                 "properties": {
-                    "labels": {"type": "array", "items": {"type": "string"}, "description": "Метки типа модели."},
-                    "primary": {"type": "string", "description": "Основная метка типа."},
+                    "labels": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Метки типа модели.",
+                    },
+                    "primary": {
+                        "type": "string",
+                        "description": "Основная метка типа.",
+                    },
                 },
                 "required": ["labels", "primary"],
             },
@@ -260,7 +320,10 @@ def _decision_schema(decision_kinds: tuple[str, ...]) -> dict:
                 description="Замена прежнего решения. null — нет.",
                 nullable=True,
             ),
-            "confirm": {"type": ["boolean", "null"], "description": "Подтверждение предупреждения. null — нет."},
+            "confirm": {
+                "type": ["boolean", "null"],
+                "description": "Подтверждение предупреждения. null — нет.",
+            },
             "warnings_ack": {
                 "type": ["array", "null"],
                 "items": {"type": "string"},
@@ -269,7 +332,14 @@ def _decision_schema(decision_kinds: tuple[str, ...]) -> dict:
         }
     )
     return _closed(
-        {"decisions": {"type": "array", "minItems": 1, "items": decision, "description": "Пакет решений."}}
+        {
+            "decisions": {
+                "type": "array",
+                "minItems": 1,
+                "items": decision,
+                "description": "Пакет решений.",
+            }
+        }
     )
 
 
@@ -295,7 +365,9 @@ def _tail_schemas() -> dict:
             "version": _text_or_null("Релиз глоссария. null — активный."),
         }
     )
-    periods = _closed({"text": _text("Фраза про период, например первый операционный год.")})
+    periods = _closed(
+        {"text": _text("Фраза про период, например первый операционный год.")}
+    )
     mapping = _closed(
         {
             "status": _text_or_null("Статус привязки."),
@@ -308,7 +380,9 @@ def _tail_schemas() -> dict:
         {
             "fingerprint": _text("Отпечаток находки."),
             "build_key": _text_or_null("Сборка. null — текущая голова."),
-            "direction": _enum_or_null(("precedents", "dependents"), "Направление графа."),
+            "direction": _enum_or_null(
+                ("precedents", "dependents"), "Направление графа."
+            ),
             "depth": _int_or_null("Глубина графа. null — глубина по умолчанию."),
         }
     )
@@ -322,7 +396,13 @@ def _tail_schemas() -> dict:
     }
 
 
-def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], dims: tuple[str, ...], ops: tuple[str, ...]) -> list[dict]:
+def build_tools(
+    *,
+    decision_kinds: tuple[str, ...],
+    measures: tuple[str, ...],
+    dims: tuple[str, ...],
+    ops: tuple[str, ...],
+) -> list[dict]:
     """Шестнадцать tools §3.4. Enum берутся из констант кода, не из скопированных строк."""
 
     book = _book_schemas(measures=measures, dims=dims, ops=ops)
@@ -335,13 +415,62 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
     sliced = book["sliced"]
     expression = book["expression"]
     return [
-        _tool("get_book", "Голова книги и предупреждения загрузки.", "GET", _BOOK, _EMPTY, {}),
-        _tool("get_coverage", "Покрытие книги понятиями.", "GET", f"{_BOOK}/coverage", _EMPTY, {}),
-        _tool("get_mapping", "Строки привязки. counts считаются до фильтра.", "GET", f"{_BOOK}/mapping", mapping, _where(mapping, "query")),
-        _tool("get_semantics", "Семантический слой книги.", "GET", f"{_BOOK}/semantics", _EMPTY, {}),
-        _tool("resolve_periods", "Периоды по фразе.", "POST", f"{_BOOK}/periods:resolve", periods, _where(periods, "body")),
-        _tool("get_series", "Значения строк по периодам. Хотя бы один из списков row_keys, binding_keys, concepts непустой.", "POST", f"{_BOOK}/series", series, _where(series, "body")),
-        _tool("get_slice", "Срез куба series.", "POST", f"{_BOOK}/slice", sliced, _where(sliced, "body")),
+        _tool(
+            "get_book",
+            "Голова книги и предупреждения загрузки.",
+            "GET",
+            _BOOK,
+            _EMPTY,
+            {},
+        ),
+        _tool(
+            "get_coverage",
+            "Покрытие книги понятиями.",
+            "GET",
+            f"{_BOOK}/coverage",
+            _EMPTY,
+            {},
+        ),
+        _tool(
+            "get_mapping",
+            "Строки привязки. counts считаются до фильтра.",
+            "GET",
+            f"{_BOOK}/mapping",
+            mapping,
+            _where(mapping, "query"),
+        ),
+        _tool(
+            "get_semantics",
+            "Семантический слой книги.",
+            "GET",
+            f"{_BOOK}/semantics",
+            _EMPTY,
+            {},
+        ),
+        _tool(
+            "resolve_periods",
+            "Периоды по фразе.",
+            "POST",
+            f"{_BOOK}/periods:resolve",
+            periods,
+            _where(periods, "body"),
+        ),
+        _tool(
+            "get_series",
+            "Значения строк по периодам. Хотя бы один из списков row_keys, binding_keys, concepts непустой.",
+            "POST",
+            f"{_BOOK}/series",
+            series,
+            _where(series, "body"),
+        ),
+        _tool(
+            "get_slice",
+            "Срез куба series.",
+            "POST",
+            f"{_BOOK}/slice",
+            sliced,
+            _where(sliced, "body"),
+        ),
         _tool(
             "evaluate_expression",
             "Выражение по привязкам строк.",
@@ -351,19 +480,73 @@ def build_tools(*, decision_kinds: tuple[str, ...], measures: tuple[str, ...], d
             _where(expression, "body"),
             strict=False,
         ),
-        _tool("run_analysis", "Аудит, коэффициенты, влияние или полный прогон.", "POST", f"{_BOOK}/analyses", analysis["analysis"], _where(analysis["analysis"], "body")),
-        _tool("list_findings", "Находки последнего аудита.", "GET", f"{_BOOK}/findings", analysis["findings"], _where(analysis["findings"], "query")),
+        _tool(
+            "run_analysis",
+            "Аудит, коэффициенты, влияние или полный прогон.",
+            "POST",
+            f"{_BOOK}/analyses",
+            analysis["analysis"],
+            _where(analysis["analysis"], "body"),
+        ),
+        _tool(
+            "list_findings",
+            "Находки последнего аудита.",
+            "GET",
+            f"{_BOOK}/findings",
+            analysis["findings"],
+            _where(analysis["findings"], "query"),
+        ),
         _tool(
             "explain_finding",
             "Пояснение одной находки.",
             "GET",
             f"{_BOOK}/findings/{{fingerprint}}",
             tail["explain"],
-            {"fingerprint": "path", "build_key": "query", "direction": "query", "depth": "query"},
+            {
+                "fingerprint": "path",
+                "build_key": "query",
+                "direction": "query",
+                "depth": "query",
+            },
         ),
-        _tool("compare", "Сравнение сборок, сценариев или двух книг.", "POST", f"{_BOOK}:compare", analysis["compared"], _where(analysis["compared"], "body")),
-        _tool("submit_decisions", "Пакет решений по книге.", "POST", f"{_BOOK}/decisions", decisions, _where(decisions, "body")),
-        _tool("get_report", "Отчёт анализа.", "GET", f"{_BOOK}/analyses/{{analysis_id}}/report", tail["report"], {"analysis_id": "path", "format": "query"}),
-        _tool("get_operation", "Состояние операции.", "GET", "/v1/operations/{op_id}", tail["operation"], {"op_id": "path", "wait_ms": "query"}),
-        _tool("resolve_concept", "Понятие по метке или пути. Ничего не записывает.", "POST", "/v1/glossary:resolve", tail["concept"], _where(tail["concept"], "body")),
+        _tool(
+            "compare",
+            "Сравнение сборок, сценариев или двух книг.",
+            "POST",
+            f"{_BOOK}:compare",
+            analysis["compared"],
+            _where(analysis["compared"], "body"),
+        ),
+        _tool(
+            "submit_decisions",
+            "Пакет решений по книге.",
+            "POST",
+            f"{_BOOK}/decisions",
+            decisions,
+            _where(decisions, "body"),
+        ),
+        _tool(
+            "get_report",
+            "Отчёт анализа.",
+            "GET",
+            f"{_BOOK}/analyses/{{analysis_id}}/report",
+            tail["report"],
+            {"analysis_id": "path", "format": "query"},
+        ),
+        _tool(
+            "get_operation",
+            "Состояние операции.",
+            "GET",
+            "/v1/operations/{op_id}",
+            tail["operation"],
+            {"op_id": "path", "wait_ms": "query"},
+        ),
+        _tool(
+            "resolve_concept",
+            "Понятие по метке или пути. Ничего не записывает.",
+            "POST",
+            "/v1/glossary:resolve",
+            tail["concept"],
+            _where(tail["concept"], "body"),
+        ),
     ]

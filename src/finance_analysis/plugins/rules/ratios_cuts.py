@@ -27,7 +27,9 @@ def _remember_cut(grouped: dict[str, list[str]], period: str, cells: list[str]) 
             bucket.append(cell)
 
 
-def _ordered_cuts(data: AuditInput, grouped: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
+def _ordered_cuts(
+    data: AuditInput, grouped: dict[str, list[str]]
+) -> list[tuple[str, list[str]]]:
     def rank(period_id: str) -> tuple:
         ends = []
         indexes = []
@@ -40,12 +42,18 @@ def _ordered_cuts(data: AuditInput, grouped: dict[str, list[str]]) -> list[tuple
             index = period.get("period_index")
             if isinstance(index, int) and not isinstance(index, bool):
                 indexes.append(index)
-        return (min(ends) if ends else date.max, min(indexes) if indexes else 10**9, period_id)
+        return (
+            min(ends) if ends else date.max,
+            min(indexes) if indexes else 10**9,
+            period_id,
+        )
 
     return [(period, sorted(grouped[period])) for period in sorted(grouped, key=rank)]
 
 
-def _trace_accepted(data: AuditInput, period_id: str, span: str | None, both: bool) -> bool:
+def _trace_accepted(
+    data: AuditInput, period_id: str, span: str | None, both: bool
+) -> bool:
     if span == period_id:
         return True
     if span is not None:
@@ -80,14 +88,19 @@ def _trace_row(data: AuditInput, row_key: str | None) -> list[tuple[str, list[st
         if chosen is None:
             continue
         cut, cells = chosen
-        mapped = next((item for axis in targets if (item := _map_cut(data, other, cut, axis))), None)
+        mapped = next(
+            (item for axis in targets if (item := _map_cut(data, other, cut, axis))),
+            None,
+        )
         if mapped is None:
             continue
         found.append((mapped, cells))
     return found
 
 
-def _precedent_cut(data: AuditInput, row_key: str, refs: list[str]) -> tuple[str, list[str]] | None:
+def _precedent_cut(
+    data: AuditInput, row_key: str, refs: list[str]
+) -> tuple[str, list[str]] | None:
     """Срез строки прецедента. Чужой период формулы и чужое понятие срез не дают."""
 
     switched = _row_switch(data, row_key)
@@ -118,7 +131,9 @@ def _formula_periods_match(data: AuditInput, row_key: str) -> bool:
     return saw
 
 
-def _link_period_on_axis(data: AuditInput, fact: dict, period_id, cell: str | None) -> bool:
+def _link_period_on_axis(
+    data: AuditInput, fact: dict, period_id, cell: str | None
+) -> bool:
     """Период формулы — пара оси факта и `period_id`, а не одноимённый период чужой оси."""
 
     if period_id != fact.get("period_id"):
@@ -129,7 +144,10 @@ def _link_period_on_axis(data: AuditInput, fact: dict, period_id, cell: str | No
         return False
     if axis is None:
         return True
-    return any(item.get("axis_id") == axis and item.get("period_id") == period_id for item in data.periods)
+    return any(
+        item.get("axis_id") == axis and item.get("period_id") == period_id
+        for item in data.periods
+    )
 
 
 def _row_switch(data: AuditInput, row_key: str) -> str | None:
@@ -138,7 +156,9 @@ def _row_switch(data: AuditInput, row_key: str) -> str | None:
             _formula_switch(
                 data,
                 row_key,
-                _order([period for period in data.periods if period.get("axis_id") == axis]),
+                _order(
+                    [period for period in data.periods if period.get("axis_id") == axis]
+                ),
             )
             for axis in _row_axes(data, row_key)
         ]
@@ -146,13 +166,18 @@ def _row_switch(data: AuditInput, row_key: str) -> str | None:
     return None if agreed in (None, _CONFLICT) else agreed
 
 
-def _map_cut(data: AuditInput, source_row: str, period_id: str, target_axis: str) -> str | None:
+def _map_cut(
+    data: AuditInput, source_row: str, period_id: str, target_axis: str
+) -> str | None:
     sources = [
         period
         for period in data.periods
-        if period.get("period_id") == period_id and period.get("axis_id") in _row_axes(data, source_row)
+        if period.get("period_id") == period_id
+        and period.get("axis_id") in _row_axes(data, source_row)
     ]
-    targets = [period for period in data.periods if period.get("axis_id") == target_axis]
+    targets = [
+        period for period in data.periods if period.get("axis_id") == target_axis
+    ]
     for source in sources:
         for target in targets:
             if target.get("period_id") == source.get("period_id"):
@@ -170,7 +195,11 @@ def _map_cut(data: AuditInput, source_row: str, period_id: str, target_axis: str
 def _input_cells(data: AuditInput, row_key: str, period_id: str) -> list[str]:
     cells = []
     for fact in data.facts:
-        if fact.get("row_key") != row_key or fact.get("period_id") != period_id or _fact_formula(data, fact):
+        if (
+            fact.get("row_key") != row_key
+            or fact.get("period_id") != period_id
+            or _fact_formula(data, fact)
+        ):
             continue
         cell = fact.get("cell_id")
         if cell and cell not in cells and _fact_number(fact) is not None:
@@ -183,7 +212,11 @@ def _precedent_refs(data: AuditInput, row_key: str) -> dict[str, list[str]]:
 
     seen: set[str] = set()
     found: dict[str, list[str]] = {}
-    stack = [fact.get("cell_id") for fact in data.facts if fact.get("row_key") == row_key and fact.get("cell_id")]
+    stack = [
+        fact.get("cell_id")
+        for fact in data.facts
+        if fact.get("row_key") == row_key and fact.get("cell_id")
+    ]
     while stack:
         cell = stack.pop()
         if not cell or cell in seen:
@@ -207,7 +240,10 @@ def _precedent_refs(data: AuditInput, row_key: str) -> dict[str, list[str]]:
 def _latest_hardcoded(data: AuditInput, row_key: str, refs: list[str]) -> dict | None:
     """Последний ввод строки без формул среди ячеек, которые цепочка реально читает."""
 
-    if any(fact.get("row_key") == row_key and _fact_formula(data, fact) for fact in data.facts):
+    if any(
+        fact.get("row_key") == row_key and _fact_formula(data, fact)
+        for fact in data.facts
+    ):
         return None
     leaves = []
     for ref in refs:
@@ -233,7 +269,8 @@ def _fact_period(data: AuditInput, fact: dict) -> dict | None:
         (
             item
             for item in data.periods
-            if item.get("axis_id") == fact.get("axis_id") and item.get("period_id") == fact.get("period_id")
+            if item.get("axis_id") == fact.get("axis_id")
+            and item.get("period_id") == fact.get("period_id")
         ),
         None,
     )
@@ -273,16 +310,21 @@ def _form_starts_after(data: AuditInput, period_id: str) -> bool:
         primary = _primary(data, concept)
         if primary is None:
             continue
+        primary_row = primary.get("row_key")
+        if not isinstance(primary_row, str):
+            continue
         boundary = next(
             (
                 period
                 for period in data.periods
-                if period.get("period_id") == period_id and period.get("axis_id") in _row_axes(data, primary.get("row_key"))
+                if period.get("period_id") == period_id
+                and period.get("axis_id") in _row_axes(data, primary_row)
             ),
             None,
         )
         for ref in _form_rows(data, concept, primary):
-            first = _first_filled(data, ref.get("row_key"))
+            row_key = ref.get("row_key")
+            first = _first_filled(data, row_key if isinstance(row_key, str) else None)
             if first is None or boundary is None:
                 continue
             saw = True
@@ -296,7 +338,9 @@ def _first_filled(data: AuditInput, row_key: str | None) -> dict | None:
         return None
     values = _cached(data, row_key)
     axes = _row_axes(data, row_key)
-    for period in _order([item for item in data.periods if item.get("axis_id") in axes]):
+    for period in _order(
+        [item for item in data.periods if item.get("axis_id") in axes]
+    ):
         if (period.get("axis_id"), period.get("period_id")) in values:
             return period
     return None
@@ -316,10 +360,22 @@ def _immediately_before(data: AuditInput, earlier: dict, later: dict) -> bool:
         return True
     if earlier.get("axis_id") != later.get("axis_id"):
         return False
-    ordered = [item.get("period_id") for item in _order([item for item in data.periods if item.get("axis_id") == earlier.get("axis_id")])]
+    ordered = [
+        item.get("period_id")
+        for item in _order(
+            [
+                item
+                for item in data.periods
+                if item.get("axis_id") == earlier.get("axis_id")
+            ]
+        )
+    ]
     if earlier.get("period_id") not in ordered or later.get("period_id") not in ordered:
         return False
-    return ordered.index(later.get("period_id")) == ordered.index(earlier.get("period_id")) + 1
+    return (
+        ordered.index(later.get("period_id"))
+        == ordered.index(earlier.get("period_id")) + 1
+    )
 
 
 def _boundary_hits_axis(data: AuditInput, primary: dict, actual: list[dict]) -> bool:
@@ -333,7 +389,9 @@ def _boundary_hits_axis(data: AuditInput, primary: dict, actual: list[dict]) -> 
         for period in data.periods
         if period.get("axis_id") in axes
     }
-    return any((period.get("axis_id"), period.get("period_id")) in owned for period in actual)
+    return any(
+        (period.get("axis_id"), period.get("period_id")) in owned for period in actual
+    )
 
 
 def _agreed(cuts: list[str | None]) -> str | None:
@@ -363,14 +421,23 @@ def _formula_cut(data: AuditInput, primary: dict) -> str | None:
     if not row_key:
         return None
     agreed = _agreed(
-        [_formula_switch(data, row_key, _axis_periods(data, axis, grain)) for axis in _row_axes(data, row_key)]
+        [
+            _formula_switch(data, row_key, _axis_periods(data, axis, grain))
+            for axis in _row_axes(data, row_key)
+        ]
     )
     return None if agreed in (None, _CONFLICT) else agreed
 
 
-def _formula_switch(data: AuditInput, row_key: str | None, timeline: list[dict]) -> str | None:
+def _formula_switch(
+    data: AuditInput, row_key: str | None, timeline: list[dict]
+) -> str | None:
     kinds = [_cell_kind(data, row_key, period) for period in timeline]
-    compact = [(period, kind) for period, kind in zip(timeline, kinds, strict=True) if kind != "blank"]
+    compact = [
+        (period, kind)
+        for period, kind in zip(timeline, kinds, strict=True)
+        if kind != "blank"
+    ]
     if not compact:
         return None
     labels = [kind for _, kind in compact]
@@ -405,7 +472,9 @@ def _fact_formula(data: AuditInput, fact: dict) -> bool:
         return True
     axis = fact.get("axis_id")
     for link in data.links:
-        if link.get("row_key") != fact.get("row_key") or link.get("period_id") != fact.get("period_id"):
+        if link.get("row_key") != fact.get("row_key") or link.get(
+            "period_id"
+        ) != fact.get("period_id"):
             continue
         if not (link.get("formula") or link.get("cell")):
             continue
@@ -427,7 +496,9 @@ def _span_cuts(data: AuditInput) -> list[str | None]:
         grain = _primary_grain(data, primary)
         for ref in _form_rows(data, concept, primary):
             for axis in _row_axes(data, ref["row_key"]):
-                cuts.append(_span_cut(data, _axis_periods(data, axis, grain), ref["row_key"]))
+                cuts.append(
+                    _span_cut(data, _axis_periods(data, axis, grain), ref["row_key"])
+                )
     return cuts
 
 
@@ -437,7 +508,10 @@ def _span_cut(data: AuditInput, timeline: list[dict], row_key: str) -> str | Non
     if not timeline:
         return None
     values = _cached(data, row_key)
-    filled = [(period.get("axis_id"), period.get("period_id")) in values for period in timeline]
+    filled = [
+        (period.get("axis_id"), period.get("period_id")) in values
+        for period in timeline
+    ]
     if not any(filled) or all(filled):
         return None
     gap = filled.index(False)
@@ -448,7 +522,11 @@ def _span_cut(data: AuditInput, timeline: list[dict], row_key: str) -> str | Non
 
 def _axis_periods(data: AuditInput, axis_id: str, grain: str | None) -> list[dict]:
     return _order(
-        [period for period in data.periods if period.get("axis_id") == axis_id and _grain_ok(period, grain)]
+        [
+            period
+            for period in data.periods
+            if period.get("axis_id") == axis_id and _grain_ok(period, grain)
+        ]
     )
 
 

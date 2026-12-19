@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from .period_dates import as_date as _as_date
 from .period_dates import sums_formula as _sums_formula
@@ -10,17 +11,19 @@ from .period_dates import year_of as _year_of
 
 _QUARTER_DIFFERENCE = re.compile(
     r'^=IF\(R(?:\d+|\[-?\d+\])C(?:\[0\])?="1",'
-    r'(?P<source>R(?:\d+|\[-?\d+\]))C(?:\[0\])?,'
-    r'(?P=source)C(?:\[0\])?-(?P=source)C\[-1\]\)$'
+    r"(?P<source>R(?:\d+|\[-?\d+\]))C(?:\[0\])?,"
+    r"(?P=source)C(?:\[0\])?-(?P=source)C\[-1\]\)$"
 )
 
 
-_QUARTER_STATEMENT = re.compile(r"\b(?:за\s+(?:кв\.|квартал\b)|for the quarter\b|quarterly\b)", re.IGNORECASE)
+_QUARTER_STATEMENT = re.compile(
+    r"\b(?:за\s+(?:кв\.|квартал\b)|for the quarter\b|quarterly\b)", re.IGNORECASE
+)
 
 
 def _ltm_formula(
     row: dict,
-    formulas,
+    formulas: Any,
     calendar: dict | None,
     series: dict | None,
 ) -> bool:
@@ -65,7 +68,7 @@ def _ltm_formula(
 
 def _ytd_formula(
     row: dict,
-    formulas,
+    formulas: Any,
     calendar: dict | None,
     series: dict | None,
 ) -> bool:
@@ -94,7 +97,9 @@ def _ytd_formula(
     return _prefix_sum(by_period, located, calendar, keys)
 
 
-def _running_add(by_period, row_key: str, located: dict, calendar: dict, keys: set[tuple]) -> bool:
+def _running_add(
+    by_period: dict, row_key: str, located: dict, calendar: dict, keys: set[tuple]
+) -> bool:
     """Каждый период после первого в году прибавляет предыдущую ячейку этой строки."""
 
     wanted = {(str(axis), str(period_id)) for axis, period_id in keys}
@@ -102,13 +107,19 @@ def _running_add(by_period, row_key: str, located: dict, calendar: dict, keys: s
     for (axis, period_id), meta in calendar.items():
         if (str(axis), str(period_id)) not in wanted:
             continue
-        by_axis.setdefault(str(axis), []).append((int(meta.get("period_index") or 0), str(period_id), meta))
+        by_axis.setdefault(str(axis), []).append(
+            (int(meta.get("period_index") or 0), str(period_id), meta)
+        )
     qualified = False
     for items in by_axis.values():
         items.sort()
         order = [period_id for _index, period_id, _meta in items]
-        previous = {period_id: order[index - 1] for index, period_id in enumerate(order) if index}
-        years: dict[object, list[str]] = {}
+        previous = {
+            period_id: order[index - 1]
+            for index, period_id in enumerate(order)
+            if index
+        }
+        years: dict[int, list[str]] = {}
         for _index, period_id, meta in items:
             year = _year_of(meta)
             if year is None:
@@ -118,7 +129,12 @@ def _running_add(by_period, row_key: str, located: dict, calendar: dict, keys: s
             if len(period_ids) < 2:
                 continue
             flags = [
-                _adds_previous(by_period.get(period_id) or [], row_key, previous.get(period_id), located)
+                _adds_previous(
+                    by_period.get(period_id) or [],
+                    row_key,
+                    previous.get(period_id),
+                    located,
+                )
                 for period_id in period_ids
             ]
             if flags[0] or not all(flags[1:]):
@@ -127,7 +143,9 @@ def _running_add(by_period, row_key: str, located: dict, calendar: dict, keys: s
     return qualified
 
 
-def _prefix_sum(by_period: dict, located: dict, calendar: dict, keys: set[tuple]) -> bool:
+def _prefix_sum(
+    by_period: dict, located: dict, calendar: dict, keys: set[tuple]
+) -> bool:
     """Сумма с начала года по одной строке. Следующий год эту сумму не продолжает.
 
     Если в новом году есть число, его формула должна начинаться в этом году.
@@ -140,7 +158,7 @@ def _prefix_sum(by_period: dict, located: dict, calendar: dict, keys: set[tuple]
     qualified = False
     for axis, period_ids in by_axis.items():
         order = _axis_order(calendar, axis)
-        years: dict[object, list[str]] = {}
+        years: dict[int, list[str]] = {}
         for period_id in period_ids:
             meta = next((meta for _index, pid, meta in order if pid == period_id), None)
             year = _year_of(meta) if meta else None
@@ -155,10 +173,14 @@ def _prefix_sum(by_period: dict, located: dict, calendar: dict, keys: set[tuple]
                     return False
                 prefix = year_ids[: year_ids.index(period_id) + 1]
                 formulas = by_period.get(period_id) or []
-                current = next((item for _index, pid, item in order if pid == period_id), None)
+                current = next(
+                    (item for _index, pid, item in order if pid == period_id), None
+                )
                 quarter = _quarter_number(current)
                 matched = any(
-                    _covers_prefix(formula, located, prefix, calendar, quarter=quarter, year=year)
+                    _covers_prefix(
+                        formula, located, prefix, calendar, quarter=quarter, year=year
+                    )
                     for formula in formulas
                 )
                 if len(prefix) < 2:
@@ -234,7 +256,11 @@ def _covers_prefix(
 
     text = str(formula.get("formula") or "")
     number = quarter if quarter is not None else len(prefix)
-    slots = _quarter_slots(calendar, year, number) if year is not None and quarter is not None else None
+    slots = (
+        _quarter_slots(calendar, year, number)
+        if year is not None and quarter is not None
+        else None
+    )
     if _is_choice(text):
         branch = _branch_for_quarter(text, number)
         refs = _branch_cells(branch, str(formula.get("cell") or "")) if branch else []
@@ -244,7 +270,9 @@ def _covers_prefix(
             return False
     if len(prefix) > 1 and not _sums_formula(formula) and not _is_choice(text):
         return False
-    return _periods_are_prefix(list(formula.get("refs") or []), located, prefix, calendar, slots=slots)
+    return _periods_are_prefix(
+        list(formula.get("refs") or []), located, prefix, calendar, slots=slots
+    )
 
 
 def _periods_are_prefix(
@@ -263,8 +291,16 @@ def _periods_are_prefix(
             continue
         row_key, period_id = target
         by_row.setdefault(str(row_key), []).append(str(period_id))
-    wanted = list(slots) if slots else sorted(_slot(calendar, period_id) for period_id in prefix)
-    matched = [row for row, periods in by_row.items() if sorted(_slot(calendar, period_id) for period_id in periods) == wanted]
+    wanted = (
+        list(slots)
+        if slots
+        else sorted(_slot(calendar, period_id) for period_id in prefix)
+    )
+    matched = [
+        row
+        for row, periods in by_row.items()
+        if sorted(_slot(calendar, period_id) for period_id in periods) == wanted
+    ]
     if len(matched) != 1:
         return False
     for row, periods in by_row.items():
@@ -300,7 +336,11 @@ def _branch_for_quarter(text: str, quarter: int) -> str | None:
         body = body[1:].strip()
     choose = _call_args(body, "CHOOSE") or _call_args(body, "ВЫБОР")
     if choose is not None:
-        if quarter < 1 or len(choose) <= quarter or not (_CELL_FIND.search(choose[0]) or _R1C1_FIND.search(choose[0])):
+        if (
+            quarter < 1
+            or len(choose) <= quarter
+            or not (_CELL_FIND.search(choose[0]) or _R1C1_FIND.search(choose[0]))
+        ):
             return None
         return choose[quarter]
     return _if_branch(body, quarter)
@@ -318,7 +358,11 @@ def _if_branch(text: str, quarter: int) -> str | None:
     nested = _if_branch(args[2], quarter)
     if nested is not None:
         return nested
-    if number is not None and quarter == number + 1 and _call_args(args[2], "IF") is None:
+    if (
+        number is not None
+        and quarter == number + 1
+        and _call_args(args[2], "IF") is None
+    ):
         return args[2]
     return None
 
@@ -391,11 +435,20 @@ def _branch_cells(branch: str, origin: str) -> list[str]:
             continue
         covered.append((match.start(), match.end()))
         sheet = _sheet_of(match.group("sheet"), default_sheet)
-        found.append(f"{sheet}!{_col_letters(int(match.group('col')))}{match.group('row')}")
+        found.append(
+            f"{sheet}!{_col_letters(int(match.group('col')))}{match.group('row')}"
+        )
     for match in _CELL_FIND.finditer(branch):
         if any(start <= match.start() < end for start, end in covered):
             continue
-        found.append(_cell_id(match.group("sheet"), match.group("col"), match.group("row"), default_sheet))
+        found.append(
+            _cell_id(
+                match.group("sheet"),
+                match.group("col"),
+                match.group("row"),
+                default_sheet,
+            )
+        )
     return found
 
 
@@ -405,11 +458,17 @@ def _range_cells(match: re.Match[str], default_sheet: str) -> list[str]:
     r1, r2 = sorted((int(match.group("r1")), int(match.group("r2"))))
     if c2 - c1 > 64 or r2 - r1 > 64:
         return []
-    return [f"{sheet}!{_col_letters(col)}{row}" for row in range(r1, r2 + 1) for col in range(c1, c2 + 1)]
+    return [
+        f"{sheet}!{_col_letters(col)}{row}"
+        for row in range(r1, r2 + 1)
+        for col in range(c1, c2 + 1)
+    ]
 
 
 def _cell_id(sheet: str | None, col: str, row: str, default_sheet: str) -> str:
-    return f"{_sheet_of(sheet, default_sheet)}!{col.lstrip('$').upper()}{row.lstrip('$')}"
+    return (
+        f"{_sheet_of(sheet, default_sheet)}!{col.lstrip('$').upper()}{row.lstrip('$')}"
+    )
 
 
 def _sheet_of(sheet: str | None, default_sheet: str) -> str:
@@ -461,7 +520,9 @@ def _axis_order(calendar: dict, axis: str) -> list[tuple[int, str, dict]]:
     return items
 
 
-def _adds_previous(formulas: list[dict], row_key: str, prior: str | None, located: dict) -> bool:
+def _adds_previous(
+    formulas: list[dict], row_key: str, prior: str | None, located: dict
+) -> bool:
     """Формула прибавляет предыдущую ячейку. Голая ссылка на неё сложением не считается."""
 
     if not prior:
@@ -474,11 +535,16 @@ def _adds_previous(formulas: list[dict], row_key: str, prior: str | None, locate
     return False
 
 
-def _copies_previous(by_period: dict, row_key: str, located: dict, calendar: dict) -> bool:
+def _copies_previous(
+    by_period: dict, row_key: str, located: dict, calendar: dict
+) -> bool:
     """Копирование предыдущей ячейки без сложения — остаток или штопор."""
 
     by_axis: dict[str, list[str]] = {}
-    ranked = sorted(calendar.items(), key=lambda item: (str(item[0][0]), int(item[1].get("period_index") or 0)))
+    ranked = sorted(
+        calendar.items(),
+        key=lambda item: (str(item[0][0]), int(item[1].get("period_index") or 0)),
+    )
     for (axis, period_id), _meta in ranked:
         by_axis.setdefault(str(axis), []).append(str(period_id))
     previous: dict[str, str] = {}
@@ -498,7 +564,9 @@ def _copies_previous(by_period: dict, row_key: str, located: dict, calendar: dic
     return False
 
 
-def _period_keys(series: dict | None, calendar: dict | None) -> tuple[str | None, set[tuple]]:
+def _period_keys(
+    series: dict | None, calendar: dict | None
+) -> tuple[str | None, set[tuple]]:
     """Зерно и ключи колонок, в которых у строки есть число. Смешанное зерно пусто."""
 
     if not series or not calendar:

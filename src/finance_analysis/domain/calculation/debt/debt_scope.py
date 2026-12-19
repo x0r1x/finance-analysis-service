@@ -11,8 +11,11 @@ from .debt_text import evidence as _evidence
 from .debt_text import report_headings as _report_headings
 
 _PERIMETER_ALIASES = {
-    "group": "consolidated", "consolidated": "consolidated",
-    "separate": "standalone", "individual": "standalone", "standalone": "standalone",
+    "group": "consolidated",
+    "consolidated": "consolidated",
+    "separate": "standalone",
+    "individual": "standalone",
+    "standalone": "standalone",
 }
 
 
@@ -22,14 +25,18 @@ _EN_REPORT = (
 )
 
 
-_RU_MODIFIER = r"\s+\(?(?:бухгалтерск|финансов|промежуточн|сокращенн|(?:не)?аудированн)\w+\)?"
+_RU_MODIFIER = (
+    r"\s+\(?(?:бухгалтерск|финансов|промежуточн|сокращенн|(?:не)?аудированн)\w+\)?"
+)
 
 
 # «Балансовый» — прилагательное, не имя отчёта «баланс». Склонения баланса остаются.
 _RU_BALANCE = r"баланс(?:ами|ах|ом|ов|а|у|е|ы)?(?!\w)"
 
 
-_RU_REPORT_NOUN = rf"(?:отчетност\w*|{_RU_BALANCE}|отчет\w*\s+о\s+финансовом\s+положении)"
+_RU_REPORT_NOUN = (
+    rf"(?:отчетност\w*|{_RU_BALANCE}|отчет\w*\s+о\s+финансовом\s+положении)"
+)
 
 
 # Квалификатор стоит перед именем отчёта. Между ними могут быть уточнения.
@@ -98,10 +105,18 @@ _SCOPE_WORD = re.compile(rf"{_EN_SCOPE_WORD}|{_RU_SCOPE_WORD}")
 def _scope_kinds(text: str) -> set[str]:
     kinds = set()
     for word in _SCOPE_WORD.findall(text):
-        separate = word.startswith((
-            "non", "unconsolidated", "standalone", "separate", "individual",
-            "не", "отдельн", "индивидуальн",
-        ))
+        separate = word.startswith(
+            (
+                "non",
+                "unconsolidated",
+                "standalone",
+                "separate",
+                "individual",
+                "не",
+                "отдельн",
+                "индивидуальн",
+            )
+        )
         kinds.add("standalone" if separate else "consolidated")
     return kinds
 
@@ -111,7 +126,10 @@ def _heading_scope(heading: str) -> str | None:
 
     folded = heading.strip().casefold().replace("ё", "е")
     mixed = _MIXED_REPORT.search(folded)
-    if mixed is not None and _scope_kinds(mixed.group(0)) == {"consolidated", "standalone"}:
+    if mixed is not None and _scope_kinds(mixed.group(0)) == {
+        "consolidated",
+        "standalone",
+    }:
         return "mixed"
     cleaned = _NEGATED_GROUP.sub(" ", folded)
     group = bool(_GROUP_REPORT.search(cleaned))
@@ -129,8 +147,12 @@ def _reporting_scope(row: dict) -> tuple[str, str]:
     """Явный охват отчётности; произвольное имя листа не является периметром."""
 
     evidence = _evidence(row)
-    perimeter = str(row.get("perimeter") or evidence.get("perimeter") or "").strip().casefold()
-    company = str(row.get("company") or evidence.get("company") or "").strip().casefold()
+    perimeter = (
+        str(row.get("perimeter") or evidence.get("perimeter") or "").strip().casefold()
+    )
+    company = (
+        str(row.get("company") or evidence.get("company") or "").strip().casefold()
+    )
     if perimeter:
         return _PERIMETER_ALIASES.get(perimeter, perimeter), company
     metadata = row.get("debt_row_metadata")
@@ -151,7 +173,9 @@ def _mixed_scope_heading(row: dict) -> str | None:
     return None
 
 
-def _representative_debt_rows(bindings: list[dict], active: frozenset[str]) -> list[dict]:
+def _representative_debt_rows(
+    bindings: list[dict], active: frozenset[str]
+) -> list[dict]:
     """Один представитель на роль; при дублях берётся строка с доказанным охватом."""
 
     by_concept: dict[str, list[dict]] = defaultdict(list)
@@ -170,14 +194,18 @@ def _representative_debt_rows(bindings: list[dict], active: frozenset[str]) -> l
     return reps
 
 
-def _unproven_mixed_composition_reason(bindings: list[dict], active: frozenset[str]) -> str | None:
+def _unproven_mixed_composition_reason(
+    bindings: list[dict], active: frozenset[str]
+) -> str | None:
     """Смешанный охват не доказывает один отчёт и не склеивает разные смешанные заголовки."""
 
     reps = _representative_debt_rows(bindings, active)
     if not reps:
         return None
     mixed_heads = {
-        heading for row in reps if (heading := _mixed_scope_heading(row)) is not None
+        heading
+        for row in reps
+        if (heading := _mixed_scope_heading(row)) is not None
         and _reporting_scope(row)[0] == "mixed"
     }
     if len(mixed_heads) > 1:

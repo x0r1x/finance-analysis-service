@@ -94,7 +94,9 @@ def _returns_of_route_for() -> frozenset[str]:
     found = {
         node.value.value
         for node in ast.walk(tree)
-        if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+        if isinstance(node, ast.Return)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
     }
     return frozenset(found)
 
@@ -128,8 +130,10 @@ def run_calculation(
     definition = context.definition
     if _uses_todays_calculator(request, plan, definition):
         return executor.execute(context)
-    if not _plan_matches(plan, definition):
-        return CalculationOutcome(_refusal(request.metric, _integrity_reason(plan, definition)), None)
+    if plan is None or definition is None or not _plan_matches(plan, definition):
+        return CalculationOutcome(
+            _refusal(request.metric, _integrity_reason(plan, definition)), None
+        )
     try:
         return execute_bound(
             executor,
@@ -150,9 +154,13 @@ class DispatchCoverExecutor:
         self.request = request
 
     def execute(self, context: MetricExecutionContext) -> CalculationOutcome:
-        result = _guarded_call(self.request, context, lambda: _call_dispatch_cover(self.request, context))
+        result = _guarded_call(
+            self.request, context, lambda: _call_dispatch_cover(self.request, context)
+        )
         if result is None:
-            return CalculationOutcome(_refusal(self.request.metric, "missing_executor"), None)
+            return CalculationOutcome(
+                _refusal(self.request.metric, "missing_executor"), None
+            )
         return _outcome(result)
 
 
@@ -165,7 +173,9 @@ class LoanLifeExecutor:
     def execute(self, context: MetricExecutionContext) -> CalculationOutcome:
         configuration = configuration_for(self.request)
         context = replace(context, configuration=configuration)
-        result = _guarded_call(self.request, context, lambda: _call_loan_life(self.request, context))
+        result = _guarded_call(
+            self.request, context, lambda: _call_loan_life(self.request, context)
+        )
         identity = None
         digest = getattr(context.plan, "content_sha256", None)
         if digest and context.configuration is not None:
@@ -184,7 +194,11 @@ class ReducedExecutor:
         self.request = request
 
     def execute(self, context: MetricExecutionContext) -> CalculationOutcome:
-        return _outcome(_guarded_call(self.request, context, lambda: _call_reduced(self.request, context)))
+        return _outcome(
+            _guarded_call(
+                self.request, context, lambda: _call_reduced(self.request, context)
+            )
+        )
 
 
 class AdscrExecutor:
@@ -194,7 +208,11 @@ class AdscrExecutor:
         self.request = request
 
     def execute(self, context: MetricExecutionContext) -> CalculationOutcome:
-        return _outcome(_guarded_call(self.request, context, lambda: _call_adscr(self.request, context)))
+        return _outcome(
+            _guarded_call(
+                self.request, context, lambda: _call_adscr(self.request, context)
+            )
+        )
 
 
 class SelectRatioExecutor:
@@ -211,7 +229,9 @@ class SelectRatioExecutor:
         )
 
         clear_trace()
-        return CalculationOutcome(_call_select_ratio(self.request, context), None, take_trace())
+        return CalculationOutcome(
+            _call_select_ratio(self.request, context), None, take_trace()
+        )
 
 
 CALCULATION_EXECUTORS: dict[str, type] = {
@@ -242,7 +262,11 @@ def _resolve_definition(request: CalculationRequest, context: MetricExecutionCon
 
     supplied = request.definition
     bound = context.definition
-    if supplied is not None and bound is not None and supplied.definition_hash != bound.definition_hash:
+    if (
+        supplied is not None
+        and bound is not None
+        and supplied.definition_hash != bound.definition_hash
+    ):
         return _CONFLICT
     if bound is not None:
         return bound
@@ -259,7 +283,11 @@ def _uses_todays_calculator(request: CalculationRequest, plan, definition) -> bo
     https://www.w3.org/TR/prov-dm/#term-Usage
     """
 
-    if plan is None or getattr(plan, "status", None) != "resolved" or definition is None:
+    if (
+        plan is None
+        or getattr(plan, "status", None) != "resolved"
+        or definition is None
+    ):
         return True
     return (
         request.metric in _DERIVED_ON_DSCR
@@ -280,7 +308,10 @@ def _plan_matches(plan, definition) -> bool:
 def _integrity_reason(plan, definition) -> str:
     if plan.metric_id != definition.metric_id:
         return "metric_mismatch"
-    if plan.variant != definition.variant or plan.variant_source != definition.variant_source:
+    if (
+        plan.variant != definition.variant
+        or plan.variant_source != definition.variant_source
+    ):
         return "variant_mismatch"
     return "definition_mismatch"
 
@@ -333,7 +364,9 @@ def _outcome(result, execution_identity: str | None = None) -> CalculationOutcom
     )
     from finance_analysis.domain.calculation.plan.execution_branches import take_trace
 
-    return CalculationOutcome(result, take_staged_evidence(), take_trace(), execution_identity)
+    return CalculationOutcome(
+        result, take_staged_evidence(), take_trace(), execution_identity
+    )
 
 
 def _refusal(metric: str, reason: str) -> dict:
@@ -424,13 +457,20 @@ def _call_reduced(request: CalculationRequest, context: MetricExecutionContext):
         dscr_reductions,
     )
 
-    return dscr_reductions(request.metric, plan=context.plan, collect=request.collect, **_common(request))
+    return dscr_reductions(
+        request.metric, plan=context.plan, collect=request.collect, **_common(request)
+    )
 
 
 def _call_adscr(request: CalculationRequest, context: MetricExecutionContext):
     from finance_analysis.domain.calculation.coverage.engine.cover_metrics import adscr
 
-    return adscr(direction=request.direction, plan=context.plan, collect=request.collect, **_common(request))
+    return adscr(
+        direction=request.direction,
+        plan=context.plan,
+        collect=request.collect,
+        **_common(request),
+    )
 
 
 def _call_select_ratio(request: CalculationRequest, context: MetricExecutionContext):

@@ -93,7 +93,11 @@ async def test_score_without_embed_builds_the_catalog_once():
     try:
         rows = prepare_rows({"dim_row": [_row("a"), _row("b")]}, [], CATALOG, None)
         pipeline = MappingPipeline(
-            type("M", (), {"embed": None, "rerank": FakeRerank(), "clm": None, "llm": None})(),
+            type(
+                "M",
+                (),
+                {"embed": None, "rerank": FakeRerank(), "clm": None, "llm": None},
+            )(),
             settings=Settings(FAS_REDIS_URL="redis://unused"),
         )
         result = await pipeline.score(
@@ -138,7 +142,12 @@ def _context(rows: int, periods: int = 11) -> dict:
                 "id": "years",
                 "sheet": "Model",
                 "periods": [
-                    {"col": 4 + period, "period_key": str(2020 + period), "index": period, "text": str(2020 + period)}
+                    {
+                        "col": 4 + period,
+                        "period_key": str(2020 + period),
+                        "index": period,
+                        "text": str(2020 + period),
+                    }
                     for period in range(periods)
                 ],
             }
@@ -171,10 +180,14 @@ async def test_context_parse_runs_off_the_event_loop(monkeypatch):
     monkeypatch.setattr(http_module.anyio.to_thread, "run_sync", spy)
 
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=raw, headers={"content-type": "application/json"})
+        return httpx.Response(
+            200, content=raw, headers={"content-type": "application/json"}
+        )
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    builder = HttpBuilder(Settings(BUILDER_BASE_URL="http://builder"), client=client, cpu=limiter)
+    builder = HttpBuilder(
+        Settings(BUILDER_BASE_URL="http://builder"), client=client, cpu=limiter
+    )
     snapshot = await builder.context("job")
     await client.aclose()
     assert len(snapshot.rows) == 2
@@ -217,8 +230,18 @@ async def test_after_derive_sums_facts_off_the_event_loop(monkeypatch):
     learning.embed_model = ""
     learning._cpu = limiter
     prepared = [_row("a")]
-    bindings = [{"binding_key": "a", "status": "unknown", "source": "inferred", "importance": "peripheral", "row_key": "a"}]
-    facts = [{"row_key": "a", "axis_id": "ax", "period_id": "p", "normalized_value": "12.5"}]
+    bindings = [
+        {
+            "binding_key": "a",
+            "status": "unknown",
+            "source": "inferred",
+            "importance": "peripheral",
+            "row_key": "a",
+        }
+    ]
+    facts = [
+        {"row_key": "a", "axis_id": "ax", "period_id": "p", "normalized_value": "12.5"}
+    ]
     found = await learning.after_derive(
         "job",
         prepared=prepared,
@@ -257,7 +280,12 @@ async def test_large_synthetic_book_does_not_block_the_event_loop():
     raw = json.dumps(_context(15_000)).encode()
     rows = [_row(f"r{index}") for index in range(8_000)]
     facts = [
-        {"row_key": f"r{index % 1000}", "axis_id": "ax", "period_id": f"p{index % 11}", "normalized_value": "12.5"}
+        {
+            "row_key": f"r{index % 1000}",
+            "axis_id": "ax",
+            "period_id": f"p{index % 11}",
+            "normalized_value": "12.5",
+        }
         for index in range(600_000)
     ]
 
@@ -266,7 +294,9 @@ async def test_large_synthetic_book_does_not_block_the_event_loop():
             return [(0, 1.0)]
 
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=raw, headers={"content-type": "application/json"})
+        return httpx.Response(
+            200, content=raw, headers={"content-type": "application/json"}
+        )
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     builder = HttpBuilder(Settings(BUILDER_BASE_URL="http://builder"), client=client)
@@ -281,7 +311,15 @@ async def test_large_synthetic_book_does_not_block_the_event_loop():
     learning.embed_model = ""
     learning._cpu = anyio.CapacityLimiter(2)
     prepared = [_row("a")]
-    bindings = [{"binding_key": "a", "status": "unknown", "source": "inferred", "importance": "peripheral", "row_key": "a"}]
+    bindings = [
+        {
+            "binding_key": "a",
+            "status": "unknown",
+            "source": "inferred",
+            "importance": "peripheral",
+            "row_key": "a",
+        }
+    ]
     phases: list[tuple[str, int]] = []
     gc.collect()
     gc.disable()
@@ -437,7 +475,9 @@ async def test_large_derive_does_not_block_the_event_loop():
         )
     assert max(gaps) < LIMIT
     assert _without_clock(derived) == _without_clock(direct)
-    reasons = {row["row_key"]: row["exclusion_reason"] for row in derived["row_semantics"]}
+    reasons = {
+        row["row_key"]: row["exclusion_reason"] for row in derived["row_semantics"]
+    }
     assert reasons == {
         "valued": None,
         "blank": "empty_series",

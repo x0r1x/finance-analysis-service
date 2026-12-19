@@ -42,10 +42,16 @@ async def embed_or_none(self, texts: list[str]) -> list[list[float] | None]:
     vectors: list[list[float]] = []
     try:
         for start in range(0, len(filled), EMBED_BATCH):
-            vectors.extend(await self.models.embed.embed(filled[start : start + EMBED_BATCH], deadline=deadline))
+            vectors.extend(
+                await self.models.embed.embed(
+                    filled[start : start + EMBED_BATCH], deadline=deadline
+                )
+            )
     except ModelDegraded:
         return [None for _ in texts]
-    return [vector if text else None for vector, text in zip(vectors, texts, strict=True)]
+    return [
+        vector if text else None for vector, text in zip(vectors, texts, strict=True)
+    ]
 
 
 async def labeling(self, prepared, bindings, facts, links, package, identities):
@@ -56,11 +62,14 @@ async def labeling(self, prepared, bindings, facts, links, package, identities):
     for start in range(0, len(batch), FACT_SLICE):
         chunk = batch[start : start + FACT_SLICE]
         await breathe()
-        await anyio.to_thread.run_sync(
-            lambda chunk=chunk: absorb_facts(chunk, order, cell_row, values),
-            limiter=self._cpu,
-        )
-    return labeling_from(prepared, bindings, links, package, identities, values, cell_row, order)
+
+        def _absorb(chunk=chunk):
+            return absorb_facts(chunk, order, cell_row, values)
+
+        await anyio.to_thread.run_sync(_absorb, limiter=self._cpu)
+    return labeling_from(
+        prepared, bindings, links, package, identities, values, cell_row, order
+    )
 
 
 async def after_derive(
@@ -78,14 +87,16 @@ async def after_derive(
     profile: str | None,
     identities: dict[str, list[str]],
 ) -> dict:
-    labeling = await self._labeling(prepared, bindings, facts, links, package, identities)
+    labeling = await self._labeling(
+        prepared, bindings, facts, links, package, identities
+    )
 
     def _votes():
         return run_all(labeling)
 
     votes = await anyio.to_thread.run_sync(_votes, limiter=self._cpu)
     rows = {row["binding_key"]: row for row in prepared}
-    signals = []
+    signals: list[dict] = []
     for vote in votes:
         source = rows.get(vote.binding_key)
         if source is None:
@@ -93,8 +104,16 @@ async def after_derive(
         add_signal(
             signals,
             signal(
-                job_id, profile, vote.binding_key, str(source.get("label") or ""), vote.concept, vote.polarity, vote.kind,
-                actor="system:lf", evidence_ref=f"{job_id}:lf", glossary_version=glossary_version,
+                job_id,
+                profile,
+                vote.binding_key,
+                str(source.get("label") or ""),
+                vote.concept,
+                vote.polarity,
+                vote.kind,
+                actor="system:lf",
+                evidence_ref=f"{job_id}:lf",
+                glossary_version=glossary_version,
             ),
         )
     await self._signals(signals)
@@ -110,7 +129,9 @@ async def after_derive(
         label_norm = normalize_label(label).strip()
         if not label_norm:
             continue
-        share = float(totals.get(row.get("row_key"), Decimal(0)) / grand) if grand else None
+        share = (
+            float(totals.get(row.get("row_key"), Decimal(0)) / grand) if grand else None
+        )
         unknown.append(
             {
                 "unmapped_id": str(ULID()),
@@ -160,7 +181,7 @@ async def cluster_unmapped(self, package) -> dict:
         # Без эмбеддингов кластер — одинаковая нормализованная метка.
         groups[f"l:{row['label_norm']}"].append(row)
     created = []
-    for name, members in sorted(groups.items()):
+    for _name, members in sorted(groups.items()):
         books = {row["job_id"] for row in members}
         critical = any(row.get("importance") == "critical" for row in members)
         if len(books) < self.settings.propose_min_books and not critical:
@@ -172,11 +193,26 @@ async def cluster_unmapped(self, package) -> dict:
 async def propose_cluster(self, members: list[dict], package) -> dict:
     texts = Counter(row["path_text"].split(" › ")[-1] for row in members)
     top_label = texts.most_common(1)[0][0]
-    nearest = Counter(row["nearest_concept"] for row in members if row.get("nearest_concept")).most_common(1)
+    nearest = Counter(
+        row["nearest_concept"] for row in members if row.get("nearest_concept")
+    ).most_common(1)
     concept = nearest[0][0] if nearest else None
-    units = Counter(row.get("unit") for row in members if row.get("unit")).most_common(1)
-    cluster_id = "u-" + hashlib.sha1("|".join(sorted(f"{r['job_id']}:{r['binding_key']}" for r in members)).encode()).hexdigest()[:10]
-    impact = sum(IMPORTANCE_WEIGHT.get(row.get("importance") or "peripheral", 1.0) * float(row.get("value_share") or 0.0) for row in members)
+    units = Counter(row.get("unit") for row in members if row.get("unit")).most_common(
+        1
+    )
+    cluster_id = (
+        "u-"
+        + hashlib.sha1(
+            "|".join(
+                sorted(f"{r['job_id']}:{r['binding_key']}" for r in members)
+            ).encode()
+        ).hexdigest()[:10]
+    )
+    impact = sum(
+        IMPORTANCE_WEIGHT.get(row.get("importance") or "peripheral", 1.0)
+        * float(row.get("value_share") or 0.0)
+        for row in members
+    )
     impact *= len({row["job_id"] for row in members})
     draft = await self._draft(texts, concept, package)
     choice = await self._choose_type(top_label, texts, concept, package)
@@ -189,13 +225,22 @@ async def propose_cluster(self, members: list[dict], package) -> dict:
         "text": top_label,
         "origin": "cluster",
         "cluster_id": cluster_id,
-        "labels": [{"text": text, "count": count} for text, count in texts.most_common(20)],
+        "labels": [
+            {"text": text, "count": count} for text, count in texts.most_common(20)
+        ],
         "books": len({row["job_id"] for row in members}),
         "impact": round(impact, 6),
         "draft": draft,
         "clm": choice.get("clm"),
         "broader": choice.get("broader"),
-        "evidence": {"unit": units[0][0] if units else None, "importance": sorted({row.get("importance") for row in members})},
+        "evidence": {
+            "unit": units[0][0] if units else None,
+            "importance": sorted(
+                item
+                for item in {row.get("importance") for row in members}
+                if item is not None
+            ),
+        },
     }
     if kind_of == "synonym_of" and not target:
         body["type"] = "new_concept_under"
@@ -213,7 +258,10 @@ async def draft(self, texts: Counter, concept: str | None, package) -> dict | No
     prompt = f"{spec['labels']}{labels}{nearest}{spec['suffix']}"
     try:
         text = await self.models.llm.complete(
-            [{"role": "system", "content": spec["system"]}, {"role": "user", "content": prompt}],
+            [
+                {"role": "system", "content": spec["system"]},
+                {"role": "user", "content": prompt},
+            ],
             deadline=Deadline.after_ms(self.settings.llm_timeout_sec * 1000),
         )
     except ModelDegraded as exc:
@@ -226,13 +274,19 @@ async def draft(self, texts: Counter, concept: str | None, package) -> dict | No
     return draft if isinstance(draft, dict) else {"text": text[:2000]}
 
 
-async def choose_type(self, label: str, texts: Counter, concept: str | None, package) -> dict:
+async def choose_type(
+    self, label: str, texts: Counter, concept: str | None, package
+) -> dict:
     """Тип предложения — выбор CLM (§5.10.4 п. 4): сначала синоним, новое понятие — при существенном отличии."""
 
     broader = None
     if concept and concept in package.concepts:
         broader = package.concepts[concept].broader or concept
-    default = {"type": "synonym_of" if concept else "new_concept_under", "concept": concept, "broader": broader}
+    default = {
+        "type": "synonym_of" if concept else "new_concept_under",
+        "concept": concept,
+        "broader": broader,
+    }
     if self.models.clm is None:
         return default
     spec = prompt_load("choose_type")
@@ -243,12 +297,28 @@ async def choose_type(self, label: str, texts: Counter, concept: str | None, pac
     if concept:
         criteria[f"synonym_of:{concept}"] = spec["synonym_of"].format(concept=concept)
     if broader:
-        criteria[f"new_concept_under:{broader}"] = spec["new_concept_under"].format(broader=broader)
-    question = {"type": {"type": "choice", "instructions": spec["instructions"], "criteria": criteria}}
-    state = f"{spec['state_prefix']}{'; '.join(text for text, _c in texts.most_common(8))}"
+        criteria[f"new_concept_under:{broader}"] = spec["new_concept_under"].format(
+            broader=broader
+        )
+    question = {
+        "type": {
+            "type": "choice",
+            "instructions": spec["instructions"],
+            "criteria": criteria,
+        }
+    }
+    state = (
+        f"{spec['state_prefix']}{'; '.join(text for text, _c in texts.most_common(8))}"
+    )
     state = await self._with_shots(label, state)
     try:
-        answer = (await self.models.clm.choose(state, question, deadline=Deadline.after_ms(self.settings.clm_timeout_sec * 1000)))["type"]
+        answer = (
+            await self.models.clm.choose(
+                state,
+                question,
+                deadline=Deadline.after_ms(self.settings.clm_timeout_sec * 1000),
+            )
+        )["type"]
     except ModelDegraded:
         return default
     kind_of, _sep, target = answer["choice"].partition(":")
@@ -256,5 +326,3 @@ async def choose_type(self, label: str, texts: Counter, concept: str | None, pac
     if kind_of == "new_concept_under":
         out["broader"] = target or broader
     return out
-
-

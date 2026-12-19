@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import suppress
 
 from finance_analysis.application.acceptance import (
     Accepted,
@@ -35,14 +36,18 @@ from finance_analysis.domain.model_types import effective as model_type_effectiv
 
 LOG = logging.getLogger("fas.service")
 
+
 def _builder_warnings(manifest: dict) -> list[dict]:
     warnings = []
     for message in manifest.get("builder_warnings") or []:
-        warnings.append({"code": "builder_warning", "params": {"message": str(message)}})
+        warnings.append(
+            {"code": "builder_warning", "params": {"message": str(message)}}
+        )
     for item in manifest.get("warnings") or []:
         if isinstance(item, dict) and item.get("code"):
             warnings.append(item)
     return warnings
+
 
 async def book_view(
     self,
@@ -58,9 +63,12 @@ async def book_view(
     fresh = isinstance(ensured, Freshness)
     head = ensured.head if fresh else ensured
     if min_state_seq is not None and (head is None or head.state_seq < min_state_seq):
-        op = await self.ops.create_op("book.read", job_id, actor, {"min_state_seq": min_state_seq})
+        op = await self.ops.create_op(
+            "book.read", job_id, actor, {"min_state_seq": min_state_seq}
+        )
         return Accepted(op)
     return await self.describe(job_id, head, fresh=fresh)
+
 
 async def describe(self, job_id: str, head: Head | None, *, fresh: bool) -> BookView:
     if head is None:
@@ -102,7 +110,10 @@ async def describe(self, job_id: str, head: Head | None, *, fresh: bool) -> Book
         warnings.append(
             {
                 "code": "semantic_model_estimated",
-                "params": {"glossary": versions.get("glossary"), "semantic_model": estimated},
+                "params": {
+                    "glossary": versions.get("glossary"),
+                    "semantic_model": estimated,
+                },
             }
         )
     body = {
@@ -114,7 +125,10 @@ async def describe(self, job_id: str, head: Head | None, *, fresh: bool) -> Book
         "derive_key": head.derive_key,
         "semantic_model_version": versions.get("semantic_model"),
         "semantic_model_source": smv_source,
-        "profile": {"id": head.versions.get("profile", "p-0"), "version": head.versions.get("profile", "p-0")},
+        "profile": {
+            "id": head.versions.get("profile", "p-0"),
+            "version": head.versions.get("profile", "p-0"),
+        },
         "coverage_summary": {"status": "unknown"},
         "build_count": len([item for item in builds if item.endswith(".json")]),
         "active_operations": [],
@@ -126,6 +140,7 @@ async def describe(self, job_id: str, head: Head | None, *, fresh: bool) -> Book
     }
     body.update(await self._coverage_public(job_id, head))
     return BookView(body, warnings)
+
 
 async def _coverage_public(self, job_id: str, head: Head) -> dict:
     try:
@@ -147,18 +162,26 @@ async def _coverage_public(self, job_id: str, head: Head) -> dict:
         "critical_unknown": critical_unknown,
     }
 
-async def _rows_or_accepted(self, job_id: str, head: Head, dataset: str, actor: Actor, kind: str):
+
+async def _rows_or_accepted(
+    self, job_id: str, head: Head, dataset: str, actor: Actor, kind: str
+):
     try:
         return await self.books.dataset_rows(job_id, head, dataset)
     except (NotFound, StopIteration):
         op = await self.ops.create_op(kind, job_id, actor, {"dataset": dataset})
         return Accepted(op)
 
-async def semantics_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
+
+async def semantics_view(
+    self, job_id: str, actor: Actor, *, wait_sec: float
+) -> dict | Accepted:
     head = await self.books.head_ready(job_id, actor, wait_sec)
     if isinstance(head, Accepted):
         return head
-    rows = await self._rows_or_accepted(job_id, head, "row_semantics", actor, "semantics")
+    rows = await self._rows_or_accepted(
+        job_id, head, "row_semantics", actor, "semantics"
+    )
     if isinstance(rows, Accepted):
         return rows
     periods = await self.books.dataset_rows(job_id, head, "dim_period")
@@ -166,7 +189,9 @@ async def semantics_view(self, job_id: str, actor: Actor, *, wait_sec: float) ->
         semantics = await self.books.dataset_rows(job_id, head, "period_semantics")
     except (NotFound, StopIteration):
         semantics = []
-    phase_of = {(row["axis_id"], row["period_id"]): row.get("phase") for row in semantics}
+    phase_of = {
+        (row["axis_id"], row["period_id"]): row.get("phase") for row in semantics
+    }
     return {
         "build_key": head.build_key,
         "rows": rows,
@@ -181,8 +206,14 @@ async def semantics_view(self, job_id: str, actor: Actor, *, wait_sec: float) ->
         ],
     }
 
+
 async def cash_balance_profile_view(
-    self, job_id: str, actor: Actor, *, wait_sec: float, query: CashProfileQuery,
+    self,
+    job_id: str,
+    actor: Actor,
+    *,
+    wait_sec: float,
+    query: CashProfileQuery,
 ) -> dict | Accepted:
     head = await self.books.head_ready(job_id, actor, wait_sec)
     if isinstance(head, Accepted):
@@ -192,19 +223,23 @@ async def cash_balance_profile_view(
         periods = await self.books.dataset_rows(job_id, head, "dim_period")
         facts = await self.books.dataset_rows(job_id, head, "fact_observation")
     except (NotFound, StopIteration) as exc:
-        raise PreconditionFailed("Нет опубликованной проекции для профиля остатков") from exc
+        raise PreconditionFailed(
+            "Нет опубликованной проекции для профиля остатков"
+        ) from exc
     links = []
     if query.before_row_key and query.after_row_key:
-        try:
+        with suppress(NotFound, StopIteration):
+            # Межблочная пара без подтверждения не сопоставляется.
             links = await self.books.dataset_rows(job_id, head, "graph_links")
-        except (NotFound, StopIteration):
-            pass  # Межблочная пара без подтверждения не сопоставляется.
     return {
         "build_key": head.build_key,
         **cash_balance_profile(rows, facts, periods, links, query),
     }
 
-async def mapping_view(self, job_id: str, actor: Actor, *, wait_sec: float, query: dict | None = None) -> dict | Accepted:
+
+async def mapping_view(
+    self, job_id: str, actor: Actor, *, wait_sec: float, query: dict | None = None
+) -> dict | Accepted:
     head = await self.books.head_ready(job_id, actor, wait_sec)
     if isinstance(head, Accepted):
         return head
@@ -214,7 +249,12 @@ async def mapping_view(self, job_id: str, actor: Actor, *, wait_sec: float, quer
     counts: dict[str, int] = {}
     for row in rows:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
-    return {"build_key": head.build_key, "rows": filter_bindings(rows, query), "counts": counts}
+    return {
+        "build_key": head.build_key,
+        "rows": filter_bindings(rows, query),
+        "counts": counts,
+    }
+
 
 async def resolve_model_type(self, job_id: str, head: Head):
     """Действующий тип: факт книги, вывод по правилам, профиль. Score пишется в лог."""
@@ -241,6 +281,7 @@ async def resolve_model_type(self, job_id: str, head: Head):
     )
     return verdict
 
+
 async def _profile_dscr_variant(self, job_id: str) -> str | None:
     """Поле `dscr_variant`, иначе составной вариант определения.
 
@@ -266,7 +307,10 @@ async def _profile_dscr_variant(self, job_id: str) -> str | None:
         return None
     return name
 
-async def questions_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
+
+async def questions_view(
+    self, job_id: str, actor: Actor, *, wait_sec: float
+) -> dict | Accepted:
     head = await self.books.head_ready(job_id, actor, wait_sec)
     if isinstance(head, Accepted):
         return head
@@ -280,7 +324,9 @@ async def questions_view(self, job_id: str, actor: Actor, *, wait_sec: float) ->
         dim_rows = await self.books.dataset_rows(job_id, head, "dim_row")
     except (NotFound, StopIteration):
         dim_rows = []
-    package = await self._book_package(str(head.versions.get("glossary") or "none"), events)
+    package = await self._book_package(
+        str(head.versions.get("glossary") or "none"), events
+    )
     questions = concept_questions(
         job_id=job_id,
         bindings=mapped["rows"],
@@ -302,14 +348,25 @@ async def questions_view(self, job_id: str, actor: Actor, *, wait_sec: float) ->
                 "scope": job_id,
                 "reason": verdict.reason or "unknown",
                 "candidates": [
-                    {"label": item.type_id, "score": item.score, "reasons": list(item.reasons)}
+                    {
+                        "label": item.type_id,
+                        "score": item.score,
+                        "reasons": list(item.reasons),
+                    }
                     for item in verdict.candidates
                 ],
             },
         )
-    return {"questions": questions, "build_key": mapped["build_key"], "model_type": verdict.as_dict()}
+    return {
+        "questions": questions,
+        "build_key": mapped["build_key"],
+        "model_type": verdict.as_dict(),
+    }
 
-async def coverage_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
+
+async def coverage_view(
+    self, job_id: str, actor: Actor, *, wait_sec: float
+) -> dict | Accepted:
     head = await self.books.head_ready(job_id, actor, wait_sec)
     if isinstance(head, Accepted):
         return head
@@ -319,7 +376,9 @@ async def coverage_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> 
     public = await self._coverage_public(job_id, head)
     return {"build_key": head.build_key, "rows": rows, **public}
 
+
 _MAPPING_QUERY = frozenset({"status", "concept", "importance", "q"})
+
 
 def filter_bindings(rows: list[dict], query: dict | None) -> list[dict]:
     """Строки mapping по status, concept, importance и подстроке q. counts считаются до фильтра."""
@@ -340,7 +399,10 @@ def filter_bindings(rows: list[dict], query: dict | None) -> list[dict]:
     for row in rows:
         if status and row.get("status") != status:
             continue
-        if concept and concept not in {row.get("concept"), row.get("effective_concept")}:
+        if concept and concept not in {
+            row.get("concept"),
+            row.get("effective_concept"),
+        }:
             continue
         if importance and row.get("importance") != importance:
             continue
@@ -348,6 +410,7 @@ def filter_bindings(rows: list[dict], query: dict | None) -> list[dict]:
             continue
         found.append(row)
     return found
+
 
 coverage_public = _coverage_public
 profile_dscr_variant = _profile_dscr_variant

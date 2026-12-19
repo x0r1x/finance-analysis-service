@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
-_PACKAGE = _ROOT / "src" / "finance_analysis" / "domain" / "calculation" / "composed_ratio"
+_PACKAGE = (
+    _ROOT / "src" / "finance_analysis" / "domain" / "calculation" / "composed_ratio"
+)
 _PREFIX = "finance_analysis.domain.calculation.composed_ratio"
 
 _MODULES = frozenset(
@@ -218,7 +220,9 @@ _ALLOWED = frozenset(
 
 def _module_name(path: Path) -> str:
     rel = path.relative_to(_ROOT / "src")
-    parts = rel.parent.parts if path.name == "__init__.py" else rel.with_suffix("").parts
+    parts = (
+        rel.parent.parts if path.name == "__init__.py" else rel.with_suffix("").parts
+    )
     return ".".join(parts)
 
 

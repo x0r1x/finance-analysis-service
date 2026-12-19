@@ -147,7 +147,9 @@ def referenced_row(cell: str, *, default_sheet: str) -> tuple[str, int] | None:
     return parsed[0], parsed[1]
 
 
-def summed_row_refs(formula: str | None, *, default_sheet: str) -> tuple[tuple[str, int], ...] | None:
+def summed_row_refs(
+    formula: str | None, *, default_sheet: str
+) -> tuple[tuple[str, int], ...] | None:
     """Строки, которые формула складывает в итог.
 
     `formula` — текст формулы. `default_sheet` — лист строки, если в ссылке
@@ -274,17 +276,22 @@ def _one_link(link: dict, row: dict, cells: dict[tuple[str, int], str]) -> str |
     refs = [str(item) for item in (link.get("refs") or []) if item]
     if len(refs) != 1:
         return None
-    parsed = _cell_address(refs[0], default_sheet)
-    if parsed is None or not _columns_equal(parsed[2], origin_column):
+    address = _cell_address(refs[0], default_sheet)
+    if address is None or not _columns_equal(address[2], origin_column):
         return None
-    return cells.get((sheet_name_key(parsed[0]), parsed[1]))
+    return cells.get((sheet_name_key(address[0]), address[1]))
 
 
 def _cell_address(text: str, default_sheet: str) -> tuple[str, int, str] | None:
     matched = _CELL.fullmatch(text.strip())
     if matched is None:
         return None
-    return _sheet_name(matched.group("sheet"), default_sheet), int(matched.group("row")), matched.group("col")
+    return (
+        _sheet_name(matched.group("sheet"), default_sheet),
+        int(matched.group("row")),
+        matched.group("col"),
+    )
+
 
 cell_address = _cell_address
 
@@ -330,6 +337,7 @@ def _column_number(letters: str) -> int:
     for char in letters.upper():
         number = number * 26 + (ord(char) - ord("A") + 1)
     return number
+
 
 column_number = _column_number
 

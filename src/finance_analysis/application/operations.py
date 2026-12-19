@@ -52,6 +52,7 @@ def operation_problem(exc: BaseException) -> dict:
             body[key] = value
     return body
 
+
 _TERMINAL = {"succeeded", "failed", "cancelled"}
 _LOAD_OUTCOME = {"succeeded": "commit", "failed": "fail", "cancelled": "cancel"}
 # 0.2, 0.4, 0.6, 0.8, 0.9 — позиция стадии в конвейере, не доля сделанной работы.
@@ -74,8 +75,14 @@ def _now() -> str:
 
 
 async def create_op(
-    store, kind: str, job_id: str | None, actor: Actor, payload: dict,
-    *, owner: str | None = None, op_id: str | None = None,
+    store,
+    kind: str,
+    job_id: str | None,
+    actor: Actor,
+    payload: dict,
+    *,
+    owner: str | None = None,
+    op_id: str | None = None,
 ) -> dict:
     from ulid import ULID
 
@@ -125,7 +132,9 @@ def api_book_load(operation: Mapping) -> bool:
     """API-owned preparation has no Taskiq stage to reschedule."""
 
     payload = operation.get("payload") or {}
-    return operation.get("kind") == "book.load" and not (payload.get("stage") or payload.get("queue"))
+    return operation.get("kind") == "book.load" and not (
+        payload.get("stage") or payload.get("queue")
+    )
 
 
 def _nonempty_text(value: object) -> bool:
@@ -142,14 +151,27 @@ def _terminal_record(document: object) -> dict | None:
         result = document.get("result")
         if not isinstance(result, dict):
             return None
-        build, derive, seq = (result.get(key) for key in ("build_key", "derive_key", "state_seq"))
-        if _nonempty_text(build) and _nonempty_text(derive) and type(seq) is int and seq >= 0:
-            return {"status": status, "result": {"build_key": build, "derive_key": derive, "state_seq": seq}}
+        build, derive, seq = (
+            result.get(key) for key in ("build_key", "derive_key", "state_seq")
+        )
+        if (
+            _nonempty_text(build)
+            and _nonempty_text(derive)
+            and type(seq) is int
+            and seq >= 0
+        ):
+            return {
+                "status": status,
+                "result": {"build_key": build, "derive_key": derive, "state_seq": seq},
+            }
     elif status == "failed":
         error = document.get("error")
         if not isinstance(error, dict) or not _nonempty_text(error.get("code")):
             return None
-        if any(key in error and not isinstance(error[key], str) for key in ("type", "title", "detail")):
+        if any(
+            key in error and not isinstance(error[key], str)
+            for key in ("type", "title", "detail")
+        ):
             return None
         if ("status" in error and type(error["status"]) is not int) or (
             "retryable" in error and type(error["retryable"]) is not bool
@@ -167,7 +189,9 @@ def _load_terminal(seal: object) -> dict | None:
     if not isinstance(seal, dict):
         return None
     terminal = _terminal_record(seal.get("terminal"))
-    if terminal is not None and _LOAD_OUTCOME[terminal["status"]] == seal.get("outcome"):
+    if terminal is not None and _LOAD_OUTCOME[terminal["status"]] == seal.get(
+        "outcome"
+    ):
         return terminal
     if seal.get("outcome") == "cancel":
         # A pre-upgrade seal proves cancellation but has no requester metadata.
@@ -186,7 +210,11 @@ async def stage_load_terminal(store, op_id: str, status: str, **fields) -> dict 
         await store.put_if_absent(key, dumps(terminal))
     except AlreadyExists:
         previous = _terminal_record(json.loads(await store.get(key)))
-        return previous if previous is not None and previous["status"] != "cancelled" else None
+        return (
+            previous
+            if previous is not None and previous["status"] != "cancelled"
+            else None
+        )
     return terminal
 
 
@@ -202,11 +230,15 @@ async def claim_load_terminal(store, op_id: str, status: str, **fields) -> dict 
 
 async def recover_load_terminal(store, op_id: str) -> dict | None:
     try:
-        return _load_terminal(json.loads(await store.get(keys.operation_seal_key(op_id))))
+        return _load_terminal(
+            json.loads(await store.get(keys.operation_seal_key(op_id)))
+        )
     except NotFound:
         pass
     try:
-        terminal = _terminal_record(json.loads(await store.get(keys.operation_load_terminal_key(op_id))))
+        terminal = _terminal_record(
+            json.loads(await store.get(keys.operation_load_terminal_key(op_id)))
+        )
     except (NotFound, json.JSONDecodeError, UnicodeDecodeError):
         return None
     if terminal is None or terminal["status"] == "cancelled":
@@ -216,7 +248,9 @@ async def recover_load_terminal(store, op_id: str) -> dict | None:
     return await claim_load_terminal(store, op_id, **terminal)
 
 
-async def append_event(store, op_id: str, event: dict, *, terminal_once: bool = False) -> dict:
+async def append_event(
+    store, op_id: str, event: dict, *, terminal_once: bool = False
+) -> dict:
     stamp = _now()
     for seq in range(1, 64):
         body = {"seq": seq, "at": stamp, **event}
@@ -235,12 +269,20 @@ async def append_event(store, op_id: str, event: dict, *, terminal_once: bool = 
     raise PreconditionFailed("слишком много событий операции")
 
 
-async def try_append_reconcile_failure(store, op_id: str, *, after: int, error: dict) -> bool:
+async def try_append_reconcile_failure(
+    store, op_id: str, *, after: int, error: dict
+) -> bool:
     """Отказ сверки действителен только для проверенной версии операции."""
     seq = after + 1
     if seq >= 64:
         raise PreconditionFailed("слишком много событий операции")
-    body = {"seq": seq, "at": _now(), "status": "failed", "error": error, "_reconciled": True}
+    body = {
+        "seq": seq,
+        "at": _now(),
+        "status": "failed",
+        "error": error,
+        "_reconciled": True,
+    }
     try:
         await store.put_if_absent(keys.operation_event_key(op_id, seq), dumps(body))
     except AlreadyExists:
@@ -267,6 +309,39 @@ async def read_op(store, op_id: str) -> dict:
     return body
 
 
+def _apply_op_event(body, event, *, closed, reconciled, reopened, new_attempt):
+    if "status" in event:
+        body["status"] = event["status"]
+        closed = event["status"] in _TERMINAL
+        reconciled = event.get("_reconciled") is True
+    if event.get("status") == "succeeded":
+        body["progress"] = 1
+    elif reopened or new_attempt:
+        body["progress"] = 0
+        body.pop("stage", None)
+    elif event.get("type") == "progress" and not closed:
+        stage = event.get("stage")
+        if isinstance(stage, str):
+            body["stage"] = stage
+            if stage in _STAGE_AT:
+                body["progress"] = _STAGE_AT[stage]
+    if "result" in event:
+        body["result"] = event["result"]
+    if "error" in event:
+        body["error"] = event["error"]
+    if isinstance(event.get("payload"), dict):
+        # Поздний курсор пересчёта дописывается в нагрузку, чтобы повтор
+        # задачи увидел шаг и место, с которого продолжать.
+        merged = dict(body.get("payload") or {})
+        for key, value in event["payload"].items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = {**merged[key], **value}
+            else:
+                merged[key] = value
+        body["payload"] = merged
+    return closed, reconciled
+
+
 async def read_op_with_reconcile_flag(store, op_id: str) -> tuple[dict, bool]:
     """Возвращает операцию и признак того, что текущий отказ записала сверка."""
     body = json.loads(await store.get(keys.operation_key(op_id)))
@@ -289,37 +364,18 @@ async def read_op_with_reconcile_flag(store, op_id: str) -> tuple[dict, bool]:
         attempt = event.get("run_attempt")
         current_attempt = body.get("run_attempt")
         new_attempt = (
-            isinstance(attempt, int) and isinstance(current_attempt, int) and attempt > current_attempt
+            isinstance(attempt, int)
+            and isinstance(current_attempt, int)
+            and attempt > current_attempt
         )
-        if "status" in event:
-            body["status"] = event["status"]
-            closed = event["status"] in _TERMINAL
-            reconciled = event.get("_reconciled") is True
-        if event.get("status") == "succeeded":
-            body["progress"] = 1
-        elif reopened or new_attempt:
-            body["progress"] = 0
-            body.pop("stage", None)
-        elif event.get("type") == "progress" and not closed:
-            stage = event.get("stage")
-            if isinstance(stage, str):
-                body["stage"] = stage
-                if stage in _STAGE_AT:
-                    body["progress"] = _STAGE_AT[stage]
-        if "result" in event:
-            body["result"] = event["result"]
-        if "error" in event:
-            body["error"] = event["error"]
-        if isinstance(event.get("payload"), dict):
-            # Поздний курсор пересчёта дописывается в нагрузку, чтобы повтор
-            # задачи увидел шаг и место, с которого продолжать.
-            merged = dict(body.get("payload") or {})
-            for key, value in event["payload"].items():
-                if isinstance(value, dict) and isinstance(merged.get(key), dict):
-                    merged[key] = {**merged[key], **value}
-                else:
-                    merged[key] = value
-            body["payload"] = merged
+        closed, reconciled = _apply_op_event(
+            body,
+            event,
+            closed=closed,
+            reconciled=reconciled,
+            reopened=reopened,
+            new_attempt=new_attempt,
+        )
         if "run_attempt" in event:
             body["run_attempt"] = event["run_attempt"]
         body["updated_at"] = event.get("at", body["updated_at"])
@@ -348,8 +404,12 @@ class Operations:
         self.support = support
         self.instance_id = str(ULID())
 
-    async def create_op(self, kind: str, job_id: str | None, actor: Actor, payload: dict) -> dict:
-        body = await create_op(self.store, kind, job_id, actor, payload, owner=self.instance_id)
+    async def create_op(
+        self, kind: str, job_id: str | None, actor: Actor, payload: dict
+    ) -> dict:
+        body = await create_op(
+            self.store, kind, job_id, actor, payload, owner=self.instance_id
+        )
         await self.support.publish(f"fas:op:{body['id']}", "running")
         return body
 
@@ -365,7 +425,9 @@ class Operations:
         current = await self.get_op(op_id)
         if is_terminal(current["status"]):
             return current
-        if status == "succeeded" and await self.support.cache_get(f"fas:op:{op_id}:cancel"):
+        if status == "succeeded" and await self.support.cache_get(
+            f"fas:op:{op_id}:cancel"
+        ):
             return current
         event = {"status": status, **fields}
         if api_book_load(current):
@@ -405,17 +467,22 @@ class Operations:
         if current["kind"] == "book.decisions" or is_terminal(current["status"]):
             return current
         result = {"actor": actor.user_id}
-        terminal = {"status": "cancelled", "result": result}
+        terminal: dict = {"status": "cancelled", "result": result}
         if api_book_load(current):
-            terminal = await claim_load_terminal(self.store, op_id, **terminal)
-            if terminal is None or terminal["status"] != "cancelled":
+            claimed = await claim_load_terminal(
+                self.store, op_id, "cancelled", result=result
+            )
+            if claimed is None or claimed["status"] != "cancelled":
                 return await self.get_op(op_id)
+            terminal = claimed
         elif await claim_outcome(self.store, op_id, "cancel") != "cancel":
             return await self.get_op(op_id)
         await self.support.cache_set(f"fas:op:{op_id}:cancel", b"1", 86_400)
         return await self.finish_op(op_id, **terminal)
 
-    async def list_ops(self, *, kind: str | None, job_id: str | None, status: str | None) -> list[dict]:
+    async def list_ops(
+        self, *, kind: str | None, job_id: str | None, status: str | None
+    ) -> list[dict]:
         found = []
         async for item in self.store.list("operations"):
             if not item.key.endswith("/op.json"):
@@ -445,7 +512,9 @@ class Operations:
         очередь заново. Ничего не возвращает.
         """
 
-        interval = max(min(self.settings.op_heartbeat_sec, self.settings.op_stale_sec / 3), 0.05)
+        interval = max(
+            min(self.settings.op_heartbeat_sec, self.settings.op_stale_sec / 3), 0.05
+        )
         ttl = max(int(interval * 2), 1)
         key = f"fas:op:{op_id}:hb"
         while not stop.is_set():

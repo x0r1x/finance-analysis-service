@@ -36,7 +36,9 @@ _FACT_SLICE = FACT_SLICE
 
 
 class Learning:
-    def __init__(self, store, parquet, glossary, examples, models, cluster, settings, *, cpu=None) -> None:
+    def __init__(
+        self, store, parquet, glossary, examples, models, cluster, settings, *, cpu=None
+    ) -> None:
         self.store = store
         self.parquet = parquet
         self.glossary = glossary
@@ -46,8 +48,20 @@ class Learning:
         self.settings = settings
         self._cpu = cpu
         model = getattr(models.embed, "model", "") or "none"
-        self.signals = AppendOnlyParquet(store, parquet, dataset="signals", prefix="glossary/signals/", sort_key="signal_id")
-        self.unmapped = AppendOnlyParquet(store, parquet, dataset="unmapped", prefix=f"unmapped/{model}/", sort_key="unmapped_id")
+        self.signals = AppendOnlyParquet(
+            store,
+            parquet,
+            dataset="signals",
+            prefix="glossary/signals/",
+            sort_key="signal_id",
+        )
+        self.unmapped = AppendOnlyParquet(
+            store,
+            parquet,
+            dataset="unmapped",
+            prefix=f"unmapped/{model}/",
+            sort_key="unmapped_id",
+        )
         self.embed_model = model
 
     async def record_decisions(
@@ -63,8 +77,15 @@ class Learning:
         package,
     ) -> dict:
         return await learning_decisions.record_decisions(
-            self, job_id, records, rows=rows, bindings=bindings, events=events,
-            profile=profile, glossary_version=glossary_version, package=package,
+            self,
+            job_id,
+            records,
+            rows=rows,
+            bindings=bindings,
+            events=events,
+            profile=profile,
+            glossary_version=glossary_version,
+            package=package,
         )
 
     async def proposals_rejected(self, rejected: list[dict]) -> None:
@@ -77,7 +98,9 @@ class Learning:
         return await learning_clusters.embed_or_none(self, texts)
 
     async def _labeling(self, prepared, bindings, facts, links, package, identities):
-        return await learning_clusters.labeling(self, prepared, bindings, facts, links, package, identities)
+        return await learning_clusters.labeling(
+            self, prepared, bindings, facts, links, package, identities
+        )
 
     async def _totals(self, facts) -> dict[str, Decimal]:
         totals: dict[str, Decimal] = {}
@@ -85,7 +108,11 @@ class Learning:
         for start in range(0, len(batch), _FACT_SLICE):
             chunk = batch[start : start + _FACT_SLICE]
             await breathe()
-            part = await anyio.to_thread.run_sync(lambda chunk=chunk: _abs_by_row(chunk), limiter=self._cpu)
+
+            def _part(chunk=chunk):
+                return _abs_by_row(chunk)
+
+            part = await anyio.to_thread.run_sync(_part, limiter=self._cpu)
             for key, amount in part.items():
                 totals[key] = totals.get(key, Decimal(0)) + amount
         return totals
@@ -106,9 +133,18 @@ class Learning:
         identities: dict[str, list[str]],
     ) -> dict:
         return await learning_clusters.after_derive(
-            self, job_id, prepared=prepared, bindings=bindings, facts=facts, links=links,
-            embeddings=embeddings, nearest=nearest, package=package,
-            glossary_version=glossary_version, profile=profile, identities=identities,
+            self,
+            job_id,
+            prepared=prepared,
+            bindings=bindings,
+            facts=facts,
+            links=links,
+            embeddings=embeddings,
+            nearest=nearest,
+            package=package,
+            glossary_version=glossary_version,
+            profile=profile,
+            identities=identities,
         )
 
     async def cluster_unmapped(self, package) -> dict:
@@ -120,7 +156,9 @@ class Learning:
     async def _draft(self, texts: Counter, concept: str | None, package) -> dict | None:
         return await learning_clusters.draft(self, texts, concept, package)
 
-    async def _choose_type(self, label: str, texts: Counter, concept: str | None, package) -> dict:
+    async def _choose_type(
+        self, label: str, texts: Counter, concept: str | None, package
+    ) -> dict:
         return await learning_clusters.choose_type(self, label, texts, concept, package)
 
     async def mine(self, package, document: dict) -> dict:
@@ -159,7 +197,9 @@ def _abs_by_row(facts: list[dict]) -> dict[str, Decimal]:
             number = fact.get("value_dec")
         if number is None or not fact.get("row_key"):
             continue
-        totals[fact["row_key"]] = totals.get(fact["row_key"], Decimal(0)) + abs(Decimal(str(number)))
+        totals[fact["row_key"]] = totals.get(fact["row_key"], Decimal(0)) + abs(
+            Decimal(str(number))
+        )
     return totals
 
 

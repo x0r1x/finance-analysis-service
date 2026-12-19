@@ -28,17 +28,28 @@ _ROLES = load_sheet_roles()
 
 
 def _assigned(rows, **extra):
-    return assign_rows(rows, extra.pop("events", []), load_catalog(), roles=_ROLES, **extra)
+    return assign_rows(
+        rows, extra.pop("events", []), load_catalog(), roles=_ROLES, **extra
+    )
 
 
 def test_sum_formula_marks_the_rows_it_adds():
-    assert summed_row_refs("=C10+C11", default_sheet="Debt") == (("Debt", 10), ("Debt", 11))
-    assert summed_row_refs("=SUM(C10:C12)", default_sheet="Debt") == (("Debt", 10), ("Debt", 11), ("Debt", 12))
+    assert summed_row_refs("=C10+C11", default_sheet="Debt") == (
+        ("Debt", 10),
+        ("Debt", 11),
+    )
+    assert summed_row_refs("=SUM(C10:C12)", default_sheet="Debt") == (
+        ("Debt", 10),
+        ("Debt", 11),
+        ("Debt", 12),
+    )
     assert summed_row_refs("=C10", default_sheet="Debt") is None
     assert summed_row_refs("=C10*1.1", default_sheet="Debt") is None
     rows = [
         _row("total", "Interest", sheet="Debt", row_num=30, formula="=C10+C11"),
-        _row("senior", "Interest", sheet="Debt", row_num=10, parent_label="Senior loan"),
+        _row(
+            "senior", "Interest", sheet="Debt", row_num=10, parent_label="Senior loan"
+        ),
         _row("bond", "Interest", sheet="Debt", row_num=11, parent_label="Bond"),
     ]
     got = _assigned(rows)
@@ -55,7 +66,10 @@ def test_sum_formula_marks_the_rows_it_adds():
 
 
 def test_cross_sheet_sum_without_links_marks_components():
-    assert summed_row_refs("=Notes!C10+Model!C11", default_sheet="Debt") == (("Notes", 10), ("Model", 11))
+    assert summed_row_refs("=Notes!C10+Model!C11", default_sheet="Debt") == (
+        ("Notes", 10),
+        ("Model", 11),
+    )
     assert summed_row_refs("=SUM(Notes!C10:C12)", default_sheet="Debt") == (
         ("Notes", 10),
         ("Notes", 11),
@@ -67,7 +81,13 @@ def test_cross_sheet_sum_without_links_marks_components():
     )
     assert referenced_row("P&L!AA19", default_sheet="Debt") == ("P&L", 19)
     rows = [
-        _row("total", "Interest", sheet="Debt", row_num=30, formula="=Notes!C10+Model!C11"),
+        _row(
+            "total",
+            "Interest",
+            sheet="Debt",
+            row_num=30,
+            formula="=Notes!C10+Model!C11",
+        ),
         _row("one", "Interest", sheet="Notes", row_num=10),
         _row("two", "Interest", sheet="Model", row_num=11),
     ]
@@ -96,8 +116,18 @@ def test_sum_range_and_cross_sheet_links_are_components():
         _row("two", "Interest", sheet="Notes", row_num=11),
     ]
     links = [
-        {"row_key": "total", "cell": "Debt!C40", "formula": "=SUM(C10:C11)", "ref_cell": "Debt!C10"},
-        {"row_key": "total", "cell": "Debt!C40", "formula": "=SUM(C10:C11)", "ref_cell": "Notes!C11"},
+        {
+            "row_key": "total",
+            "cell": "Debt!C40",
+            "formula": "=SUM(C10:C11)",
+            "ref_cell": "Debt!C10",
+        },
+        {
+            "row_key": "total",
+            "cell": "Debt!C40",
+            "formula": "=SUM(C10:C11)",
+            "ref_cell": "Notes!C11",
+        },
     ]
     got = _assigned(rows, links=links)
     assert got["one"].evidence["total_row"] == "total"
@@ -118,7 +148,9 @@ def test_single_link_and_scale_are_not_components():
     uplift = _assigned(
         [
             _row("src", "Interest", sheet="Debt", row_num=10),
-            _row("uplift", "Interest", sheet="Model", row_num=21, formula="=Debt!C10*1.1"),
+            _row(
+                "uplift", "Interest", sheet="Model", row_num=21, formula="=Debt!C10*1.1"
+            ),
         ]
     )
     assert "role" not in uplift["uplift"].evidence
@@ -182,8 +214,20 @@ def test_product_under_a_debt_parent_is_a_component_when_the_total_is_not_a_sum(
     assert not debt_instrument("Kreditor")
     rows = [
         _row("total", "Interest", sheet="Debt", parent_label="Itogo"),
-        _row("senior", "Interest", sheet="Debt", parent_label="Kredit senior", formula="=B10*C5"),
-        _row("tranche", "Interest", sheet="Debt", parent_label="Transh A", formula="=B11*C5"),
+        _row(
+            "senior",
+            "Interest",
+            sheet="Debt",
+            parent_label="Kredit senior",
+            formula="=B10*C5",
+        ),
+        _row(
+            "tranche",
+            "Interest",
+            sheet="Debt",
+            parent_label="Transh A",
+            formula="=B11*C5",
+        ),
     ]
     got = _assigned(rows)
     assert got["total"].is_primary
@@ -205,7 +249,12 @@ def test_payables_and_a_trench_are_not_debt_parents():
     assert not debt_instrument("Незаёмные средства")
     assert not debt_instrument("Траншея")
     rows = [
-        _row("payables", "Проценты", sheet="Debt", parent_label="Кредиторская задолженность"),
+        _row(
+            "payables",
+            "Проценты",
+            sheet="Debt",
+            parent_label="Кредиторская задолженность",
+        ),
         _row("loans", "Проценты", sheet="Debt", parent_label="Кредиты и займы"),
     ]
     got = _assigned(rows)
@@ -268,7 +317,12 @@ def test_forecast_headers_stay_base_and_alt_headers_leave():
     assert scenario_of({"label": "Downside"}) == "alt"
     rows = [
         _row("now", "Interest", sheet="Scenarios", label_path=["Текущий прогноз"]),
-        _row("official", "Interest", sheet="Scenarios", label_path=["ТЕКУЩИЙ ПРОГНОЗ (БАЗОВЫЙ)"]),
+        _row(
+            "official",
+            "Interest",
+            sheet="Scenarios",
+            label_path=["ТЕКУЩИЙ ПРОГНОЗ (БАЗОВЫЙ)"],
+        ),
         _row("english", "Interest", sheet="Scenarios", parent_label="Base"),
         _row("stress", "Interest", sheet="Scenarios", parent_label="Стресс"),
         _row("stress_en", "Interest", sheet="Scenarios", parent_label="Stress"),
@@ -289,10 +343,20 @@ def test_forecast_headers_stay_base_and_alt_headers_leave():
 def test_confirmed_component_keeps_primary_and_warns():
     rows = [
         _row("total", "Interest", sheet="Debt", row_num=30, formula="=C10+C11"),
-        _row("senior", "Interest", sheet="Debt", row_num=10, parent_label="Senior loan"),
+        _row(
+            "senior", "Interest", sheet="Debt", row_num=10, parent_label="Senior loan"
+        ),
         _row("bond", "Interest", sheet="Debt", row_num=11, parent_label="Bond"),
     ]
-    events = [{"seq": 1, "type": "concept.set", "target": "senior", "binding_key": "senior", "value": "interest"}]
+    events = [
+        {
+            "seq": 1,
+            "type": "concept.set",
+            "target": "senior",
+            "binding_key": "senior",
+            "value": "interest",
+        }
+    ]
     got = _assigned(rows, events=events)
     assert got["senior"].source == "confirmed"
     assert got["senior"].is_primary
@@ -307,10 +371,20 @@ def test_confirmed_component_keeps_primary_and_warns():
 def test_confirmed_component_over_a_bound_total_does_not_raise_missing_total_row():
     rows = [
         _row("total", "Interest", sheet="Debt", row_num=30, formula="=C10+C11"),
-        _row("senior", "Interest", sheet="Debt", row_num=10, parent_label="Senior loan"),
+        _row(
+            "senior", "Interest", sheet="Debt", row_num=10, parent_label="Senior loan"
+        ),
         _row("bond", "Interest", sheet="Debt", row_num=11, parent_label="Bond"),
     ]
-    events = [{"seq": 1, "type": "concept.set", "target": "senior", "binding_key": "senior", "value": "interest"}]
+    events = [
+        {
+            "seq": 1,
+            "type": "concept.set",
+            "target": "senior",
+            "binding_key": "senior",
+            "value": "interest",
+        }
+    ]
     got = _assigned(rows, events=events)
     assert got["senior"].is_primary
     assert got["senior"].evidence["role"] == "component"
@@ -369,7 +443,10 @@ def test_component_and_reference_rows_skip_the_question_pack():
                 "status": "ambiguous",
                 "effective_concept": "interest",
                 "evidence_json": json.dumps(
-                    {"role": "component", "candidates": [{"concept": "interest", "structure_pass": True}]}
+                    {
+                        "role": "component",
+                        "candidates": [{"concept": "interest", "structure_pass": True}],
+                    }
                 ),
             }
         ],

@@ -30,7 +30,12 @@ def test_fingerprint_and_axis_ordinal():
     before = axis_ordinals(["PF!r7", "PF!r185", "PF!r11", "TBA!r2"])
     after = axis_ordinals(["PF!r8", "PF!r186", "PF!r12", "TBA!r3"])
     assert before == {"PF!r7": 0, "PF!r11": 1, "PF!r185": 2, "TBA!r2": 0}
-    assert [after[key] for key in ("PF!r8", "PF!r12", "PF!r186", "TBA!r3")] == [0, 1, 2, 0]
+    assert [after[key] for key in ("PF!r8", "PF!r12", "PF!r186", "TBA!r3")] == [
+        0,
+        1,
+        2,
+        0,
+    ]
 
 
 def test_default_finding_kind_by_error_class_and_severity():
@@ -43,7 +48,13 @@ def test_default_finding_kind_by_error_class_and_severity():
     # narrowing / Rule.finding_kind overrides remain authoritative (§6.1 / #66).
     assert default_finding_kind("omission", "medium") == "insufficient_data"
     assert default_finding_kind("qualitative", "low") == "warning"
-    assert set(FINDING_KINDS) == {"error", "warning", "methodology", "insufficient_data", "ambiguity"}
+    assert set(FINDING_KINDS) == {
+        "error",
+        "warning",
+        "methodology",
+        "insufficient_data",
+        "ambiguity",
+    }
     with pytest.raises(ValueError, match="error_class"):
         default_finding_kind("not_a_class", "high")
 
@@ -78,7 +89,16 @@ def test_invalid_finding_kind_and_error_class_rejected():
             finding_kind="error",
         )
     with pytest.raises(ValueError, match="finding_kind"):
-        Rule("bad", "1", "logic", "high", (), "t", frozenset({"rows"}), finding_kind="nope")
+        Rule(
+            "bad",
+            "1",
+            "logic",
+            "high",
+            (),
+            "t",
+            frozenset({"rows"}),
+            finding_kind="nope",
+        )
     with pytest.raises(ValueError, match="error_class"):
         Rule("bad", "1", "bogus", "high", (), "t", frozenset({"rows"}))
     rule = Rule("ok", "1", "logic", "high", (), "t", frozenset({"rows"}))
@@ -117,21 +137,42 @@ def test_finding_construction_keeps_severity_and_error_class():
         finding_kind="methodology",
     )
     note = practice.finding(AuditInput())
-    assert (note.finding_kind, note.severity, note.error_class) == ("methodology", "info", "qualitative")
+    assert (note.finding_kind, note.severity, note.error_class) == (
+        "methodology",
+        "info",
+        "qualitative",
+    )
     # Call-site kind (ambiguity) тоже ортогонален.
     ambiguous = rule.finding(AuditInput(), finding_kind="ambiguity", severity="low")
-    assert (ambiguous.finding_kind, ambiguous.severity, ambiguous.error_class) == ("ambiguity", "low", "logic")
+    assert (ambiguous.finding_kind, ambiguous.severity, ambiguous.error_class) == (
+        "ambiguity",
+        "low",
+        "logic",
+    )
 
 
 def test_promote_needs_findings_dedupes_subjects():
     needs = [
-        {"kind": "concept", "reason": "concept_unknown", "subject": "cfads", "binding_key": "bk-1"},
-        {"kind": "concept", "reason": "concept_unknown", "subject": "cfads", "binding_key": "bk-1"},
+        {
+            "kind": "concept",
+            "reason": "concept_unknown",
+            "subject": "cfads",
+            "binding_key": "bk-1",
+        },
+        {
+            "kind": "concept",
+            "reason": "concept_unknown",
+            "subject": "cfads",
+            "binding_key": "bk-1",
+        },
         {"kind": "concept", "reason": "ambiguous", "subject": "debt_service"},
         {"kind": "concept", "reason": "other", "subject": "ignored"},
     ]
     found = promote_needs_findings(needs)
-    assert [(item.code, item.finding_kind, item.params["subject"], item.binding_key) for item in found] == [
+    assert [
+        (item.code, item.finding_kind, item.params["subject"], item.binding_key)
+        for item in found
+    ] == [
         ("insufficient_input", "insufficient_data", "cfads", "bk-1"),
         ("binding_ambiguity", "ambiguity", "debt_service", None),
     ]

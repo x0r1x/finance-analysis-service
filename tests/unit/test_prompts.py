@@ -33,9 +33,9 @@ def test_mapping_prompts_keep_clm_and_few_shot_text():
     assert spec["instructions"] == "Какому понятию соответствует строка?"
     assert spec["none"] == "Ни одно из перечисленных"
     assert few_shot_state("row", []) == "row"
-    assert few_shot_state("row", [(0.9, {"path_text": "CF › CFADS", "concept": "cfads"})]) == (
-        "row\nПримеры:\nCF › CFADS → cfads"
-    )
+    assert few_shot_state(
+        "row", [(0.9, {"path_text": "CF › CFADS", "concept": "cfads"})]
+    ) == ("row\nПримеры:\nCF › CFADS → cfads")
 
 
 class _Llm:
@@ -68,7 +68,15 @@ class _Concept:
 
 
 def _learning(models) -> Learning:
-    return Learning(object(), object(), object(), object(), models, object(), Settings(_env_file=None))
+    return Learning(
+        object(),
+        object(),
+        object(),
+        object(),
+        models,
+        object(),
+        Settings(_env_file=None),
+    )
 
 
 async def test_draft_prompt_keeps_system_and_user():
@@ -106,7 +114,10 @@ async def test_choose_type_prompt_keeps_instructions_and_state():
     await learning._choose_type("Комиссия", texts, "fee", package)
     question = clm.questions["type"]
     assert question["instructions"] == "Что это за метка?"
-    assert question["criteria"]["not_a_concept"] == "Служебная строка, флаг или проверка, а не финансовое понятие"
+    assert (
+        question["criteria"]["not_a_concept"]
+        == "Служебная строка, флаг или проверка, а не финансовое понятие"
+    )
     assert question["criteria"]["book_local"] == "Понятие только этой модели"
     assert question["criteria"]["synonym_of:fee"] == "Синоним понятия fee"
     assert question["criteria"]["new_concept_under:debt"] == "Новое понятие внутри debt"
@@ -127,4 +138,6 @@ async def test_narrate_prompt_keeps_the_user_text():
     items = [{"id": "summary", "code": "drivers", "params": {"drivers": 10}}]
     await narrate(llm, items, None)
     brief = [{"id": "summary", "code": "drivers", "params": ["drivers"]}]
-    assert llm.messages == [{"role": "user", "content": _NARRATE + json.dumps(brief, ensure_ascii=False)}]
+    assert llm.messages == [
+        {"role": "user", "content": _NARRATE + json.dumps(brief, ensure_ascii=False)}
+    ]

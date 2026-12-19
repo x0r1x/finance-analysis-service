@@ -16,7 +16,10 @@ MISMATCH = _MISMATCH
 
 _NOT_A_NUMBER = frozenset({"empty", "not_applicable", "error", "missing"})
 
-def _escrow_coverage_book(rows, facts, bindings, periods, absent, warnings) -> list[dict]:
+
+def _escrow_coverage_book(
+    rows, facts, bindings, periods, absent, warnings
+) -> list[dict]:
     """Сверяет покрытие эскроу со строкой книги. Допуск — 0,005.
 
     Ячейка ищется по ключу шкалы суммы: `timeline_id` и `period_index`.
@@ -42,9 +45,13 @@ def _escrow_coverage_book(rows, facts, bindings, periods, absent, warnings) -> l
     for row in rows:
         period = row.get("period_id")
         own = (row.get("axis_id"), period)
-        chosen = _aligned_coverage(grouped.get(aligned.get(own, own), []), row.get("axis_id"))
+        chosen = _aligned_coverage(
+            grouped.get(aligned.get(own, own), []), row.get("axis_id")
+        )
         state, number = _coverage_state(chosen)
-        if state == "blank" and (row.get("reason") == "zero_denominator" or period in noted):
+        if state == "blank" and (
+            row.get("reason") == "zero_denominator" or period in noted
+        ):
             continue
         if state != "number":
             if state == "blank" and row.get("value") is not None:
@@ -54,7 +61,7 @@ def _escrow_coverage_book(rows, facts, bindings, periods, absent, warnings) -> l
         if fas is None:
             extra.append(_coverage_warning(row, None, number))
             continue
-        if abs(Decimal(fas) - number) <= _MISMATCH:
+        if number is None or abs(Decimal(str(fas)) - number) <= _MISMATCH:
             continue
         extra.append(_coverage_warning(row, fas, number))
     return extra
@@ -75,7 +82,10 @@ def _zero_denominator_periods(warnings) -> set:
     found = set()
     for item in warnings:
         params = item.get("params") if isinstance(item.get("params"), dict) else {}
-        if item.get("code") != "zero_denominator" and params.get("reason") != "zero_denominator":
+        if (
+            item.get("code") != "zero_denominator"
+            and params.get("reason") != "zero_denominator"
+        ):
             continue
         period = params.get("period_id", item.get("period_id"))
         if period is not None:
@@ -119,5 +129,6 @@ def _coverage_warning(row, fas, model) -> dict:
             "message": "Покрытие эскроу расходится со строкой книги.",
         },
     }
+
 
 escrow_coverage_book = _escrow_coverage_book

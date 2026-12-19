@@ -34,14 +34,28 @@ _COLUMNS = {"2024": "C", "2025": "D"}
 
 def test_labels_bind_and_the_sum_identity_stays_a_sum():
     package = load_catalog()
-    assert package.resolve("Остаток денежных средств на начало периода").concept == "cash_opening"
+    assert (
+        package.resolve("Остаток денежных средств на начало периода").concept
+        == "cash_opening"
+    )
     assert package.resolve("Cash at beginning").concept == "cash_opening"
     assert package.resolve("Приток денежных средств за период").concept == "cash_inflow"
     assert package.resolve("Отток денежных средств за период").concept == "cash_outflow"
     assert package.resolve("Change in cash").concept == "cash_net"
-    assert package.resolve("Сальдо денежных потоков за отчетный период").concept == "cash_net"
-    assert package.resolve("Величина влияния изменения курса иностранной валюты по отношению к рублю").concept == "fx_on_cash"
-    assert package.resolve("Остаток денежных средств на конец периода").concept == "cash_balance"
+    assert (
+        package.resolve("Сальдо денежных потоков за отчетный период").concept
+        == "cash_net"
+    )
+    assert (
+        package.resolve(
+            "Величина влияния изменения курса иностранной валюты по отношению к рублю"
+        ).concept
+        == "fx_on_cash"
+    )
+    assert (
+        package.resolve("Остаток денежных средств на конец периода").concept
+        == "cash_balance"
+    )
     assert load_identities() == {
         "debt_service": ["interest", "principal"],
         "lease_payments": ["lease_principal", "lease_interest"],
@@ -271,7 +285,12 @@ def test_a_chosen_basis_with_nothing_to_compare_is_not_a_pass():
     close_only = _book({"cash_balance": {"2024": "100"}})
     assert [note.tag for note in check_cash(close_only)] == ["insufficient_data"]
     assert len(check("cash_rollforward_unchecked", close_only)) == 1
-    assert check_cash(_book({"cash_inflow": {"2024": "40"}, "cash_outflow": {"2024": "25"}})) == []
+    assert (
+        check_cash(
+            _book({"cash_inflow": {"2024": "40"}, "cash_outflow": {"2024": "25"}})
+        )
+        == []
+    )
 
 
 def test_no_close_declares_nothing():
@@ -321,7 +340,9 @@ def test_live_manifest_stamps_the_corkscrew_and_an_old_manifest_still_validates(
         "created_at_utc": "2026-11-13T00:00:00Z",
     }
     assert validate_manifest(fresh)["components"]["cash_corkscrew"] == stamp
-    legacy_components = {key: value for key, value in components.items() if key != "cash_corkscrew"}
+    legacy_components = {
+        key: value for key, value in components.items() if key != "cash_corkscrew"
+    }
     legacy = {
         "version": semantic_model_version_for(legacy_components),
         "components": legacy_components,
@@ -332,11 +353,15 @@ def test_live_manifest_stamps_the_corkscrew_and_an_old_manifest_still_validates(
     empty = dict(components)
     empty["cash_corkscrew"] = ""
     with pytest.raises(ValueError, match="cash_corkscrew"):
-        validate_manifest({**fresh, "version": semantic_model_version_for(empty), "components": empty})
+        validate_manifest(
+            {**fresh, "version": semantic_model_version_for(empty), "components": empty}
+        )
     identities = stamp_path(configs_root(), "configs/identities")[:16]
     assert components["identities"] == identities
     assert validate_manifest(fresh)["components"]["identities"] == identities
-    without_identities = {key: value for key, value in components.items() if key != "identities"}
+    without_identities = {
+        key: value for key, value in components.items() if key != "identities"
+    }
     aged = {
         "version": semantic_model_version_for(without_identities),
         "components": without_identities,
@@ -347,7 +372,9 @@ def test_live_manifest_stamps_the_corkscrew_and_an_old_manifest_still_validates(
     blank = dict(components)
     blank["identities"] = "zz"
     with pytest.raises(ValueError, match="identities"):
-        validate_manifest({**fresh, "version": semantic_model_version_for(blank), "components": blank})
+        validate_manifest(
+            {**fresh, "version": semantic_model_version_for(blank), "components": blank}
+        )
 
 
 def _movement(opening_2025: str, close_2025: str) -> AuditInput:
@@ -421,13 +448,27 @@ def _sections(
     if cite_company:
         links = link("S!C6", "=C26-C27", "S|6|S!r2", "2024", ("S!C26", "S!C27"))
     periods = [
-        {"axis_id": "S!r2", "period_id": "2024", "period_index": 0, "period_key_base": "2024"},
-        {"axis_id": "S!r2", "period_id": "2025", "period_index": 1, "period_key_base": "2025"},
+        {
+            "axis_id": "S!r2",
+            "period_id": "2024",
+            "period_index": 0,
+            "period_key_base": "2024",
+        },
+        {
+            "axis_id": "S!r2",
+            "period_id": "2025",
+            "period_index": 1,
+            "period_key_base": "2025",
+        },
     ]
-    return AuditInput(rows=rows, periods=periods, facts=facts, links=links, bindings=bindings)
+    return AuditInput(
+        rows=rows, periods=periods, facts=facts, links=links, bindings=bindings
+    )
 
 
-def _book(lines: dict[str, dict[str, str]], *, links: list[dict] | None = None) -> AuditInput:
+def _book(
+    lines: dict[str, dict[str, str]], *, links: list[dict] | None = None
+) -> AuditInput:
     rows = []
     facts = []
     bindings = []
@@ -435,7 +476,12 @@ def _book(lines: dict[str, dict[str, str]], *, links: list[dict] | None = None) 
         row_key, number = _ROWS[concept]
         rows.append(row(row_key))
         bindings.append(
-            {"effective_concept": concept, "row_key": row_key, "status": "bound", "is_primary": True}
+            {
+                "effective_concept": concept,
+                "row_key": row_key,
+                "status": "bound",
+                "is_primary": True,
+            }
         )
         sheet = "B" if concept == "cash" else "S"
         axis = "B!r3" if concept == "cash" else "S!r2"
@@ -443,14 +489,40 @@ def _book(lines: dict[str, dict[str, str]], *, links: list[dict] | None = None) 
             cell = f"{sheet}!{_COLUMNS[period]}{number}"
             facts.append(fact(row_key, cell, period, value, axis=axis))
     periods = [
-        {"axis_id": "S!r2", "period_id": "2024", "period_index": 0, "period_key_base": "2024"},
-        {"axis_id": "S!r2", "period_id": "2025", "period_index": 1, "period_key_base": "2025"},
-        {"axis_id": "B!r3", "period_id": "2024", "period_index": 0, "period_key_base": "2024"},
-        {"axis_id": "B!r3", "period_id": "2025", "period_index": 1, "period_key_base": "2025"},
+        {
+            "axis_id": "S!r2",
+            "period_id": "2024",
+            "period_index": 0,
+            "period_key_base": "2024",
+        },
+        {
+            "axis_id": "S!r2",
+            "period_id": "2025",
+            "period_index": 1,
+            "period_key_base": "2025",
+        },
+        {
+            "axis_id": "B!r3",
+            "period_id": "2024",
+            "period_index": 0,
+            "period_key_base": "2024",
+        },
+        {
+            "axis_id": "B!r3",
+            "period_id": "2025",
+            "period_index": 1,
+            "period_key_base": "2025",
+        },
     ]
-    return AuditInput(rows=rows, periods=periods, facts=facts, links=links or [], bindings=bindings)
+    return AuditInput(
+        rows=rows, periods=periods, facts=facts, links=links or [], bindings=bindings
+    )
 
 
 def _cell(data: AuditInput, concept: str, period: str) -> dict:
     row_key = _ROWS[concept][0]
-    return next(item for item in data.facts if item["row_key"] == row_key and item["period_id"] == period)
+    return next(
+        item
+        for item in data.facts
+        if item["row_key"] == row_key and item["period_id"] == period
+    )

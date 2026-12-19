@@ -20,7 +20,14 @@ _ROLES = load_sheet_roles()
 
 
 def _row(key: str, label: str, **extra) -> dict:
-    row = {"kind": "fact", "binding_key": key, "row_key": key, "label": label, "sign": None, "sheet": "Model"}
+    row = {
+        "kind": "fact",
+        "binding_key": key,
+        "row_key": key,
+        "label": label,
+        "sign": None,
+        "sheet": "Model",
+    }
     row.update(extra)
     return row
 
@@ -38,7 +45,10 @@ def _calendar(periods: dict, *, grain: str = "quarter") -> dict:
         for axis, period in series:
             by_axis.setdefault(axis, set()).add(period)
     for axis, ids in by_axis.items():
-        ordered = sorted(ids, key=lambda item: (0, int(item)) if str(item).isdigit() else (1, str(item)))
+        ordered = sorted(
+            ids,
+            key=lambda item: (0, int(item)) if str(item).isdigit() else (1, str(item)),
+        )
         for index, period in enumerate(ordered):
             if grain == "year":
                 start = date(2010 + index, 1, 1)
@@ -63,7 +73,9 @@ def _calendar(periods: dict, *, grain: str = "quarter") -> dict:
 
 
 def test_statement_roles_come_from_corporate_groups_without_a_second_copy():
-    raw = (Path(__file__).resolve().parents[2] / "configs" / "sheet_roles.yaml").read_text(encoding="utf-8")
+    raw = (
+        Path(__file__).resolve().parents[2] / "configs" / "sheet_roles.yaml"
+    ).read_text(encoding="utf-8")
     assert "P&L" not in raw and "ОПиУ" not in raw
     assert "P&L" in _ROLES.statement
     assert "Отчет о финансовых результатах" in _ROLES.statement
@@ -118,7 +130,9 @@ def test_unranked_sheet_beats_assumptions():
         _row("asm", "Interest", sheet="Assumptions"),
     ]
     got = _assigned(rows)
-    assert got["plain"].is_primary and got["plain"].evidence["selection"] == "sheet_role"
+    assert (
+        got["plain"].is_primary and got["plain"].evidence["selection"] == "sheet_role"
+    )
 
 
 def test_unranked_peer_stays_beside_a_statement_formula():
@@ -192,21 +206,33 @@ def test_parent_in_the_label_path_beats_the_child():
         _row("child", "Interest", sheet="Model", label_path=["Interest"]),
     ]
     got = _assigned(rows)
-    assert got["parent"].is_primary and got["parent"].evidence["selection"] == "aggregate"
+    assert (
+        got["parent"].is_primary and got["parent"].evidence["selection"] == "aggregate"
+    )
     assert got["child"].is_primary is False
 
 
 def test_same_indent_total_and_parent_fall_through_to_coverage():
     rows = [
         _row("line", "Interest", sheet="Model", indent=0),
-        _row("total", "Interest", sheet="Model", indent=0, aggregation="aggregate", label_path=["Interest"]),
+        _row(
+            "total",
+            "Interest",
+            sheet="Model",
+            indent=0,
+            aggregation="aggregate",
+            label_path=["Interest"],
+        ),
     ]
     periods = {
         "line": {("ax", str(i)): 1 for i in range(20)},
         "total": {("ax", str(i)): 9 for i in range(2)},
     }
     got = _assigned(rows, periods=periods, calendar=_calendar(periods))
-    assert got["line"].is_primary and got["line"].evidence["selection"] == "period_coverage"
+    assert (
+        got["line"].is_primary
+        and got["line"].evidence["selection"] == "period_coverage"
+    )
     assert got["total"].is_primary is False
 
 
@@ -229,7 +255,10 @@ def test_period_coverage_on_one_axis_picks_the_longer_row_and_is_silent_under_on
         "short": {("ax", str(i)): 4 for i in range(3)},
     }
     got = _assigned(rows, periods=periods, calendar=_calendar(periods))
-    assert got["long"].is_primary and got["long"].evidence["selection"] == "period_coverage"
+    assert (
+        got["long"].is_primary
+        and got["long"].evidence["selection"] == "period_coverage"
+    )
     equal = {
         "long": {("ax", str(i)): 1 for i in range(4)},
         "short": {("ax", str(i)): 1 for i in range(4)},
@@ -248,7 +277,10 @@ def test_period_coverage_compares_the_same_grain_across_axes():
         "cash": {("cash", str(i)): 1 for i in range(12)},
     }
     got = _assigned(rows, periods=periods, calendar=_calendar(periods))
-    assert got["cash"].is_primary and got["cash"].evidence["selection"] == "period_coverage"
+    assert (
+        got["cash"].is_primary
+        and got["cash"].evidence["selection"] == "period_coverage"
+    )
     assert got["scenarios"].is_primary is False
 
 
@@ -271,20 +303,35 @@ def test_missing_series_scores_zero_on_the_one_axis():
         "other": {("side", str(i)): 1 for i in range(8)},
     }
     again = _assigned(trio, periods=periods, calendar=_calendar(periods))
-    assert again["wide"].is_primary and again["wide"].evidence["selection"] == "period_coverage"
+    assert (
+        again["wide"].is_primary
+        and again["wide"].evidence["selection"] == "period_coverage"
+    )
     assert again["short"].is_primary is False and again["other"].is_primary is False
 
 
 def test_quarterly_cash_flow_row_stays_primary_over_a_ytd_statement():
-    labels = ("Выручка за кв.", "Операционная прибыль за кв.", "Чистая прибыль (убыток) за кв.")
+    labels = (
+        "Выручка за кв.",
+        "Операционная прибыль за кв.",
+        "Чистая прибыль (убыток) за кв.",
+    )
     for label in labels:
         got = _assigned(
             [
                 _row("cash", label, sheet="Денежные потоки"),
-                _row("form", label.removesuffix(" за кв."), sheet="ОФР", label_path=["нарастающим итогом"]),
+                _row(
+                    "form",
+                    label.removesuffix(" за кв."),
+                    sheet="ОФР",
+                    label_path=["нарастающим итогом"],
+                ),
             ]
         )
-        assert got["cash"].is_primary and got["cash"].evidence["selection"] == "period_basis"
+        assert (
+            got["cash"].is_primary
+            and got["cash"].evidence["selection"] == "period_basis"
+        )
         assert got["form"].is_primary is False
 
 
@@ -306,21 +353,35 @@ def test_cash_balance_stays_tied_when_coverage_cannot_separate_the_rows():
     mixed = _assigned(rows, periods={"cash": equal["cash"], **years}, calendar=calendar)
     assert mixed["cash"].status == "ambiguous" and mixed["form"].status == "ambiguous"
     short = {"form": {("right", str(index)): 1 for index in range(2)}}
-    chosen = _assigned(rows, periods={"cash": equal["cash"], **short}, calendar=_calendar({"cash": equal["cash"], **short}))
-    assert chosen["cash"].is_primary and chosen["cash"].evidence["selection"] == "period_coverage"
+    chosen = _assigned(
+        rows,
+        periods={"cash": equal["cash"], **short},
+        calendar=_calendar({"cash": equal["cash"], **short}),
+    )
+    assert (
+        chosen["cash"].is_primary
+        and chosen["cash"].evidence["selection"] == "period_coverage"
+    )
 
 
 def test_cash_capex_without_acquisitions_wins_by_quarterly_coverage():
     rows = [
         _row("short", "Капитальные затраты", sheet="Model"),
-        _row("cash", "Капитальные затраты без учета приобретений с учетом НДС за кв.", sheet="Notes"),
+        _row(
+            "cash",
+            "Капитальные затраты без учета приобретений с учетом НДС за кв.",
+            sheet="Notes",
+        ),
     ]
     periods = {
         "short": {("left", str(i)): 1 for i in range(2)},
         "cash": {("right", str(i)): 1 for i in range(8)},
     }
     got = _assigned(rows, periods=periods, calendar=_calendar(periods))
-    assert got["cash"].is_primary and got["cash"].evidence["selection"] == "period_coverage"
+    assert (
+        got["cash"].is_primary
+        and got["cash"].evidence["selection"] == "period_coverage"
+    )
     assert got["short"].is_primary is False
 
 
@@ -347,7 +408,13 @@ def test_tie_asks_only_for_a_required_metric_input():
         _row("short", "Interest", sheet="Баланс"),
     ]
     assigned = assign_rows(interest, [], catalog, roles=_ROLES)
-    questions = _questions(interest, assigned, labels=("corporate",), catalog=types, concepts=catalog.concepts)
+    questions = _questions(
+        interest,
+        assigned,
+        labels=("corporate",),
+        catalog=types,
+        concepts=catalog.concepts,
+    )
     asked = next(item for item in questions if item["subject"] == "interest")
     assert asked["reason"] == "ambiguous"
     assert {item["binding_key"] for item in asked["candidates"]} == {"long", "short"}
@@ -358,17 +425,37 @@ def test_tie_asks_only_for_a_required_metric_input():
         _row("asm", "Interest", sheet="Допущения"),
     ]
     mixed_assigned = assign_rows(mixed, [], catalog, roles=_ROLES)
-    mixed_questions = _questions(mixed, mixed_assigned, labels=("corporate",), catalog=types, concepts=catalog.concepts)
-    mixed_asked = next(item for item in mixed_questions if item["subject"] == "interest")
+    mixed_questions = _questions(
+        mixed,
+        mixed_assigned,
+        labels=("corporate",),
+        catalog=types,
+        concepts=catalog.concepts,
+    )
+    mixed_asked = next(
+        item for item in mixed_questions if item["subject"] == "interest"
+    )
     assert mixed_asked["candidates"][0]["reasons"] == ["sheet_role"]
-    assert {item["binding_key"] for item in mixed_asked["candidates"]} == {"pnl", "balance"}
-    assert mixed_assigned["asm"].status == "bound" and mixed_assigned["asm"].is_primary is False
+    assert {item["binding_key"] for item in mixed_asked["candidates"]} == {
+        "pnl",
+        "balance",
+    }
+    assert (
+        mixed_assigned["asm"].status == "bound"
+        and mixed_assigned["asm"].is_primary is False
+    )
     capex = [
         _row("a", "CAPEX", sheet="Model"),
         _row("b", "CAPEX", sheet="Notes"),
     ]
     capex_assigned = assign_rows(capex, [], catalog, roles=_ROLES)
-    optional = _questions(capex, capex_assigned, labels=("project_finance",), catalog=types, concepts=catalog.concepts)
+    optional = _questions(
+        capex,
+        capex_assigned,
+        labels=("project_finance",),
+        catalog=types,
+        concepts=catalog.concepts,
+    )
     assert all(item["subject"] != "capex" for item in optional)
     assert capex_assigned["a"].status == "ambiguous"
 
@@ -379,7 +466,13 @@ def test_model_hit_does_not_block_the_exact_cascade():
         _row("asm", "Interest", sheet="Допущения"),
         _row("model", "Coupon", sheet="Model", unit="money"),
     ]
-    evidence = {"model": RowEvidence(candidates=(Candidate("interest", recall_cos=0.92, rerank_rank=1, rerank_gap=0.6),))}
+    evidence = {
+        "model": RowEvidence(
+            candidates=(
+                Candidate("interest", recall_cos=0.92, rerank_rank=1, rerank_gap=0.6),
+            )
+        )
+    }
     got = assign_rows(rows, [], load_catalog(), roles=_ROLES, evidence=evidence)
     assert got["form"].is_primary and got["form"].evidence["selection"] == "sheet_role"
     assert got["asm"].status == "bound" and got["asm"].is_primary is False
@@ -410,7 +503,12 @@ def _questions(rows, assigned, **extra):
         for key, item in assigned.items()
     ]
     dim = [
-        {"binding_key": row["binding_key"], "row_key": row["row_key"], "sheet": row["sheet"], "label": row["label"]}
+        {
+            "binding_key": row["binding_key"],
+            "row_key": row["row_key"],
+            "sheet": row["sheet"],
+            "label": row["label"],
+        }
         for row in rows
     ]
     base = {

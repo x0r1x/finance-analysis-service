@@ -77,8 +77,20 @@ def _projected(rows: list[dict]) -> dict:
 
 def _events() -> list[dict]:
     return [
-        {"seq": 1, "type": "sign.set", "target": "valued", "binding_key": "valued", "value": "inflow"},
-        {"seq": 2, "type": "unit.set", "target": "valued", "binding_key": "valued", "value": "money"},
+        {
+            "seq": 1,
+            "type": "sign.set",
+            "target": "valued",
+            "binding_key": "valued",
+            "value": "inflow",
+        },
+        {
+            "seq": 2,
+            "type": "unit.set",
+            "target": "valued",
+            "binding_key": "valued",
+            "value": "money",
+        },
     ]
 
 
@@ -112,7 +124,13 @@ def _book() -> tuple[dict, list[dict]]:
         _fact("status_none", None, "0"),
         _fact("blank_text", "", "4"),
         _fact("total", "cached", "20"),
-        {"axis_id": "ax", "period_id": "p1", "value_status": "cached", "value_dec": "99", "normalized_value": "99"},
+        {
+            "axis_id": "ax",
+            "period_id": "p1",
+            "value_status": "cached",
+            "value_dec": "99",
+            "normalized_value": "99",
+        },
     ]
     return _projected(rows), facts
 
@@ -124,7 +142,9 @@ def _nested_prepare(projected, events, glossary, facts):
     units = _unit_map(events)
     prepared = []
     for row in projected["dim_row"]:
-        excluded, reason = exclusion(row, empty_series=empty_series(row["row_key"], facts))
+        excluded, reason = exclusion(
+            row, empty_series=empty_series(row["row_key"], facts)
+        )
         inferred = infer_row(row, glossary.flows)
         prepared.append(
             {
@@ -173,7 +193,10 @@ def test_prepare_rows_matches_nested_empty_series():
     valued = next(row for row in indexed if row["row_key"] == "valued")
     assert valued["sign"] == "inflow"
     assert valued["unit_decision"] == "money"
-    assert next(row for row in indexed if row["row_key"] == "total")["aggregation"] == "aggregate"
+    assert (
+        next(row for row in indexed if row["row_key"] == "total")["aggregation"]
+        == "aggregate"
+    )
 
     shared = {
         "state_seq": 1,
@@ -186,7 +209,9 @@ def test_prepare_rows_matches_nested_empty_series():
     left = derive_rows(projected, prepared=indexed, **shared)
     right = derive_rows(projected, prepared=nested, **shared)
     assert _without_clock(left) == _without_clock(right)
-    excluded = {row["row_key"]: row["exclusion_reason"] for row in left["row_semantics"]}
+    excluded = {
+        row["row_key"]: row["exclusion_reason"] for row in left["row_semantics"]
+    }
     assert excluded["blank"] == "empty_series"
     assert excluded["valued"] is None
     assert {row["row_key"] for row in left["bindings"]} == {
@@ -220,7 +245,9 @@ def test_prepare_rows_scans_facts_once():
                 }
             )
     facts = _FactList(body)
-    projected = _projected([_row(f"r{index:04d}", "Выручка", row_num=index) for index in range(rows)])
+    projected = _projected(
+        [_row(f"r{index:04d}", "Выручка", row_num=index) for index in range(rows)]
+    )
     prepared = prepare_rows(projected, [], CATALOG, facts)
     assert facts.scans == 1
     by_key = {row["row_key"]: row for row in prepared}

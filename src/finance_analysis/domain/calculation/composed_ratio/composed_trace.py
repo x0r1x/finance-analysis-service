@@ -21,7 +21,15 @@ def _mark_profile(result: dict, definition) -> dict:
         "definition_ref": None if ref is None else dict(ref),
     }
 
-def _open_trace(metric: str, definition, collect, sign_convention: str, plan, marker_class: str | None):
+
+def _open_trace(
+    metric: str,
+    definition,
+    collect,
+    sign_convention: str,
+    plan,
+    marker_class: str | None,
+):
     if collect is None or definition is None:
         return None
     return EvidenceBook(
@@ -29,13 +37,16 @@ def _open_trace(metric: str, definition, collect, sign_convention: str, plan, ma
         sign_convention=sign_convention,
         marker_class=marker_class,
         explicit_phases=False,
-        plan_content_sha256=getattr(plan, "content_sha256", None) if plan is not None else None,
+        plan_content_sha256=getattr(plan, "content_sha256", None)
+        if plan is not None
+        else None,
         semantic_model_version=(
             getattr(plan, "semantic_model_version", None)
             if plan is not None
             else getattr(definition, "semantic_model_version", None)
         ),
     )
+
 
 def _trace_ready(book: EvidenceBook) -> bool:
     """Готов только период, у которого свои FactUse числителя и знаменателя и непустые ссылки шага.
@@ -58,12 +69,18 @@ def _trace_ready(book: EvidenceBook) -> bool:
         }
         if "numerator" not in operands or "denominator" not in operands:
             return False
-        assemblies = [step for step in item.steps if step.operation in {"numerator_assembly", "denominator_assembly"}]
+        assemblies = [
+            step
+            for step in item.steps
+            if step.operation in {"numerator_assembly", "denominator_assembly"}
+        ]
         if len(assemblies) != 2 or any(not step.input_refs for step in assemblies):
             return False
     return True
 
+
 trace_ready = _trace_ready
+
 
 def _fill_periods(book: EvidenceBook, rows: list[dict]) -> None:
     detailed = {(item.axis_id, item.period_id): item for item in book.periods or []}
@@ -90,8 +107,15 @@ def _fill_periods(book: EvidenceBook, rows: list[dict]) -> None:
         )
     book.periods = ordered
 
+
 def _remember_composed(
-    result: dict, definition, collect, sign_convention: str, plan, book=None, marker_class: str | None = None
+    result: dict,
+    definition,
+    collect,
+    sign_convention: str,
+    plan,
+    book=None,
+    marker_class: str | None = None,
 ) -> dict:
     """Версии определения и исполнителя. Пустой успешный след не публикуется как готовый."""
 
@@ -133,11 +157,24 @@ def _remember_composed(
     )
     return result
 
+
 def _publish_composed(
-    result: dict, definition, collect, sign_convention: str, plan, book=None, marker_class: str | None = None
+    result: dict,
+    definition,
+    collect,
+    sign_convention: str,
+    plan,
+    book=None,
+    marker_class: str | None = None,
 ) -> dict:
     return _remember_composed(
-        _mark_profile(result, definition), definition, collect, sign_convention, plan, book, marker_class
+        _mark_profile(result, definition),
+        definition,
+        collect,
+        sign_convention,
+        plan,
+        book,
+        marker_class,
     )
 
 

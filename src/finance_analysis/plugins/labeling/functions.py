@@ -163,7 +163,10 @@ def _compatible_units(data: LabelingInput, row_keys: list[str]) -> bool:
     specs = [spec for _, spec in found]
     if len({spec.dimension for spec in specs}) != 1:
         return False
-    if any(spec.scale is None for spec in specs) or len({spec.scale for spec in specs}) != 1:
+    if (
+        any(spec.scale is None for spec in specs)
+        or len({spec.scale for spec in specs}) != 1
+    ):
         return False
     if not _factors_agree([row for row, _ in found]):
         return False
@@ -196,21 +199,23 @@ def identity(data: LabelingInput) -> list[Vote]:
         rows = [data.bound(part, sources=HUMAN) for part in parts]
         if not all(rows):
             continue
+        bound = [row for row in rows if row is not None]
         for row_key in sorted(data.values):
-            if row_key in rows or row_key not in keys:
+            if row_key in bound or row_key not in keys:
                 continue
-            if not set(rows) <= data.precedents.get(row_key, set()):
+            if not set(bound) <= data.precedents.get(row_key, set()):
                 continue
-            watched = [row_key, *rows]
+            watched = [row_key, *bound]
             if not _compatible_units(data, watched):
                 continue
             series = data.values[row_key]
             pairs = []
             for period, value in series.items():
-                items = [data.values.get(part, {}).get(period) for part in rows]
+                items = [data.values.get(part, {}).get(period) for part in bound]
                 if any(item is None for item in items) or value == 0:
                     continue
-                pairs.append((abs(value), abs(sum(items, Decimal(0)))))
+                amounts = [item for item in items if item is not None]
+                pairs.append((abs(value), abs(sum(amounts, Decimal(0)))))
             if _agree(pairs):
                 votes.append(Vote(keys[row_key], left, "+", "lf.identity"))
     return votes
@@ -229,13 +234,20 @@ def rollforward(data: LabelingInput) -> list[Vote]:
     repaid = data.values.get(principal, {})
     votes = []
     for row_key, refs in sorted(data.precedents.items()):
-        if row_key == principal or principal not in refs or row_key not in refs or row_key not in keys:
+        if (
+            row_key == principal
+            or principal not in refs
+            or row_key not in refs
+            or row_key not in keys
+        ):
             continue
         balance = data.values.get(row_key, {})
         others = sorted(refs - {row_key, principal})
         pairs = []
         for before, now in data.consecutive(balance):
-            if now not in repaid or any(now not in data.values.get(other, {}) for other in others):
+            if now not in repaid or any(
+                now not in data.values.get(other, {}) for other in others
+            ):
                 continue
             inflow = sum((data.values[other][now] for other in others), Decimal(0))
             pairs.append((balance[now], balance[before] + inflow - abs(repaid[now])))
@@ -275,10 +287,20 @@ def unit_sign(data: LabelingInput) -> list[Vote]:
         if concept is None or row is None or binding.get("source") in HUMAN:
             continue
         unit = str(row.get("unit") or "").lower()
-        money_vs_rate = concept.unit == "money" and unit in {"%", "percent", "rate", "ratio", "x"}
+        money_vs_rate = concept.unit == "money" and unit in {
+            "%",
+            "percent",
+            "rate",
+            "ratio",
+            "x",
+        }
         rate_vs_money = concept.unit == "ratio" and unit in {"money", "price"}
         sign = row.get("sign")
-        wrong_sign = concept.expected_sign in {"inflow", "outflow"} and sign in {"inflow", "outflow"} and sign != concept.expected_sign
+        wrong_sign = (
+            concept.expected_sign in {"inflow", "outflow"}
+            and sign in {"inflow", "outflow"}
+            and sign != concept.expected_sign
+        )
         if money_vs_rate or rate_vs_money or wrong_sign:
             votes.append(Vote(key, concept.id, "-", "lf.unit_sign"))
     return votes

@@ -40,10 +40,12 @@ def capabilities(self) -> dict:
         ),
     }
 
+
 async def model_states(self) -> dict[str, str]:
     """Состояние circuit breaker каждого сервера модели (информационно, на готовность не влияет)."""
 
     return await self.models.breaker_states()
+
 
 async def ready(self) -> dict:
     redis_ok = await self.support.ping()
@@ -64,6 +66,7 @@ async def ready(self) -> dict:
         "glossary": (await self.glossary.peek() or {}).get("active") or "none",
         "draining": self.draining,
     }
+
 
 PROBLEM_CATALOG = [
     {"code": "invalid_argument", "http": 400, "retryable": False},

@@ -27,14 +27,35 @@ def refused_covenant(
     from finance_analysis.domain.calculation.plan.metric_contract import REGISTRY
 
     needs = tuple(getattr(plan, "needs_input", ()) or ())
-    subjects = tuple(str(item.subject) for item in needs if getattr(item, "subject", None))
-    reasons = tuple(dict.fromkeys(str(item.reason) for item in needs if getattr(item, "reason", None)))
+    subjects = tuple(
+        str(item.subject) for item in needs if getattr(item, "subject", None)
+    )
+    reasons = tuple(
+        dict.fromkeys(
+            str(item.reason) for item in needs if getattr(item, "reason", None)
+        )
+    )
     reason = reasons[0] if len(reasons) == 1 else None
     status = str(plan.status)
     recorded = []
-    for period in list(periods) or [None]:
-        period_id = None if period is None else period.get("period_id")
-        axis_id = None if period is None else period.get("axis_id")
+    rows = list(periods)
+    if not rows:
+        recorded.append(
+            PeriodResult(
+                axis_id=None,
+                period_id=None,
+                status=status,
+                reason=reason,
+                value=None,
+                numerator=None,
+                denominator=None,
+                steps=(),
+                missing_concepts=(("", subjects),) if subjects else (),
+            )
+        )
+    for period in rows:
+        period_id = period.get("period_id")
+        axis_id = period.get("axis_id")
         label = "" if period_id is None else str(period_id)
         recorded.append(
             PeriodResult(
@@ -58,10 +79,14 @@ def refused_covenant(
         semantic_model_version=getattr(plan, "semantic_model_version", None),
         periods=recorded,
     )
-    return book.freeze("not_run", REGISTRY[("dscr", "dscr.corporate_covenant")].implementation_version)
+    return book.freeze(
+        "not_run", REGISTRY[("dscr", "dscr.corporate_covenant")].implementation_version
+    )
 
 
-def refuse_branch(metric, definition, plan, *, variant=None, profile=None, lease_mode=None):
+def refuse_branch(
+    metric, definition, plan, *, variant=None, profile=None, lease_mode=None
+):
     """Определение, которое ветвь не считает. Калькулятор при отказе не вызывается."""
 
     if definition is None:

@@ -85,7 +85,7 @@ class ProfitCheck:
 
 def check_gross_profit(data: AuditInput) -> list[ProfitCheck]:
     lines = _lines(data)
-    checks = []
+    checks: list[ProfitCheck] = []
     for profit in lines:
         if profit.role != _PROFIT:
             continue
@@ -95,7 +95,9 @@ def check_gross_profit(data: AuditInput) -> list[ProfitCheck]:
                 for period, facts in profit.facts[axis].items()
                 if any(fact.get("value_status") not in _EMPTY for fact in facts)
             )
-            checks.extend(_check_period(data, lines, profit, axis, period) for period in periods)
+            checks.extend(
+                _check_period(data, lines, profit, axis, period) for period in periods
+            )
     return checks
 
 
@@ -103,14 +105,21 @@ def _lines(data: AuditInput) -> list[_Line]:
     lines = []
     for role in _ROLES:
         for binding in _eligible(data.bindings, role, data.absent):
-            row = data.rows_by_key.get(binding.get("row_key"))
+            row_key = binding.get("row_key")
+            row = data.rows_by_key.get(row_key) if isinstance(row_key, str) else None
             if row is None or row.get("check_row"):
                 continue
             facts: dict[str, dict[str, list[dict]]] = {}
             for fact in data.facts_by_row.get(row["row_key"], ()):
-                if fact.get("axis_kind") == "params" or not fact.get("axis_id") or not fact.get("period_id"):
+                if (
+                    fact.get("axis_kind") == "params"
+                    or not fact.get("axis_id")
+                    or not fact.get("period_id")
+                ):
                     continue
-                facts.setdefault(fact["axis_id"], {}).setdefault(fact["period_id"], []).append(fact)
+                facts.setdefault(fact["axis_id"], {}).setdefault(
+                    fact["period_id"], []
+                ).append(fact)
             lines.append(_Line(role, row, binding, facts))
     return lines
 
@@ -123,7 +132,9 @@ def _basis(line: _Line) -> str:
     return basis_of(line.binding)[0]
 
 
-def _calendar_window(data: AuditInput, axis: str | None, period: str | None) -> tuple | None:
+def _calendar_window(
+    data: AuditInput, axis: str | None, period: str | None
+) -> tuple | None:
     for item in data.periods:
         if item.get("axis_id") == axis and item.get("period_id") == period:
             key = _period_key(item)
@@ -148,7 +159,11 @@ def _raw_value(fact: dict) -> Decimal | None:
 
 
 def _locate(check: ProfitCheck, fact: dict, row_key: str) -> None:
-    check.locations.append(Location(fact.get("cell_id"), row_key, fact.get("axis_id"), fact.get("period_id")))
+    check.locations.append(
+        Location(
+            fact.get("cell_id"), row_key, fact.get("axis_id"), fact.get("period_id")
+        )
+    )
 
 
 def _cite(line: _Line, axis: str, period: str) -> dict | None:
@@ -167,21 +182,31 @@ def _formula_available(data: AuditInput, profit: _Line, fact: dict) -> bool:
     link = data.link_cells.get(fact["cell_id"]) if data.graph_links_available else None
     if link is not None:
         return bool(
-            not link.truncated and link.formula and link.formula.strip()
-            and link.row_key in (None, profit.key) and link.period_id in (None, fact["period_id"])
+            not link.truncated
+            and link.formula
+            and link.formula.strip()
+            and link.row_key in (None, profit.key)
+            and link.period_id in (None, fact["period_id"])
         )
     # has_formula отражает шаблон первой серии, а не всех осей и не произвольную
     # ячейку. Нужна односерийная строка с явным признаком и без исключений.
     row = profit.row
     return (
-        row.get("has_formula") is False and not row.get("formula")
-        and all(item.get("axis_id") == fact["axis_id"] for item in data.facts_by_row[profit.key])
-        and not row.get("formula_exceptions") and not row.get("formula_exceptions_truncated")
+        row.get("has_formula") is False
+        and not row.get("formula")
+        and all(
+            item.get("axis_id") == fact["axis_id"]
+            for item in data.facts_by_row[profit.key]
+        )
+        and not row.get("formula_exceptions")
+        and not row.get("formula_exceptions_truncated")
         and row.get("formula_exceptions_json") in (None, "", "[]")
     )
 
 
-def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line, value_refs: set[str]) -> dict | None:
+def _linked_fact(
+    data: AuditInput, profit_fact: dict, line: _Line, value_refs: set[str]
+) -> dict | None:
     if not value_refs:
         return None
     target = profit_fact["axis_id"], profit_fact["period_id"]
@@ -190,7 +215,8 @@ def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line, value_refs: s
         fact
         for axis, periods in line.facts.items()
         for period_id, facts in periods.items()
-        if (axis, period_id) == target or (window is not None and _calendar_window(data, axis, period_id) == window)
+        if (axis, period_id) == target
+        or (window is not None and _calendar_window(data, axis, period_id) == window)
         for fact in facts
         if fact.get("cell_id") in value_refs and _raw_value(fact) is not None
     ]
@@ -200,28 +226,43 @@ def _linked_fact(data: AuditInput, profit_fact: dict, line: _Line, value_refs: s
 
 
 def _select(
-    data: AuditInput, profit: _Line, profit_fact: dict, role: str, axis: str, period: str,
-    lines: list[_Line], value_refs: set[str],
+    data: AuditInput,
+    profit: _Line,
+    profit_fact: dict,
+    role: str,
+    axis: str,
+    period: str,
+    lines: list[_Line],
+    value_refs: set[str],
 ) -> tuple[tuple[_Line, dict] | None, str | None, dict | None]:
     peers = [line for line in lines if line.role == role]
     explicit = {ref for ref in value_refs if _concept_at(data, ref) == role}
     aligned = [
-        line for line in peers
-        if _same_report(profit, line) and _scenario(line.binding) == _scenario(profit.binding) and _basis(line) == _basis(profit)
+        line
+        for line in peers
+        if _same_report(profit, line)
+        and _scenario(line.binding) == _scenario(profit.binding)
+        and _basis(line) == _basis(profit)
     ]
     chosen: list[tuple[_Line, dict]] = []
     ambiguous_value = False
     for line in aligned:
         valued = [
-            fact for fact in line.facts.get(axis, {}).get(period, ())
-            if (not explicit or fact.get("cell_id") in explicit) and _raw_value(fact) is not None
+            fact
+            for fact in line.facts.get(axis, {}).get(period, ())
+            if (not explicit or fact.get("cell_id") in explicit)
+            and _raw_value(fact) is not None
         ]
         if len(valued) > 1:
             ambiguous_value = True
         elif len(valued) == 1:
             chosen.append((line, valued[0]))
     for line in peers:
-        if _same_report(profit, line) or _scenario(line.binding) != _scenario(profit.binding) or _basis(line) != _basis(profit):
+        if (
+            _same_report(profit, line)
+            or _scenario(line.binding) != _scenario(profit.binding)
+            or _basis(line) != _basis(profit)
+        ):
             continue
         linked = _linked_fact(data, profit_fact, line, value_refs)
         if linked is not None and (not explicit or linked.get("cell_id") in explicit):
@@ -239,18 +280,27 @@ def _select(
 
 
 def _diagnose(
-    profit: _Line, role: str, axis: str, period: str, peers: list[_Line],
+    profit: _Line,
+    role: str,
+    axis: str,
+    period: str,
+    peers: list[_Line],
 ) -> tuple[str, dict | None]:
     if not peers:
         return "missing_row", None
     same = [line for line in peers if _same_report(profit, line)]
-    if same and not any(_scenario(line.binding) == _scenario(profit.binding) for line in same):
+    if same and not any(
+        _scenario(line.binding) == _scenario(profit.binding) for line in same
+    ):
         return "scenario_mismatch", _cite(same[0], axis, period)
-    matched = [line for line in same if _scenario(line.binding) == _scenario(profit.binding)]
+    matched = [
+        line for line in same if _scenario(line.binding) == _scenario(profit.binding)
+    ]
     if matched and not any(_basis(line) == _basis(profit) for line in matched):
         return "period_basis_mismatch", _cite(matched[0], axis, period)
     elsewhere = [
-        line for line in peers
+        line
+        for line in peers
         if not _same_report(profit, line)
         and _scenario(line.binding) == _scenario(profit.binding)
         and _basis(line) == _basis(profit)
@@ -259,7 +309,11 @@ def _diagnose(
         return "report_scope_mismatch", _cite(elsewhere[0], axis, period)
     if matched:
         facts = matched[0].facts.get(axis, {}).get(period, ())
-        other_axis = any(item != axis and line.facts.get(item) for line in matched for item in line.facts)
+        other_axis = any(
+            item != axis and line.facts.get(item)
+            for line in matched
+            for item in line.facts
+        )
         if not facts and other_axis:
             return "axis_mismatch", _cite(matched[0], axis, period)
         return "missing_value", facts[0] if facts else None
@@ -289,11 +343,10 @@ def _value_refs(data: AuditInput, profit_cell: str) -> set[str]:
     return targets - condition_only_refs(link.formula, profit_cell, targets)
 
 
-def _extra_components(data: AuditInput, value_refs: set[str], used: set[str]) -> list[str]:
-    found = {
-        name for name in data.composed_of.get(_PROFIT, ())
-        if name not in _SIMPLE
-    }
+def _extra_components(
+    data: AuditInput, value_refs: set[str], used: set[str]
+) -> list[str]:
+    found = {name for name in data.composed_of.get(_PROFIT, ()) if name not in _SIMPLE}
     # Ссылки в вычисляемой части важны независимо от окна источника.
     for ref in value_refs - used:
         concept = _concept_at(data, ref)
@@ -303,7 +356,10 @@ def _extra_components(data: AuditInput, value_refs: set[str], used: set[str]) ->
 
 
 def _formula_operands(
-    data: AuditInput, profit_cell: str, revenue_cell: str, cogs_cell: str,
+    data: AuditInput,
+    profit_cell: str,
+    revenue_cell: str,
+    cogs_cell: str,
 ) -> tuple[int | None, str, str | None]:
     link = data.link_cells.get(profit_cell) if data.graph_links_available else None
     if link is None:
@@ -332,7 +388,11 @@ def _currency(row: dict) -> str | None:
 def _measure_issue(data: AuditInput, row: dict, target: str | None) -> str | None:
     currency = _currency(row)
     unit = row.get("unit")
-    if row.get("unit_per") or (unit != "money" and (data.unit_currency.get(unit) or unit) != currency):
+    if row.get("unit_per") or (
+        unit != "money"
+        and ((data.unit_currency.get(unit) if isinstance(unit, str) else None) or unit)
+        != currency
+    ):
         return "unit_mismatch"
     if not currency:
         return "currency_unknown"
@@ -342,34 +402,27 @@ def _measure_issue(data: AuditInput, row: dict, target: str | None) -> str | Non
 
 
 def _sign_conflict(data: AuditInput, line: _Line) -> bool:
-    return any(item.get("row_key") == line.key and item.get("sign") == "inflow" for item in data.semantics)
+    return any(
+        item.get("row_key") == line.key and item.get("sign") == "inflow"
+        for item in data.semantics
+    )
 
 
-def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str, period: str) -> ProfitCheck:
+def _check_period(
+    data: AuditInput, lines: list[_Line], profit: _Line, axis: str, period: str
+) -> ProfitCheck:
     check = ProfitCheck(profit.key, axis, period)
     facts = profit.facts[axis][period]
-    valued = [fact for fact in facts if _raw_value(fact) is not None]
-    if len(valued) != 1:
-        check.issues.append({"role": _PROFIT, "reason": "ambiguous_value" if len(facts) > 1 else "missing_value"})
-        for fact in facts:
-            _locate(check, fact, profit.key)
+    profit_fact = _unique_profit_fact(check, facts, profit.key)
+    if profit_fact is None:
         return check
-    profit_fact = valued[0]
-    _locate(check, profit_fact, profit.key)
     if not _formula_available(data, profit, profit_fact):
         check.issues.append({"role": _PROFIT, "reason": "formula_evidence_unavailable"})
         return check
     value_refs = _value_refs(data, profit_fact["cell_id"])
-    selected: dict[str, tuple[_Line, dict]] = {}
-    for role in ("revenue", _COGS):
-        matched, reason, peer = _select(data, profit, profit_fact, role, axis, period, lines, value_refs)
-        if reason:
-            check.issues.append({"role": role, "reason": reason})
-            if peer is not None:
-                _locate(check, peer, peer["row_key"])
-        if matched is not None:
-            selected[role] = matched
-            _locate(check, matched[1], matched[0].key)
+    selected = _select_profit_roles(
+        data, profit, profit_fact, axis, period, lines, value_refs, check
+    )
     if check.issues:
         return check
     revenue, cogs = selected["revenue"], selected[_COGS]
@@ -377,12 +430,19 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
     extras = _extra_components(data, value_refs, used)
     if extras:
         check.applicability = "simplified_formula_does_not_apply"
-        check.issues.append({
-            "role": _PROFIT, "reason": "simplified_formula_boundary", "components": extras,
-        })
+        check.issues.append(
+            {
+                "role": _PROFIT,
+                "reason": "simplified_formula_boundary",
+                "components": extras,
+            }
+        )
         return check
     formula_sign, composition, reason = _formula_operands(
-        data, profit_fact["cell_id"], revenue[1]["cell_id"], cogs[1]["cell_id"],
+        data,
+        profit_fact["cell_id"],
+        revenue[1]["cell_id"],
+        cogs[1]["cell_id"],
     )
     if reason:
         check.issues.append({"role": _PROFIT, "reason": reason})
@@ -390,40 +450,121 @@ def _check_period(data: AuditInput, lines: list[_Line], profit: _Line, axis: str
     if _sign_conflict(data, cogs[0]):
         check.issues.append({"role": _COGS, "reason": "sign_evidence_conflict"})
         return check
+    return _complete_profit_check(
+        data, check, profit, profit_fact, revenue, cogs, formula_sign, composition
+    )
+
+
+def _unique_profit_fact(
+    check: ProfitCheck, facts: list[dict], profit_key: str
+) -> dict | None:
+    valued = [fact for fact in facts if _raw_value(fact) is not None]
+    if len(valued) != 1:
+        check.issues.append(
+            {
+                "role": _PROFIT,
+                "reason": "ambiguous_value" if len(facts) > 1 else "missing_value",
+            }
+        )
+        for fact in facts:
+            _locate(check, fact, profit_key)
+        return None
+    profit_fact = valued[0]
+    _locate(check, profit_fact, profit_key)
+    return profit_fact
+
+
+def _select_profit_roles(
+    data: AuditInput,
+    profit: _Line,
+    profit_fact: dict,
+    axis: str,
+    period: str,
+    lines: list[_Line],
+    value_refs,
+    check: ProfitCheck,
+) -> dict[str, tuple[_Line, dict]]:
+    selected: dict[str, tuple[_Line, dict]] = {}
+    for role in ("revenue", _COGS):
+        matched, reason, peer = _select(
+            data, profit, profit_fact, role, axis, period, lines, value_refs
+        )
+        if reason:
+            check.issues.append({"role": role, "reason": reason})
+            if peer is not None:
+                _locate(check, peer, peer["row_key"])
+        if matched is not None:
+            selected[role] = matched
+            _locate(check, matched[1], matched[0].key)
+    return selected
+
+
+def _complete_profit_check(
+    data: AuditInput,
+    check: ProfitCheck,
+    profit: _Line,
+    profit_fact: dict,
+    revenue: tuple[_Line, dict],
+    cogs: tuple[_Line, dict],
+    formula_sign,
+    composition,
+) -> ProfitCheck:
     check.currency = _currency(profit.row)
     check.factor = metadata_factor(profit.row)
     pairs = (("revenue", *revenue), (_COGS, *cogs), (_PROFIT, profit, profit_fact))
     with localcontext(prec=50):
-        for role, line, fact in pairs:
-            reason = _measure_issue(data, line.row, check.currency)
-            factor = metadata_factor(line.row)
-            raw = _raw_value(fact)
-            if reason:
-                check.issues.append({"role": role, "reason": reason})
-            elif factor is None or not factor.is_finite() or factor <= 0:
-                check.issues.append({"role": role, "reason": "scale_unknown"})
-            elif raw is None or check.factor is None or not check.factor.is_finite() or check.factor <= 0:
-                check.issues.append({"role": role, "reason": "missing_value"})
-            else:
-                check.inputs.append(ProfitInput(
-                    role, declared_concept(line.binding), fact, raw, factor, raw * factor / check.factor,
-                ))
+        _collect_profit_inputs(data, check, pairs)
         if check.issues:
             check.inputs.clear()
             return check
-        by_role = {item.role: item for item in check.inputs}
-        cost = by_role[_COGS].value
-        role_sign = 1 if cost < 0 else -1
-        if cost == 0 and formula_sign is not None:
-            role_sign = formula_sign
-        if formula_sign is not None and formula_sign != role_sign:
-            check.inputs.clear()
-            check.issues.append({"role": _COGS, "reason": "sign_evidence_conflict"})
-            return check
-        check.expected = by_role["revenue"].value + cost * role_sign
-        check.published = by_role[_PROFIT].value
-        check.delta = check.expected - check.published
-        check.cogs_sign = "add" if role_sign > 0 else "subtract"
-        check.composition = composition
-        check.applicability = "revenue_and_cogs_only"
+        return _publish_profit_identity(check, formula_sign, composition)
+
+
+def _collect_profit_inputs(data: AuditInput, check: ProfitCheck, pairs) -> None:
+    for role, line, fact in pairs:
+        reason = _measure_issue(data, line.row, check.currency)
+        factor = metadata_factor(line.row)
+        raw = _raw_value(fact)
+        if reason:
+            check.issues.append({"role": role, "reason": reason})
+        elif factor is None or not factor.is_finite() or factor <= 0:
+            check.issues.append({"role": role, "reason": "scale_unknown"})
+        elif (
+            raw is None
+            or check.factor is None
+            or not check.factor.is_finite()
+            or check.factor <= 0
+        ):
+            check.issues.append({"role": role, "reason": "missing_value"})
+        else:
+            check.inputs.append(
+                ProfitInput(
+                    role,
+                    declared_concept(line.binding),
+                    fact,
+                    raw,
+                    factor,
+                    raw * factor / check.factor,
+                )
+            )
+
+
+def _publish_profit_identity(
+    check: ProfitCheck, formula_sign, composition
+) -> ProfitCheck:
+    by_role = {item.role: item for item in check.inputs}
+    cost = by_role[_COGS].value
+    role_sign = 1 if cost < 0 else -1
+    if cost == 0 and formula_sign is not None:
+        role_sign = formula_sign
+    if formula_sign is not None and formula_sign != role_sign:
+        check.inputs.clear()
+        check.issues.append({"role": _COGS, "reason": "sign_evidence_conflict"})
+        return check
+    check.expected = by_role["revenue"].value + cost * role_sign
+    check.published = by_role[_PROFIT].value
+    check.delta = check.expected - check.published
+    check.cogs_sign = "add" if role_sign > 0 else "subtract"
+    check.composition = composition
+    check.applicability = "revenue_and_cogs_only"
     return check

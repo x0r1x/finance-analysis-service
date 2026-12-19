@@ -130,6 +130,43 @@ def evidence_matrix() -> tuple[tuple[str, str, str], ...]:
     return tuple(rows)
 
 
+def _digest_for(
+    name: str,
+    *,
+    metric,
+    variant,
+    dscr_variant,
+    catalog,
+    digests,
+    replace,
+    formula_id_of,
+    registry,
+    compile_definition,
+) -> str | None:
+    own_variant = (
+        dscr_variant if name == "dscr" else (variant if name == metric else None)
+    )
+    cache_key = f"{name}.{own_variant}" if own_variant else name
+    if cache_key in digests:
+        return digests[cache_key]
+    digest = None
+    if catalog:
+        record = catalog.get(cache_key) or catalog.get(name)
+        if record is not None:
+            formula = formula_id_of(name, own_variant, {})
+            impl = registry.get((name, formula))
+            if impl is not None and impl.implementation_version:
+                record = replace(
+                    record,
+                    executor_key=formula,
+                    executor_id=formula,
+                    executor_version=impl.implementation_version,
+                )
+            digest = compile_definition(record, catalog).definition_hash
+    digests[cache_key] = digest
+    return digest
+
+
 def _bind_definition_hash(
     evidences, start: int, metric: str, catalog, variant, dscr_variant
 ) -> None:
@@ -161,28 +198,18 @@ def _bind_definition_hash(
     digests: dict[str, str | None] = {}
 
     def digest_for(name: str) -> str | None:
-        own_variant = (
-            dscr_variant if name == "dscr" else (variant if name == metric else None)
+        return _digest_for(
+            name,
+            metric=metric,
+            variant=variant,
+            dscr_variant=dscr_variant,
+            catalog=catalog,
+            digests=digests,
+            replace=replace,
+            formula_id_of=formula_id_of,
+            registry=REGISTRY,
+            compile_definition=compile_definition,
         )
-        cache_key = f"{name}.{own_variant}" if own_variant else name
-        if cache_key in digests:
-            return digests[cache_key]
-        digest = None
-        if catalog:
-            record = catalog.get(cache_key) or catalog.get(name)
-            if record is not None:
-                formula = formula_id_of(name, own_variant, {})
-                impl = REGISTRY.get((name, formula))
-                if impl is not None and impl.implementation_version:
-                    record = replace(
-                        record,
-                        executor_key=formula,
-                        executor_id=formula,
-                        executor_version=impl.implementation_version,
-                    )
-                digest = compile_definition(record, catalog).definition_hash
-        digests[cache_key] = digest
-        return digest
 
     changed: dict[str, str] = {}
     for index in range(start, len(evidences)):
@@ -195,8 +222,10 @@ def _bind_definition_hash(
         if not digest:
             continue
         nxt = seal(replace(item, definition_hash=digest))
-        if item.evidence_id:
-            changed[item.evidence_id] = nxt.evidence_id
+        evidence_id = item.evidence_id
+        next_id = nxt.evidence_id
+        if evidence_id and next_id:
+            changed[evidence_id] = next_id
         evidences[index] = nxt
     if not changed:
         return
@@ -250,7 +279,8 @@ def _llcr_ready(branch_traces) -> object | None:
             continue
         evidence = item.get("evidence")
         if (
-            getattr(evidence, "metric", None) == "llcr"
+            evidence is not None
+            and getattr(evidence, "metric", None) == "llcr"
             and evidence.evidence_status == "evidence_available"
         ):
             return evidence
@@ -319,9 +349,14 @@ def origins(data: AuditInput, spec: dict) -> list[str]:
         row_key = primary["row_key"]
     cells: list[str] = []
     for fact in data.facts:
-        cell = fact.get("cell_id")
-        if fact.get("row_key") == row_key and cell and cell not in cells:
-            cells.append(cell)
+        fact_cell = fact.get("cell_id")
+        if (
+            fact.get("row_key") == row_key
+            and isinstance(fact_cell, str)
+            and fact_cell
+            and fact_cell not in cells
+        ):
+            cells.append(fact_cell)
     if not cells:
         for cell, link in data.link_cells.items():
             if link.row_key == row_key and cell not in cells:
@@ -363,6 +398,7 @@ def _trace_depth(raw, finding: dict) -> int:
     if depth < 1 or depth > TRACE_DEPTH_MAX:
         raise InvalidArgument(f"depth должен быть от 1 до {TRACE_DEPTH_MAX}")
     return depth
+
 
 apply_rule_evidence = _apply_rule_evidence
 apply_trace = _apply_trace

@@ -8,8 +8,12 @@ from finance_analysis.domain.book import canonical_json
 from finance_analysis.domain.model_types import MetricInputs
 
 _USES = frozenset({"required", "optional", "not_applicable"})
-_KINDS = frozenset({"concepts_bound_all", "concepts_bound_any", "concepts_absent_all", "sheets_any"})
-_CONCEPT_KINDS = frozenset({"concepts_bound_all", "concepts_bound_any", "concepts_absent_all"})
+_KINDS = frozenset(
+    {"concepts_bound_all", "concepts_bound_any", "concepts_absent_all", "sheets_any"}
+)
+_CONCEPT_KINDS = frozenset(
+    {"concepts_bound_all", "concepts_bound_any", "concepts_absent_all"}
+)
 
 
 class ModelTypeInvalid(ValueError):
@@ -47,7 +51,11 @@ def build_applicability_matrix(
             else:
                 body = {"use": default_use}
             cell = {"use": _use(body)}
-            if isinstance(body, dict) and isinstance(body.get("variant"), str) and body["variant"]:
+            if (
+                isinstance(body, dict)
+                and isinstance(body.get("variant"), str)
+                and body["variant"]
+            ):
                 cell["variant"] = body["variant"]
             cells[type_id] = cell
         matrix[metric_id] = cells
@@ -90,11 +98,15 @@ def validate_model_types(
             raise ModelTypeInvalid(f"{type_id}: файл типа не объект")
         declared = body.get("id")
         if declared != type_id or type_id in seen:
-            raise ModelTypeInvalid(f"{type_id}: id не совпадает с именем или повторяется")
+            raise ModelTypeInvalid(
+                f"{type_id}: id не совпадает с именем или повторяется"
+            )
         seen.add(type_id)
         _signals(type_id, body.get("signals"))
         required = _concepts(type_id, body.get("required_concepts"), concepts)
-        _metrics(type_id, body.get("metrics"), required, metric_inputs, variant_inputs or {})
+        _metrics(
+            type_id, body.get("metrics"), required, metric_inputs, variant_inputs or {}
+        )
         parent = body.get("inherits")
         if parent is not None and parent not in types:
             raise ModelTypeInvalid(f"{type_id}: inherits {parent} не найден")
@@ -121,20 +133,27 @@ def _signals(type_id: str, raw) -> None:
         if not isinstance(item, dict) or item.get("kind") not in _KINDS:
             raise ModelTypeInvalid(f"{type_id}: неизвестный признак")
         weight = item.get("weight")
-        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight <= 0:
+        if (
+            isinstance(weight, bool)
+            or not isinstance(weight, (int, float))
+            or weight <= 0
+        ):
             raise ModelTypeInvalid(f"{type_id}: вес признака должен быть больше нуля")
         total += float(weight)
         if item["kind"] in _CONCEPT_KINDS and not item.get("concepts"):
             raise ModelTypeInvalid(f"{type_id}: {item['kind']} без понятий")
         absent = item.get("absent")
         if absent is not None and (
-            not isinstance(absent, list) or any(not isinstance(name, str) or not name for name in absent)
+            not isinstance(absent, list)
+            or any(not isinstance(name, str) or not name for name in absent)
         ):
             raise ModelTypeInvalid(f"{type_id}: absent — список id понятий")
         if item["kind"] == "sheets_any":
             _sheet_groups(type_id, item.get("groups"))
     if type_id != "other" and total <= 0:
-        raise ModelTypeInvalid(f"{type_id}: сумма весов signals должна быть больше нуля")
+        raise ModelTypeInvalid(
+            f"{type_id}: сумма весов signals должна быть больше нуля"
+        )
 
 
 def _sheet_groups(type_id: str, groups) -> None:
@@ -182,12 +201,18 @@ def _metrics(
             raise ModelTypeInvalid(f"{type_id}: вариант {name}.{variant} не объявлен")
         if use != "required" or name == "*":
             continue
-        spec = variant_inputs.get(name, {}).get(variant, metric_inputs[name]) if variant else metric_inputs[name]
+        spec = (
+            variant_inputs.get(name, {}).get(variant, metric_inputs[name])
+            if variant
+            else metric_inputs[name]
+        )
         missing = sorted(concept for concept in spec.all_of if concept not in required)
         if spec.one_of and not (spec.one_of & required):
             missing.append("one_of:" + "|".join(sorted(spec.one_of)))
         if missing:
-            raise ModelTypeInvalid(f"{type_id}: входы {name} недостижимы: {', '.join(missing)}")
+            raise ModelTypeInvalid(
+                f"{type_id}: входы {name} недостижимы: {', '.join(missing)}"
+            )
 
 
 def _require_explicit_metric_uses(

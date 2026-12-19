@@ -89,7 +89,9 @@ class WorkbookSnapshot:
     used_range: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
-def with_links(snapshot: WorkbookSnapshot, links: tuple[GraphLink, ...]) -> WorkbookSnapshot:
+def with_links(
+    snapshot: WorkbookSnapshot, links: tuple[GraphLink, ...]
+) -> WorkbookSnapshot:
     return WorkbookSnapshot(
         axes=snapshot.axes,
         rows=snapshot.rows,

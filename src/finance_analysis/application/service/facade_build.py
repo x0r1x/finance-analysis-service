@@ -63,7 +63,9 @@ def build_service(
         lock_ttl_ms=settings.lock_ttl_ms,
         model_type_max_labels=settings.model_type_max_labels,
     )
-    cpu_limiter = cpu if cpu is not None else anyio.CapacityLimiter(settings.cpu_threads)
+    cpu_limiter = (
+        cpu if cpu is not None else anyio.CapacityLimiter(settings.cpu_threads)
+    )
     ops = operations if operations is not None else Operations(settings, store, support)
     books = BookReader(
         store,
@@ -74,15 +76,30 @@ def build_service(
         settings=settings,
     )
     queries = Queries(books, query)
-    analyses = Analyses(books, service, ops)
+    analyses = Analyses(  # type: ignore[abstract]  # mixin-ы несут Protocol-базы только для mypy
+        books, service, ops
+    )
     compare = Comparisons(analyses)
     models_obj = models or Models()
     examples = ExampleStore(
-        store, parquet, vector_index, model=settings.embed_model if models_obj.embed else "", refresh_sec=settings.examples_refresh_sec
+        store,
+        parquet,
+        vector_index,
+        model=settings.embed_model if models_obj.embed else "",
+        refresh_sec=settings.examples_refresh_sec,
     )
     calibrators = CalibratorStore(store)
     pipeline = MappingPipeline(models_obj, examples, settings=settings)
-    learning = Learning(store, parquet, glossary, examples, models_obj, cluster, settings, cpu=cpu_limiter)
+    learning = Learning(
+        store,
+        parquet,
+        glossary,
+        examples,
+        models_obj,
+        cluster,
+        settings,
+        cpu=cpu_limiter,
+    )
     evaluator = Evaluator(service)
     service.ctx = ServiceContext(
         settings=settings,

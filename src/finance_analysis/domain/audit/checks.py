@@ -37,4 +37,6 @@ def gross_profit_checks(data: _AuditInput):
 
 
 def debt_rollforward_checks(data: _AuditInput):
-    return _memo(data, "_audit_debt_rollforward_checks", lambda: check_debt_rollforward(data))
+    return _memo(
+        data, "_audit_debt_rollforward_checks", lambda: check_debt_rollforward(data)
+    )

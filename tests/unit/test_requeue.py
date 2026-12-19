@@ -14,12 +14,18 @@ from finance_analysis.domain.book import Actor
 async def test_requeue_resets_attempt_and_removes_dlq_entry(redis_runtime, tmp_path):
     store = LocalStore(tmp_path / "ops")
     operation = await create_op(store, "analysis", None, Actor(), {"stage": "sleep"})
-    await append_event(store, operation["id"], {"status": "failed", "error": {"code": "poison_task"}})
+    await append_event(
+        store, operation["id"], {"status": "failed", "error": {"code": "poison_task"}}
+    )
     payload = {"op_id": operation["id"], "queue": "fas:interactive", "stage": "sleep"}
     await redis_runtime.redis.set(f"fas:op:{operation['id']}:attempt", "4")
     await redis_runtime.redis.xadd(
         DLQ,
-        {"op_id": operation["id"], "reason": "poison_task", "payload": json.dumps(payload)},
+        {
+            "op_id": operation["id"],
+            "reason": "poison_task",
+            "payload": json.dumps(payload),
+        },
     )
     kicked: list[dict] = []
 
@@ -37,7 +43,9 @@ async def test_requeue_resets_attempt_and_removes_dlq_entry(redis_runtime, tmp_p
 
 async def test_requeue_one_entry_leaves_the_rest(redis_runtime, tmp_path):
     store = LocalStore(tmp_path / "ops")
-    first = await redis_runtime.redis.xadd(DLQ, {"op_id": "a", "reason": "x", "payload": "{}"})
+    first = await redis_runtime.redis.xadd(
+        DLQ, {"op_id": "a", "reason": "x", "payload": "{}"}
+    )
     await redis_runtime.redis.xadd(DLQ, {"op_id": "b", "reason": "y", "payload": "{}"})
     message_id = first.decode() if isinstance(first, bytes) else str(first)
     kicked: list[dict] = []

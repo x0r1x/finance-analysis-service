@@ -33,12 +33,16 @@ def _stock(facts, bindings, ordered, concept, convention, absent):
         return None, "missing"
     found = []
     for period in ordered:
-        amount, missing = _at(facts, bindings, period, aligned_keys(ordered), concept, convention, absent)
+        amount, missing = _at(
+            facts, bindings, period, aligned_keys(ordered), concept, convention, absent
+        )
         if not missing:
             found.append(amount)
     if len(set(found)) > 1:
         return None, "stock_conflict"
-    amount, missing = _at(facts, bindings, ordered[-1], aligned_keys(ordered), concept, convention, absent)
+    amount, missing = _at(
+        facts, bindings, ordered[-1], aligned_keys(ordered), concept, convention, absent
+    )
     if missing or amount is None:
         return None, "missing"
     return amount, None
@@ -47,7 +51,11 @@ def _stock(facts, bindings, ordered, concept, convention, absent):
 def _calendar_problem(ordered) -> bool:
     if len(ordered) < 2:
         return False
-    dated = [item for item in ordered if item.get("period_start") is not None and item.get("period_end") is not None]
+    dated = [
+        item
+        for item in ordered
+        if item.get("period_start") is not None and item.get("period_end") is not None
+    ]
     if not dated:
         return False
     if len(dated) != len(ordered):
@@ -68,7 +76,9 @@ def _series_problem(ordered) -> str | None:
 
 
 def _shaped(metric, axis, reason):
-    reductions = ("mean_of_ratios", "ratio_of_sums") if metric == "dscr_avg" else (None,)
+    reductions = (
+        ("mean_of_ratios", "ratio_of_sums") if metric == "dscr_avg" else (None,)
+    )
     return [
         _metric_row(
             metric,
@@ -100,7 +110,7 @@ def _at(facts, bindings, period, aligned, concept, convention, absent):
 
 def _sum_plain(rows, facts, key, aligned):
     total = Decimal(0)
-    cells = []
+    cells: list[object] = []
     for row in rows:
         amount, found, hole = _amount(facts, row, key, aligned)
         if hole or amount is None:
@@ -140,7 +150,11 @@ def _sum(reader, rows):
 
 
 def _none_confirmed(profile) -> bool | None:
-    if profile is None or "guaranteed_funds_none" not in profile or profile.get("guaranteed_funds_none") is None:
+    if (
+        profile is None
+        or "guaranteed_funds_none" not in profile
+        or profile.get("guaranteed_funds_none") is None
+    ):
         return False
     raw = profile.get("guaranteed_funds_none")
     if raw is True or raw is False:
@@ -164,11 +178,29 @@ def _horizon(ordered) -> list[str]:
 
 
 def _ratio_row(
-    metric, axis, numerator, denominator, variant, methodology, composition, components=None, period=None, horizon=None
+    metric,
+    axis,
+    numerator,
+    denominator,
+    variant,
+    methodology,
+    composition,
+    components=None,
+    period=None,
+    horizon=None,
 ):
     if numerator is None or denominator is None:
         return _metric_row(
-            metric, axis, None, "not_computed", "missing_component", variant, methodology, composition, period=period, horizon=horizon
+            metric,
+            axis,
+            None,
+            "not_computed",
+            "missing_component",
+            variant,
+            methodology,
+            composition,
+            period=period,
+            horizon=horizon,
         )
     if denominator == 0:
         return _metric_row(

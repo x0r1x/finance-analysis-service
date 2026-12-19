@@ -28,13 +28,19 @@ from finance_analysis.domain.periods import (
     split_phase_target,
 )
 
-_BOOK_KINDS = frozenset({"concept.absent", "profile.set", "model_type.set", "actuals_end.set"})
+_BOOK_KINDS = frozenset(
+    {"concept.absent", "profile.set", "model_type.set", "actuals_end.set"}
+)
 
-_CONCEPT_VALUE = frozenset({"concept.set", "concept.confirmed", "concept.rejected", "concept.absent"})
+_CONCEPT_VALUE = frozenset(
+    {"concept.set", "concept.confirmed", "concept.rejected", "concept.absent"}
+)
+
 
 def _acked(item: dict, code: str) -> bool:
     acks = item.get("warnings_ack")
     return item.get("confirm") is True and isinstance(acks, list) and code in acks
+
 
 def _rejected(index: int, code: str, detail: str) -> dict:
     return {
@@ -46,6 +52,7 @@ def _rejected(index: int, code: str, detail: str) -> dict:
         "warnings": [],
     }
 
+
 def _decision_targets(periods: list[dict], rows: list[dict]) -> frozenset[str]:
     targets = {row["binding_key"] for row in rows if row.get("binding_key")}
     for period in periods:
@@ -54,16 +61,23 @@ def _decision_targets(periods: list[dict], rows: list[dict]) -> frozenset[str]:
             targets.add(phase_target(period["axis_id"], base))
     return frozenset(targets)
 
+
 def _concept_taken(events: list[dict], target: str, concept: str) -> bool:
     for other, event in fold(events).items():
         binding = str(event.get("binding_key") or other)
         if binding == target:
             continue
-        if event.get("type") in {"concept.set", "concept.confirmed"} and event.get("value") == concept:
+        if (
+            event.get("type") in {"concept.set", "concept.confirmed"}
+            and event.get("value") == concept
+        ):
             return True
     return False
 
-def _phase_order(periods: list[dict], events: list[dict], target: str, value) -> list[tuple[int, str]] | None:
+
+def _phase_order(
+    periods: list[dict], events: list[dict], target: str, value
+) -> list[tuple[int, str]] | None:
     parsed = split_phase_target(target)
     if parsed is None or not isinstance(value, str):
         return None
@@ -81,14 +95,21 @@ def _phase_order(periods: list[dict], events: list[dict], target: str, value) ->
         if period.get("axis_id") != axis_id:
             continue
         key = period.get("period_key_base") or period.get("period_id")
+        if not isinstance(key, str):
+            continue
         index = int(period["period_index"])
         indexes[key] = min(indexes.get(key, index), index)
     if base not in indexes:
         return None
     return [(indexes[key], phase) for key, phase in current.items() if key in indexes]
 
+
 async def _write_decisions(
-    self, job_id: str, body: dict, actor: Actor, if_match: str | None,
+    self,
+    job_id: str,
+    body: dict,
+    actor: Actor,
+    if_match: str | None,
 ) -> tuple[Head, dict]:
     async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms):
         head, _token = await self.books.read_head(job_id)
@@ -103,6 +124,7 @@ async def _write_decisions(
                 )
         return head, await self._apply_decisions(job_id, head, body, actor)
 
+
 def _decision_items(body: dict) -> list:
     items = body.get("decisions")
     if items is None and body.get("kind"):
@@ -110,6 +132,125 @@ def _decision_items(body: dict) -> list:
     if not isinstance(items, list):
         raise InvalidArgument("decisions должен быть списком")
     return items
+
+
+def _decision_fields(index, item, seen_concepts, events):
+    if not isinstance(item, dict):
+        return (
+            _rejected(index, "schema_invalid", "элемент не объект"),
+            None,
+            None,
+            None,
+            False,
+        )
+    kind = item.get("kind")
+    event_type = DECISION_KINDS.get(kind) if isinstance(kind, str) else None
+    if event_type is None:
+        return (
+            _rejected(index, "schema_invalid", "неизвестный вид решения"),
+            None,
+            None,
+            None,
+            False,
+        )
+    target = item.get("target")
+    if event_type in _BOOK_KINDS and (not isinstance(target, str) or not target):
+        target = "book"
+    if not isinstance(target, str) or not target:
+        return _rejected(index, "schema_invalid", "нет цели"), None, None, None, False
+    concept = item.get("value") if event_type in _CONCEPT_VALUE else None
+    if event_type in _CONCEPT_VALUE and not isinstance(concept, str):
+        return (
+            _rejected(index, "schema_invalid", "понятие должно быть строкой"),
+            None,
+            None,
+            None,
+            False,
+        )
+    if event_type == "sign.set" and item.get("value") not in {"inflow", "outflow"}:
+        return (
+            _rejected(index, "schema_invalid", "знак должен быть inflow или outflow"),
+            None,
+            None,
+            None,
+            False,
+        )
+    if (
+        isinstance(concept, str)
+        and concept in seen_concepts
+        and event_type in {"concept.set", "concept.confirmed"}
+    ):
+        return (
+            _rejected(index, "duplicate_in_batch", "понятие повторяется в пакете"),
+            None,
+            None,
+            None,
+            False,
+        )
+    taken = False
+    if isinstance(concept, str) and event_type in {"concept.set", "concept.confirmed"}:
+        taken = _concept_taken(events, target, concept)
+        seen_concepts.add(concept)
+    return None, event_type, target, concept, taken
+
+
+def _decision_supersedes(item):
+    supersedes = (
+        item.get("supersedes") if isinstance(item.get("supersedes"), dict) else None
+    )
+    seq = supersedes.get("seq") if supersedes else None
+    if (
+        supersedes is not None
+        and "seq" in supersedes
+        and (isinstance(seq, bool) or not isinstance(seq, int))
+    ):
+        return None
+    return supersedes
+
+
+async def _model_type_decision(self, job_id, head, index, item, events, supersedes):
+    problem = assignment_error(
+        item.get("value"),
+        known=self.model_types.ids,
+        max_labels=self.settings.model_type_max_labels,
+    )
+    if problem:
+        return _rejected(index, problem[0], problem[1]), item, supersedes
+    previous = model_type_value(events)
+    if previous and (not supersedes or supersedes.get("seq") != previous.get("seq")):
+        return (
+            _rejected(index, "supersede_required", "тип модели уже задан"),
+            item,
+            supersedes,
+        )
+    guessed = await self._type_guess(job_id, head)
+    if contradicts_signals(
+        guessed.scores, str(item["value"]["primary"])
+    ) and not _acked(item, "model_type_contradicts_signals"):
+        return (
+            {
+                "index": index,
+                "status": "needs_confirm",
+                "record_seq": None,
+                "duplicate": False,
+                "errors": [],
+                "warnings": [
+                    {
+                        "code": "model_type_contradicts_signals",
+                        "requires_confirm": True,
+                        "params": {
+                            "scores": guessed.scores,
+                            "primary": item["value"]["primary"],
+                        },
+                    }
+                ],
+            },
+            item,
+            supersedes,
+        )
+    if supersedes and item.get("expected_seq") is None:
+        item = {**item, "expected_seq": supersedes.get("seq")}
+    return None, item, supersedes
 
 
 async def _apply_one_decision(
@@ -126,28 +267,11 @@ async def _apply_one_decision(
     seen_concepts: set[str],
     followed: dict[tuple[str, str], int],
 ) -> tuple[dict, dict | None, list]:
-    if not isinstance(item, dict):
-        return _rejected(index, "schema_invalid", "элемент не объект"), None, events
-    kind = item.get("kind")
-    event_type = DECISION_KINDS.get(kind)
-    if event_type is None:
-        return _rejected(index, "schema_invalid", "неизвестный вид решения"), None, events
-    target = item.get("target")
-    if event_type in _BOOK_KINDS and (not isinstance(target, str) or not target):
-        target = "book"
-    if not isinstance(target, str) or not target:
-        return _rejected(index, "schema_invalid", "нет цели"), None, events
-    concept = item.get("value") if event_type in _CONCEPT_VALUE else None
-    if event_type in _CONCEPT_VALUE and not isinstance(concept, str):
-        return _rejected(index, "schema_invalid", "понятие должно быть строкой"), None, events
-    if event_type == "sign.set" and item.get("value") not in {"inflow", "outflow"}:
-        return _rejected(index, "schema_invalid", "знак должен быть inflow или outflow"), None, events
-    if isinstance(concept, str) and concept in seen_concepts and event_type in {"concept.set", "concept.confirmed"}:
-        return _rejected(index, "duplicate_in_batch", "понятие повторяется в пакете"), None, events
-    taken = False
-    if isinstance(concept, str) and event_type in {"concept.set", "concept.confirmed"}:
-        taken = _concept_taken(events, target, concept)
-        seen_concepts.add(concept)
+    rejected, event_type, target, concept, taken = _decision_fields(
+        index, item, seen_concepts, events
+    )
+    if rejected is not None:
+        return rejected, None, events
     order = None
     if event_type == "actuals_end.set":
         problem = actuals_end_value_error(item.get("value"), periods)
@@ -155,45 +279,13 @@ async def _apply_one_decision(
             return _rejected(index, "schema_invalid", problem), None, events
     if event_type == "phase.set":
         order = _phase_order(periods, events, target, item.get("value"))
-    supersedes = item.get("supersedes") if isinstance(item.get("supersedes"), dict) else None
-    seq = supersedes.get("seq") if supersedes else None
-    if supersedes is not None and "seq" in supersedes and (isinstance(seq, bool) or not isinstance(seq, int)):
-        supersedes = None
+    supersedes = _decision_supersedes(item)
     if event_type == "model_type.set":
-        problem = assignment_error(
-            item.get("value"),
-            known=self.model_types.ids,
-            max_labels=self.settings.model_type_max_labels,
+        blocked, item, supersedes = await _model_type_decision(
+            self, job_id, head, index, item, events, supersedes
         )
-        if problem:
-            return _rejected(index, problem[0], problem[1]), None, events
-        previous = model_type_value(events)
-        if previous and (not supersedes or supersedes.get("seq") != previous.get("seq")):
-            return _rejected(index, "supersede_required", "тип модели уже задан"), None, events
-        guessed = await self._type_guess(job_id, head)
-        if contradicts_signals(guessed.scores, str(item["value"]["primary"])) and not _acked(
-            item, "model_type_contradicts_signals"
-        ):
-            return (
-                {
-                    "index": index,
-                    "status": "needs_confirm",
-                    "record_seq": None,
-                    "duplicate": False,
-                    "errors": [],
-                    "warnings": [
-                        {
-                            "code": "model_type_contradicts_signals",
-                            "requires_confirm": True,
-                            "params": {"scores": guessed.scores, "primary": item["value"]["primary"]},
-                        }
-                    ],
-                },
-                None,
-                events,
-            )
-        if supersedes and item.get("expected_seq") is None:
-            item = {**item, "expected_seq": supersedes.get("seq")}
+        if blocked is not None:
+            return blocked, None, events
     slot = (target, event_type)
     expected = followed[slot] if slot in followed else item.get("expected_seq")
     given_id = item.get("question_id")
@@ -202,13 +294,21 @@ async def _apply_one_decision(
         return _rejected(index, "schema_invalid", id_problem), None, events
     evidence = item.get("evidence")
     if evidence is not None and not isinstance(evidence, dict):
-        return _rejected(index, "schema_invalid", "evidence должен быть объектом"), None, events
+        return (
+            _rejected(index, "schema_invalid", "evidence должен быть объектом"),
+            None,
+            events,
+        )
     if isinstance(concept, str):
-        problem = depreciation_evidence_error(concept, evidence if isinstance(evidence, dict) else None)
+        problem = depreciation_evidence_error(
+            concept, evidence if isinstance(evidence, dict) else None
+        )
         if problem:
             return _rejected(index, "schema_invalid", problem), None, events
     claimed = item.get("actor_type")
-    claimed_type = claimed.strip() if isinstance(claimed, str) and claimed.strip() else None
+    claimed_type = (
+        claimed.strip() if isinstance(claimed, str) and claimed.strip() else None
+    )
     written = await self.guard.write_decision(
         job_id,
         event_type=event_type,
@@ -228,7 +328,11 @@ async def _apply_one_decision(
         claimed_type=claimed_type,
     )
     if not written.accepted:
-        return _rejected(index, written.code or "schema_invalid", written.detail), None, events
+        return (
+            _rejected(index, written.code or "schema_invalid", written.detail),
+            None,
+            events,
+        )
     if isinstance(concept, str) or event_type in {"phase.set", "model_type.set"}:
         events = await self.guard.read_all(job_id)
     record = written.event or {}
@@ -247,7 +351,9 @@ async def _apply_one_decision(
     return accepted, record, events
 
 
-async def _apply_decisions(self, job_id: str, head: Head, body: dict, actor: Actor) -> dict:
+async def _apply_decisions(
+    self, job_id: str, head: Head, body: dict, actor: Actor
+) -> dict:
     items = _decision_items(body)
     periods = [
         period
@@ -280,6 +386,7 @@ async def _apply_decisions(self, job_id: str, head: Head, body: dict, actor: Act
         if record is not None:
             records.append(record)
     return {"results": results, "records": records}
+
 
 apply_decisions = _apply_decisions
 write_decisions = _write_decisions

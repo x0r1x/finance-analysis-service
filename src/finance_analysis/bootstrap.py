@@ -16,8 +16,11 @@ from finance_analysis.application.service import FasService
 from finance_analysis.settings import Settings
 
 
-def compose_service(settings: Settings, store, support, *, cpu, models=None) -> FasService:
+def compose_service(
+    settings: Settings, store, support, *, cpu, models=None
+) -> FasService:
     fixture = os.environ.get("FAS_FIXTURE_DIR")
+    builder: FixtureBuilder | HttpBuilder
     if fixture:
         builder = FixtureBuilder(Path(fixture))
     else:

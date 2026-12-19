@@ -30,6 +30,7 @@ def financial_model_indicator(self, metric_id: str) -> dict | None:
     body["catalog_version"] = self.financial_catalog.version
     return body
 
+
 async def metric_trace_view(
     self,
     job_id: str,
@@ -54,7 +55,9 @@ async def metric_trace_view(
     head = await self.books.head_ready(job_id, actor, wait_sec)
     if isinstance(head, Accepted):
         return head
-    bindings = await self._rows_or_accepted(job_id, head, "bindings", actor, "metric_trace")
+    bindings = await self._rows_or_accepted(
+        job_id, head, "bindings", actor, "metric_trace"
+    )
     if isinstance(bindings, Accepted):
         return bindings
     try:

@@ -47,16 +47,38 @@ _ROUTE = {
     ("dscr", "dscr.cash_covenant"): (
         "cash",
         "cash_covenant_dscr",
-        ("operating_cash_flow", "interest_paid", "capex", "principal", "other_financial_debt_service"),
+        (
+            "operating_cash_flow",
+            "interest_paid",
+            "capex",
+            "principal",
+            "other_financial_debt_service",
+        ),
     ),
-    ("icr", "icr"): ("metrics", "coverage_ratio", ("ebitda", "ebit", "interest", "interest_paid")),
+    ("icr", "icr"): (
+        "metrics",
+        "coverage_ratio",
+        ("ebitda", "ebit", "interest", "interest_paid"),
+    ),
     ("icr", "icr.bank"): ("bank", "bank_icr", ()),
-    ("icr_ebit", "icr_ebit"): ("metrics", "coverage_ratio", ("ebit", "interest", "interest_paid")),
+    ("icr_ebit", "icr_ebit"): (
+        "metrics",
+        "coverage_ratio",
+        ("ebit", "interest", "interest_paid"),
+    ),
     ("adscr", "adscr"): ("cover_metrics", "adscr", ("cfads", "debt_service")),
     ("adscr", "adscr.housing"): ("housing_cover", "_adscr", ()),
-    ("dscr_min", "dscr_min"): ("cover_metrics", "dscr_reductions", ("cfads", "debt_service")),
+    ("dscr_min", "dscr_min"): (
+        "cover_metrics",
+        "dscr_reductions",
+        ("cfads", "debt_service"),
+    ),
     ("dscr_min", "dscr_min.housing"): ("housing_cover", "_minimum", ()),
-    ("dscr_avg", "dscr_avg"): ("cover_metrics", "dscr_reductions", ("cfads", "debt_service")),
+    ("dscr_avg", "dscr_avg"): (
+        "cover_metrics",
+        "dscr_reductions",
+        ("cfads", "debt_service"),
+    ),
     ("dscr_avg", "dscr_avg.housing"): ("housing_cover", "_average", ()),
     ("llcr", "llcr"): (
         "cover_metrics",
@@ -79,7 +101,11 @@ _ROUTE = {
         "debt_incl_off_balance",
         (),
     ),
-    ("fcff", "fcff"): ("free_cash_flow", "free_cash_flow", ("operating_cash_flow", "capex")),
+    ("fcff", "fcff"): (
+        "free_cash_flow",
+        "free_cash_flow",
+        ("operating_cash_flow", "capex"),
+    ),
     ("ncf", "ncf"): (
         "net_cash_flow",
         "net_cash_flow",
@@ -101,7 +127,11 @@ _ROUTE = {
         "fcf_identity",
         ("project_fcf", "operating_cash_flow", "capex", "net_interest", "tax_rate"),
     ),
-    ("ncf_period", "ncf_period"): ("cash_flow", "net_cash_flow", ("cash_inflow", "cash_outflow")),
+    ("ncf_period", "ncf_period"): (
+        "cash_flow",
+        "net_cash_flow",
+        ("cash_inflow", "cash_outflow"),
+    ),
 }
 
 # Условные входы: профиль, concept.absent, щит процентов. Остальные реализации — пусто.
@@ -133,7 +163,9 @@ def _catalog_keys() -> set[tuple[str, str]]:
     for metric_id, body in metrics.items():
         found.add((str(metric_id), formula_id_of(str(metric_id), None, body)))
         for variant, spec in (body.get("variants") or {}).items():
-            found.add((str(metric_id), formula_id_of(str(metric_id), str(variant), spec)))
+            found.add(
+                (str(metric_id), formula_id_of(str(metric_id), str(variant), spec))
+            )
     return found
 
 
@@ -168,7 +200,9 @@ def test_same_key_cannot_register_twice():
         return 2
 
     key = ("__probe__", "__probe__")
-    marked = implements(*key, implementation_version="__probe__@1", inputs=("left",))(sample)
+    marked = implements(*key, implementation_version="__probe__@1", inputs=("left",))(
+        sample
+    )
     try:
         assert marked is sample
         assert sample() == 1
@@ -192,7 +226,9 @@ def test_same_qualified_name_registers_again():
     key = ("__probe__", "__probe__.reload")
     implements(*key, implementation_version="__probe__.reload@1")(sample)
     try:
-        implements(*key, implementation_version="__probe__.reload@2", inputs=("cfads",))(sample)
+        implements(
+            *key, implementation_version="__probe__.reload@2", inputs=("cfads",)
+        )(sample)
         assert REGISTRY[key].function is sample
         assert REGISTRY[key].implementation_version == "__probe__.reload@2"
         implements(*key)(reloaded)
@@ -210,7 +246,10 @@ def test_reload_of_implementation_module_keeps_the_key():
     load_implementations()
     importlib.reload(cash_flow)
     item = REGISTRY[("ncf_period", "ncf_period")]
-    assert item.function.__module__ == "finance_analysis.domain.calculation.cashflow.cash_flow"
+    assert (
+        item.function.__module__
+        == "finance_analysis.domain.calculation.cashflow.cash_flow"
+    )
     assert item.function.__name__ == "net_cash_flow"
     assert item.inputs == ("cash_inflow", "cash_outflow")
 
@@ -223,7 +262,9 @@ def test_catalog_formulas_have_implementations():
 def test_missing_formula_is_named_in_russian():
     load_implementations()
     metrics = {"probe_metric": {"numerator": ["cfads"], "denominator": "debt_service"}}
-    with pytest.raises(ImplementationContractError, match="probe_metric: нет реализации в реестре"):
+    with pytest.raises(
+        ImplementationContractError, match="probe_metric: нет реализации в реестре"
+    ):
         check_registry(metrics)
 
 
@@ -306,7 +347,11 @@ def test_modes_replace_the_two_exception_lists():
     assert not hasattr(contract, "COMMON_ROUTE")
     assert not hasattr(contract, "DYNAMIC_INPUTS")
     load_implementations()
-    assert {item.mode for item in REGISTRY.values()} == {"registered", "composed", "dynamic"}
+    assert {item.mode for item in REGISTRY.values()} == {
+        "registered",
+        "composed",
+        "dynamic",
+    }
 
 
 def test_common_route_does_not_need_an_implementation():
@@ -326,7 +371,9 @@ def test_every_gap_is_listed():
     with pytest.raises(ImplementationContractError) as caught:
         check_registry({"zeta": {"numerator": "a"}, "alpha": {"numerator": "b"}})
     text = str(caught.value)
-    assert text.index("alpha: нет реализации в реестре") < text.index("zeta: нет реализации в реестре")
+    assert text.index("alpha: нет реализации в реестре") < text.index(
+        "zeta: нет реализации в реестре"
+    )
 
 
 def test_undeclared_catalog_concept_is_named():
@@ -338,14 +385,23 @@ def test_undeclared_catalog_concept_is_named():
             "rate": "discount_rate",
         }
     }
-    with pytest.raises(ImplementationContractError, match="llcr: необъявленные входы: mystery_a, mystery_b"):
+    with pytest.raises(
+        ImplementationContractError,
+        match="llcr: необъявленные входы: mystery_a, mystery_b",
+    ):
         check_registry(metrics)
 
 
 def test_declared_inputs_may_exceed_the_catalog():
     load_implementations()
     check_registry(
-        {"llcr": {"numerator": ["cfads"], "denominator": "debt_outstanding", "rate": "discount_rate"}}
+        {
+            "llcr": {
+                "numerator": ["cfads"],
+                "denominator": "debt_outstanding",
+                "rate": "discount_rate",
+            }
+        }
     )
 
 
@@ -356,7 +412,9 @@ def test_empty_inputs_outside_dynamic_inputs_fail():
     key = ("__probe__", "__probe__")
     implements(*key, optional_inputs=("capex",))(sample)
     try:
-        with pytest.raises(ImplementationContractError, match="__probe__: пустые inputs у registered"):
+        with pytest.raises(
+            ImplementationContractError, match="__probe__: пустые inputs у registered"
+        ):
             check_registry({"__probe__": {"numerator": ["cfads"]}})
     finally:
         REGISTRY.pop(key, None)
@@ -367,10 +425,19 @@ def test_optional_input_covers_a_catalog_concept():
         return None
 
     key = ("__probe__", "__probe__")
-    implements(*key, implementation_version="__probe__@1", inputs=("cfads",), optional_inputs=("capex",))(sample)
+    implements(
+        *key,
+        implementation_version="__probe__@1",
+        inputs=("cfads",),
+        optional_inputs=("capex",),
+    )(sample)
     try:
-        check_registry({"__probe__": {"numerator": {"plus": ["cfads"], "minus": ["capex"]}}})
-        with pytest.raises(ImplementationContractError, match="__probe__: необъявленные входы: mystery"):
+        check_registry(
+            {"__probe__": {"numerator": {"plus": ["cfads"], "minus": ["capex"]}}}
+        )
+        with pytest.raises(
+            ImplementationContractError, match="__probe__: необъявленные входы: mystery"
+        ):
             check_registry({"__probe__": {"numerator": ["cfads", "mystery"]}})
     finally:
         REGISTRY.pop(key, None)
@@ -378,7 +445,11 @@ def test_optional_input_covers_a_catalog_concept():
 
 def test_dynamic_inputs_names_every_empty_declaration():
     load_implementations()
-    empty = {key for key, item in REGISTRY.items() if not item.inputs and item.mode != "composed"}
+    empty = {
+        key
+        for key, item in REGISTRY.items()
+        if not item.inputs and item.mode != "composed"
+    }
     dynamic = {key for key, item in REGISTRY.items() if item.mode == "dynamic"}
     assert empty == dynamic
     assert dynamic
@@ -416,7 +487,9 @@ def test_dynamic_catalog_composition_must_be_declared():
         check_registry(
             {
                 "dscr": {
-                    "variants": {"corporate_covenant": {"numerator": {"plus": ["not_declared"]}}},
+                    "variants": {
+                        "corporate_covenant": {"numerator": {"plus": ["not_declared"]}}
+                    },
                 }
             }
         )
@@ -476,19 +549,40 @@ def test_dynamic_formula_rejects_a_foreign_concept(metrics, match):
 def test_dynamic_variant_keeps_its_own_conditional_concepts():
     load_implementations()
     check_registry(
-        {"llcr": {"variants": {"cbr590": {"numerator": {"plus": ["guaranteed_funds", "cfo_statement"]}}}}}
+        {
+            "llcr": {
+                "variants": {
+                    "cbr590": {
+                        "numerator": {"plus": ["guaranteed_funds", "cfo_statement"]}
+                    }
+                }
+            }
+        }
     )
     check_registry(
         {
             "llcr": {
                 "variants": {
-                    "domrf": {"denominator": {"plus": ["credit_limit", "senior_interest_paid"]}},
+                    "domrf": {
+                        "denominator": {
+                            "plus": ["credit_limit", "senior_interest_paid"]
+                        }
+                    },
                 }
             }
         }
     )
-    with pytest.raises(ImplementationContractError, match="llcr.cbr590: необъявленные входы: credit_limit"):
-        check_registry({"llcr": {"variants": {"cbr590": {"numerator": {"plus": ["credit_limit"]}}}}})
+    with pytest.raises(
+        ImplementationContractError,
+        match="llcr.cbr590: необъявленные входы: credit_limit",
+    ):
+        check_registry(
+            {
+                "llcr": {
+                    "variants": {"cbr590": {"numerator": {"plus": ["credit_limit"]}}}
+                }
+            }
+        )
 
 
 def test_dynamic_dependency_is_a_union_of_branches():
@@ -499,7 +593,11 @@ def test_dynamic_dependency_is_a_union_of_branches():
         {
             "total_debt": {
                 "numerator": {
-                    "plus": ["lease_liability", "finance_lease_liability", "operating_lease_liability"],
+                    "plus": [
+                        "lease_liability",
+                        "finance_lease_liability",
+                        "operating_lease_liability",
+                    ],
                 }
             }
         }
@@ -508,7 +606,11 @@ def test_dynamic_dependency_is_a_union_of_branches():
         {
             "icr": {
                 "variants": {
-                    "bank": {"numerator": {"plus": ["profit_from_sales", "ifrs_operating_profit"]}},
+                    "bank": {
+                        "numerator": {
+                            "plus": ["profit_from_sales", "ifrs_operating_profit"]
+                        }
+                    },
                 }
             }
         }
@@ -518,16 +620,30 @@ def test_dynamic_dependency_is_a_union_of_branches():
 def test_dynamic_dependency_and_component_are_allowed():
     load_implementations()
     check_registry(
-        {"total_debt": {"numerator": {"plus": ["borrowings_lt", "operating_lease_liability"]}}}
+        {
+            "total_debt": {
+                "numerator": {"plus": ["borrowings_lt", "operating_lease_liability"]}
+            }
+        }
     )
     check_registry(
         {
             "adscr": {
-                "variants": {"housing": {"numerator": {"plus": ["cfo_statement", "senior_fees"]}}},
+                "variants": {
+                    "housing": {"numerator": {"plus": ["cfo_statement", "senior_fees"]}}
+                },
             }
         }
     )
-    check_registry({"icr": {"variants": {"bank": {"numerator": {"plus": ["profit_from_sales", "ebitda"]}}}}})
+    check_registry(
+        {
+            "icr": {
+                "variants": {
+                    "bank": {"numerator": {"plus": ["profit_from_sales", "ebitda"]}}
+                }
+            }
+        }
+    )
 
 
 class _Sought:
@@ -609,7 +725,11 @@ _PERIOD = {"axis_id": "axis", "period_id": "p1", "grain": "year", "index": 0}
 
 
 def _housing_profile() -> dict:
-    return {"include_senior_fees": True, "include_senior_swaps": True, "interest_addback": True}
+    return {
+        "include_senior_fees": True,
+        "include_senior_swaps": True,
+        "interest_addback": True,
+    }
 
 
 def _read_housing(found: set[str]) -> None:
@@ -617,7 +737,12 @@ def _read_housing(found: set[str]) -> None:
         housing_dscr,
     )
 
-    housing_dscr(facts=[], bindings=[_probe(found)], periods=[_PERIOD], profile=_housing_profile())
+    housing_dscr(
+        facts=[],
+        bindings=[_probe(found)],
+        periods=[_PERIOD],
+        profile=_housing_profile(),
+    )
 
 
 def _read_family(metric: str):
@@ -645,7 +770,13 @@ def _read_llcr(variant: str):
             housing_cover,
         )
 
-        housing_cover("llcr", facts=[], bindings=[_probe(found)], periods=[_PERIOD], variant=variant)
+        housing_cover(
+            "llcr",
+            facts=[],
+            bindings=[_probe(found)],
+            periods=[_PERIOD],
+            variant=variant,
+        )
         ready = {
             "flows": {name: Decimal(1) for name in _LLCR_FLOWS},
             "missing": [],
@@ -659,7 +790,13 @@ def _read_llcr(variant: str):
         real = cover.collect_interval
         cover.collect_interval = lambda *_args, **_kwargs: ready
         try:
-            housing_cover("llcr", facts=[], bindings=[_probe(found)], periods=[_PERIOD], variant=variant)
+            housing_cover(
+                "llcr",
+                facts=[],
+                bindings=[_probe(found)],
+                periods=[_PERIOD],
+                variant=variant,
+            )
         finally:
             cover.collect_interval = real
 
@@ -703,7 +840,9 @@ def _read_off_balance(found: set[str]) -> None:
         debt_incl_off_balance,
     )
 
-    arguments = REGISTRY[("debt_incl_off_balance", "debt_incl_off_balance")].dynamic_inputs.arguments
+    arguments = REGISTRY[
+        ("debt_incl_off_balance", "debt_incl_off_balance")
+    ].dynamic_inputs.arguments
     debt_incl_off_balance(
         components=arguments,
         facts=[],
@@ -743,7 +882,10 @@ def _read_bank(found: set[str]) -> None:
         {"icr_definition": {"lease_mode": "add_interest"}},
         {"icr_definition": {"lease_mode": "in_interest"}, "ebitda_definition": "ras"},
         {"icr_definition": {"lease_mode": "in_interest"}, "ebitda_definition": "ifrs"},
-        {"icr_definition": {"lease_mode": "add_interest"}, "finance_costs_confirmed": True},
+        {
+            "icr_definition": {"lease_mode": "add_interest"},
+            "finance_costs_confirmed": True,
+        },
     )
     for profile in profiles:
         bank_icr(facts=[], bindings=opened, periods=[_PERIOD], profile=profile)
@@ -798,7 +940,9 @@ def test_dynamic_code_reads_only_declared_concepts():
     watch = contextmanager(_watch)
     gaps = []
     dynamic = [item for item in REGISTRY.values() if item.mode == "dynamic"]
-    unread = sorted(item.formula_id for item in dynamic if item.formula_id not in _DYNAMIC_READS)
+    unread = sorted(
+        item.formula_id for item in dynamic if item.formula_id not in _DYNAMIC_READS
+    )
     assert unread == []
     for item in dynamic:
         found: set[str] = set()
@@ -821,9 +965,14 @@ def test_dynamic_without_an_allowed_set_fails():
         return None
 
     key = ("__probe__", "__probe__")
-    implements(*key, mode="dynamic", reason="проба", implementation_version="__probe__@1")(sample)
+    implements(
+        *key, mode="dynamic", reason="проба", implementation_version="__probe__@1"
+    )(sample)
     try:
-        with pytest.raises(ImplementationContractError, match="__probe__: у dynamic нет допустимого набора"):
+        with pytest.raises(
+            ImplementationContractError,
+            match="__probe__: у dynamic нет допустимого набора",
+        ):
             check_registry({"__probe__": {}})
     finally:
         REGISTRY.pop(key, None)
@@ -834,7 +983,10 @@ def test_implementation_version_stands_apart_from_definition_version():
     metrics = load_coverage_document()["metrics"]
     assert "definition_version" not in metrics["icr"]
     assert REGISTRY[("icr", "icr")].implementation_version == "icr@1"
-    assert REGISTRY[("dscr", "dscr.ocf_covenant")].implementation_version == "dscr.ocf_covenant@1"
+    assert (
+        REGISTRY[("dscr", "dscr.ocf_covenant")].implementation_version
+        == "dscr.ocf_covenant@1"
+    )
     composed = [item for item in REGISTRY.values() if item.mode == "composed"]
     assert composed
     assert all(item.implementation_version == "" for item in composed)
@@ -845,7 +997,15 @@ def test_implementation_version_format():
         return None
 
     key = ("__probe__", "__probe__")
-    broken = ("", "1", "__probe__@01", "__probe__@-1", "other@1", "__probe__@", "__probe__@1.0")
+    broken = (
+        "",
+        "1",
+        "__probe__@01",
+        "__probe__@-1",
+        "other@1",
+        "__probe__@",
+        "__probe__@1.0",
+    )
     try:
         for version in broken:
             implements(*key, implementation_version=version, inputs=("cfads",))(sample)
@@ -854,9 +1014,13 @@ def test_implementation_version_format():
                 match=r"implementation_version — __probe__@<целое>",
             ):
                 check_registry({"__probe__": {"numerator": "cfads"}})
-        implements(*key, implementation_version="__probe__@2", inputs=("cfads",))(sample)
+        implements(*key, implementation_version="__probe__@2", inputs=("cfads",))(
+            sample
+        )
         check_registry({"__probe__": {"numerator": "cfads"}})
-        implements(*key, implementation_version="__probe__@0", inputs=("cfads",))(sample)
+        implements(*key, implementation_version="__probe__@0", inputs=("cfads",))(
+            sample
+        )
         check_registry({"__probe__": {"numerator": "cfads"}})
     finally:
         REGISTRY.pop(key, None)
@@ -1015,7 +1179,12 @@ def test_adscr_and_dscr_reductions_read_through_bound_inputs(monkeypatch):
     seen: list[tuple[str, ...]] = []
     real = BoundInputs.__init__
 
-    def spy(self: BoundInputs, declared: tuple[str, ...], values: object, optional: tuple[str, ...] = ()) -> None:
+    def spy(
+        self: BoundInputs,
+        declared: tuple[str, ...],
+        values: object,
+        optional: tuple[str, ...] = (),
+    ) -> None:
         seen.append(tuple(declared))
         real(self, declared, values, optional)
 
@@ -1023,7 +1192,12 @@ def test_adscr_and_dscr_reductions_read_through_bound_inputs(monkeypatch):
     monkeypatch.setattr(
         cover_metrics,
         "coverage_ratio",
-        lambda **_kwargs: {"status": "succeeded", "rows": [], "warnings": [], "metric": "dscr"},
+        lambda **_kwargs: {
+            "status": "succeeded",
+            "rows": [],
+            "warnings": [],
+            "metric": "dscr",
+        },
     )
     call = {
         "facts": [],
@@ -1077,7 +1251,11 @@ def test_cash_covenant_reads_through_bound_inputs(monkeypatch):
     } <= set(seen)
 
 
-def _definition(plus: list[str], minus: list[str] | None = None, denominator: list[str] | None = None) -> dict:
+def _definition(
+    plus: list[str],
+    minus: list[str] | None = None,
+    denominator: list[str] | None = None,
+) -> dict:
     return {
         "numerator": {"plus": plus, "minus": minus or []},
         "denominator": {"plus": denominator or ["interest"]},
@@ -1120,9 +1298,17 @@ def test_interest_paid_is_not_accepted_as_a_stand_in_for_another_name():
     """interest_paid объявлен сам по себе. Похожее имя в набор не попадает."""
 
     load_implementations()
-    paid = {("dscr", "dscr.ocf_covenant"): _definition(["ebitda"], denominator=["interest_paid"])}
+    paid = {
+        ("dscr", "dscr.ocf_covenant"): _definition(
+            ["ebitda"], denominator=["interest_paid"]
+        )
+    }
     assert profile_definition_problems(paid, REGISTRY) == []
-    foreign = {("dscr", "dscr.ocf_covenant"): _definition(["ebitda"], denominator=["finance_costs"])}
+    foreign = {
+        ("dscr", "dscr.ocf_covenant"): _definition(
+            ["ebitda"], denominator=["finance_costs"]
+        )
+    }
     assert profile_definition_problems(foreign, REGISTRY) == [
         "dscr.ocf_covenant: необъявленные профильные входы: finance_costs"
     ]
@@ -1144,10 +1330,12 @@ def test_empty_profile_inputs_keep_the_union_closed():
     key = ("__probe__", "__probe__.covenant")
     implements(*key, inputs=("ebitda", "interest"), profile_inputs=())(sample)
     try:
-        assert profile_definition_problems({key: _definition(["ebitda"])}, REGISTRY) == []
-        assert profile_definition_problems({key: _definition(["ebitda", "capex"])}, REGISTRY) == [
-            "__probe__.covenant: необъявленные профильные входы: capex"
-        ]
+        assert (
+            profile_definition_problems({key: _definition(["ebitda"])}, REGISTRY) == []
+        )
+        assert profile_definition_problems(
+            {key: _definition(["ebitda", "capex"])}, REGISTRY
+        ) == ["__probe__.covenant: необъявленные профильные входы: capex"]
     finally:
         REGISTRY.pop(key, None)
 
@@ -1161,7 +1349,12 @@ def test_unnamed_dscr_definition_maps_onto_both_covenant_formulas():
         ("dscr", "dscr.ocf_covenant"),
     }
     assert found[("dscr", "dscr.ocf_covenant")] is raw
-    assert profile_formula_definitions({"dscr_definition": {"variant": "ocf_covenant"}}, REGISTRY) == {}
+    assert (
+        profile_formula_definitions(
+            {"dscr_definition": {"variant": "ocf_covenant"}}, REGISTRY
+        )
+        == {}
+    )
 
 
 def test_profile_field_comes_from_the_implementation():
@@ -1187,9 +1380,20 @@ def test_profile_field_comes_from_the_implementation():
     )(sample)
     raw = _definition(["a"])
     try:
-        assert set(profile_formula_definitions({"probe_definition": raw}, REGISTRY)) == {keep}
-        assert set(profile_formula_definitions({"probe_definition": {**raw, "variant": "named"}}, REGISTRY)) == {named}
-        assert profile_formula_definitions({"probe_definition": {"variant": "named"}}, REGISTRY) == {}
+        assert set(
+            profile_formula_definitions({"probe_definition": raw}, REGISTRY)
+        ) == {keep}
+        assert set(
+            profile_formula_definitions(
+                {"probe_definition": {**raw, "variant": "named"}}, REGISTRY
+            )
+        ) == {named}
+        assert (
+            profile_formula_definitions(
+                {"probe_definition": {"variant": "named"}}, REGISTRY
+            )
+            == {}
+        )
     finally:
         REGISTRY.pop(keep, None)
         REGISTRY.pop(named, None)
@@ -1254,7 +1458,9 @@ def test_check_config_prints_registry_problems(capsys, monkeypatch):
     def fail(_metrics: object) -> None:
         raise ImplementationContractError("probe: нет реализации в реестре")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.plan.metric_contract.check_registry", fail)
+    monkeypatch.setattr(
+        "finance_analysis.domain.calculation.plan.metric_contract.check_registry", fail
+    )
     with pytest.raises(SystemExit):
         _check_config()
     assert "probe: нет реализации в реестре" in capsys.readouterr().err

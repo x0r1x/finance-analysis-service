@@ -123,7 +123,9 @@ def test_combine_none_is_not_unnamed():
 
 def test_money_sum_is_not_rewritten_as_ratio():
     catalog, calls = _recording({"money": {"money": 1}, "ratio": {}})
-    expression = MetricExpression(numerator_plus=("operating", "investing", "financing"))
+    expression = MetricExpression(
+        numerator_plus=("operating", "investing", "financing")
+    )
     concepts = {name: "money" for name in ("operating", "investing", "financing")}
     result = compile_dimension(expression, concepts, catalog)
     assert calls == [("add", "money", "money"), ("add", "money", "money")]
@@ -362,9 +364,15 @@ def test_compare_with_matches_a_money_sum():
         numerator_minus=("capex",),
         compare_with="project_fcf",
     )
-    concepts = {"operating_cash_flow": "money", "capex": "money", "project_fcf": "money"}
+    concepts = {
+        "operating_cash_flow": "money",
+        "capex": "money",
+        "project_fcf": "money",
+    }
     assert compile_dimension(expression, concepts, catalog) == {"money": 1}
-    refused = compile_dimension(expression, dict(concepts, project_fcf="ratio"), catalog)
+    refused = compile_dimension(
+        expression, dict(concepts, project_fcf="ratio"), catalog
+    )
     assert isinstance(refused, DimensionRefusal)
     assert refused.reason == COMPARE_WITH
 
@@ -375,7 +383,9 @@ def test_coverage_formulas_compile_with_named_gaps():
     assert _powers(expressions, concepts, catalog, "llcr") == {}
     assert _powers(expressions, concepts, catalog, "npv") == {"money": 1}
     assert _powers(expressions, concepts, catalog, "total_debt") == {"money": 1}
-    assert _powers(expressions, concepts, catalog, "fcf_identity.fcff_after_interest") == {"money": 1}
+    assert _powers(
+        expressions, concepts, catalog, "fcf_identity.fcff_after_interest"
+    ) == {"money": 1}
     icr = expressions["icr"]
     assert tuple(icr.one_of_order) == ("ebitda", "ebit")
     for alternative in icr.one_of_order:
@@ -401,9 +411,13 @@ def test_compiler_mention_is_only_in_dimensions_until_wiring_pr_deletes_this():
     for path in sorted(_SRC.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
-            defined = isinstance(node, ast.FunctionDef) and node.name == "compile_dimension"
+            defined = (
+                isinstance(node, ast.FunctionDef) and node.name == "compile_dimension"
+            )
             referenced = isinstance(node, ast.Name) and node.id == "compile_dimension"
-            called = isinstance(node, ast.Attribute) and node.attr == "compile_dimension"
+            called = (
+                isinstance(node, ast.Attribute) and node.attr == "compile_dimension"
+            )
             if defined or referenced or called:
                 found.append(path.relative_to(_SRC).as_posix())
                 break

@@ -107,7 +107,9 @@ def resolve_metric_plan(
 
     chosen_variant = variant if variant else _implied_variant(metric, dscr_variant)
     if definition is not None:
-        expressions = _definition_expressions(definition, metric, chosen_variant, expressions)
+        expressions = _definition_expressions(
+            definition, metric, chosen_variant, expressions
+        )
     active = _active(metric, chosen_variant, expressions) if expressions else None
     variant_source = active[1] if active else "formula"
     bound_hash = _bound_definition(definition, metric, chosen_variant, variant_source)
@@ -132,8 +134,12 @@ def resolve_metric_plan(
         return None
     shield = selection.shield
     confirmed, diagnostic = _split(items)
-    rejected = _rejected(metric, items, bindings, expressions, chosen_variant, interest_order, shield)
-    status, needs, warnings, fallbacks = _outcome(metric, bindings, items, absent, selection, chosen_variant)
+    rejected = _rejected(
+        metric, items, bindings, expressions, chosen_variant, interest_order, shield
+    )
+    status, needs, warnings, fallbacks = _outcome(
+        metric, bindings, items, absent, selection, chosen_variant
+    )
     controls, control_diagnostic, control_needs, control_status = _execution_control(
         metric, active, bindings, absent, row_keys
     )
@@ -144,7 +150,9 @@ def resolve_metric_plan(
         status = "missing_input"
     if control_needs:
         seen = {(item.reason, item.subject) for item in needs}
-        needs = needs + tuple(item for item in control_needs if (item.reason, item.subject) not in seen)
+        needs = needs + tuple(
+            item for item in control_needs if (item.reason, item.subject) not in seen
+        )
     if control_diagnostic:
         diagnostic = diagnostic + control_diagnostic
     return seal(
@@ -177,7 +185,8 @@ def resolve_metric_plan(
         ),
         resolution_engine_version=RESOLUTION_ENGINE_VERSION,
         definition_hash=bound_hash,
-        execution_control=controls + _opening_controls(metric, active, bindings, confirmed, absent, row_keys),
+        execution_control=controls
+        + _opening_controls(metric, active, bindings, confirmed, absent, row_keys),
     )
 
 
@@ -232,6 +241,7 @@ def plans_for(
         if plan is not None:
             found[metric] = plan
     return found
+
 
 def resolve_semantic_inputs(
     metric: str,
@@ -315,7 +325,9 @@ def _listed(
     found: list[SemanticInput] = []
     for role in ("all_of", "one_of"):
         for concept in inputs.get(role) or ():
-            found.append(_materialize(str(concept), "formula", role, bindings, row_keys))
+            found.append(
+                _materialize(str(concept), "formula", role, bindings, row_keys)
+            )
     return tuple(found)
 
 
@@ -351,7 +363,9 @@ def _specs(
         add(expr.add_back[1], source)
     members = expr.one_of_order or tuple(sorted(expr.one_of))
     if members:
-        present = {name for name in members if _select_primary(bindings, name)[0] is not None}
+        present = {
+            name for name in members if _select_primary(bindings, name)[0] is not None
+        }
         chosen_name = choose_one_of(members, present)
         if chosen_name:
             for index, (name, src, _role) in enumerate(specs):
@@ -366,8 +380,12 @@ def _specs(
             and chosen_name == "ebitda"
             and "ebit" in present
         ):
-            selection.warnings.append(PlanWarning("icr_numerator", (("concept", "ebitda"),)))
-    return _fallbacks(metric, variant, specs, bindings, interest_order, row_fallbacks, selection)
+            selection.warnings.append(
+                PlanWarning("icr_numerator", (("concept", "ebitda"),))
+            )
+    return _fallbacks(
+        metric, variant, specs, bindings, interest_order, row_fallbacks, selection
+    )
 
 
 def _fallbacks(
@@ -387,7 +405,12 @@ def _fallbacks(
     order = interest_order or {}
     names = [name for name, _src, _role in specs]
     slot = _interest_slot(metric, variant)
-    if "interest" in names and slot and order.get(slot) and _select_primary(bindings, "interest")[0] is None:
+    if (
+        "interest" in names
+        and slot
+        and order.get(slot)
+        and _select_primary(bindings, "interest")[0] is None
+    ):
         chosen, warning = _interest_pick(bindings, order[slot], row_fallbacks)
         if chosen and chosen != "interest":
             specs = [
@@ -398,7 +421,9 @@ def _fallbacks(
                 code = warning["code"] if warning else None
                 if warning:
                     selection.warnings.append(_plan_warning(warning))
-                selection.fallbacks.append(AppliedFallback(slot, "interest", chosen, code))
+                selection.fallbacks.append(
+                    AppliedFallback(slot, "interest", chosen, code)
+                )
     if metric == "dscr" and variant in {None, "pf"} and "debt_service" in names:
         specs = _dscr_plan(specs, bindings, order, row_fallbacks, selection)
     return specs
@@ -413,22 +438,35 @@ def _dscr_plan(
 ) -> list[tuple[str, str, str]]:
     """Состав DSCR из dscr_denominator_plan. ADSCR сюда не заходит."""
 
-    watch = ("cfads", "debt_service", "principal", "interest", "interest_paid", *order.get("pf", ()))
+    watch = (
+        "cfads",
+        "debt_service",
+        "principal",
+        "interest",
+        "interest_paid",
+        *order.get("pf", ()),
+    )
     primaries: dict[str, Mapping[str, Any]] = {}
     for name in dict.fromkeys(watch):
         row, _missing, _ambiguous = _select_primary(bindings, name)
         if row is not None:
             primaries[name] = row
-    concepts, _denominator, parts, warnings = dscr_denominator_plan(primaries, order, row_fallbacks)
+    concepts, _denominator, parts, warnings = dscr_denominator_plan(
+        primaries, order, row_fallbacks
+    )
     if selection is not None:
         selection.warnings.extend(_plan_warning(item) for item in warnings)
         if parts is not None:
             code = warnings[0]["code"] if warnings else None
-            selection.fallbacks.append(AppliedFallback("pf", "debt_service", parts[0], code))
+            selection.fallbacks.append(
+                AppliedFallback("pf", "debt_service", parts[0], code)
+            )
     previous = {name: (src, role) for name, src, role in specs}
     names = list(concepts)
     if "cfads" not in previous:
-        numerator = next((name for name, _src, _role in specs if name != "debt_service"), None)
+        numerator = next(
+            (name for name, _src, _role in specs if name != "debt_service"), None
+        )
         if numerator is not None:
             names = [numerator if name == "cfads" else name for name in names]
     return [
@@ -448,8 +486,10 @@ def _interest_pick(
         if row is not None:
             primaries[name] = row
         fallback = (row_fallbacks or {}).get(name)
-        canonical = getattr(fallback, "canonical", None) if fallback is not None else (
-            "interest" if name == "interest_paid" else None
+        canonical = (
+            getattr(fallback, "canonical", None)
+            if fallback is not None
+            else ("interest" if name == "interest_paid" else None)
         )
         if canonical and canonical not in primaries:
             canonical_row, _, _ = _select_primary(bindings, canonical)
@@ -467,10 +507,15 @@ def _materialize(
 ) -> SemanticInput:
     primary, missing, ambiguous = _select_primary(bindings, concept)
     if primary is None:
-        return SemanticInput(concept, source, role, None, None, missing or "no_primary_binding", False)
+        return SemanticInput(
+            concept, source, role, None, None, missing or "no_primary_binding", False
+        )
     raw_key = primary.get("binding_key")
     binding_key = str(raw_key) if raw_key else None
-    row_key = str(primary.get("row_key") or (row_keys or {}).get(binding_key or "") or "") or None
+    row_key = (
+        str(primary.get("row_key") or (row_keys or {}).get(binding_key or "") or "")
+        or None
+    )
     return SemanticInput(concept, source, role, row_key, binding_key, None, ambiguous)
 
 
@@ -508,17 +553,30 @@ def _with_shield(
     rows = [dict(row) for row in bindings]
     statement = frozenset(sheet_name_key(name) for name in statement_sheets)
     ocf_item = next(
-        (item for item in items if item.concept == "operating_cash_flow" and item.row_key),
+        (
+            item
+            for item in items
+            if item.concept == "operating_cash_flow" and item.row_key
+        ),
         None,
     )
     ocf = recover_row(rows, ocf_item) if ocf_item is not None else None
     if ocf is None:
         basis = "unknown"
     else:
-        basis = _basis(dict(ocf), rows, absent, list(facts), list(links), statement)
+        basis = _basis(
+            dict(ocf),
+            rows,
+            absent,
+            [dict(item) for item in facts],
+            [dict(item) for item in links],
+            statement,
+        )
     if selection is not None:
         selection.shield = ShieldDecision(basis, _SHIELD_REASON[basis])
-    if basis not in _PAID_BASES or any(item.concept == "interest_paid" for item in items):
+    if basis not in _PAID_BASES or any(
+        item.concept == "interest_paid" for item in items
+    ):
         return items
     return (
         *items,
@@ -549,7 +607,11 @@ def _execution_control(
         expr = active[0]
         if expr.rate and tuple(expr.rates) == (expr.rate,):
             active = (replace(expr, rates=()), *active[1:])
-    if active is None or metric not in {"llcr", "plcr"} or not _discounted_loan_life(active[0]):
+    if (
+        active is None
+        or metric not in {"llcr", "plcr"}
+        or not _discounted_loan_life(active[0])
+    ):
         return (), (), (), None
     roles = (
         ("coverage_test_eligibility", "horizon_boundary")
@@ -563,10 +625,20 @@ def _execution_control(
             DiagnosticCandidate("debt_service", *_row_identity(row, row_keys))
             for row in _debt_service_rows(visible)
         )
-        return _control_roles(roles), candidates, (NeedsInput("concept", "ambiguous", "debt_service"),), "needs_input"
+        return (
+            _control_roles(roles),
+            candidates,
+            (NeedsInput("concept", "ambiguous", "debt_service"),),
+            "needs_input",
+        )
     if primary is None:
         reason = _control_absence(missing, visible, absent)
-        return _control_roles(roles), (), (NeedsInput("concept", reason, "debt_service"),), "missing_input"
+        return (
+            _control_roles(roles),
+            (),
+            (NeedsInput("concept", reason, "debt_service"),),
+            "missing_input",
+        )
     return _control_roles(roles, *_row_identity(primary, row_keys)), (), (), None
 
 

@@ -42,7 +42,9 @@ class _Service:
     def __init__(self, tables: dict) -> None:
         self.tables = tables
         self.guard = _Guard()
-        self.books = SimpleNamespace(read_head=self.read_head, dataset_rows=self.dataset_rows)
+        self.books = SimpleNamespace(
+            read_head=self.read_head, dataset_rows=self.dataset_rows
+        )
 
     async def read_head(self, _job_id: str):
         return _Head(), None
@@ -137,9 +139,13 @@ async def test_eval_shadow_matches_the_loaded_graph():
         glossary=load_catalog(),
         facts=tables["fact_observation"],
     )
-    shadow, _rows = await Evaluator(_Service(tables)).book("job", load_catalog(), use_models=False)
+    shadow, _rows = await Evaluator(_Service(tables)).book(
+        "job", load_catalog(), use_models=False
+    )
     left = _echo(loaded["bindings"])
     right = _echo(shadow)
     assert right["status"] == left["status"]
     assert right["is_primary"] is left["is_primary"]
-    assert json.loads(right["evidence_json"]).get("role") == json.loads(left["evidence_json"]).get("role")
+    assert json.loads(right["evidence_json"]).get("role") == json.loads(
+        left["evidence_json"]
+    ).get("role")

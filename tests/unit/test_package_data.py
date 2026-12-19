@@ -27,7 +27,9 @@ def _resources() -> list[str]:
 def test_package_data_covers_sql_json_and_lua_resources():
     patterns = _patterns()
     missing = [
-        rel for rel in _resources() if not any(fnmatch(rel, pattern) for pattern in patterns)
+        rel
+        for rel in _resources()
+        if not any(fnmatch(rel, pattern) for pattern in patterns)
     ]
     assert missing == []
 

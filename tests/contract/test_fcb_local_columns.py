@@ -189,8 +189,18 @@ def test_missing_or_invalid_axes_are_diagnosed(fields, missing):
     ("block_index", "axis_kind", "with_periods", "observations"),
     [
         (0, "params", False, [("Inputs!B3", Decimal(11))]),
-        (-1, "time", False, [("Cash Flow!B3", Decimal(5)), ("Cash Flow!C3", Decimal(6))]),
-        (-1, "time", True, [("Cash Flow!B3", Decimal(5)), ("Cash Flow!C3", Decimal(6))]),
+        (
+            -1,
+            "time",
+            False,
+            [("Cash Flow!B3", Decimal(5)), ("Cash Flow!C3", Decimal(6))],
+        ),
+        (
+            -1,
+            "time",
+            True,
+            [("Cash Flow!B3", Decimal(5)), ("Cash Flow!C3", Decimal(6))],
+        ),
     ],
 )
 def test_new_block_kind_preserves_facts_with_a_supported_axis(
@@ -204,7 +214,9 @@ def test_new_block_kind_preserves_facts_with_a_supported_axis(
     tables, _ = project(parse_context(payload), model_id=JOB, build="build")
     row = next(row for row in tables["dim_row"] if row["block_id"] == block["block_id"])
     assert row["block_kind"] == "future_kind"
-    facts = [fact for fact in tables["fact_observation"] if fact["row_key"] == row["row_key"]]
+    facts = [
+        fact for fact in tables["fact_observation"] if fact["row_key"] == row["row_key"]
+    ]
     assert {fact["axis_kind"] for fact in facts} == {axis_kind}
     assert [(fact["cell_id"], fact["value_dec"]) for fact in facts] == observations
 
@@ -213,7 +225,9 @@ def test_new_time_block_with_conflicting_columns_is_diagnosed():
     payload = _context("1.15.0", mixed=True)
     block = payload["blocks"][-1]
     block["kind"] = "future_kind"
-    block["periods"] = [dict(period, col=period["col"] + 1) for period in payload["axes"][0]["periods"]]
+    block["periods"] = [
+        dict(period, col=period["col"] + 1) for period in payload["axes"][0]["periods"]
+    ]
     with pytest.raises(UnsupportedBuilderShape) as raised:
         parse_context(payload)
     assert raised.value.extra["fields"] == ["blocks[3].periods"]
@@ -234,7 +248,12 @@ def _prepend_heading_block(payload, *, with_series):
     }
     if with_series:
         row["series"].append(
-            {"axis_id": block_id, "values": [], "value_statuses": [], "normalized_values": []}
+            {
+                "axis_id": block_id,
+                "values": [],
+                "value_statuses": [],
+                "normalized_values": [],
+            }
         )
     payload["blocks"].insert(
         0,
@@ -260,7 +279,11 @@ def test_new_heading_block_without_axis_preserves_row_without_facts(with_series)
     assert payload["blocks"][0]["block_id"] not in snapshot.axes
     tables, _ = project(snapshot, model_id=JOB, build="build")
     row = next(row for row in tables["dim_row"] if row["row_key"] == heading["row_key"])
-    assert (row["label"], row["row_num"], row["block_kind"]) == ("Sensitivity", 1, "future_kind")
+    assert (row["label"], row["row_num"], row["block_kind"]) == (
+        "Sensitivity",
+        1,
+        "future_kind",
+    )
     assert tables["fact_observation"] == baseline["fact_observation"]
 
 
@@ -273,7 +296,9 @@ def test_new_heading_block_without_axis_preserves_row_without_facts(with_series)
         (True, "axis_id", "unknown-axis"),
     ],
 )
-def test_new_heading_block_with_unmapped_data_or_axis_is_diagnosed(in_series, field, data):
+def test_new_heading_block_with_unmapped_data_or_axis_is_diagnosed(
+    in_series, field, data
+):
     payload = _context("1.15.0", mixed=True)
     heading = _prepend_heading_block(payload, with_series=True)
     target = heading["series"][0] if in_series else heading
@@ -284,7 +309,9 @@ def test_new_heading_block_with_unmapped_data_or_axis_is_diagnosed(in_series, fi
     assert raised.value.extra["fields"] == ["blocks[0]"]
 
 
-@pytest.mark.parametrize("problem", ["missing_axis", "mixed_axes", "no_series", "axis_collision"])
+@pytest.mark.parametrize(
+    "problem", ["missing_axis", "mixed_axes", "no_series", "axis_collision"]
+)
 def test_new_block_kind_with_unsupported_axis_is_diagnosed(problem):
     payload = _context("1.15.0", mixed=True)
     block = payload["blocks"][1]
@@ -376,7 +403,9 @@ async def test_projection_refresh_preserves_bindings_and_resolves_only_calendar_
     assert [item["status"] for item in decisions["results"]] == ["rejected", "rejected"]
 
 
-async def test_outline_hidden_fact_stays_in_analysis_after_storage(local_service, tmp_path):
+async def test_outline_hidden_fact_stays_in_analysis_after_storage(
+    local_service, tmp_path
+):
     payload = _context("1.15.0", mixed=True)
     folded, manual, legacy = (block["rows"][0] for block in payload["blocks"][:3])
     for row in (folded, manual, legacy):
@@ -386,12 +415,20 @@ async def test_outline_hidden_fact_stays_in_analysis_after_storage(local_service
     book = tmp_path / JOB
     book.mkdir()
     (book / "context.json").write_text(json.dumps(payload), encoding="utf-8")
-    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    (book / "graph.json").write_text(
+        '{"schema_version":"1.7.0","links":[]}', encoding="utf-8"
+    )
     local_service.builder = FixtureBuilder(tmp_path)
 
     head = await local_service.perform_load(JOB, actor=Actor(), fence=1)
-    stored = {row["row_key"]: row for row in await local_service.books.dataset_rows(JOB, head, "dim_row")}
-    semantics = {row["row_key"]: row for row in await local_service.books.dataset_rows(JOB, head, "row_semantics")}
+    stored = {
+        row["row_key"]: row
+        for row in await local_service.books.dataset_rows(JOB, head, "dim_row")
+    }
+    semantics = {
+        row["row_key"]: row
+        for row in await local_service.books.dataset_rows(JOB, head, "row_semantics")
+    }
     for source, marker in ((folded, True), (manual, False), (legacy, None)):
         key = source["row_key"]
         assert stored[key]["hidden"] is True
@@ -407,7 +444,9 @@ def test_projection_distinguishes_reported_normalization_from_raw_fallback():
     timeline = payload["blocks"][-1]["rows"][0]["series"][0]
     timeline["normalized_values"] = [None, "6"]
     tables, _ = project(parse_context(payload), model_id=JOB, build="build")
-    stored, _ = write_table("fact_observation", tables["fact_observation"], build_key="build")
+    stored, _ = write_table(
+        "fact_observation", tables["fact_observation"], build_key="build"
+    )
     facts = {fact["cell_id"]: fact for fact in read_table(stored)}
     assert facts["Cash Flow!B3"]["normalized_value_supplied"] is False
     assert facts["Cash Flow!B3"]["normalized_value"] == Decimal(5)

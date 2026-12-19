@@ -40,12 +40,27 @@ async def test_remap_stays_running_with_heartbeat_until_the_tail_is_done(local_s
     async def fake(*, limit=None, cursor=None):
         calls.append((limit, cursor))
         if limit is None:
-            return {"jobs": ["job-a", "job-b", "job-c"], "remaining": [], "glossary": "g1", "cursor": "job-c"}
+            return {
+                "jobs": ["job-a", "job-b", "job-c"],
+                "remaining": [],
+                "glossary": "g1",
+                "cursor": "job-c",
+            }
         if cursor is None:
-            return {"jobs": ["job-a"], "remaining": ["job-b", "job-c"], "glossary": "g1", "cursor": "job-a"}
+            return {
+                "jobs": ["job-a"],
+                "remaining": ["job-b", "job-c"],
+                "glossary": "g1",
+                "cursor": "job-a",
+            }
         if cursor == "job-a":
             await gate.wait()
-            return {"jobs": ["job-b"], "remaining": ["job-c"], "glossary": "g1", "cursor": "job-b"}
+            return {
+                "jobs": ["job-b"],
+                "remaining": ["job-c"],
+                "glossary": "g1",
+                "cursor": "job-b",
+            }
         return {"jobs": ["job-c"], "remaining": [], "glossary": "g1", "cursor": "job-c"}
 
     _install(local_service, fake)
@@ -59,7 +74,10 @@ async def test_remap_stays_running_with_heartbeat_until_the_tail_is_done(local_s
     assert current["payload"]["stage_args"]["cursor"] == "job-a"
     assert current["payload"]["queue"] == "fas:glossary"
     assert await local_service.support.cache_get(f"fas:op:{op_id}:hb")
-    assert local_service.stages["glossary.remap"].__func__ is FasService.perform_glossary_remap
+    assert (
+        local_service.stages["glossary.remap"].__func__
+        is FasService.perform_glossary_remap
+    )
     assert local_service.stages["glossary.remap"].__self__ is local_service
 
     gate.set()
@@ -76,10 +94,20 @@ async def test_remap_requeue_resumes_from_the_payload_cursor(local_service):
     async def fake(*, limit=None, cursor=None):
         calls.append((limit, cursor))
         if limit is None:
-            return {"jobs": ["job-b"], "remaining": [], "glossary": "g1", "cursor": "job-b"}
+            return {
+                "jobs": ["job-b"],
+                "remaining": [],
+                "glossary": "g1",
+                "cursor": "job-b",
+            }
         if cursor == "job-a":
             await gate.wait()
-            return {"jobs": ["job-b"], "remaining": [], "glossary": "g1", "cursor": "job-b"}
+            return {
+                "jobs": ["job-b"],
+                "remaining": [],
+                "glossary": "g1",
+                "cursor": "job-b",
+            }
         raise AssertionError(f"пересчёт начался не с курсора: {limit} {cursor}")
 
     _install(local_service, fake)
@@ -87,7 +115,11 @@ async def test_remap_requeue_resumes_from_the_payload_cursor(local_service):
         "glossary.remap",
         None,
         Actor(user_id="system"),
-        {"stage": "glossary.remap", "stage_args": {"cursor": "job-a"}, "queue": "fas:glossary"},
+        {
+            "stage": "glossary.remap",
+            "stage_args": {"cursor": "job-a"},
+            "queue": "fas:glossary",
+        },
     )
     task = asyncio.create_task(local_service.perform_glossary_remap(op_id=op["id"]))
     await _wait_calls(calls, lambda: calls == [(1, "job-a")])
@@ -108,10 +140,20 @@ async def test_remap_batch_snapshot_and_rollback_restores_inferred(local_service
     state = await local_service.glossary.bootstrap()
     before = state["active"]
     released = await local_service.glossary.release(
-        [{"op": "add_label", "concept": "cfads", "kind": "alt", "lang": "en", "text": "zz canary token"}],
+        [
+            {
+                "op": "add_label",
+                "concept": "cfads",
+                "kind": "alt",
+                "lang": "en",
+                "text": "zz canary token",
+            }
+        ],
         f"h-{state['seq']}",
     )
-    await local_service.glossary.transition(released["version"], "active", released["etag"])
+    await local_service.glossary.transition(
+        released["version"], "active", released["etag"]
+    )
     moved = await local_service.remap_glossary(limit=1)
     first, second = sorted((JOB, RVI))
     assert moved["jobs"] == [first] and second in moved["remaining"]
@@ -124,39 +166,78 @@ async def test_remap_batch_snapshot_and_rollback_restores_inferred(local_service
 
     head = (await local_service.books.read_head(RVI))[0]
     rows = await local_service.books.dataset_rows(RVI, head, "dim_row")
-    cfads = next(row for row in rows if row["label"] == "CFADS" and row["kind"] == "fact")
-    debt = next(row for row in rows if row["label"] == "Total debt service" and row["kind"] == "fact")
+    cfads = next(
+        row for row in rows if row["label"] == "CFADS" and row["kind"] == "fact"
+    )
+    debt = next(
+        row
+        for row in rows
+        if row["label"] == "Total debt service" and row["kind"] == "fact"
+    )
     posted = await local_service.submit_decisions(
         RVI,
-        {"decisions": [{"kind": "concept.set", "target": debt["binding_key"], "value": "debt_service", "expected_seq": None}]},
+        {
+            "decisions": [
+                {
+                    "kind": "concept.set",
+                    "target": debt["binding_key"],
+                    "value": "debt_service",
+                    "expected_seq": None,
+                }
+            ]
+        },
         Actor(user_id="alex", client_id="desk"),
         wait_sec=60,
     )
     assert posted["results"][0]["status"] == "accepted", posted
     state = await local_service.glossary.bootstrap()
     removed = await local_service.glossary.release(
-        [{"op": "remove_label", "concept": "cfads", "kind": "alt", "lang": "en", "text": "CFADS"}],
+        [
+            {
+                "op": "remove_label",
+                "concept": "cfads",
+                "kind": "alt",
+                "lang": "en",
+                "text": "CFADS",
+            }
+        ],
         f"h-{state['seq']}",
     )
     with pytest.raises(GlossaryRegression):
-        await local_service.glossary.transition(removed["version"], "active", removed["etag"])
+        await local_service.glossary.transition(
+            removed["version"], "active", removed["etag"]
+        )
     await local_service.glossary.transition(
-        removed["version"], "active", removed["etag"], force=True, reason="тест отката метки"
+        removed["version"],
+        "active",
+        removed["etag"],
+        force=True,
+        reason="тест отката метки",
     )
     await local_service.remap_glossary()
     fresh = (await local_service.books.read_head(RVI))[0]
     bindings = await local_service.books.dataset_rows(RVI, fresh, "bindings")
-    dropped = next(row for row in bindings if row["binding_key"] == cfads["binding_key"])
+    dropped = next(
+        row for row in bindings if row["binding_key"] == cfads["binding_key"]
+    )
     kept = next(row for row in bindings if row["binding_key"] == debt["binding_key"])
     assert dropped["status"] == "unknown"
     assert kept["source"] == "confirmed" and kept["effective_concept"] == "debt_service"
 
-    await local_service.glossary.rollback(f"h-{(await local_service.glossary.bootstrap())['seq']}")
+    await local_service.glossary.rollback(
+        f"h-{(await local_service.glossary.bootstrap())['seq']}"
+    )
     await local_service.remap_glossary()
     restored_head = (await local_service.books.read_head(RVI))[0]
     restored = await local_service.books.dataset_rows(RVI, restored_head, "bindings")
     back = next(row for row in restored if row["binding_key"] == cfads["binding_key"])
     still = next(row for row in restored if row["binding_key"] == debt["binding_key"])
     # Стадия 6 поднимает лексическую строку до verified, когда cfads, debt_service и dscr сходятся.
-    assert back["status"] == "bound" and back["effective_concept"] == "cfads" and back["source"] in {"inferred", "verified"}
-    assert still["source"] == "confirmed" and still["effective_concept"] == "debt_service"
+    assert (
+        back["status"] == "bound"
+        and back["effective_concept"] == "cfads"
+        and back["source"] in {"inferred", "verified"}
+    )
+    assert (
+        still["source"] == "confirmed" and still["effective_concept"] == "debt_service"
+    )

@@ -9,7 +9,10 @@ from tests.unit.rule_inputs import PERIODS, check, fact, golden_count, link, row
 
 
 def test_unresolved_ref_from_counter():
-    [found] = check("unresolved_ref", AuditInput(counters={"unresolved": {"count": 40, "ids": ["S!C1"]}}))
+    [found] = check(
+        "unresolved_ref",
+        AuditInput(counters={"unresolved": {"count": 40, "ids": ["S!C1"]}}),
+    )
     assert found.params["count"] == 40
     assert [item.cell_id for item in found.locations] == ["S!C1"]
     assert found.truncated
@@ -19,9 +22,15 @@ def test_unresolved_ref_from_counter():
 
 def test_dangling_classes_alone_are_blank_cells_not_findings():
     # builder: dangling_classes — ссылки на настоящие пустые ячейки, вне dangling.count.
-    blank = {"dangling": {"count": 0, "ids": []}, "dangling_classes": {"empty_ref": 445, "empty_range_member": 190}}
+    blank = {
+        "dangling": {"count": 0, "ids": []},
+        "dangling_classes": {"empty_ref": 445, "empty_range_member": 190},
+    }
     assert check("dangling_ref", AuditInput(counters=blank)) == []
-    broken = {"dangling": {"count": 2, "ids": ["S!C1"]}, "dangling_classes": {"empty_ref": 4}}
+    broken = {
+        "dangling": {"count": 2, "ids": ["S!C1"]},
+        "dangling_classes": {"empty_ref": 4},
+    }
     [found] = check("dangling_ref", AuditInput(counters=broken))
     assert found.params == {"count": 2, "dangling_classes": {"empty_ref": 4}}
     assert found.truncated
@@ -34,7 +43,13 @@ def test_external_ref_reads_graph_refs_and_counter():
         periods=PERIODS,
         facts=[fact(key, "S!C50", "2024", "1"), fact(key, "S!D50", "2025", "1")],
         links=link("S!C50", "[1]Rates!B2*2", key, "2024", refs=("[1]Rates!B2",))
-        + link("S!D50", "[Prices.xlsx]Sheet1!A1:A3", key, "2025", refs=("[Prices.xlsx]Sheet1!A1:A3", "S!A1")),
+        + link(
+            "S!D50",
+            "[Prices.xlsx]Sheet1!A1:A3",
+            key,
+            "2025",
+            refs=("[Prices.xlsx]Sheet1!A1:A3", "S!A1"),
+        ),
         counters={"external": {"count": 4, "ids": ["S!C50", "S!D50", "T!A1"]}},
     )
     graph, rest = check("external_ref", data)
@@ -48,7 +63,9 @@ def test_external_ref_reads_graph_refs_and_counter():
 
 
 def test_external_ref_counter_without_graph_refs():
-    [found] = check("external_ref", AuditInput(counters={"external": {"count": 1, "ids": ["S!C2"]}}))
+    [found] = check(
+        "external_ref", AuditInput(counters={"external": {"count": 1, "ids": ["S!C2"]}})
+    )
     assert found.params == {"count": 1, "located": 0, "unlocated": 1}
     assert [item.cell_id for item in found.locations] == ["S!C2"]
 

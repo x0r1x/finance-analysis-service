@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
-REDIS_SERVER = os.environ.get("FAS_REDIS_SERVER", "/tmp/redis-src/redis-8.6.8/src/redis-server")
+REDIS_SERVER = os.environ.get(
+    "FAS_REDIS_SERVER", "/tmp/redis-src/redis-8.6.8/src/redis-server"
+)
 REDIS_PORT = 6380
 REDIS_DIR = Path("/tmp/fas-redis-86")
 

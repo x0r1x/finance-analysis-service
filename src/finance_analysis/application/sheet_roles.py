@@ -14,7 +14,12 @@ from finance_analysis.domain.mapping import SheetRoles
 
 def load_sheet_roles(path: Path | None = None) -> SheetRoles:
     folder = catalog_file().parent.parent
-    corporate = yaml.safe_load((folder / "model_types" / "corporate.yaml").read_text(encoding="utf-8")) or {}
+    corporate = (
+        yaml.safe_load(
+            (folder / "model_types" / "corporate.yaml").read_text(encoding="utf-8")
+        )
+        or {}
+    )
     statement: list[str] = []
     groups: list[tuple[str, ...]] = []
     for signal in corporate.get("signals") or []:
@@ -24,7 +29,12 @@ def load_sheet_roles(path: Path | None = None) -> SheetRoles:
             names = tuple(str(name) for name in group)
             groups.append(names)
             statement.extend(names)
-    body = yaml.safe_load((path or folder / "sheet_roles.yaml").read_text(encoding="utf-8")) or {}
+    body = (
+        yaml.safe_load(
+            (path or folder / "sheet_roles.yaml").read_text(encoding="utf-8")
+        )
+        or {}
+    )
     return SheetRoles(
         statement=tuple(statement),
         outputs=tuple(str(name) for name in body.get("outputs") or ()),

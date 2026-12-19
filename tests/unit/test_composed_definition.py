@@ -204,7 +204,9 @@ def _fact_use(operand: str, axis: str, period: str, cell: str):
     )
 
 
-def _computed_period(axis: str, period: str, refs: tuple[tuple[str, ...], tuple[str, ...]]):
+def _computed_period(
+    axis: str, period: str, refs: tuple[tuple[str, ...], tuple[str, ...]]
+):
     from finance_analysis.domain.calculation import PeriodResult, TransformationStep
 
     numerator_refs, denominator_refs = refs
@@ -213,7 +215,9 @@ def _computed_period(axis: str, period: str, refs: tuple[tuple[str, ...], tuple[
         TransformationStep(2, "denominator_assembly", denominator_refs, Decimal(1), {}),
         TransformationStep(3, "ratio", ("step:1", "step:2"), Decimal(1), {}),
     )
-    return PeriodResult(axis, period, "computed", None, Decimal(1), Decimal(1), Decimal(1), steps)
+    return PeriodResult(
+        axis, period, "computed", None, Decimal(1), Decimal(1), Decimal(1), steps
+    )
 
 
 def _bindings():
@@ -249,7 +253,9 @@ def test_an_in_memory_side_change_changes_the_quotient(metric: str):
     spec = _SPECS[metric]
     catalog = _formula(spec["num"], spec["den"], spec["window"])
     assert _value(_run(metric, catalog, None)) == spec["catalog_value"]
-    changed = _definition(metric, spec["changed_num"], spec["changed_den"], spec["window"])
+    changed = _definition(
+        metric, spec["changed_num"], spec["changed_den"], spec["window"]
+    )
     got = _run(metric, catalog, changed)
     assert got["status"] == "succeeded"
     assert _value(got) == spec["changed_value"]
@@ -263,7 +269,8 @@ def test_an_undeclared_concept_refuses_instead_of_the_old_quotient(metric: str):
     foreign = "cash_taxes"
     assert foreign not in names
     inputs = tuple(
-        ResolvedInput(name, "all_of", "formula", name, name, None, False, True) for name in (*names, foreign)
+        ResolvedInput(name, "all_of", "formula", name, name, None, False, True)
+        for name in (*names, foreign)
     )
     plan = seal(
         metric_id=metric,
@@ -284,7 +291,12 @@ def test_an_undeclared_concept_refuses_instead_of_the_old_quotient(metric: str):
         definition_hash=definition.definition_hash,
     )
     with pytest.raises(UndeclaredInput) as raised:
-        _run(metric, _formula(spec["num"], spec["den"], spec["window"]), definition, plan=plan)
+        _run(
+            metric,
+            _formula(spec["num"], spec["den"], spec["window"]),
+            definition,
+            plan=plan,
+        )
     assert raised.value.name == foreign
 
 
@@ -714,7 +726,9 @@ def test_quarterly_stock_and_flow_follow_the_definition_and_the_plan():
         facts.append(_fact("net_debt", "100", f"Q{index}", cell=f"N{index}"))
         facts.append(_fact("ebitda", "10", f"Q{index}", cell=f"E{index}"))
     bindings = [_bind("net_debt"), _bind("ebitda")]
-    definition = _definition("net_debt_ebitda", (("net_debt",), ()), (("ebitda",), ()), "LTM")
+    definition = _definition(
+        "net_debt_ebitda", (("net_debt",), ()), (("ebitda",), ()), "LTM"
+    )
     wrong = _formula((("net_debt",), ()), (("cash",), ()), "LTM")
     plan = _plan(definition, ("net_debt", "ebitda"))
     got = composed_ratio(
@@ -760,7 +774,10 @@ def test_a_computed_trace_records_operands_steps_and_fact_use():
         "denominator_assembly",
         "ratio",
     ]
-    uses = {(item.operand, item.cell_id, item.effective_value) for item in evidence.fact_uses}
+    uses = {
+        (item.operand, item.cell_id, item.effective_value)
+        for item in evidence.fact_uses
+    }
     assert ("numerator", "Debt!N", Decimal(300)) in uses
     assert ("denominator", "PL!E", Decimal(100)) in uses
     assert evidence.fact_observations
@@ -790,13 +807,19 @@ def test_operand_refs_stay_on_the_axis_that_shares_the_period_id():
         collect=collected,
     )
     assert got["status"] == "succeeded"
-    by_axis = {row["axis_id"]: row for row in got["rows"] if row["status"] == "computed"}
+    by_axis = {
+        row["axis_id"]: row for row in got["rows"] if row["status"] == "computed"
+    }
     assert by_axis["left"]["value"] == Decimal("3.0000000000")
     assert by_axis["right"]["value"] == Decimal("2.0000000000")
     evidence = collected[0]
     assert evidence.evidence_status == "evidence_available"
     for axis, debt, profit in (("left", "Debt!L", "PL!L"), ("right", "Debt!R", "PL!R")):
-        period = next(item for item in evidence.period_results if item.axis_id == axis and item.status == "computed")
+        period = next(
+            item
+            for item in evidence.period_results
+            if item.axis_id == axis and item.status == "computed"
+        )
         cited = {
             step.operation: step.input_refs
             for step in period.steps
@@ -823,14 +846,26 @@ def test_a_computed_period_without_its_own_facts_is_not_evidence():
     from finance_analysis.domain.calculation import EvidenceBook
     from finance_analysis.domain.calculation.composed_ratio import trace_ready
 
-    book = EvidenceBook(metric="net_debt_ebitda", sign_convention="outflow_negative", marker_class="actual", explicit_phases=False, plan_content_sha256=None)
+    book = EvidenceBook(
+        metric="net_debt_ebitda",
+        sign_convention="outflow_negative",
+        marker_class="actual",
+        explicit_phases=False,
+        plan_content_sha256=None,
+    )
     book.fact_uses = [_fact_use("numerator", "left", "Y1", "Debt!L")]
     book.periods = [
         _computed_period("left", "Y1", (("cell:Debt!L",), ("cell:PL!L",))),
         _computed_period("right", "Y1", ((), ())),
     ]
     assert trace_ready(book) is False
-    ready = EvidenceBook(metric="net_debt_ebitda", sign_convention="outflow_negative", marker_class="actual", explicit_phases=False, plan_content_sha256=None)
+    ready = EvidenceBook(
+        metric="net_debt_ebitda",
+        sign_convention="outflow_negative",
+        marker_class="actual",
+        explicit_phases=False,
+        plan_content_sha256=None,
+    )
     ready.fact_uses = [
         _fact_use("numerator", "left", "Y1", "Debt!L"),
         _fact_use("denominator", "left", "Y1", "PL!L"),
@@ -851,7 +886,10 @@ def test_the_chosen_marker_class_is_stored_on_the_evidence():
         collect=collected,
         periods=[period],
         marker_class="actual",
-        facts=[_fact("net_debt", "300", cell="Debt!N"), _fact("ebitda", "100", cell="PL!E")],
+        facts=[
+            _fact("net_debt", "300", cell="Debt!N"),
+            _fact("ebitda", "100", cell="PL!E"),
+        ],
         bindings=[_bind("net_debt"), _bind("ebitda")],
     )
     assert got["status"] == "succeeded"
@@ -904,9 +942,14 @@ def test_every_exit_publishes_the_definition_and_the_execution_status():
     assert scale["status"] == "scale_unconfirmed"
     assert evidence.execution_status == "refused"
 
-    period_definition = _definition(metric, (("net_debt",), ()), (("ebitda",), ()), "period")
+    period_definition = _definition(
+        metric, (("net_debt",), ()), (("ebitda",), ()), "period"
+    )
     mismatched = [
-        {**_bind("net_debt"), "evidence": {"period_basis": "ytd", "period_basis_source": "label"}},
+        {
+            **_bind("net_debt"),
+            "evidence": {"period_basis": "ytd", "period_basis_source": "label"},
+        },
         _bind("ebitda"),
     ]
     collected: list = []
@@ -925,8 +968,6 @@ def test_every_exit_publishes_the_definition_and_the_execution_status():
     assert evidence.execution_status == "refused"
     assert evidence.definition_version == f"{metric}@2"
     assert evidence.evidence_status != "evidence_available"
-
-
 
 
 async def test_compute_metrics_does_not_treat_an_incomplete_trace_as_support():
@@ -962,31 +1003,52 @@ async def test_compute_metrics_does_not_treat_an_incomplete_trace_as_support():
         ),
     ],
 )
-async def test_statement_ratio_traces_the_actual_arithmetic(metric, inputs, numerator, ratio):
-    name, cell = ("current_liabilities_total", "BS!L") if metric == "quick_ratio" else ("revenue", "PL!R")
+async def test_statement_ratio_traces_the_actual_arithmetic(
+    metric, inputs, numerator, ratio
+):
+    name, cell = (
+        ("current_liabilities_total", "BS!L")
+        if metric == "quick_ratio"
+        else ("revenue", "PL!R")
+    )
     got = await _metrics(
         [metric],
-        facts=[_fact(concept, value, cell=addr) for concept, value, addr in (*inputs, (name, "100", cell))],
+        facts=[
+            _fact(concept, value, cell=addr)
+            for concept, value, addr in (*inputs, (name, "100", cell))
+        ],
         bindings=[_bind(concept) for concept, _, _ in inputs] + [_bind(name)],
         periods=[_year()],
     )
 
-    row, = got["rows"]
+    (row,) = got["rows"]
     assert row["value"] == Decimal(ratio)
-    evidence, = got["evidences"]
+    (evidence,) = got["evidences"]
     assert evidence.evidence_status == "evidence_available"
     uses = {(item.operand, item.concept, item.cell_id) for item in evidence.fact_uses}
-    assert uses == {("numerator", concept, addr) for concept, _, addr in inputs} | {("denominator", name, cell)}
+    assert uses == {("numerator", concept, addr) for concept, _, addr in inputs} | {
+        ("denominator", name, cell)
+    }
 
-    period, = evidence.period_results
-    assert (period.numerator, period.denominator, period.value) == (Decimal(numerator), Decimal(100), Decimal(ratio))
+    (period,) = evidence.period_results
+    assert (period.numerator, period.denominator, period.value) == (
+        Decimal(numerator),
+        Decimal(100),
+        Decimal(ratio),
+    )
     assembly, denominator, divide = period.steps
     assert assembly.input_refs == tuple(f"cell:{addr}" for _, _, addr in inputs)
     assert assembly.parameters["terms"] == [
-        {"concept": concept, "coefficient": -1 if concept == "inventory" else 1, "value": Decimal(value)}
+        {
+            "concept": concept,
+            "coefficient": -1 if concept == "inventory" else 1,
+            "value": Decimal(value),
+        }
         for concept, value, _ in inputs
     ]
-    assert denominator.parameters["terms"] == [{"concept": name, "coefficient": 1, "value": Decimal(100)}]
+    assert denominator.parameters["terms"] == [
+        {"concept": name, "coefficient": 1, "value": Decimal(100)}
+    ]
     assert divide.operation == "ratio"
     assert divide.input_refs == ("step:1", "step:2")
     assert divide.output_value == Decimal(ratio)
@@ -1011,8 +1073,22 @@ async def test_statement_margin_traces_ytd_restatement_and_year_reset(metric, co
         facts=[
             _fact(name, value, period, cell=cell)
             for name, values in (
-                (concept, [("10", "Q1", "PL!B1"), ("50", "Q2", "PL!C1"), ("7", "2025Q1", "PL!D1")]),
-                ("revenue", [("100", "Q1", "PL!B3"), ("300", "Q2", "PL!C3"), ("100", "2025Q1", "PL!D3")]),
+                (
+                    concept,
+                    [
+                        ("10", "Q1", "PL!B1"),
+                        ("50", "Q2", "PL!C1"),
+                        ("7", "2025Q1", "PL!D1"),
+                    ],
+                ),
+                (
+                    "revenue",
+                    [
+                        ("100", "Q1", "PL!B3"),
+                        ("300", "Q2", "PL!C3"),
+                        ("100", "2025Q1", "PL!D3"),
+                    ],
+                ),
             )
             for value, period, cell in values
         ],
@@ -1020,17 +1096,31 @@ async def test_statement_margin_traces_ytd_restatement_and_year_reset(metric, co
         periods=[q1, q2, next_year],
     )
 
-    evidence, = got["evidences"]
+    (evidence,) = got["evidences"]
     assert evidence.evidence_status == "evidence_available"
     first, second, reset = evidence.period_results
-    assert [p.value for p in (first, second, reset)] == [Decimal("0.10"), Decimal("0.20"), Decimal("0.07")]
+    assert [p.value for p in (first, second, reset)] == [
+        Decimal("0.10"),
+        Decimal("0.20"),
+        Decimal("0.07"),
+    ]
     for result, prefix in ((first, "B"), (reset, "D")):
-        assert [step.operation for step in result.steps] == ["numerator_assembly", "denominator_assembly", "ratio"]
-        assert {item.cell_id for item in evidence.fact_uses if item.result_period_id == result.period_id} == {
-            f"PL!{prefix}1", f"PL!{prefix}3"
-        }
+        assert [step.operation for step in result.steps] == [
+            "numerator_assembly",
+            "denominator_assembly",
+            "ratio",
+        ]
+        assert {
+            item.cell_id
+            for item in evidence.fact_uses
+            if item.result_period_id == result.period_id
+        } == {f"PL!{prefix}1", f"PL!{prefix}3"}
 
-    assert {(u.operand, u.cell_id, u.effective_value) for u in evidence.fact_uses if u.result_period_id == "Q2"} == {
+    assert {
+        (u.operand, u.cell_id, u.effective_value)
+        for u in evidence.fact_uses
+        if u.result_period_id == "Q2"
+    } == {
         ("numerator", "PL!B1", Decimal(10)),
         ("numerator", "PL!C1", Decimal(50)),
         ("denominator", "PL!B3", Decimal(100)),
@@ -1041,36 +1131,63 @@ async def test_statement_margin_traces_ytd_restatement_and_year_reset(metric, co
     assert divide.operation == "ratio"
     assert divide.output_value == Decimal("0.20")
     for assembly_ref, side, row, current, previous in zip(
-        divide.input_refs, ("numerator", "denominator"), ("1", "3"), (50, 300), (10, 100), strict=True
+        divide.input_refs,
+        ("numerator", "denominator"),
+        ("1", "3"),
+        (50, 300),
+        (10, 100),
+        strict=True,
     ):
         assembly = steps[int(assembly_ref.removeprefix("step:"))]
         assert assembly.operation == f"{side}_assembly"
-        restatement_ref, = assembly.input_refs
+        (restatement_ref,) = assembly.input_refs
         restatement = steps[int(restatement_ref.removeprefix("step:"))]
         assert restatement.operation == "period_restatement"
         assert restatement.input_refs == (f"cell:PL!C{row}", f"cell:PL!B{row}")
         assert restatement.parameters["current_effective"] == Decimal(current)
         assert restatement.parameters["previous_effective"] == Decimal(previous)
-        assert restatement.output_value == assembly.output_value == Decimal(current - previous)
+        assert (
+            restatement.output_value
+            == assembly.output_value
+            == Decimal(current - previous)
+        )
 
 
 @pytest.mark.parametrize(
     ("metric", "concept"),
     [("net_margin", "net_income"), ("operating_margin", "profit_from_sales")],
 )
-async def test_statement_margin_rejects_late_start_and_recovers_after_a_calendar_gap(metric, concept):
+async def test_statement_margin_rejects_late_start_and_recovers_after_a_calendar_gap(
+    metric, concept
+):
     _, q2, q3, q4 = _quarters()
-    q1_next = {**q2, "period_id": "2025Q1", "period_index": 5,
-               "period_start": date(2025, 1, 1), "period_end": date(2025, 3, 31)}
-    q2_next = {**q3, "period_id": "2025Q2", "period_index": 6,
-               "period_start": date(2025, 4, 1), "period_end": date(2025, 6, 30)}
+    q1_next = {
+        **q2,
+        "period_id": "2025Q1",
+        "period_index": 5,
+        "period_start": date(2025, 1, 1),
+        "period_end": date(2025, 3, 31),
+    }
+    q2_next = {
+        **q3,
+        "period_id": "2025Q2",
+        "period_index": 6,
+        "period_start": date(2025, 4, 1),
+        "period_end": date(2025, 6, 30),
+    }
     ytd = {"period_basis": "ytd", "period_basis_source": "header"}
-    values = [("Q2", "50", "300"), ("Q4", "120", "550"), ("2025Q1", "5", "100"), ("2025Q2", "25", "200")]
+    values = [
+        ("Q2", "50", "300"),
+        ("Q4", "120", "550"),
+        ("2025Q1", "5", "100"),
+        ("2025Q2", "25", "200"),
+    ]
     got = await _metrics(
         [metric],
         facts=[
             _fact(name, value, period, cell=f"PL!{name}-{period}")
-            for period, num, den in values for name, value in ((concept, num), ("revenue", den))
+            for period, num, den in values
+            for name, value in ((concept, num), ("revenue", den))
         ],
         bindings=[{**_bind(name), "evidence": ytd} for name in (concept, "revenue")],
         periods=[q2, {**q4, "period_index": 3}, q1_next, q2_next],
@@ -1081,11 +1198,16 @@ async def test_statement_margin_rejects_late_start_and_recovers_after_a_calendar
         ("2025Q1", "computed", Decimal("0.05")),
         ("2025Q2", "computed", Decimal("0.20")),
     ]
-    evidence, = got["evidences"]
+    (evidence,) = got["evidences"]
     for period in evidence.period_results[:2]:
         assert len(period.steps) == 2
-        assert all(step.parameters["reason"] == "previous_ytd_missing" for step in period.steps)
-    assert len([use for use in evidence.fact_uses if use.result_period_id == "2025Q2"]) == 4
+        assert all(
+            step.parameters["reason"] == "previous_ytd_missing" for step in period.steps
+        )
+    assert (
+        len([use for use in evidence.fact_uses if use.result_period_id == "2025Q2"])
+        == 4
+    )
 
 
 async def test_statement_margin_reports_missing_previous_ytd_input():
@@ -1098,17 +1220,25 @@ async def test_statement_margin_reports_missing_previous_ytd_input():
             _fact("revenue", "100", "Q1", cell="PL!B3"),
             _fact("revenue", "300", "Q2", cell="PL!C3"),
         ],
-        bindings=[{**_bind(name), "evidence": ytd} for name in ("net_income", "revenue")],
+        bindings=[
+            {**_bind(name), "evidence": ytd} for name in ("net_income", "revenue")
+        ],
         periods=[q1, q2],
     )
 
     row = next(row for row in got["rows"] if row["period_id"] == "Q2")
-    assert (row["status"], row["reason"], row["value"]) == ("missing_input", "no_binding", None)
-    evidence, = got["evidences"]
+    assert (row["status"], row["reason"], row["value"]) == (
+        "missing_input",
+        "no_binding",
+        None,
+    )
+    (evidence,) = got["evidences"]
     assert evidence.evidence_status == "evidence_unavailable"
     assert evidence.fact_uses == ()
-    period = next(period for period in evidence.period_results if period.period_id == "Q2")
-    step, = period.steps
+    period = next(
+        period for period in evidence.period_results if period.period_id == "Q2"
+    )
+    (step,) = period.steps
     assert step.operation == "period_restatement"
     assert step.input_refs == ("cell:PL!C1",)
     assert step.parameters["reason"] == "previous_ytd_missing"
@@ -1117,26 +1247,40 @@ async def test_statement_margin_reports_missing_previous_ytd_input():
 
 @pytest.mark.parametrize(
     ("revenue", "status", "reason"),
-    [("0", "missing_input", "zero_denominator"), ("-10", "not_computed", "negative_denominator")],
+    [
+        ("0", "missing_input", "zero_denominator"),
+        ("-10", "not_computed", "negative_denominator"),
+    ],
 )
 @pytest.mark.parametrize(
     ("metric", "concept"),
     [("net_margin", "net_income"), ("operating_margin", "profit_from_sales")],
 )
-async def test_statement_margin_keeps_one_diagnostic_trace_after_refusing_division(metric, concept, revenue, status, reason):
+async def test_statement_margin_keeps_one_diagnostic_trace_after_refusing_division(
+    metric, concept, revenue, status, reason
+):
     got = await _metrics(
         [metric],
-        facts=[_fact(concept, "5", cell="PL!A1"), _fact("revenue", revenue, cell="PL!A2")],
+        facts=[
+            _fact(concept, "5", cell="PL!A1"),
+            _fact("revenue", revenue, cell="PL!A2"),
+        ],
         bindings=[_bind(concept), _bind("revenue")],
         periods=[_year()],
     )
 
-    row, = got["rows"]
+    (row,) = got["rows"]
     assert (row["status"], row["reason"], row["value"]) == (status, reason, None)
-    evidence, = got["evidences"]
-    assert (evidence.evidence_status, evidence.execution_status) == ("evidence_unavailable", "refused")
-    assert {(u.operand, u.cell_id) for u in evidence.fact_uses} == {("numerator", "PL!A1"), ("denominator", "PL!A2")}
-    period, = evidence.period_results
+    (evidence,) = got["evidences"]
+    assert (evidence.evidence_status, evidence.execution_status) == (
+        "evidence_unavailable",
+        "refused",
+    )
+    assert {(u.operand, u.cell_id) for u in evidence.fact_uses} == {
+        ("numerator", "PL!A1"),
+        ("denominator", "PL!A2"),
+    }
+    (period,) = evidence.period_results
     assert (period.status, period.reason, period.value) == (status, reason, None)
     assert [(s.operation, s.input_refs, s.output_value) for s in period.steps] == [
         ("numerator_assembly", ("cell:PL!A1",), Decimal(5)),
@@ -1153,24 +1297,35 @@ async def test_statement_margin_without_binding_retains_an_empty_diagnostic():
     )
 
     assert got["rows"] == []
-    assert got["needs_input"] == [{"kind": "concept", "reason": "concept_unknown", "subject": "revenue"}]
-    evidence, = got["evidences"]
-    assert (evidence.evidence_status, evidence.execution_status) == ("evidence_unavailable", "not_run")
+    assert got["needs_input"] == [
+        {"kind": "concept", "reason": "concept_unknown", "subject": "revenue"}
+    ]
+    (evidence,) = got["evidences"]
+    assert (evidence.evidence_status, evidence.execution_status) == (
+        "evidence_unavailable",
+        "not_run",
+    )
     assert evidence.fact_uses == evidence.period_results == ()
 
 
 async def test_statement_ratio_without_trace_support_keeps_the_stub():
     got = await _metrics(
         ["current_ratio"],
-        facts=[_fact("current_assets_total", "50", cell="BS!A1"), _fact("current_liabilities_total", "100", cell="BS!A2")],
+        facts=[
+            _fact("current_assets_total", "50", cell="BS!A1"),
+            _fact("current_liabilities_total", "100", cell="BS!A2"),
+        ],
         bindings=[_bind("current_assets_total"), _bind("current_liabilities_total")],
         periods=[_year()],
     )
 
-    row, = got["rows"]
+    (row,) = got["rows"]
     assert (row["status"], row["value"]) == ("computed", Decimal("0.50"))
-    evidence, = got["evidences"]
-    assert (evidence.evidence_status, evidence.execution_status) == ("evidence_not_supported", "not_run")
+    (evidence,) = got["evidences"]
+    assert (evidence.evidence_status, evidence.execution_status) == (
+        "evidence_not_supported",
+        "not_run",
+    )
     assert evidence.fact_uses == evidence.period_results == ()
 
 
@@ -1183,7 +1338,10 @@ async def test_compute_metrics_keeps_the_catalog_composition_beside_a_dscr_profi
 
     got = await _metrics(
         ["net_debt_ebitda"],
-        facts=[_fact("net_debt", "300", cell="Debt!N"), _fact("ebitda", "100", cell="PL!E")],
+        facts=[
+            _fact("net_debt", "300", cell="Debt!N"),
+            _fact("ebitda", "100", cell="PL!E"),
+        ],
         bindings=[_bind("net_debt"), _bind("ebitda")],
         periods=[_year()],
         profile={
@@ -1196,11 +1354,19 @@ async def test_compute_metrics_keeps_the_catalog_composition_beside_a_dscr_profi
     )
     row = next(item for item in got["rows"] if item["metric"] == "net_debt_ebitda")
     assert row["value"] == Decimal("3.0000000000")
-    catalog = composed_definitions(load_model_types(), load_financial_catalog())["net_debt_ebitda"]
+    catalog = composed_definitions(load_model_types(), load_financial_catalog())[
+        "net_debt_ebitda"
+    ]
     assert got["plans"]["net_debt_ebitda"].definition_hash == catalog.definition_hash
-    entry = next(item for item in got["applicability"] if item["metric"] == "net_debt_ebitda")
+    entry = next(
+        item for item in got["applicability"] if item["metric"] == "net_debt_ebitda"
+    )
     assert "definition_source" not in entry
-    evidence = next(item for item in got["evidences"] if item.evidence_status == "evidence_available")
+    evidence = next(
+        item
+        for item in got["evidences"]
+        if item.evidence_status == "evidence_available"
+    )
     assert evidence.executor_id == _EXECUTOR_ID
     assert {item.cell_id for item in evidence.fact_uses} == {"Debt!N", "PL!E"}
 
@@ -1270,16 +1436,21 @@ async def _metrics(metrics, *, facts, bindings, periods, profile=None):
         service.financial_catalog = None
         service.guard = _Guard()
         service.glossary = _Glossary()
-        return await Analyses(service, service).compute_metrics("job", Target(head=head, build="build", manifest={}, fresh=True), metrics)
+        return await Analyses(service, service).compute_metrics(
+            "job", Target(head=head, build="build", manifest={}, fresh=True), metrics
+        )
     finally:
         analyses_mod.applicability = original
 
 
-
-
 def _quarters() -> list[dict]:
     periods = []
-    for index, end in ((1, date(2024, 3, 31)), (2, date(2024, 6, 30)), (3, date(2024, 9, 30)), (4, date(2024, 12, 31))):
+    for index, end in (
+        (1, date(2024, 3, 31)),
+        (2, date(2024, 6, 30)),
+        (3, date(2024, 9, 30)),
+        (4, date(2024, 12, 31)),
+    ):
         start_month = (index - 1) * 3 + 1
         periods.append(
             {
@@ -1297,7 +1468,8 @@ def _quarters() -> list[dict]:
 
 def _plan(definition, names: tuple[str, ...], *, status: str = "resolved"):
     inputs = tuple(
-        ResolvedInput(name, "all_of", "formula", name, name, None, False, True) for name in names
+        ResolvedInput(name, "all_of", "formula", name, name, None, False, True)
+        for name in names
     )
     return seal(
         metric_id=definition.metric_id,

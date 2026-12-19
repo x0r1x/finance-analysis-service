@@ -95,7 +95,9 @@ def covenant_dscr(
     if not order:
         order = orders.get("corporate_covenant", ())
     if plan is not None:
-        definition, notes, bindings = _apply_plan(definition, notes, plan, bindings, slots)
+        definition, notes, bindings = _apply_plan(
+            definition, notes, plan, bindings, slots
+        )
     else:
         primaries = _primaries(bindings, absent)
         injected = confirm_paid_interest(primaries, bindings, absent)
@@ -143,7 +145,11 @@ def _join_warnings(notes: list, warnings: list) -> list:
 
     joined = list(notes)
     for item in warnings:
-        if any(kept.get("code") == item.get("code") and kept.get("params") == item.get("params") for kept in joined):
+        if any(
+            kept.get("code") == item.get("code")
+            and kept.get("params") == item.get("params")
+            for kept in joined
+        ):
             continue
         joined.append(item)
     return joined
@@ -223,7 +229,9 @@ def dscr_ocf_covenant(
     )
 
 
-def _book_dscr_rows(facts, book, periods, reader: EvidenceBook | None = None) -> list[dict]:
+def _book_dscr_rows(
+    facts, book, periods, reader: EvidenceBook | None = None
+) -> list[dict]:
     aligned = aligned_keys(periods)
     cached = _sums(
         facts,
@@ -240,7 +248,16 @@ def _book_dscr_rows(facts, book, periods, reader: EvidenceBook | None = None) ->
         if number is None:
             continue
         rows.append(
-            _line("dscr", period, number, "computed", "reported", ["dscr"], None, variant="reported")
+            _line(
+                "dscr",
+                period,
+                number,
+                "computed",
+                "reported",
+                ["dscr"],
+                None,
+                variant="reported",
+            )
         )
     return rows
 
@@ -250,7 +267,9 @@ def _scale_key(axis, period, aligned: dict) -> tuple:
     return aligned.get(own, own)
 
 
-def _publication_periods(rows: list[dict], reader: EvidenceBook, aligned: dict, row_key) -> tuple[PeriodResult, ...]:
+def _publication_periods(
+    rows: list[dict], reader: EvidenceBook, aligned: dict, row_key
+) -> tuple[PeriodResult, ...]:
     """Чтение ячейки и публикация её числа. Деления здесь нет."""
 
     built = []
@@ -260,16 +279,22 @@ def _publication_periods(rows: list[dict], reader: EvidenceBook, aligned: dict, 
         matched = [
             item
             for item in observations
-            if item.considered in {None, "value"} and _scale_key(item.axis_id, item.period_id, aligned) == key
+            if item.considered in {None, "value"}
+            and _scale_key(item.axis_id, item.period_id, aligned) == key
         ]
         refs = tuple(
-            f"cell:{item.cell_id}" if item.cell_id else f"fact:{item.axis_id}:{item.period_id}" for item in matched
+            f"cell:{item.cell_id}"
+            if item.cell_id
+            else f"fact:{item.axis_id}:{item.period_id}"
+            for item in matched
         )
         value = row.get("value")
         built.append(
             PeriodResult(
                 axis_id=None if row.get("axis_id") is None else str(row.get("axis_id")),
-                period_id=None if row.get("period_id") is None else str(row.get("period_id")),
+                period_id=None
+                if row.get("period_id") is None
+                else str(row.get("period_id")),
                 status="published",
                 reason="reported",
                 value=value if isinstance(value, Decimal) else None,
@@ -311,13 +336,17 @@ def _publish_reported_read(
             ),
             sums_additions=0,
             fact_uses=(),
-            period_results=_publication_periods(rows, reader, aligned_keys(periods), row_key),
+            period_results=_publication_periods(
+                rows, reader, aligned_keys(periods), row_key
+            ),
         )
     )
     if attempt_evidence is not None:
         for index, item in enumerate(collect):
             if item is attempt_evidence:
-                collect[index] = replace(attempt_evidence, published_read=publication.implementation)
+                collect[index] = replace(
+                    attempt_evidence, published_read=publication.implementation
+                )
                 break
     collect.append(publication)
 
@@ -363,14 +392,20 @@ def reported_book_dscr(
             sign_convention=sign_convention,
             marker_class=marker_class,
             explicit_phases=explicit_phases,
-            plan_content_sha256=(getattr(plan, "content_sha256", None) if plan is not None else None),
-            semantic_model_version=getattr(plan, "semantic_model_version", None) if plan is not None else None,
+            plan_content_sha256=(
+                getattr(plan, "content_sha256", None) if plan is not None else None
+            ),
+            semantic_model_version=getattr(plan, "semantic_model_version", None)
+            if plan is not None
+            else None,
         )
     reported = _book_dscr_rows(facts, book, periods, reader)
     if not reported:
         return attempt
     if collect is not None and reader is not None:
-        _publish_reported_read(collect, attempt_evidence, reader, reported, periods, book.get("row_key"))
+        _publish_reported_read(
+            collect, attempt_evidence, reader, reported, periods, book.get("row_key")
+        )
     missing = [str(name) for name in attempt.get("missing_inputs") or [] if name]
     names = ", ".join(missing) if missing else "входы"
     return {
@@ -398,7 +433,9 @@ def reported_book_dscr(
     }
 
 
-def _apply_plan(definition: Composed, notes: list, plan: Any, bindings: list[dict], slots=None):
+def _apply_plan(
+    definition: Composed, notes: list, plan: Any, bindings: list[dict], slots=None
+):
     """Подмена процентов и строка 4123 уже записаны в плане.
 
     На связанном пути слот уже выбрал замену. ``plan.fallbacks`` снова не читается.
@@ -407,7 +444,11 @@ def _apply_plan(definition: Composed, notes: list, plan: Any, bindings: list[dic
 
     if slots is not None:
         interest = next((slot for slot in slots if slot.slot_id == "interest"), None)
-        chosen = interest.resolved_terms[0] if interest is not None and interest.resolved_terms else None
+        chosen = (
+            interest.resolved_terms[0]
+            if interest is not None and interest.resolved_terms
+            else None
+        )
         code = None if interest is None else interest.warning_code
         # interest_paid может лежать на input:interest_paid, не только на слоте interest.
         # Ключи проверяет то же восстановление, что и покрытие. plan.inputs здесь не читается.
@@ -415,10 +456,14 @@ def _apply_plan(definition: Composed, notes: list, plan: Any, bindings: list[dic
         paid = _paid_from_slot(slots, bindings)
     else:
         interest = None
-        fallback = next((item for item in plan.fallbacks if item.replaced == "interest"), None)
+        fallback = next(
+            (item for item in plan.fallbacks if item.replaced == "interest"), None
+        )
         chosen = None if fallback is None else fallback.chosen
         code = None if fallback is None else fallback.warning_code
-        paid = next((item for item in plan.inputs if item.concept == "interest_paid"), None)
+        paid = next(
+            (item for item in plan.inputs if item.concept == "interest_paid"), None
+        )
     if chosen is not None and chosen != "interest":
         definition = _rename(definition, chosen)
         warning = None
@@ -429,15 +474,21 @@ def _apply_plan(definition: Composed, notes: list, plan: Any, bindings: list[dic
             if code and params is not None:
                 warning = {"code": code, "params": dict(params)}
         elif code:
-            warning = next((item.as_dict() for item in plan.warnings if item.code == code), None)
+            warning = next(
+                (item.as_dict() for item in plan.warnings if item.code == code), None
+            )
         if warning:
             notes = [*notes, warning]
     if paid is not None and not any(
-        declared_concept(row) == "interest_paid" and row.get("is_primary") for row in bindings
+        declared_concept(row) == "interest_paid" and row.get("is_primary")
+        for row in bindings
     ):
         source = _row_for(bindings, paid)
         if source is not None and declared_concept(source) != "interest_paid":
-            bindings = [*bindings, {**source, "effective_concept": "interest_paid", "is_primary": True}]
+            bindings = [
+                *bindings,
+                {**source, "effective_concept": "interest_paid", "is_primary": True},
+            ]
     return definition, notes, bindings
 
 
@@ -448,8 +499,12 @@ def _rename(formula: Composed, chosen: str) -> Composed:
             tuple(chosen if name == "interest" else name for name in side.minus),
         )
 
-    terms = frozenset(chosen if name == "interest" else name for name in formula.payment_terms)
-    return Composed(replace(formula.numerator), replace(formula.denominator), formula.window, terms)
+    terms = frozenset(
+        chosen if name == "interest" else name for name in formula.payment_terms
+    )
+    return Composed(
+        replace(formula.numerator), replace(formula.denominator), formula.window, terms
+    )
 
 
 def _paid_from_slot(slots, bindings):
@@ -460,14 +515,18 @@ def _paid_from_slot(slots, bindings):
     )
 
     paid = tuple(
-        SimpleNamespace(term_rows=tuple(row for row in slot.term_rows if row[0] == "interest_paid"))
+        SimpleNamespace(
+            term_rows=tuple(row for row in slot.term_rows if row[0] == "interest_paid")
+        )
         for slot in slots
         if any(row[0] == "interest_paid" for row in slot.term_rows)
     )
     if not paid:
         return None
     source = _rows_from_slots(paid, bindings)["interest_paid"]
-    return SimpleNamespace(binding_key=source.get("binding_key"), row_key=source.get("row_key"))
+    return SimpleNamespace(
+        binding_key=source.get("binding_key"), row_key=source.get("row_key")
+    )
 
 
 def _row_for(bindings: list[dict], item: Any) -> dict | None:
@@ -504,8 +563,12 @@ def _swap_interest(
             tuple(chosen if name == "interest" else name for name in side.minus),
         )
 
-    terms = frozenset(chosen if name == "interest" else name for name in formula.payment_terms)
-    return Composed(replace(formula.numerator), replace(formula.denominator), formula.window, terms), warning
+    terms = frozenset(
+        chosen if name == "interest" else name for name in formula.payment_terms
+    )
+    return Composed(
+        replace(formula.numerator), replace(formula.denominator), formula.window, terms
+    ), warning
 
 
 def _mismatch(rows, facts, bindings, periods, absent) -> list[dict]:
@@ -518,7 +581,9 @@ def _mismatch(rows, facts, bindings, periods, absent) -> list[dict]:
     for row in rows:
         if row.get("value") is None:
             continue
-        key = aligned.get((row["axis_id"], row["period_id"]), (row["axis_id"], row["period_id"]))
+        key = aligned.get(
+            (row["axis_id"], row["period_id"]), (row["axis_id"], row["period_id"])
+        )
         other = cached.get(key)
         if other is None or abs(Decimal(row["value"]) - other) <= _MISMATCH:
             continue
@@ -534,4 +599,3 @@ def _mismatch(rows, facts, bindings, periods, absent) -> list[dict]:
             }
         ]
     return []
-

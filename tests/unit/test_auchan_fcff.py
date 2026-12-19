@@ -86,9 +86,13 @@ def test_row_46_is_operating_cash_flow_and_outputs_18_is_not_project_fcf():
     roles = load_sheet_roles()
     rows = [
         _label("ocf", "ИТОГО - Операционный денежный поток", "Денежные потоки", 46),
-        _label("cfo", "Денежный поток от операционной деятельности (CFO)", "Outputs", 11),
+        _label(
+            "cfo", "Денежный поток от операционной деятельности (CFO)", "Outputs", 11
+        ),
         _label("fcf", "Свободный денежный поток (FCF)", "Outputs", 18),
-        _label("paid", "Проценты к уплате за кв.", "Денежные потоки", 38, line_code="70"),
+        _label(
+            "paid", "Проценты к уплате за кв.", "Денежные потоки", 38, line_code="70"
+        ),
     ]
     got = assign_rows(rows, [], load_catalog(), roles=roles)
     assert got["ocf"].concept == "operating_cash_flow"
@@ -127,17 +131,31 @@ def test_auchan_candidate_does_not_apply_the_shield_or_read_outputs_18():
         )
         links.extend(
             [
-                _edge("ocf", f"Денежные потоки!{col}46", f"Денежные потоки!{col}43", pid),
-                _edge("ocf", f"Денежные потоки!{col}46", f"Денежные потоки!{col}44", pid),
-                _edge("ocf", f"Денежные потоки!{col}46", f"Денежные потоки!{col}45", pid),
-                _edge("ni", f"Денежные потоки!{col}43", f"Денежные потоки!{col}41", pid, "E41-E42"),
+                _edge(
+                    "ocf", f"Денежные потоки!{col}46", f"Денежные потоки!{col}43", pid
+                ),
+                _edge(
+                    "ocf", f"Денежные потоки!{col}46", f"Денежные потоки!{col}44", pid
+                ),
+                _edge(
+                    "ocf", f"Денежные потоки!{col}46", f"Денежные потоки!{col}45", pid
+                ),
+                _edge(
+                    "ni",
+                    f"Денежные потоки!{col}43",
+                    f"Денежные потоки!{col}41",
+                    pid,
+                    "E41-E42",
+                ),
                 _edge("nwc", f"Денежные потоки!{col}45", None, pid, "Предпосылки!G51"),
             ]
         )
     book = [{"cell_id": _OUTPUTS_CELL, "value": _HISTORICAL, "calendar_year": 2015}]
     got = _run(bindings, facts, periods, links, book)
     assert got["status"] == "not_computed"
-    assert [row["period_id"] for row in got["rows"]] == [item["period_id"] for item in periods]
+    assert [row["period_id"] for row in got["rows"]] == [
+        item["period_id"] for item in periods
+    ]
     for item in got["rows"]:
         assert item["value"] is None
         assert item["reason"] == "interest_paid_unconfirmed"
@@ -154,8 +172,14 @@ def test_auchan_candidate_does_not_apply_the_shield_or_read_outputs_18():
 
 def test_cell_ref_text_without_a_bound_precedent_stays_unknown():
     got = _run(
-        [_bind("operating_cash_flow", "ocf", formula="=E43+E44+E45"), _bind("capex", "capex")],
-        [_fact("ocf", "2015Q1", "100", "Денежные потоки!E46"), _fact("capex", "2015Q1", "-30", "Денежные потоки!E48")],
+        [
+            _bind("operating_cash_flow", "ocf", formula="=E43+E44+E45"),
+            _bind("capex", "capex"),
+        ],
+        [
+            _fact("ocf", "2015Q1", "100", "Денежные потоки!E46"),
+            _fact("capex", "2015Q1", "-30", "Денежные потоки!E48"),
+        ],
         [_quarter(1)],
         [_edge("ocf", "Денежные потоки!E46", "Денежные потоки!E45", "2015Q1")],
     )
@@ -181,9 +205,23 @@ def test_precedent_concepts_override_a_named_formula():
         ],
         [_quarter(1)],
         [
-            _edge("ocf", "Денежные потоки!E46", "Денежные потоки!E43", "2015Q1", "net_income+depreciation"),
-            _edge("ocf", "Денежные потоки!E46", "Денежные потоки!E38", "2015Q1", "net_income+depreciation"),
-            _edge("ni", "Денежные потоки!E43", "Денежные потоки!E41", "2015Q1", "E41-E42"),
+            _edge(
+                "ocf",
+                "Денежные потоки!E46",
+                "Денежные потоки!E43",
+                "2015Q1",
+                "net_income+depreciation",
+            ),
+            _edge(
+                "ocf",
+                "Денежные потоки!E46",
+                "Денежные потоки!E38",
+                "2015Q1",
+                "net_income+depreciation",
+            ),
+            _edge(
+                "ni", "Денежные потоки!E43", "Денежные потоки!E41", "2015Q1", "E41-E42"
+            ),
             _edge("r38", "Денежные потоки!E38", None, "2015Q1", "РСБУ!K33"),
         ],
     )
@@ -210,8 +248,12 @@ def test_interest_precedent_is_not_a_candidate():
         [_quarter(1)],
         [
             _edge("ocf", "Денежные потоки!E46", "Денежные потоки!E43", "2015Q1"),
-            _edge("ocf", "Денежные потоки!E46", "Денежные потоки!E38", "2015Q1", "E43+E38"),
-            _edge("ni", "Денежные потоки!E43", "Денежные потоки!E41", "2015Q1", "E41-E42"),
+            _edge(
+                "ocf", "Денежные потоки!E46", "Денежные потоки!E38", "2015Q1", "E43+E38"
+            ),
+            _edge(
+                "ni", "Денежные потоки!E43", "Денежные потоки!E41", "2015Q1", "E41-E42"
+            ),
             _edge("r38", "Денежные потоки!E38", None, "2015Q1", "РСБУ!K33"),
         ],
     )
@@ -229,12 +271,18 @@ def test_annual_book_check_sums_quarters_and_does_not_read_the_book_cell():
         periods,
         book=[{"cell_id": "Outputs!V18", "value": "1000", "calendar_year": 2016}],
     )
-    assert [row["value"] for row in differed["rows"]] == [Decimal(78).quantize(_MONEY)] * 4
-    assert [row["period_id"] for row in differed["rows"]] == [item["period_id"] for item in periods]
+    assert [row["value"] for row in differed["rows"]] == [
+        Decimal(78).quantize(_MONEY)
+    ] * 4
+    assert [row["period_id"] for row in differed["rows"]] == [
+        item["period_id"] for item in periods
+    ]
     for item in differed["rows"]:
         assert "Outputs!V18" not in str(item.get("components"))
         assert _HISTORICAL not in str(item["value"])
-    [note] = [item for item in differed["warnings"] if item["code"] == "fcff_book_mismatch"]
+    [note] = [
+        item for item in differed["warnings"] if item["code"] == "fcff_book_mismatch"
+    ]
     assert note["params"]["fas"] == Decimal(312).quantize(_MONEY)
     assert note["params"]["book"] == Decimal(1000)
     assert note["params"]["cell"] == "Outputs!V18"
@@ -259,8 +307,12 @@ def test_annual_book_check_sums_quarters_and_does_not_read_the_book_cell():
         periods,
         book=[{"cell_id": "Outputs!V18", "value": "234", "calendar_year": 2016}],
     )
-    assert [row["value"] for row in partial["rows"]] == [Decimal(78).quantize(_MONEY)] * 3 + [None]
-    [gap] = [item for item in partial["warnings"] if item["code"] == "fcff_book_mismatch"]
+    assert [row["value"] for row in partial["rows"]] == [
+        Decimal(78).quantize(_MONEY)
+    ] * 3 + [None]
+    [gap] = [
+        item for item in partial["warnings"] if item["code"] == "fcff_book_mismatch"
+    ]
     assert gap["params"]["fas"] is None
     assert gap["params"]["book"] == Decimal(234)
     assert "не посчитан" in gap["params"]["message"]
@@ -276,7 +328,9 @@ def test_annual_book_check_sums_quarters_and_does_not_read_the_book_cell():
         periods,
         book=[{"cell_id": "Outputs!V18", "value": "234", "calendar_year": 2016}],
     )
-    [hole] = [item for item in dropped["warnings"] if item["code"] == "fcff_book_mismatch"]
+    [hole] = [
+        item for item in dropped["warnings"] if item["code"] == "fcff_book_mismatch"
+    ]
     assert hole["params"]["fas"] is None
 
 
@@ -284,7 +338,9 @@ def test_outputs_row_18_literal_is_point_two():
     key = "Outputs|18|Outputs!r1"
     data = AuditInput(
         rows=[row(key, label="Свободный денежный поток (FCF)", sheet="Outputs")],
-        periods=[{"axis_id": "Outputs!r1", "period_id": "2015", "period_key_base": "2015"}],
+        periods=[
+            {"axis_id": "Outputs!r1", "period_id": "2015", "period_key_base": "2015"}
+        ],
         facts=[fact(key, _OUTPUTS_CELL, "2015", _HISTORICAL, axis="Outputs!r1")],
         links=link(_OUTPUTS_CELL, _U18, key, "2015", refs=("Outputs!U11",)),
     )
@@ -312,18 +368,34 @@ def test_auchan_workbook_formulas_and_literal():
     assert "/4" not in by_ref["W15"]
     assert "V15" in {ref: formula for ref, formula, _value in outputs[18]}["V18"]
     assert "E43+E44+E45" in {ref: formula for ref, formula, _value in cash[46]}["E46"]
-    assert "4123" not in {ref: value or formula or "" for ref, formula, value in cash[38]}["D38"]
+    assert (
+        "4123"
+        not in {ref: value or formula or "" for ref, formula, value in cash[38]}["D38"]
+    )
     assert {ref: value for ref, _formula, value in ras[33]}["D33"] == "70"
     assert {ref: value for ref, _formula, value in ras[136]}["D136"] == "70"
     key = "Outputs|18|Outputs!r1"
     data = AuditInput(
         rows=[row(key, label="Свободный денежный поток (FCF)", sheet="Outputs")],
-        periods=[{"axis_id": "Outputs!r1", "period_id": "2015", "period_key_base": "2015"}],
-        facts=[fact(key, ref if "!" in ref else f"Outputs!{ref}", "2015", "1", axis="Outputs!r1") for ref, _formula in formulas],
+        periods=[
+            {"axis_id": "Outputs!r1", "period_id": "2015", "period_key_base": "2015"}
+        ],
+        facts=[
+            fact(
+                key,
+                ref if "!" in ref else f"Outputs!{ref}",
+                "2015",
+                "1",
+                axis="Outputs!r1",
+            )
+            for ref, _formula in formulas
+        ],
         links=[
             item
             for ref, formula in formulas
-            for item in link(f"Outputs!{ref}", "=" + formula, key, "2015", refs=("Outputs!U11",))
+            for item in link(
+                f"Outputs!{ref}", "=" + formula, key, "2015", refs=("Outputs!U11",)
+            )
         ],
     )
     [found] = check("literal_in_formula", data)
@@ -441,11 +513,15 @@ def _quarter(index: int, *, year: int = 2015) -> dict:
     }
 
 
-def _sheet_cells(path: Path, sheet: str, wanted: set[int]) -> dict[int, list[tuple[str, str | None, str | None]]]:
+def _sheet_cells(
+    path: Path, sheet: str, wanted: set[int]
+) -> dict[int, list[tuple[str, str | None, str | None]]]:
     with zipfile.ZipFile(path) as book:
         strings = [
             "".join(node.text or "" for node in item.iter(_MAIN + "t"))
-            for item in ET.fromstring(book.read("xl/sharedStrings.xml")).findall("m:si", _NS)
+            for item in ET.fromstring(book.read("xl/sharedStrings.xml")).findall(
+                "m:si", _NS
+            )
         ]
         root = ET.fromstring(book.read(sheet))
     found = {number: [] for number in wanted}
@@ -459,6 +535,10 @@ def _sheet_cells(path: Path, sheet: str, wanted: set[int]) -> dict[int, list[tup
             value = cell.find("m:v", _NS)
             text = None
             if value is not None and value.text:
-                text = strings[int(value.text)] if cell.attrib.get("t") == "s" else value.text
+                text = (
+                    strings[int(value.text)]
+                    if cell.attrib.get("t") == "s"
+                    else value.text
+                )
             found[number].append((ref, None if formula is None else formula.text, text))
     return found

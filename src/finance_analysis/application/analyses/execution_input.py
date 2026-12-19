@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from finance_analysis.application.analyses.evidence import RATIO_METRICS
 from finance_analysis.application.analyses.target import Target, pinned
@@ -14,8 +15,15 @@ from finance_analysis.domain.model_types import applicable_metrics, decision_lab
 
 from .definitions import dscr_variant
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import (
+        AnalysesSelf as _InputBase,
+    )
+else:
+    _InputBase = object
 
-class InputMixin:
+
+class InputMixin(_InputBase):
     """Сборка входа аудита и текст сводки."""
 
     async def input(
@@ -107,8 +115,11 @@ class InputMixin:
             statement_sheets=frozenset(load_sheet_roles().statement),
             actuals_end=await self._actuals_end(job_id, target),
             glossary=(
-                await self.books.package_for(target.head.versions.get("glossary"))
+                await self.books.package_for(glossary_version)
                 if "glossary" in needed
+                and isinstance(
+                    glossary_version := target.head.versions.get("glossary"), str
+                )
                 else None
             ),
         )
@@ -144,4 +155,3 @@ class InputMixin:
         envelope["summary"] = summary
         for item in findings:
             item["explanation"] = texts.get(item.get("fingerprint") or item.get("code"))
-

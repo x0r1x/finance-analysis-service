@@ -38,7 +38,9 @@ _OPERATING_PROFIT_REVIEW = (
 )
 
 
-def _detail_under_inclusion_total(row: dict, glossary: GlossaryPackage, concept: str) -> bool:
+def _detail_under_inclusion_total(
+    row: dict, glossary: GlossaryPackage, concept: str
+) -> bool:
     """Расшифровка под итогом «…, в т.ч.» не получает понятие этого итога.
 
     Сама строка с хвостовым маркером — итог. Строка под таким заголовком
@@ -49,7 +51,9 @@ def _detail_under_inclusion_total(row: dict, glossary: GlossaryPackage, concept:
     if inclusion_total_head(_peel(label).body) or inclusion_total_head(label):
         return False
     for heading in (*label_path(row), str(row.get("parent_label") or "")):
-        head = inclusion_total_head(_peel(heading).body) or inclusion_total_head(heading)
+        head = inclusion_total_head(_peel(heading).body) or inclusion_total_head(
+            heading
+        )
         if not head:
             continue
         found = glossary.resolve(head)
@@ -72,8 +76,19 @@ def _debt_context(row: dict, sheet_codes: set[str]) -> str | None:
         return None
     surface = label.casefold().replace("ё", "е")
     blob = _blob(row)
-    long_term = _mentions(blob, ("раздел iv", "iv. долгосроч", "долгосрочные обязательства", "non-current", "long-term"))
-    short_term = _mentions(blob, ("раздел v", "v. краткосроч", "краткосрочные обязательства", "short-term"))
+    long_term = _mentions(
+        blob,
+        (
+            "раздел iv",
+            "iv. долгосроч",
+            "долгосрочные обязательства",
+            "non-current",
+            "long-term",
+        ),
+    )
+    short_term = _mentions(
+        blob, ("раздел v", "v. краткосроч", "краткосрочные обязательства", "short-term")
+    )
     codes = [marked_line_code(row.get("line_code"))]
     codes.extend(peeled.codes)
     legacy = not ({"1410", "1510"} & sheet_codes)
@@ -89,7 +104,9 @@ def _debt_context(row: dict, sheet_codes: set[str]) -> str | None:
     if "итого" in surface:
         return "borrowings_total"
     sheet = str(row.get("sheet") or "").casefold().replace("ё", "е")
-    if folded == "займы и кредиты" and ("модель долга" in sheet or "debt model" in sheet):
+    if folded == "займы и кредиты" and (
+        "модель долга" in sheet or "debt model" in sheet
+    ):
         return "debt_outstanding"
     return None
 
@@ -100,10 +117,15 @@ def _lease_breakdown(row: dict) -> bool:
     blob = _blob(row)
     if re.search(r"76\s*\.\s*07", blob):
         return True
-    return "арендные обязательства" in blob and re.search(r"(?<!\d)76(?!\d)", blob) is not None
+    return (
+        "арендные обязательства" in blob
+        and re.search(r"(?<!\d)76(?!\d)", blob) is not None
+    )
 
 
-def _ambiguous_label(row: dict, glossary: GlossaryPackage, sheet_codes: set[str] | None = None) -> Assignment | None:
+def _ambiguous_label(
+    row: dict, glossary: GlossaryPackage, sheet_codes: set[str] | None = None
+) -> Assignment | None:
     """Метка нескольких понятий не выбирает одно. Кандидаты остаются в evidence.
 
     «Заемные средства» и «Займы и кредиты» разрешаются по коду строки, заголовку
@@ -122,7 +144,9 @@ def _ambiguous_label(row: dict, glossary: GlossaryPackage, sheet_codes: set[str]
             evidence["line_code"] = code
         if chosen == "borrowings_total":
             evidence["granularity"] = "total"
-        return Assignment(chosen, "bound", "inferred", True, label, "normal", None, evidence)
+        return Assignment(
+            chosen, "bound", "inferred", True, label, "normal", None, evidence
+        )
     candidates = []
     for hit in hits:
         concept = glossary.concepts.get(hit.concept)
@@ -141,10 +165,24 @@ def _ambiguous_label(row: dict, glossary: GlossaryPackage, sheet_codes: set[str]
         )
     if len(candidates) < 2:
         return None
-    evidence = {"candidates": candidates, "match_strength": "ambiguous"}
+    packed: dict[str, object] = {
+        "candidates": candidates,
+        "match_strength": "ambiguous",
+    }
     if not any(item["structure_pass"] for item in candidates):
-        return Assignment(None, "unknown", "inferred", False, None, "peripheral", None, {**evidence, "nil": "structure_filtered"})
-    return Assignment(None, "ambiguous", "inferred", False, None, "normal", None, evidence)
+        return Assignment(
+            None,
+            "unknown",
+            "inferred",
+            False,
+            None,
+            "peripheral",
+            None,
+            {**packed, "nil": "structure_filtered"},
+        )
+    return Assignment(
+        None, "ambiguous", "inferred", False, None, "normal", None, packed
+    )
 
 
 def operating_profit_stamp(event_type: str, value) -> str | None:
@@ -163,7 +201,9 @@ def _operating_profit_review(concept: str, meaning: str | None) -> dict:
     return {"needs_review": _OPERATING_PROFIT_REVIEW}
 
 
-def lexical_hit(row: dict, glossary: GlossaryPackage) -> tuple[LabelHit, str, str] | None:
+def lexical_hit(
+    row: dict, glossary: GlossaryPackage
+) -> tuple[LabelHit, str, str] | None:
     """Стадия 1: точная метка глоссария, если её не отсеяли % и отрицательные метки.
 
     Своя метка важнее заголовка. Заголовок смотрится, только когда метка сама
@@ -183,28 +223,37 @@ def lexical_hit(row: dict, glossary: GlossaryPackage) -> tuple[LabelHit, str, st
             return None
         return hit, strength, "row_label"
     code = marked_line_code(row.get("line_code"))
-    digits = None if code or _needs_page_mark(row.get("line_code")) else _registry_digits(row.get("line_code"))
+    digits = (
+        None
+        if code or _needs_page_mark(row.get("line_code"))
+        else _registry_digits(row.get("line_code"))
+    )
     if digits and digits != label:
         owners = glossary.concepts_for_code(digits)
         if len(owners) == 1:
-            hit = glossary.resolve(digits) or glossary.resolve(f"стр. {digits}")
+            resolved = glossary.resolve(digits) or glossary.resolve(f"стр. {digits}")
             if (
-                hit is not None
-                and hit.kind == "hidden"
-                and structure_pass(row, glossary.concepts[hit.concept], label=label)
-                and not _detail_under_inclusion_total(row, glossary, hit.concept)
+                resolved is not None
+                and resolved.kind == "hidden"
+                and structure_pass(
+                    row, glossary.concepts[resolved.concept], label=label
+                )
+                and not _detail_under_inclusion_total(row, glossary, resolved.concept)
             ):
-                return hit, "exact", "line_code"
+                return resolved, "exact", "line_code"
     if code and code != label:
         coded = glossary.resolve_match(code)
         if coded is not None:
             hit, strength = coded
-            if structure_pass(row, glossary.concepts[hit.concept], label=label) and not _detail_under_inclusion_total(
-                row, glossary, hit.concept
-            ):
+            if structure_pass(
+                row, glossary.concepts[hit.concept], label=label
+            ) and not _detail_under_inclusion_total(row, glossary, hit.concept):
                 return hit, strength, "line_code"
     heading = _heading_hit(row, glossary, label)
-    return (*heading, "section_heading") if heading else None
+    if heading is None:
+        return None
+    hit, strength = heading
+    return hit, strength, "section_heading"
 
 
 def _heading_hit(row: dict, glossary: GlossaryPackage, label: str):

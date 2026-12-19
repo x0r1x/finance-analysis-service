@@ -11,7 +11,15 @@ from finance_analysis.adapters.ml.transport.metrics import BREAKER_STATE
 class CircuitBreaker:
     """N ошибок или таймаутов за окно → open на open_sec, затем один пробный вызов (half-open)."""
 
-    def __init__(self, name: str, *, failures: int, window_sec: float, open_sec: float, clock=time.monotonic) -> None:
+    def __init__(
+        self,
+        name: str,
+        *,
+        failures: int,
+        window_sec: float,
+        open_sec: float,
+        clock=time.monotonic,
+    ) -> None:
         self.name = name
         self._limit = max(failures, 1)
         self._window = window_sec
@@ -19,7 +27,7 @@ class CircuitBreaker:
         self._clock = clock
         self._errors: deque[float] = deque()
         self._open_until: float | None = None
-        self._probe = None
+        self._probe: bool | None = None
 
     def state(self) -> str:
         if self._open_until is None:

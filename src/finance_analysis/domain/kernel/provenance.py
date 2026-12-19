@@ -186,7 +186,9 @@ def assemble_financial_fact_provenance(
         sign=_opt(semantics, "sign") if semantics else None,
         nature=_opt(semantics, "nature") if semantics else None,
         aggregation=_opt(semantics, "aggregation") if semantics else None,
-        excluded=bool(semantics["excluded"]) if semantics and "excluded" in semantics else None,
+        excluded=bool(semantics["excluded"])
+        if semantics and "excluded" in semantics
+        else None,
         semantic_model_version=semantic_model_version,
     )
 

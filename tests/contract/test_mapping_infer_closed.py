@@ -16,7 +16,9 @@ from tests.conftest import JOB
 pytestmark = pytest.mark.asyncio
 
 
-async def test_closed_mapping_infer_skips_the_write(local_service, redis_runtime, monkeypatch):
+async def test_closed_mapping_infer_skips_the_write(
+    local_service, redis_runtime, monkeypatch
+):
     await local_service.perform_load(JOB, actor=Actor(), fence=1)
     head, _token = await local_service.books.read_head(JOB)
     build_key, derive_key = head.build_key, head.derive_key
@@ -52,7 +54,11 @@ async def test_closed_mapping_infer_skips_the_write(local_service, redis_runtime
     try:
         played = await _run_locked(
             runtime_mod.RUNTIME,
-            {"op_id": failed["id"], "stage": "mapping.infer", "stage_args": {"job_id": JOB}},
+            {
+                "op_id": failed["id"],
+                "stage": "mapping.infer",
+                "stage_args": {"job_id": JOB},
+            },
         )
     finally:
         runtime_mod.RUNTIME = None

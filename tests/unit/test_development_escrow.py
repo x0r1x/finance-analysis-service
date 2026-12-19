@@ -17,7 +17,13 @@ _BOOK = "escrow/development_escrow_214.recalc_libreoffice.xlsx"
 _PATH = Path(__file__).resolve().parents[1] / "fixtures" / "model_books" / _BOOK
 
 # Месяц 2: покрытие закрытия 4000/2005. Ставка — от входа 2000/1000, вес 1, проценты 5.
-_MONTH2 = {"coverage": 4000 / 2005, "rate": 0.06, "interest": 5.0, "escrow": 4000.0, "loan": 2005.0}
+_MONTH2 = {
+    "coverage": 4000 / 2005,
+    "rate": 0.06,
+    "interest": 5.0,
+    "escrow": 4000.0,
+    "loan": 2005.0,
+}
 
 
 def _params(sheet) -> dict:
@@ -91,7 +97,14 @@ def _close(got, expected) -> bool:
 def test_fixture_is_development_escrow_and_not_corporate_or_project_finance():
     bound, sheets = resolved_workbook(_BOOK)
     assert sheets == frozenset({"Вводы", "Модель", "Проверки"})
-    assert {"escrow_balance", "escrow_inflow", "escrow_disclosure", "escrow_coverage", "effective_rate", "debt_outstanding"} <= bound
+    assert {
+        "escrow_balance",
+        "escrow_inflow",
+        "escrow_disclosure",
+        "escrow_coverage",
+        "effective_rate",
+        "debt_outstanding",
+    } <= bound
     assert "cfads" not in bound and "debt_service" not in bound
     got = infer(load_model_types(), bound=bound, sheets=sheets, accept=0.6, gap=0.15)
     assert got.confident is True
@@ -113,7 +126,9 @@ def test_coverage_and_effective_rate_match_the_hand_recurrence():
         expected = _recurrence(params, 36)
         model = cached["Модель"]
         first, second = expected[0], expected[1]
-        assert first["coverage"] == 2 and first["rate"] == 0.12 and first["interest"] == 0
+        assert (
+            first["coverage"] == 2 and first["rate"] == 0.12 and first["interest"] == 0
+        )
         assert first["escrow"] == 2000 and first["loan"] == 1000
         assert second == {**_MONTH2, "escrow_in": 2000.0, "release": 0.0}
         assert expected[23]["coverage"] is None
@@ -124,7 +139,9 @@ def test_coverage_and_effective_rate_match_the_hand_recurrence():
             assert _close(model.cell(offset, 9).value, row["escrow"]), offset
             assert _close(model.cell(offset, 17).value, row["loan"]), offset
         assert expected[23]["escrow"] == 0 and abs(expected[-1]["loan"]) < 1e-6
-        assert sum(row["escrow_in"] for row in expected) == sum(row["release"] for row in expected)
+        assert sum(row["escrow_in"] for row in expected) == sum(
+            row["release"] for row in expected
+        )
         checks = cached["Проверки"]
         for row in range(1, 11):
             assert checks.cell(row, 2).value is True, checks.cell(row, 1).value
@@ -285,7 +302,9 @@ def test_book_coverage_matches_and_blank_months_are_not_zero():
     assert "escrow_coverage" not in CITED_BY_TYPE["development_escrow"]
     periods, facts = _book_coverage_inputs()
     got = _cover(facts, periods)
-    assert [row["inputs"] for row in got["rows"]] == [["escrow_balance", "debt_outstanding"]] * 36
+    assert [row["inputs"] for row in got["rows"]] == [
+        ["escrow_balance", "debt_outstanding"]
+    ] * 36
     tail = [row for row in got["rows"] if int(row["period_id"]) >= 24]
     assert [row["period_id"] for row in tail] == [str(month) for month in range(24, 37)]
     assert [row["reason"] for row in tail] == ["zero_denominator"] * 13
@@ -299,7 +318,9 @@ def test_book_coverage_matches_and_blank_months_are_not_zero():
         else:
             bumped.append(fact)
     warned = _cover(bumped, periods)
-    assert [item["code"] for item in warned["warnings"]] == ["escrow_coverage_book_mismatch"]
+    assert [item["code"] for item in warned["warnings"]] == [
+        "escrow_coverage_book_mismatch"
+    ]
     assert warned["warnings"][0]["params"]["period_id"] == "1"
     assert {item["params"]["period_id"] for item in warned["warnings"]}.isdisjoint(
         str(month) for month in range(24, 37)

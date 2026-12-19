@@ -28,7 +28,7 @@ def select_cover(
     *,
     profile: dict | None,
     profile_ref: str | None,
-    composed: dict[str, Composed],
+    composed: dict[str, Composed] | None,
     concepts: frozenset[str],
     money: frozenset[str],
     interest_order: dict | None,
@@ -52,11 +52,17 @@ def select_cover(
         return cover_lease(metric, common, plan=plan, definition=definition)
     if metric == "dscr" and variant == "cash_covenant":
         return cover_cash(
-            metric, common, plan=plan, definition=definition, cash_covenant_dscr=cash_covenant_dscr
+            metric,
+            common,
+            plan=plan,
+            definition=definition,
+            cash_covenant_dscr=cash_covenant_dscr,
         )
     named = named_variant(profile)
     if metric == "dscr" and (named or variant) == "housing":
-        return cover_housing(metric, common, profile=profile, plan=plan, definition=definition)
+        return cover_housing(
+            metric, common, profile=profile, plan=plan, definition=definition
+        )
     if metric == "dscr" and (variant == "ocf_covenant" or named == "ocf_covenant"):
         return cover_ocf(
             common,
@@ -73,7 +79,10 @@ def select_cover(
             slots=slots,
             dscr_ocf_covenant=dscr_ocf_covenant,
         )
-    if metric == "dscr" and (variant == "corporate_covenant" or (named and f"dscr.{named}" in composed)):
+    if metric == "dscr" and (
+        variant == "corporate_covenant"
+        or (named and composed is not None and f"dscr.{named}" in composed)
+    ):
         return cover_corporate(
             common,
             named=named,
@@ -104,10 +113,12 @@ def select_cover(
             slots=slots,
             dscr_pf=dscr_pf,
         )
-    banked = cover_bank(metric, variant, common, profile=profile, plan=plan, definition=definition)
+    banked = cover_bank(
+        metric, variant, common, profile=profile, plan=plan, definition=definition
+    )
     if banked is not None:
         return banked
-    formula = composed.get(metric)
+    formula = None if composed is None else composed.get(metric)
     if formula is not None:
         return cover_composed(
             metric,

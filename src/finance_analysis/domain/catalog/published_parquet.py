@@ -93,8 +93,15 @@ def _validate_file_meta(rel: str, meta: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(rows, int) or isinstance(rows, bool) or rows < 0:
         raise PublishedParquetError(f"маркер {rel!r}: rows должен быть int ≥ 0")
     if not isinstance(schema, str) or not _SCHEMA_TAG.fullmatch(schema):
-        raise PublishedParquetError(f"маркер {rel!r}: schema должен быть dataset@MAJOR.MINOR")
-    return {"sha256": sha, "rows": rows, "schema": schema, **{k: v for k, v in meta.items() if k not in _MARKER_FILE_FIELDS}}
+        raise PublishedParquetError(
+            f"маркер {rel!r}: schema должен быть dataset@MAJOR.MINOR"
+        )
+    return {
+        "sha256": sha,
+        "rows": rows,
+        "schema": schema,
+        **{k: v for k, v in meta.items() if k not in _MARKER_FILE_FIELDS},
+    }
 
 
 def parse_marker_files(
@@ -119,18 +126,24 @@ def parse_marker_files(
             raise PublishedParquetError(f"пустой путь в маркере: {rel!r}")
         _validate_rel_path(rel)
         if not isinstance(meta, Mapping):
-            raise PublishedParquetError(f"метаданные файла {rel!r} должны быть объектом")
+            raise PublishedParquetError(
+                f"метаданные файла {rel!r} должны быть объектом"
+            )
         out[rel] = _validate_file_meta(rel, meta)
     return out
 
 
-def marker_files(marker: Mapping[str, Any] | None, *, files_field: str = "files") -> dict[str, dict[str, Any]]:
+def marker_files(
+    marker: Mapping[str, Any] | None, *, files_field: str = "files"
+) -> dict[str, dict[str, Any]]:
     """Синоним parse_marker_files (P7)."""
 
     return parse_marker_files(marker, files_field=files_field)
 
 
-def is_committed_readable(marker: Mapping[str, Any] | None, *, files_field: str = "files") -> bool:
+def is_committed_readable(
+    marker: Mapping[str, Any] | None, *, files_field: str = "files"
+) -> bool:
     """True только если маркер валиден (P7) и перечисляет хотя бы один файл."""
 
     try:
@@ -176,7 +189,9 @@ def verify_committed_files(
     except PublishedParquetError as exc:
         return [str(exc)]
     for rel, meta in files.items():
-        if allowed_prefixes and not any(rel.startswith(prefix) for prefix in allowed_prefixes):
+        if allowed_prefixes and not any(
+            rel.startswith(prefix) for prefix in allowed_prefixes
+        ):
             errors.append(f"{rel}: путь вне allowed_prefixes {list(allowed_prefixes)}")
         payload = payloads.get(rel)
         if payload is None:
@@ -187,14 +202,18 @@ def verify_committed_files(
             errors.append(f"{rel}: sha256 mismatch")
         if rel.endswith(".parquet"):
             if footer_of is None:
-                errors.append(f"{rel}: не удалось прочитать parquet: нет читателя footer")
+                errors.append(
+                    f"{rel}: не удалось прочитать parquet: нет читателя footer"
+                )
                 continue
             try:
                 num_rows, tag = footer_of(payload)
                 if num_rows != meta["rows"]:
                     errors.append(f"{rel}: rows {num_rows} ≠ marker {meta['rows']}")
                 if tag != meta["schema"]:
-                    errors.append(f"{rel}: fas.schema {tag!r} ≠ marker {meta['schema']!r}")
+                    errors.append(
+                        f"{rel}: fas.schema {tag!r} ≠ marker {meta['schema']!r}"
+                    )
             except Exception as exc:  # noqa: BLE001 — контрактный отчёт
                 errors.append(f"{rel}: не удалось прочитать parquet: {exc}")
     return errors
@@ -255,7 +274,9 @@ def check_schema_document(doc: Mapping[str, Any]) -> list[str]:
             errors.append(f"{dataset}.{name}: {exc}")
             continue
         if since_major != major:
-            errors.append(f"{dataset}.{name}: since {since} major ≠ schema version {version}")
+            errors.append(
+                f"{dataset}.{name}: since {since} major ≠ schema version {version}"
+            )
         if since_minor > minor:
             errors.append(f"{dataset}.{name}: since {since} новее version {version}")
     return errors
@@ -304,7 +325,9 @@ def assert_columns_append_only(doc: Mapping[str, Any]) -> None:
         minors.append(since_minor)
     if minors != sorted(minors):
         raise PublishedParquetError("since minor не монотонен — колонки не append-only")
-    first_additive = next((i for i, value in enumerate(minors) if value > 0), len(minors))
+    first_additive = next(
+        (i for i, value in enumerate(minors) if value > 0), len(minors)
+    )
     if any(value == 0 for value in minors[first_additive:]):
         raise PublishedParquetError("колонка since=*.0 после аддитивных")
 
@@ -403,7 +426,9 @@ def check_no_forbidden_writers(
 ) -> list[str]:
     """Нет зависимостей/символов Iceberg/Hive/Delta writers."""
 
-    forbidden = [str(item).lower() for item in load_published_contract()["forbidden_writers"]]
+    forbidden = [
+        str(item).lower() for item in load_published_contract()["forbidden_writers"]
+    ]
     errors: list[str] = []
     deps_lower = {name.lower() for name in dependency_names}
     for needle in forbidden:

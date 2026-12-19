@@ -14,11 +14,19 @@ class HttpClm:
     async def breaker_state(self) -> str:
         return self.endpoint.breaker.state()
 
-    async def choose(self, state: str, questions: dict, *, deadline: Deadline) -> dict[str, dict]:
-        body = await self.endpoint.post("", {"model": self.model, "state": state, "questions": questions}, deadline=deadline)
+    async def choose(
+        self, state: str, questions: dict, *, deadline: Deadline
+    ) -> dict[str, dict]:
+        body = await self.endpoint.post(
+            "",
+            {"model": self.model, "state": state, "questions": questions},
+            deadline=deadline,
+        )
         return self._answers(body, questions)
 
-    async def choose_for_mapping(self, state: str, questions: dict, *, deadline: Deadline, reserve) -> dict[str, dict]:
+    async def choose_for_mapping(
+        self, state: str, questions: dict, *, deadline: Deadline, reserve
+    ) -> dict[str, dict]:
         body = await self.endpoint.post_admitted(
             "",
             {"model": self.model, "state": state, "questions": questions},
@@ -29,7 +37,11 @@ class HttpClm:
 
     @staticmethod
     def _answers(body: dict, questions: dict) -> dict[str, dict]:
-        answers = body.get("questions") or body.get("answers") if isinstance(body, dict) else None
+        answers = (
+            body.get("questions") or body.get("answers")
+            if isinstance(body, dict)
+            else None
+        )
         if not isinstance(answers, dict):
             raise ModelDegraded("clm", "schema")
         out = {}

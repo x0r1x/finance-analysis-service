@@ -22,18 +22,23 @@ from finance_analysis.domain.book import Actor
 
 pytestmark = pytest.mark.asyncio
 
-_REASON = (
-    "локальные книги не заданы: нужны FAS_LOCAL_BUILDER_JOBS_DIR и FAS_LOCAL_BUILDER_JOBS"
-)
+_REASON = "локальные книги не заданы: нужны FAS_LOCAL_BUILDER_JOBS_DIR и FAS_LOCAL_BUILDER_JOBS"
 
 
 def _configured() -> bool:
-    return bool(os.environ.get("FAS_LOCAL_BUILDER_JOBS_DIR") and os.environ.get("FAS_LOCAL_BUILDER_JOBS"))
+    return bool(
+        os.environ.get("FAS_LOCAL_BUILDER_JOBS_DIR")
+        and os.environ.get("FAS_LOCAL_BUILDER_JOBS")
+    )
 
 
 def _jobs() -> tuple[Path, list[str]]:
     root = Path(os.environ["FAS_LOCAL_BUILDER_JOBS_DIR"])
-    ids = [item.strip() for item in os.environ["FAS_LOCAL_BUILDER_JOBS"].split(",") if item.strip()]
+    ids = [
+        item.strip()
+        for item in os.environ["FAS_LOCAL_BUILDER_JOBS"].split(",")
+        if item.strip()
+    ]
     return root, ids
 
 
@@ -47,7 +52,10 @@ async def _assert_job(service: FasService, job_id: str) -> None:
     assert "content_sha256" not in ref
     assert "builder_status" not in ref
     assert "builder_files" not in manifest
-    assert all(item.get("code") != "timeline_mismatch" for item in manifest.get("warnings") or [])
+    assert all(
+        item.get("code") != "timeline_mismatch"
+        for item in manifest.get("warnings") or []
+    )
     index = json_loads(await service.store.get(build_index_key(job_id, head.build_key)))
     assert index["stats"]["rows"] > 0
     assert index["stats"]["observations"] > 0
@@ -92,7 +100,9 @@ async def test_local_builder_jobs_on_minio(tmp_path, minio_endpoint, redis_runti
 
     root, ids = _jobs()
     settings = s3_settings(tmp_path, minio_endpoint)
-    settings = settings.model_copy(update={"fas_s3_prefix": f"localjobs{tmp_path.name}"})
+    settings = settings.model_copy(
+        update={"fas_s3_prefix": f"localjobs{tmp_path.name}"}
+    )
     store = await open_storage(settings)
     service = FasService(
         settings,

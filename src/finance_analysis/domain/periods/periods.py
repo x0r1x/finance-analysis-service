@@ -23,7 +23,7 @@ _DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _ANCHOR = re.compile(r"^([YQMP])(\d+)$", re.IGNORECASE)
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> frozenset[str]:
     """MARKER_* — тонкие обёртки над dictionaries.yaml (через catalog loader)."""
 
     klass = _MARKER_ATTRS.get(name)
@@ -64,6 +64,7 @@ def marker_class(
 
 def _month_end(year: int, month: int) -> date:
     return date(year, month, calendar.monthrange(year, month)[1])
+
 
 month_end = _month_end
 
@@ -118,7 +119,11 @@ def resolve_period_dates(
             return date(year, 1, 1), date(year, 12, 31), "anchor"
         if kind == "Q" and 1 <= number <= 4:
             start_month = 3 * (number - 1) + 1
-            return date(year, start_month, 1), _month_end(year, start_month + 2), "anchor"
+            return (
+                date(year, start_month, 1),
+                _month_end(year, start_month + 2),
+                "anchor",
+            )
         if kind == "M" and 1 <= number <= 12:
             return date(year, number, 1), _month_end(year, number), "anchor"
         if kind == "P":
@@ -166,7 +171,11 @@ def split_cell(cell: str) -> tuple[str, int, int] | None:
     matched = _CELL_RE.fullmatch(address)
     if not sheet or not matched:
         return None
-    return sheet, _col_index(matched.group("col")), int(matched.group("row").lstrip("$"))
+    return (
+        sheet,
+        _col_index(matched.group("col")),
+        int(matched.group("row").lstrip("$")),
+    )
 
 
 def expand_ref(
@@ -183,7 +192,9 @@ def expand_ref(
     matched = _CELL_RE.fullmatch(text)
     if matched and ":" not in text:
         sheet = matched.group("sheet") or default_sheet or ""
-        return [f"{sheet}!{matched.group('col').lstrip('$').upper()}{matched.group('row').lstrip('$')}"], False
+        return [
+            f"{sheet}!{matched.group('col').lstrip('$').upper()}{matched.group('row').lstrip('$')}"
+        ], False
     matched = _RANGE_RE.fullmatch(text)
     if matched:
         sheet = matched.group("sheet") or default_sheet or ""
@@ -215,7 +226,9 @@ def expand_ref(
     matched = _COL_RANGE_RE.fullmatch(text)
     if matched:
         sheet = matched.group("sheet") or default_sheet or ""
-        c1, c2 = sorted((_col_index(matched.group("a")), _col_index(matched.group("b"))))
+        c1, c2 = sorted(
+            (_col_index(matched.group("a")), _col_index(matched.group("b")))
+        )
         last_row = max(used_rows, 1)
         last_col = max(used_cols, c2)
         if c2 - c1 > 64:

@@ -20,10 +20,6 @@ from finance_analysis.domain.mapping import (
 _HOUSING = frozenset({"adscr", "dscr_min", "dscr_avg"})
 
 
-
-
-
-
 def _implied_variant(metric: str, dscr_variant: str | None) -> str | None:
     if not dscr_variant:
         return None
@@ -35,22 +31,6 @@ def _implied_variant(metric: str, dscr_variant: str | None) -> str | None:
 
 
 interest_slot = _interest_slot
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _visible(

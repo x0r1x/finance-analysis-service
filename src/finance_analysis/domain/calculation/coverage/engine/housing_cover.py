@@ -72,8 +72,7 @@ _CBR = (
     "плюс иные деньги guaranteed_funds один раз, делённая на номинальную сумму "
     "senior_principal и senior_interest_paid за весь срок. Дисконта нет. "
     "Пустая ячейка не заменяется нулём. Комиссии и свопы в эту дробь не входят. "
-    "Запас читается на последнем периоде оси."
-    + SERVICE_NOTE
+    "Запас читается на последнем периоде оси." + SERVICE_NOTE
 )
 
 
@@ -82,8 +81,7 @@ _DOMRF = (
     "Числитель — та же сумма проектного потока сервиса, не неопубликованная расшифровка ДОМ.РФ. "
     "Знаменатель — credit_limit плюс сумма senior_interest_paid. "
     "Погашение тела и debt_outstanding лимит не подменяют. Дисконта нет. "
-    "Лимит читается на последнем периоде оси."
-    + SERVICE_NOTE
+    "Лимит читается на последнем периоде оси." + SERVICE_NOTE
 )
 
 
@@ -147,8 +145,20 @@ def housing_cover(
     if metric == "escrow_blended_rate":
         return _rate(facts, bindings, periods, sign_convention, absent, profile)
     if metric == "llcr":
-        return _llcr(facts, bindings, periods, sign_convention, absent, profile, variant)
-    return _family(metric, facts, bindings, periods, sign_convention, absent, profile, direction, basis)
+        return _llcr(
+            facts, bindings, periods, sign_convention, absent, profile, variant
+        )
+    return _family(
+        metric,
+        facts,
+        bindings,
+        periods,
+        sign_convention,
+        absent,
+        profile,
+        direction,
+        basis,
+    )
 
 
 _LLCR_CASH = ConceptGroup("проектный поток", _LLCR_FLOWS)
@@ -157,13 +167,21 @@ _LLCR_CASH = ConceptGroup("проектный поток", _LLCR_FLOWS)
 # collect_interval читает тот же _DEBT, что и жилищный DSCR.
 _LLCR_DEBT = ConceptGroup(
     "старший долг",
-    ("senior_principal", "senior_interest_paid", "principal", "interest", "debt_service"),
+    (
+        "senior_principal",
+        "senior_interest_paid",
+        "principal",
+        "interest",
+        "debt_service",
+    ),
 )
 
 
 _CBR_DYNAMIC = DynamicInputs(
     groups=(_LLCR_CASH, _LLCR_DEBT),
-    dependencies=(ConceptDependency("profile", "guaranteed_funds_none", ("guaranteed_funds",)),),
+    dependencies=(
+        ConceptDependency("profile", "guaranteed_funds_none", ("guaranteed_funds",)),
+    ),
 )
 
 
@@ -192,10 +210,17 @@ _FROM_HOUSING = DynamicInputs(components=(("dscr", "dscr.housing"),))
     dynamic_inputs=_DOMRF_DYNAMIC,
     implementation_version="llcr.domrf@1",
 )
-def _llcr(facts, bindings, periods, convention, absent, profile, variant, _inside=False):
+def _llcr(
+    facts, bindings, periods, convention, absent, profile, variant, _inside=False
+):
     choice = profile_variant(profile, "llcr_definition") or variant or "cbr590"
     if choice not in _NOMINAL:
-        return _envelope("llcr", [], "not_computed", message="llcr_definition.variant: cbr590 или domrf")
+        return _envelope(
+            "llcr",
+            [],
+            "not_computed",
+            message="llcr_definition.variant: cbr590 или domrf",
+        )
     if not _inside:
         from finance_analysis.domain.calculation.plan.execution_branches import (
             branch_for,
@@ -203,16 +228,26 @@ def _llcr(facts, bindings, periods, convention, absent, profile, variant, _insid
         )
 
         confirmed = _none_confirmed(profile)
-        branch = None if choice == "cbr590" and confirmed is None else branch_for("llcr", variant=choice)
+        branch = (
+            None
+            if choice == "cbr590" and confirmed is None
+            else branch_for("llcr", variant=choice)
+        )
         if branch is None:
-            return _llcr(facts, bindings, periods, convention, absent, profile, variant, True)
-        values = {"guaranteed_funds_none": confirmed is True} if choice == "cbr590" else {}
+            return _llcr(
+                facts, bindings, periods, convention, absent, profile, variant, True
+            )
+        values = (
+            {"guaranteed_funds_none": confirmed is True} if choice == "cbr590" else {}
+        )
         return run_branch(
             branch,
             values,
             facts,
             bindings,
-            lambda: _llcr(facts, bindings, periods, convention, absent, profile, variant, True),
+            lambda: _llcr(
+                facts, bindings, periods, convention, absent, profile, variant, True
+            ),
             periods=periods,
         )
     aligned = aligned_keys(periods)
@@ -222,14 +257,36 @@ def _llcr(facts, bindings, periods, convention, absent, profile, variant, _insid
         if _calendar_problem(ordered):
             rows.append(_life_stop(choice, axis, "calendar_gap"))
             continue
-        rows.append(_life_row(choice, axis, ordered, facts, bindings, aligned, convention, absent, profile))
+        rows.append(
+            _life_row(
+                choice,
+                axis,
+                ordered,
+                facts,
+                bindings,
+                aligned,
+                convention,
+                absent,
+                profile,
+            )
+        )
     return _envelope("llcr", rows, _status(rows), variant=choice)
 
 
 def _life_stop(choice, axis, reason, missing=None):
     text = _CBR if choice == "cbr590" else _DOMRF
     composition = _llcr_composition(choice)
-    return _metric_row("llcr", axis, None, "not_computed", reason, choice, text, composition, missing=missing)
+    return _metric_row(
+        "llcr",
+        axis,
+        None,
+        "not_computed",
+        reason,
+        choice,
+        text,
+        composition,
+        missing=missing,
+    )
 
 
 def _llcr_composition(choice) -> str:
@@ -241,7 +298,9 @@ def _llcr_composition(choice) -> str:
     return "cfo_statement + cfi_statement + financing_inflows / credit_limit + senior_interest_paid"
 
 
-def _life_row(choice, axis, ordered, facts, bindings, aligned, convention, absent, profile):
+def _life_row(
+    choice, axis, ordered, facts, bindings, aligned, convention, absent, profile
+):
     text = _CBR if choice == "cbr590" else _DOMRF
     composition = _llcr_composition(choice)
     if not ordered:
@@ -254,7 +313,12 @@ def _life_row(choice, axis, ordered, facts, bindings, aligned, convention, absen
     for period in ordered:
         item = collect_interval(period, facts, bindings, aligned, convention, absent)
         hole = [name for name in _LLCR_FLOWS if name in item["missing"]]
-        if hole or item["denom_reason"] or item["principal"] is None or item["interest"] is None:
+        if (
+            hole
+            or item["denom_reason"]
+            or item["principal"] is None
+            or item["interest"] is None
+        ):
             missing.extend(hole)
             if item["principal"] is None and "senior_principal" not in hole:
                 missing.append("senior_principal")
@@ -272,11 +336,15 @@ def _life_row(choice, axis, ordered, facts, bindings, aligned, convention, absen
         from finance_analysis.domain.calculation.plan.execution_branches import claim
 
         claim("guaranteed_funds")
-        extra, problem = _stock(facts, bindings, ordered, "guaranteed_funds", convention, absent)
+        extra, problem = _stock(
+            facts, bindings, ordered, "guaranteed_funds", convention, absent
+        )
         if problem == "stock_conflict":
             return _life_stop(choice, axis, "stock_conflict")
         if problem and _none_confirmed(profile) is not True:
-            return _life_stop(choice, axis, "missing_component", missing=["guaranteed_funds"])
+            return _life_stop(
+                choice, axis, "missing_component", missing=["guaranteed_funds"]
+            )
         extra = Decimal(0) if problem else extra
         parts = {
             "project_cash": format(cash, "f"),
@@ -284,12 +352,22 @@ def _life_row(choice, axis, ordered, facts, bindings, aligned, convention, absen
             "denominator": format(debt, "f"),
         }
         return _ratio_row(
-            "llcr", axis, cash + extra, debt, choice, text, composition, parts, horizon=_horizon(ordered)
+            "llcr",
+            axis,
+            cash + extra,
+            debt,
+            choice,
+            text,
+            composition,
+            parts,
+            horizon=_horizon(ordered),
         )
     from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     claim("credit_limit")
-    limit, problem = _stock(facts, bindings, ordered, "credit_limit", convention, absent)
+    limit, problem = _stock(
+        facts, bindings, ordered, "credit_limit", convention, absent
+    )
     if problem == "stock_conflict":
         return _life_stop(choice, axis, "stock_conflict")
     if problem or limit is None:
@@ -300,11 +378,30 @@ def _life_row(choice, axis, ordered, facts, bindings, aligned, convention, absen
         "senior_interest_paid": format(interest_total, "f"),
     }
     return _ratio_row(
-        "llcr", axis, cash, limit + interest_total, choice, text, composition, parts, horizon=_horizon(ordered)
+        "llcr",
+        axis,
+        cash,
+        limit + interest_total,
+        choice,
+        text,
+        composition,
+        parts,
+        horizon=_horizon(ordered),
     )
 
 
-def _family(metric, facts, bindings, periods, convention, absent, profile, direction, basis, _inside=False):
+def _family(
+    metric,
+    facts,
+    bindings,
+    periods,
+    convention,
+    absent,
+    profile,
+    direction,
+    basis,
+    _inside=False,
+):
     kept_basis = basis
     if not _inside:
         from finance_analysis.domain.calculation.plan.execution_branches import (
@@ -319,19 +416,40 @@ def _family(metric, facts, bindings, periods, convention, absent, profile, direc
         if isinstance(parsed, tuple) and branch is not None:
             return run_branch(
                 branch,
-                housing_values(parsed[0], parsed[1], parsed[2], direction if metric == "adscr" else None),
+                housing_values(
+                    parsed[0],
+                    parsed[1],
+                    parsed[2],
+                    direction if metric == "adscr" else None,
+                ),
                 facts,
                 bindings,
                 lambda: _family(
-                    metric, facts, bindings, periods, convention, absent, profile, direction, kept_basis, True
+                    metric,
+                    facts,
+                    bindings,
+                    periods,
+                    convention,
+                    absent,
+                    profile,
+                    direction,
+                    kept_basis,
+                    True,
                 ),
                 periods=periods,
             )
     series = housing_dscr(
-        facts=facts, bindings=bindings, periods=periods, sign_convention=convention, absent=absent, profile=profile
+        facts=facts,
+        bindings=bindings,
+        periods=periods,
+        sign_convention=convention,
+        absent=absent,
+        profile=profile,
     )
     if series.get("message"):
-        return _envelope(metric, [], "not_computed", message=series["message"], variant="housing")
+        return _envelope(
+            metric, [], "not_computed", message=series["message"], variant="housing"
+        )
     rows = []
     for axis in _axes(series["rows"], periods):
         members = [row for row in series["rows"] if row.get("axis_id") == axis]
@@ -346,7 +464,13 @@ def _family(metric, facts, bindings, periods, convention, absent, profile, direc
             rows.extend(_average(axis, members))
         else:
             rows.append(_minimum(axis, members))
-    return _envelope(metric, rows, _status(rows), variant="housing", warnings=series.get("warnings") or [])
+    return _envelope(
+        metric,
+        rows,
+        _status(rows),
+        variant="housing",
+        warnings=series.get("warnings") or [],
+    )
 
 
 @implements(
@@ -361,9 +485,25 @@ def _minimum(axis, members):
     blocked = [row for row in members if row["status"] == "not_computed"]
     if blocked:
         missing = sorted({name for row in blocked for name in row.get("missing") or []})
-        return _metric_row("dscr_min", axis, None, "not_computed", "missing_component", "housing", _SUMMARY, COMPOSITION, missing=missing)
-    usable = [row for row in members if row["status"] == "computed" and row.get("value") is not None]
-    excluded = [row["period_id"] for row in members if row["status"] == "no_debt_service"]
+        return _metric_row(
+            "dscr_min",
+            axis,
+            None,
+            "not_computed",
+            "missing_component",
+            "housing",
+            _SUMMARY,
+            COMPOSITION,
+            missing=missing,
+        )
+    usable = [
+        row
+        for row in members
+        if row["status"] == "computed" and row.get("value") is not None
+    ]
+    excluded = [
+        row["period_id"] for row in members if row["status"] == "no_debt_service"
+    ]
     if not usable:
         return _metric_row(
             "dscr_min",
@@ -401,8 +541,14 @@ def _minimum(axis, members):
 )
 def _average(axis, members):
     blocked = [row for row in members if row["status"] == "not_computed"]
-    excluded = [row["period_id"] for row in members if row["status"] == "no_debt_service"]
-    usable = [row for row in members if row["status"] == "computed" and row.get("value") is not None]
+    excluded = [
+        row["period_id"] for row in members if row["status"] == "no_debt_service"
+    ]
+    usable = [
+        row
+        for row in members
+        if row["status"] == "computed" and row.get("value") is not None
+    ]
     if blocked or not usable:
         missing = sorted({name for row in blocked for name in row.get("missing") or []})
         reason = "missing_component" if blocked else "no_computed_intervals"
@@ -425,14 +571,25 @@ def _average(axis, members):
     with localcontext() as ctx:
         ctx.prec = 38
         ctx.rounding = "ROUND_HALF_EVEN"
-        mean = quantize_ratio(sum((row["value"] for row in usable), Decimal(0)) / len(usable))
+        mean = quantize_ratio(
+            sum((row["value"] for row in usable), Decimal(0)) / len(usable)
+        )
     numerator = _sum(_cash_of, usable)
     denominator = _sum(_service, usable)
     ratio = None if denominator in (None, 0) else _divide(numerator, denominator)
     composition = usable[0].get("composition") or COMPOSITION
     return [
         _metric_row(
-            "dscr_avg", axis, mean, "computed", None, "housing", _SUMMARY, composition, excluded=excluded, reduction="mean_of_ratios"
+            "dscr_avg",
+            axis,
+            mean,
+            "computed",
+            None,
+            "housing",
+            _SUMMARY,
+            composition,
+            excluded=excluded,
+            reduction="mean_of_ratios",
         ),
         _metric_row(
             "dscr_avg",
@@ -463,22 +620,55 @@ def _adscr(axis, members, ordered, direction):
     if months is None or months >= WINDOW_MONTHS:
         return [
             _metric_row(
-                "adscr", axis, None, "not_computed", "adscr_not_applicable", "housing", _SUMMARY, COMPOSITION, period=ordered[0] if ordered else None
+                "adscr",
+                axis,
+                None,
+                "not_computed",
+                "adscr_not_applicable",
+                "housing",
+                _SUMMARY,
+                COMPOSITION,
+                period=ordered[0] if ordered else None,
             )
         ]
     rows = []
     for period in ordered:
-        window = _window(ordered, period, direction) if period.get("period_start") is not None else None
+        window = (
+            _window(ordered, period, direction)
+            if period.get("period_start") is not None
+            else None
+        )
         if window is None:
             rows.append(
                 _metric_row(
-                    "adscr", axis, None, "not_computed", "partial_window", "housing", _SUMMARY, COMPOSITION, period=period
+                    "adscr",
+                    axis,
+                    None,
+                    "not_computed",
+                    "partial_window",
+                    "housing",
+                    _SUMMARY,
+                    COMPOSITION,
+                    period=period,
                 )
             )
             continue
-        chosen = [by_period[item["period_id"]] for item in window if item["period_id"] in by_period]
-        if len(chosen) != len(window) or any(row["status"] == "not_computed" for row in chosen):
-            missing = sorted({name for row in chosen if row["status"] == "not_computed" for name in row.get("missing") or []})
+        chosen = [
+            by_period[item["period_id"]]
+            for item in window
+            if item["period_id"] in by_period
+        ]
+        if len(chosen) != len(window) or any(
+            row["status"] == "not_computed" for row in chosen
+        ):
+            missing = sorted(
+                {
+                    name
+                    for row in chosen
+                    if row["status"] == "not_computed"
+                    for name in row.get("missing") or []
+                }
+            )
             rows.append(
                 _metric_row(
                     "adscr",
@@ -496,7 +686,18 @@ def _adscr(axis, members, ordered, direction):
             continue
         numerator = _sum(_cash_of, chosen)
         denominator = _sum(_service, chosen)
-        rows.append(_ratio_row("adscr", axis, numerator, denominator, "housing", _SUMMARY, chosen[0].get("composition") or COMPOSITION, period=period))
+        rows.append(
+            _ratio_row(
+                "adscr",
+                axis,
+                numerator,
+                denominator,
+                "housing",
+                _SUMMARY,
+                chosen[0].get("composition") or COMPOSITION,
+                period=period,
+            )
+        )
     return rows
 
 
@@ -505,7 +706,9 @@ def _adscr(axis, members, ordered, direction):
     "escrow_blended_rate",
     mode="dynamic",
     reason="входы читаются только при шкале профиля",
-    dynamic_inputs=DynamicInputs(groups=(ConceptGroup("покрытие", ("escrow_balance", "debt_outstanding")),)),
+    dynamic_inputs=DynamicInputs(
+        groups=(ConceptGroup("покрытие", ("escrow_balance", "debt_outstanding")),)
+    ),
     implementation_version="escrow_blended_rate@1",
 )
 def _rate(facts, bindings, periods, convention, absent, profile, _inside=False):
@@ -529,16 +732,44 @@ def _rate(facts, bindings, periods, convention, absent, profile, _inside=False):
     aligned = aligned_keys(periods)
     for period in periods:
         if scale is None:
-            rows.append(_metric_row("escrow_blended_rate", period.get("axis_id"), None, "not_computed", "rate_scale_unconfigured", "escrow_rate_scale", _RATE, _RATE_COMPOSITION, period=period))
+            rows.append(
+                _metric_row(
+                    "escrow_blended_rate",
+                    period.get("axis_id"),
+                    None,
+                    "not_computed",
+                    "rate_scale_unconfigured",
+                    "escrow_rate_scale",
+                    _RATE,
+                    _RATE_COMPOSITION,
+                    period=period,
+                )
+            )
             continue
         if problem:
-            rows.append(_metric_row("escrow_blended_rate", period.get("axis_id"), None, "not_computed", "rate_scale_unconfigured", "escrow_rate_scale", _RATE, _RATE_COMPOSITION, period=period))
+            rows.append(
+                _metric_row(
+                    "escrow_blended_rate",
+                    period.get("axis_id"),
+                    None,
+                    "not_computed",
+                    "rate_scale_unconfigured",
+                    "escrow_rate_scale",
+                    _RATE,
+                    _RATE_COMPOSITION,
+                    period=period,
+                )
+            )
             continue
         rows.append(_blend(facts, bindings, period, aligned, convention, absent, scale))
-    return _envelope("escrow_blended_rate", rows, _status(rows), variant="escrow_rate_scale")
+    return _envelope(
+        "escrow_blended_rate", rows, _status(rows), variant="escrow_rate_scale"
+    )
 
 
-_RATE_COMPOSITION = "(covered × special_or_rung + uncovered × base_rate) / debt_outstanding"
+_RATE_COMPOSITION = (
+    "(covered × special_or_rung + uncovered × base_rate) / debt_outstanding"
+)
 
 
 def _blend(facts, bindings, period, aligned, convention, absent, scale):
@@ -546,9 +777,20 @@ def _blend(facts, bindings, period, aligned, convention, absent, scale):
 
     claim("debt_outstanding")
     claim("escrow_balance")
-    drawn, drawn_missing = _at(facts, bindings, period, aligned, "debt_outstanding", convention, absent)
-    escrow, escrow_missing = _at(facts, bindings, period, aligned, "escrow_balance", convention, absent)
-    missing = [name for name, flag in (("debt_outstanding", drawn_missing), ("escrow_balance", escrow_missing)) if flag]
+    drawn, drawn_missing = _at(
+        facts, bindings, period, aligned, "debt_outstanding", convention, absent
+    )
+    escrow, escrow_missing = _at(
+        facts, bindings, period, aligned, "escrow_balance", convention, absent
+    )
+    missing = [
+        name
+        for name, flag in (
+            ("debt_outstanding", drawn_missing),
+            ("escrow_balance", escrow_missing),
+        )
+        if flag
+    ]
     if missing or drawn is None or escrow is None:
         return _metric_row(
             "escrow_blended_rate",
@@ -588,7 +830,9 @@ def _blend(facts, bindings, period, aligned, convention, absent, scale):
         )
     coverage = escrow / drawn
     special = _decimal(scale["special_rate"])
-    for rung in sorted(scale.get("rungs") or [], key=lambda item: _decimal(item["coverage"])):
+    for rung in sorted(
+        scale.get("rungs") or [], key=lambda item: _decimal(item["coverage"])
+    ):
         if coverage >= _decimal(rung["coverage"]):
             special = _decimal(rung["rate"])
     covered = min(escrow, drawn)
@@ -596,7 +840,9 @@ def _blend(facts, bindings, period, aligned, convention, absent, scale):
     base = _decimal(scale["base_rate"])
     value = _divide(covered * special + uncovered * base, drawn)
     claim("effective_rate")
-    book, book_missing = _at(facts, bindings, period, aligned, "effective_rate", convention, absent)
+    book, book_missing = _at(
+        facts, bindings, period, aligned, "effective_rate", convention, absent
+    )
     warnings = []
     if not book_missing and book is not None and quantize_ratio(book) != value:
         warnings.append("escrow_rate_book_mismatch")

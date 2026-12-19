@@ -7,6 +7,9 @@ from decimal import localcontext
 from finance_analysis.domain.calculation.coverage.engine.coverage import (
     is_coverage_test_period,
 )
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    TransformationStep,
+)
 from finance_analysis.domain.mapping import component_cells as _component_cells
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.mapping.rows.fact_reading import row as _row
@@ -55,13 +58,23 @@ def coverage_period_rows(
         # shortcut: период без числителя или знаменателя пропускается, ноль вместо факта не подставляется
         if key not in denominator or key not in numerator:
             if excluded is not None:
-                steps = []
-                _skipped_restatement(steps, book, excluded, aligned)
+                skipped_steps: list[TransformationStep] = []
+                _skipped_restatement(skipped_steps, book, excluded, aligned)
                 concept = excluded.get("concept")
                 operand = "numerator" if concept == numerator_name else "denominator"
-                cells = tuple(excluded.get("current_cells") or ()) + tuple(excluded.get("previous_cells") or ())
-                _adopt(book, period, aligned, (), {(concept, cell): operand for cell in cells})
-                _remember(book, period, "skipped", "previous_ytd_missing", steps)
+                cells = tuple(excluded.get("current_cells") or ()) + tuple(
+                    excluded.get("previous_cells") or ()
+                )
+                _adopt(
+                    book,
+                    period,
+                    aligned,
+                    (),
+                    {(concept, cell): operand for cell in cells},
+                )
+                _remember(
+                    book, period, "skipped", "previous_ytd_missing", skipped_steps
+                )
             else:
                 _remember(book, period, "skipped", "missing_side", ())
             continue
@@ -90,7 +103,7 @@ def coverage_period_rows(
             )
             _remember(book, period, "skipped", "not_coverage_test_period", ())
             continue
-        steps = []
+        steps: list[TransformationStep] = []
         if book is not None:
             steps = _period_steps(
                 book,
@@ -102,9 +115,31 @@ def coverage_period_rows(
                 sign_convention=sign_convention,
             )
         if payment == 0:
-            _adopt_side(book, period, aligned, _denominator_names(denominator_name, fallback_parts), {key}, "denominator")
-            rows.append(_row(metric, period, None, "no_debt_service" if metric == "dscr" else "missing_input", "zero_denominator"))
-            _remember(book, period, "no_debt_service" if metric == "dscr" else "missing_input", "zero_denominator", steps, denominator=payment)
+            _adopt_side(
+                book,
+                period,
+                aligned,
+                _denominator_names(denominator_name, fallback_parts),
+                {key},
+                "denominator",
+            )
+            rows.append(
+                _row(
+                    metric,
+                    period,
+                    None,
+                    "no_debt_service" if metric == "dscr" else "missing_input",
+                    "zero_denominator",
+                )
+            )
+            _remember(
+                book,
+                period,
+                "no_debt_service" if metric == "dscr" else "missing_input",
+                "zero_denominator",
+                steps,
+                denominator=payment,
+            )
             continue
         num = numerator[key]
         with localcontext() as ctx:
@@ -113,10 +148,18 @@ def coverage_period_rows(
             raw_ratio = num / payment
             value = quantize_ratio(raw_ratio)
         if book is not None:
-            den_terminal = (f"step:{steps[-1].step_id}",) if steps else _origin_refs(book, denominator_name, key)
+            den_terminal = (
+                (f"step:{steps[-1].step_id}",)
+                if steps
+                else _origin_refs(book, denominator_name, key)
+            )
             start = len(steps)
             _numerator_steps(steps, book, numerator_name, key, aligned, num)
-            num_terminal = (f"step:{steps[-1].step_id}",) if len(steps) > start else _origin_refs(book, numerator_name, key)
+            num_terminal = (
+                (f"step:{steps[-1].step_id}",)
+                if len(steps) > start
+                else _origin_refs(book, numerator_name, key)
+            )
             _step(
                 steps,
                 "division",
@@ -148,11 +191,26 @@ def coverage_period_rows(
             _adopt(book, period, aligned, tuple(slots), _cell_roles(book, roles, {key}))
         built = _row(metric, period, value, "computed", None)
         built["components"] = {
-            numerator_name: _component_cells(facts, primaries[numerator_name], [period]),
-            denominator_name: _component_cells(facts, primaries[denominator_name], [period]),
+            numerator_name: _component_cells(
+                facts, primaries[numerator_name], [period]
+            ),
+            denominator_name: _component_cells(
+                facts, primaries[denominator_name], [period]
+            ),
         }
         if fallback_parts is not None:
-            built["components"]["principal"] = _component_cells(facts, primaries["principal"], [period])
+            built["components"]["principal"] = _component_cells(
+                facts, primaries["principal"], [period]
+            )
         rows.append(built)
-        _remember(book, period, "computed", None, steps, value=value, numerator=num, denominator=payment)
+        _remember(
+            book,
+            period,
+            "computed",
+            None,
+            steps,
+            value=value,
+            numerator=num,
+            denominator=payment,
+        )
     return rows

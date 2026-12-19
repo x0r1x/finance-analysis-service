@@ -51,7 +51,9 @@ def test_ncf_is_the_signed_sum_and_stays_money():
 
 def test_missing_cfi_row_leaves_the_interval_empty():
     bindings, facts, periods = _flows()
-    bindings = [row for row in bindings if row["effective_concept"] != "investing_cash_flow"]
+    bindings = [
+        row for row in bindings if row["effective_concept"] != "investing_cash_flow"
+    ]
     got = _run((bindings, facts, periods))
     assert got["status"] == "missing_input"
     assert got["rows"] == []
@@ -221,7 +223,9 @@ def test_a_quote_matches_one_interval_and_does_not_sum_the_call():
         statement_sheets=_SHEETS,
         book=[{"value": "40", "cell_id": "F!D2", "period_id": "Q2"}],
     )
-    [miss] = [item for item in missed["warnings"] if item["code"] == "ncf_book_mismatch"]
+    [miss] = [
+        item for item in missed["warnings"] if item["code"] == "ncf_book_mismatch"
+    ]
     assert miss["params"]["fas"] == Decimal(55).quantize(_MONEY)
     assert miss["params"]["book"] == Decimal(40).quantize(_MONEY)
 
@@ -264,7 +268,9 @@ def test_three_coded_dashes_publish_zero():
     }
     assert all(note["params"]["message"] == _DASH for note in notes)
 
-    gone = [row for row in bindings if row["effective_concept"] != "investing_cash_flow"]
+    gone = [
+        row for row in bindings if row["effective_concept"] != "investing_cash_flow"
+    ]
     empty = _run((gone, facts, periods))
     assert empty["status"] == "missing_input"
     assert empty["rows"] == []
@@ -303,12 +309,16 @@ def test_bare_4200_is_the_statement_balance_and_4223_does_not_replace_the_total(
     assert refused["rows"] == []
 
     off_sheet = [
-        {**row, "sheet": "Outputs"} if row["effective_concept"] == "investing_cash_flow" else row
+        {**row, "sheet": "Outputs"}
+        if row["effective_concept"] == "investing_cash_flow"
+        else row
         for row in _flows()[0]
     ]
     assert _run((off_sheet, facts, periods))["status"] == "missing_input"
     labeled = [{**row, "sheet": "Model", "evidence": {}} for row in _flows()[0]]
-    assert _run((labeled, facts, periods))["rows"][0]["value"] == Decimal(75).quantize(_MONEY)
+    assert _run((labeled, facts, periods))["rows"][0]["value"] == Decimal(75).quantize(
+        _MONEY
+    )
 
 
 def test_npv_on_a_book_with_three_flows_still_reads_project_fcf():
@@ -374,7 +384,9 @@ def test_ytd_is_restated_before_the_sum_and_two_primaries_publish_nothing():
 
 def test_absent_inferred_flow_is_not_summed():
     bindings, facts, periods = _flows()
-    blocked = _run((bindings, facts, periods), absent=frozenset({"investing_cash_flow"}))
+    blocked = _run(
+        (bindings, facts, periods), absent=frozenset({"investing_cash_flow"})
+    )
     assert blocked["status"] == "missing_input"
     assert blocked["rows"] == []
     for row in bindings:

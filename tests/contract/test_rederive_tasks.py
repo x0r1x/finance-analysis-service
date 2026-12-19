@@ -41,14 +41,20 @@ async def test_background_failure_is_logged_and_retrieved(local_service, caplog)
     finally:
         loop.set_exception_handler(previous)
     assert any(
-        record.exc_info is not None and isinstance(record.exc_info[1], RuntimeError) for record in caplog.records
+        record.exc_info is not None and isinstance(record.exc_info[1], RuntimeError)
+        for record in caplog.records
     )
     assert not any("never retrieved" in str(item.get("message", "")) for item in seen)
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["published", "failed"])
 async def test_slow_rederive_answers_202_and_finishes_operation(
-    settings, local_service, redis_runtime, monkeypatch, caplog, fails,
+    settings,
+    local_service,
+    redis_runtime,
+    monkeypatch,
+    caplog,
+    fails,
 ):
     first = await local_service.ensure(JOB, Actor(), wait_sec=60)
     await local_service.settle()
@@ -57,6 +63,7 @@ async def test_slow_rederive_answers_202_and_finishes_operation(
     problem = RuntimeError("rederive test failure")
 
     if fails:
+
         async def fail_derive(*_args):
             raise problem
 
@@ -66,9 +73,13 @@ async def test_slow_rederive_answers_202_and_finishes_operation(
     book_url = f"/v1/books/{JOB}"
     try:
         with caplog.at_level(logging.ERROR, logger="fas.service"):
-            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://fas"
+            ) as client:
                 async with redis_runtime.lock(f"book:{JOB}", settings.lock_ttl_ms):
-                    accepted = await client.get(book_url, headers={"X-FAS-Deadline-Ms": "1500"})
+                    accepted = await client.get(
+                        book_url, headers={"X-FAS-Deadline-Ms": "1500"}
+                    )
                     assert accepted.status_code == 202, accepted.text
                     op_id = accepted.json()["id"]
                     op_url = accepted.headers["operation-location"]
@@ -85,7 +96,10 @@ async def test_slow_rederive_answers_202_and_finishes_operation(
                 if fails:
                     assert outcome["status"] == "failed", outcome
                     assert outcome["error"]["detail"] == str(problem)
-                    assert any(record.exc_info and record.exc_info[1] is problem for record in caplog.records)
+                    assert any(
+                        record.exc_info and record.exc_info[1] is problem
+                        for record in caplog.records
+                    )
                     current, _ = await local_service.books.read_head(JOB)
                     assert current.derive_key == first.derive_key
                 else:

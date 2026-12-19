@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from datetime import UTC, datetime
@@ -22,7 +23,9 @@ from finance_analysis.domain.mapping import (
 HEAD = "calibrators/_head.json"
 
 
-def training_pairs(examples: list[dict]) -> tuple[list[TrainingPair], list[TrainingPair], tuple[list, list]]:
+def training_pairs(
+    examples: list[dict],
+) -> tuple[list[TrainingPair], list[TrainingPair], tuple[list, list]]:
     """Пары (строка, понятие, признаки, метка) из решений людей: confirmed/set → +, rejected → −.
 
     NIL-пары: concept.ignored и подтверждённый unknown — класс NIL, подтверждённые понятия — не NIL.
@@ -40,7 +43,13 @@ def training_pairs(examples: list[dict]) -> tuple[list[TrainingPair], list[Train
         target = row.get("concept")
         if kind in {"confirmed", "set"} and target:
             for candidate in candidates:
-                pairs.append(TrainingPair(group, tuple(candidate.features()), int(candidate.concept == target)))
+                pairs.append(
+                    TrainingPair(
+                        group,
+                        tuple(candidate.features()),
+                        int(candidate.concept == target),
+                    )
+                )
             clm = raw.get("clm_probabilities")
             if isinstance(clm, dict) and clm:
                 clm_probs.append({str(k): float(v) for k, v in clm.items()})
@@ -58,7 +67,9 @@ def training_pairs(examples: list[dict]) -> tuple[list[TrainingPair], list[Train
             )
             top = max((item.get("p") or 0.0) for item in raw.get("candidates") or [{}])
             label = 1 if kind in {"ignored", "absent"} else 0
-            nil.append(TrainingPair(group, tuple(nil_features(evidence, float(top))), label))
+            nil.append(
+                TrainingPair(group, tuple(nil_features(evidence, float(top))), label)
+            )
     return pairs, nil, (clm_probs, clm_labels)
 
 
@@ -103,16 +114,35 @@ class CalibratorStore:
         pairs, nil, clm = training_pairs(examples)
         head = await self.head()
         try:
-            calibrator = train(pairs, seq=int(head.get("seq") or 0) + 1, max_risk=max_risk, nil_pairs=nil, clm=clm)
+            calibrator = train(
+                pairs,
+                seq=int(head.get("seq") or 0) + 1,
+                max_risk=max_risk,
+                nil_pairs=nil,
+                clm=clm,
+            )
         except ValueError as exc:
             raise InvalidArgument(str(exc), extra={"pairs": len(pairs)}) from None
         body = calibrator.as_dict()
         body["trained_at_utc"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        try:
-            await self.store.put_if_absent(_key(calibrator.version), json.dumps(body, sort_keys=True).encode())
-        except AlreadyExists:
-            pass
-        await self._write_head({**head, "seq": int(head.get("seq") or 0) + 1, "history": [*head.get("history", []), {"version": calibrator.version, "status": "ready", "metrics": calibrator.metrics}]})
+        with contextlib.suppress(AlreadyExists):
+            await self.store.put_if_absent(
+                _key(calibrator.version), json.dumps(body, sort_keys=True).encode()
+            )
+        await self._write_head(
+            {
+                **head,
+                "seq": int(head.get("seq") or 0) + 1,
+                "history": [
+                    *head.get("history", []),
+                    {
+                        "version": calibrator.version,
+                        "status": "ready",
+                        "metrics": calibrator.metrics,
+                    },
+                ],
+            }
+        )
         return body
 
     async def activate(self, version: str | None) -> dict:
@@ -120,10 +150,23 @@ class CalibratorStore:
         if version is not None:
             await self.load(version)
         history = [
-            {**item, "status": "active" if item.get("version") == version else ("retired" if item.get("status") == "active" else item.get("status"))}
+            {
+                **item,
+                "status": "active"
+                if item.get("version") == version
+                else (
+                    "retired" if item.get("status") == "active" else item.get("status")
+                ),
+            }
             for item in head.get("history", [])
         ]
-        updated = {**head, "seq": int(head.get("seq") or 0) + 1, "active": version, "previous": head.get("active"), "history": history}
+        updated = {
+            **head,
+            "seq": int(head.get("seq") or 0) + 1,
+            "active": version,
+            "previous": head.get("active"),
+            "history": history,
+        }
         await self._write_head(updated)
         self._at = 0.0
         return updated

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from ulid import ULID
 
@@ -23,8 +24,15 @@ from finance_analysis.domain.kernel import (
 
 _INTERACTIVE = "fas:interactive"
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import (
+        AnalysesSelf as _RunsBase,
+    )
+else:
+    _RunsBase = object
 
-class RunsMixin:
+
+class RunsMixin(_RunsBase):
     """Запуск анализа."""
 
     async def run(
@@ -37,6 +45,7 @@ class RunsMixin:
         queue: str | None = None,
     ):
         from finance_analysis.application.analyses import execution as execution_mod
+
         if "include" in body and body["include"] is not None:
             raise InvalidArgument("поле include не принимается")
         if "include" in body:
@@ -50,7 +59,8 @@ class RunsMixin:
             )
         if kind not in execution_mod.ANALYSIS_TYPES:
             raise InvalidArgument(
-                "type должен быть audit", extra={"supported": list(execution_mod.ANALYSIS_TYPES)}
+                "type должен быть audit",
+                extra={"supported": list(execution_mod.ANALYSIS_TYPES)},
             )
         metrics = None
         if kind == "ratios":
@@ -83,7 +93,7 @@ class RunsMixin:
                 return await self.host.begin_analysis_full(
                     job_id,
                     analysis_id,
-                    list(metrics),
+                    list(metrics or []),
                     body,
                     actor=actor,
                     queue=queue,

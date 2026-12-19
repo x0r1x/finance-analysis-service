@@ -12,17 +12,21 @@ _BOUND = frozenset({"bound", "bound_with_warning"})
 
 
 # Запас на дату. Нарастающий итог и чужая размерность в этот состав не входят.
-_DATED_CONCEPTS = frozenset({
-    "borrowings_lt",
-    "borrowings_st",
-    "borrowings_total",
-    "lease_liability",
-    "finance_lease_liability",
-    "operating_lease_liability",
-})
+_DATED_CONCEPTS = frozenset(
+    {
+        "borrowings_lt",
+        "borrowings_st",
+        "borrowings_total",
+        "lease_liability",
+        "finance_lease_liability",
+        "operating_lease_liability",
+    }
+)
 
 
-_LEASE_CONCEPTS = frozenset({"lease_liability", "finance_lease_liability", "operating_lease_liability"})
+_LEASE_CONCEPTS = frozenset(
+    {"lease_liability", "finance_lease_liability", "operating_lease_liability"}
+)
 
 
 def _period_record(ends: dict, axis, period_id=None) -> dict | None:
@@ -63,7 +67,7 @@ def _report_headings(row: dict) -> tuple[str, ...]:
     label = str(row.get("label") or "").rstrip()
     if not label or not path.endswith(label):
         return ()
-    prefix = path[:-len(label)].rstrip()
+    prefix = path[: -len(label)].rstrip()
     return tuple(prefix[:-1].split("›")) if prefix.endswith("›") else ()
 
 
@@ -73,9 +77,14 @@ def _lease_hierarchy(row: dict) -> dict:
 
 
 def _label(row: dict) -> str:
-    return " ".join(
-        str(row.get(key) or "") for key in ("label", "label_path_text", "parent_label")
-    ).casefold().replace("ё", "е")
+    return (
+        " ".join(
+            str(row.get(key) or "")
+            for key in ("label", "label_path_text", "parent_label")
+        )
+        .casefold()
+        .replace("ё", "е")
+    )
 
 
 def _code(rows: list[dict]) -> str | None:

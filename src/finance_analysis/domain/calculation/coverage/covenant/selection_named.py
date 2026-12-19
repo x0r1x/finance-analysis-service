@@ -22,7 +22,9 @@ from finance_analysis.domain.model_types import Composed
 from .selection_refuse import refuse_branch, refused_covenant
 
 
-def cover_lease(metric: str, common: dict, *, plan: Any | None, definition: Any | None) -> dict:
+def cover_lease(
+    metric: str, common: dict, *, plan: Any | None, definition: Any | None
+) -> dict:
     if definition is not None:
         from finance_analysis.domain.calculation.coverage.engine.icr_lease import (
             lease_branch_mode,
@@ -32,7 +34,9 @@ def cover_lease(metric: str, common: dict, *, plan: Any | None, definition: Any 
             metric,
             definition,
             plan,
-            lease_mode=lease_branch_mode(common["bindings"], common["absent"], plan=plan),
+            lease_mode=lease_branch_mode(
+                common["bindings"], common["absent"], plan=plan
+            ),
         )
         if refused is not None:
             return refused
@@ -47,7 +51,14 @@ def cover_lease(metric: str, common: dict, *, plan: Any | None, definition: Any 
     )
 
 
-def cover_cash(metric: str, common: dict, *, plan: Any | None, definition: Any | None, cash_covenant_dscr) -> dict:
+def cover_cash(
+    metric: str,
+    common: dict,
+    *,
+    plan: Any | None,
+    definition: Any | None,
+    cash_covenant_dscr,
+) -> dict:
     refused = refuse_branch(metric, definition, plan, variant="cash_covenant")
     if refused is not None:
         return refused
@@ -70,7 +81,9 @@ def cover_housing(
     plan: Any | None,
     definition: Any | None,
 ) -> dict:
-    refused = refuse_branch(metric, definition, plan, variant="housing", profile=profile)
+    refused = refuse_branch(
+        metric, definition, plan, variant="housing", profile=profile
+    )
     if refused is not None:
         return refused
     from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
@@ -93,7 +106,7 @@ def cover_ocf(
     *,
     profile: dict | None,
     profile_ref: str | None,
-    composed: dict[str, Composed],
+    composed: dict[str, Composed] | None,
     concepts: frozenset[str],
     money: frozenset[str],
     interest_order: dict | None,
@@ -113,7 +126,7 @@ def cover_ocf(
         absent=common["absent"],
         profile=profile,
         profile_ref=profile_ref,
-        default=composed["dscr.ocf_covenant"],
+        default=(composed or {})["dscr.ocf_covenant"],
         concepts=concepts,
         money=money,
         interest_order=interest_order,
@@ -133,7 +146,7 @@ def cover_corporate(
     variant: str | None,
     profile: dict | None,
     profile_ref: str | None,
-    composed: dict[str, Composed],
+    composed: dict[str, Composed] | None,
     concepts: frozenset[str],
     money: frozenset[str],
     interest_order: dict | None,
@@ -154,7 +167,7 @@ def cover_corporate(
         absent=common["absent"],
         profile=profile,
         profile_ref=profile_ref,
-        default=composed["dscr.corporate_covenant"],
+        default=(composed or {})["dscr.corporate_covenant"],
         concepts=concepts,
         money=money,
         interest_order=interest_order,

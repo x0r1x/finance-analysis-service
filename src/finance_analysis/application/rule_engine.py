@@ -47,7 +47,9 @@ def select_rules(registry: dict[str, Rule], codes: list | None) -> list[Rule]:
         raise InvalidArgument("rules должен быть списком кодов")
     unknown = sorted(set(codes) - set(registry))
     if unknown:
-        raise InvalidArgument("неизвестные правила", extra={"rules": unknown, "known": sorted(registry)})
+        raise InvalidArgument(
+            "неизвестные правила", extra={"rules": unknown, "known": sorted(registry)}
+        )
     return [registry[code] for code in dict.fromkeys(codes)]
 
 
@@ -80,6 +82,13 @@ def execute_rules(rules: list[Rule], data: AuditInput) -> RuleRunResult:
             evidence.append(item)
             sources.append(f"rule:{rule.code}")
     findings = tuple(
-        sorted(by_print.values(), key=lambda item: (-severity_rank(item.severity), item.code, item.fingerprint))
+        sorted(
+            by_print.values(),
+            key=lambda item: (
+                -severity_rank(item.severity),
+                item.code,
+                item.fingerprint,
+            ),
+        )
     )
     return RuleRunResult(findings, tuple(evidence), tuple(sources))

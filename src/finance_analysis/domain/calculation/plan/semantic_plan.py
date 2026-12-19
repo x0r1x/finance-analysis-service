@@ -43,10 +43,15 @@ def _control_roles(
     binding_key: str | None = None,
     row_key: str | None = None,
 ) -> tuple[ExecutionControlInput, ...]:
-    return tuple(ExecutionControlInput("debt_service", role, binding_key, row_key) for role in roles)
+    return tuple(
+        ExecutionControlInput("debt_service", role, binding_key, row_key)
+        for role in roles
+    )
 
 
-def _debt_service_rows(bindings: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+def _debt_service_rows(
+    bindings: Sequence[Mapping[str, Any]],
+) -> list[Mapping[str, Any]]:
     return [
         row
         for row in bindings
@@ -115,7 +120,9 @@ def _outcome(
     absent: frozenset[str],
     selection: _Selection,
     variant: str | None = None,
-) -> tuple[str, tuple[NeedsInput, ...], tuple[PlanWarning, ...], tuple[AppliedFallback, ...]]:
+) -> tuple[
+    str, tuple[NeedsInput, ...], tuple[PlanWarning, ...], tuple[AppliedFallback, ...]
+]:
     if metric == "fcff":
         return _fcff_outcome(bindings, items, absent)
     warnings = tuple(selection.warnings)
@@ -125,7 +132,11 @@ def _outcome(
     if any(item.ambiguous for item in items):
         return (
             "needs_input",
-            tuple(NeedsInput("concept", "ambiguous", item.concept) for item in items if item.ambiguous),
+            tuple(
+                NeedsInput("concept", "ambiguous", item.concept)
+                for item in items
+                if item.ambiguous
+            ),
             warnings,
             fallbacks,
         )
@@ -146,7 +157,9 @@ def _coverage_status(
     absent: frozenset[str],
     warnings: tuple[PlanWarning, ...],
     fallbacks: tuple[AppliedFallback, ...],
-) -> tuple[str, tuple[NeedsInput, ...], tuple[PlanWarning, ...], tuple[AppliedFallback, ...]]:
+) -> tuple[
+    str, tuple[NeedsInput, ...], tuple[PlanWarning, ...], tuple[AppliedFallback, ...]
+]:
     """Статус — проекция уже выбранных входов. Второй группировки привязок нет."""
 
     ambiguous = [item.concept for item in items if item.ambiguous]
@@ -161,11 +174,17 @@ def _coverage_status(
     missing = [item.concept for item in items if item.row_key is None]
     if missing:
         subject = missing[0]
-        reason = "absent_in_book" if subject in _absent_names(rows, absent) else "concept_unknown"
+        reason = (
+            "absent_in_book"
+            if subject in _absent_names(rows, absent)
+            else "concept_unknown"
+        )
         return (
             "missing_input",
             tuple(
-                NeedsInput("concept", reason if name == subject else "concept_unknown", name)
+                NeedsInput(
+                    "concept", reason if name == subject else "concept_unknown", name
+                )
                 for name in missing
             ),
             warnings,
@@ -174,11 +193,15 @@ def _coverage_status(
     return "resolved", (), warnings, fallbacks
 
 
-def _absent_names(rows: Sequence[Mapping[str, Any]], absent: frozenset[str]) -> set[str]:
+def _absent_names(
+    rows: Sequence[Mapping[str, Any]], absent: frozenset[str]
+) -> set[str]:
     marked = {
         declared_concept(row)
         for row in rows
-        if row.get("source") == "confirmed" and row.get("status") == "unknown" and declared_concept(row)
+        if row.get("source") == "confirmed"
+        and row.get("status") == "unknown"
+        and declared_concept(row)
     }
     restored = {
         declared_concept(row)
@@ -196,15 +219,59 @@ def _fcff_outcome(
     bindings: Sequence[Mapping[str, Any]],
     items: tuple[SemanticInput, ...],
     absent: frozenset[str],
-) -> tuple[str, tuple[NeedsInput, ...], tuple[PlanWarning, ...], tuple[AppliedFallback, ...]]:
+) -> tuple[
+    str, tuple[NeedsInput, ...], tuple[PlanWarning, ...], tuple[AppliedFallback, ...]
+]:
     clash = _ambiguous_primary([dict(row) for row in bindings], absent)
     if clash:
         return "needs_input", (NeedsInput("concept", "ambiguous", clash),), (), ()
     present = {item.concept for item in items if item.row_key and not item.ambiguous}
     for name in ("operating_cash_flow", "capex"):
         if name not in present:
-            return "missing_input", (NeedsInput("concept", "concept_unknown", name),), (), ()
+            return (
+                "missing_input",
+                (NeedsInput("concept", "concept_unknown", name),),
+                (),
+                (),
+            )
     return "resolved", (), (), ()
+
+
+def _reject_named(add, bindings, reason, name) -> None:
+    row = _named_row(bindings, name)
+    if row is None:
+        return
+    add(
+        reason,
+        name,
+        str(row.get("binding_key") or "") or None,
+        str(row.get("row_key") or "") or None,
+    )
+
+
+def _reject_unselected(add, chosen, metric, variant, expressions, bindings) -> None:
+    active = _active(metric, variant, expressions) if expressions else None
+    if active is None:
+        return
+    expr = active[0]
+    members = expr.one_of_order or tuple(sorted(expr.one_of))
+    for name in members:
+        if name not in chosen:
+            _reject_named(add, bindings, "not_selected_one_of", name)
+
+
+def _reject_interest_order(
+    add, chosen, items, metric, variant, interest_order, bindings
+) -> None:
+    slot = _interest_slot(metric, variant)
+    order = (interest_order or {}).get(slot or "", ())
+    picked = next((item.concept for item in items if item.source == "fallback"), None)
+    if picked and order:
+        for name in order:
+            if name != picked and name not in chosen:
+                _reject_named(add, bindings, "interest_order_skipped", name)
+    if metric == "dscr" and "debt_service" in chosen and "interest_paid" not in chosen:
+        _reject_named(add, bindings, "debt_service_present", "interest_paid")
 
 
 def _rejected(
@@ -219,7 +286,9 @@ def _rejected(
     found: list[RejectedAlternative] = []
     seen: set[tuple[str, str, str]] = set()
 
-    def add(reason: str, concept: str, binding_key: str | None, row_key: str | None) -> None:
+    def add(
+        reason: str, concept: str, binding_key: str | None, row_key: str | None
+    ) -> None:
         key = (reason, concept, binding_key or "")
         if key in seen:
             return
@@ -232,53 +301,25 @@ def _rejected(
         for row in _fresh(bindings, item.concept):
             key = str(row.get("binding_key") or "")
             if key and key != item.binding_key:
-                add("not_min_binding_key", item.concept, key, str(row.get("row_key") or "") or None)
+                add(
+                    "not_min_binding_key",
+                    item.concept,
+                    key,
+                    str(row.get("row_key") or "") or None,
+                )
     chosen = {item.concept for item in items if item.row_key}
-    active = _active(metric, variant, expressions) if expressions else None
-    if active is not None:
-        expr = active[0]
-        members = expr.one_of_order or tuple(sorted(expr.one_of))
-        for name in members:
-            if name in chosen:
-                continue
-            row = _named_row(bindings, name)
-            if row is not None:
-                add(
-                    "not_selected_one_of",
-                    name,
-                    str(row.get("binding_key") or "") or None,
-                    str(row.get("row_key") or "") or None,
-                )
-    slot = _interest_slot(metric, variant)
-    order = (interest_order or {}).get(slot or "", ())
-    picked = next((item.concept for item in items if item.source == "fallback"), None)
-    if picked and order:
-        for name in order:
-            if name == picked or name in chosen:
-                continue
-            row = _named_row(bindings, name)
-            if row is not None:
-                add(
-                    "interest_order_skipped",
-                    name,
-                    str(row.get("binding_key") or "") or None,
-                    str(row.get("row_key") or "") or None,
-                )
-    if metric == "dscr" and "debt_service" in chosen:
-        row = _named_row(bindings, "interest_paid")
-        if row is not None and "interest_paid" not in chosen:
-            add(
-                "debt_service_present",
-                "interest_paid",
-                str(row.get("binding_key") or "") or None,
-                str(row.get("row_key") or "") or None,
-            )
+    _reject_unselected(add, chosen, metric, variant, expressions, bindings)
+    _reject_interest_order(
+        add, chosen, items, metric, variant, interest_order, bindings
+    )
     if shield is not None and shield.basis not in _PAID_BASES:
         add("shield_not_applied", "interest_paid", None, None)
     return tuple(found)
 
 
-def _named_row(bindings: Sequence[Mapping[str, Any]], concept: str) -> Mapping[str, Any] | None:
+def _named_row(
+    bindings: Sequence[Mapping[str, Any]], concept: str
+) -> Mapping[str, Any] | None:
     """Свежая строка для диагноза отвергнутого пути. Правило выбора не вызывает."""
 
     rows = _fresh(bindings, concept)
@@ -295,7 +336,10 @@ def _definition_expressions(
 ) -> Mapping[str, MetricExpression] | None:
     """Стороны плана берутся из определения. Чужая карта не может их подменить."""
 
-    if getattr(definition, "metric_id", None) != metric or getattr(definition, "variant", None) != variant:
+    if (
+        getattr(definition, "metric_id", None) != metric
+        or getattr(definition, "variant", None) != variant
+    ):
         return expressions
     normalized = getattr(definition, "normalized_expression", None)
     source = getattr(definition, "variant_source", None)
@@ -304,7 +348,11 @@ def _definition_expressions(
     defined = _as_metric_expression(normalized)
     if expressions is not None:
         probed = _active(metric, variant, expressions)
-        if probed is None or probed[1] != source or not _same_formula(probed[0], defined):
+        if (
+            probed is None
+            or probed[1] != source
+            or not _same_formula(probed[0], defined)
+        ):
             raise ExecutionContractError("definition_mismatch")
     if source.startswith("variant:") and variant:
         return {f"{metric}.{variant}": defined}
@@ -354,14 +402,19 @@ def _same_formula(left: MetricExpression, right: MetricExpression) -> bool:
     )
 
 
-def _bound_definition(definition: object | None, metric: str, variant: str | None, variant_source: str) -> str | None:
+def _bound_definition(
+    definition: object | None, metric: str, variant: str | None, variant_source: str
+) -> str | None:
     """Хеш определения записывается при сборке плана, не заменой готового плана."""
 
     if definition is None:
         return None
     if getattr(definition, "metric_id", None) != metric:
         raise ExecutionContractError("metric_mismatch")
-    if getattr(definition, "variant", None) != variant or getattr(definition, "variant_source", None) != variant_source:
+    if (
+        getattr(definition, "variant", None) != variant
+        or getattr(definition, "variant_source", None) != variant_source
+    ):
         raise ExecutionContractError("variant_mismatch")
     digest = getattr(definition, "definition_hash", None)
     if not isinstance(digest, str) or not digest:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from finance_analysis.application import keys
@@ -37,9 +38,11 @@ async def write_derived(
         payload, count = await parquet.write(dataset, rows, build_key=build)
         rel = f"derived/{derive}/a/{attempt}/{dataset}.parquet"
         key = keys.derived_file(job_id, build, derive, attempt, dataset)
-        try:
+        with contextlib.suppress(AlreadyExists):
             await store.put_if_absent(key, payload)
-        except AlreadyExists:
-            pass
-        files[rel] = {"sha256": sha256_bytes(payload), "rows": count, "schema": await parquet.schema_tag(dataset)}
+        files[rel] = {
+            "sha256": sha256_bytes(payload),
+            "rows": count,
+            "schema": await parquet.schema_tag(dataset),
+        }
     return files

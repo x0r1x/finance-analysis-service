@@ -9,7 +9,7 @@ from .glossary_model import GlossaryInvalid
 _REQUIRED_MARKERS = ("actual", "plan", "estimate")
 
 
-def parse_dictionary_groups(raw, name: str) -> dict[str, tuple[str, ...]]:
+def parse_dictionary_groups(raw: object, name: str) -> dict[str, tuple[str, ...]]:
     """Строгая проверка flows/markers: только непустые строки после strip, без тихого отбрасывания.
 
     Для ``markers`` обязательны непустые ``actual``, ``plan``, ``estimate``;
@@ -36,7 +36,9 @@ def parse_dictionary_groups(raw, name: str) -> dict[str, tuple[str, ...]]:
     return out
 
 
-def _validate_marker_classes(parsed: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+def _validate_marker_classes(
+    parsed: dict[str, tuple[str, ...]],
+) -> dict[str, tuple[str, ...]]:
     for required in _REQUIRED_MARKERS:
         if not parsed.get(required):
             raise GlossaryInvalid(["markers", required])
@@ -51,7 +53,7 @@ def _validate_marker_classes(parsed: dict[str, tuple[str, ...]]) -> dict[str, tu
     return parsed
 
 
-def _groups(raw, name: str) -> dict[str, tuple[str, ...]]:
+def _groups(raw: object, name: str) -> dict[str, tuple[str, ...]]:
     # shortcut: словарь потоков — стартовые слова, пополнять когда строка книги остаётся без знака
     return parse_dictionary_groups(raw, name)
 

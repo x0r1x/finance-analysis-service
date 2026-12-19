@@ -31,7 +31,11 @@ def verify_numeric(
     row_of = {row["binding_key"]: row["row_key"] for row in rows}
     primary: dict[str, list[str]] = {}
     for key, item in assigned.items():
-        if item.is_primary and item.concept and item.status in {"bound", "bound_with_warning"}:
+        if (
+            item.is_primary
+            and item.concept
+            and item.status in {"bound", "bound_with_warning"}
+        ):
             primary.setdefault(item.concept, []).append(key)
     one = {concept: keys[0] for concept, keys in primary.items() if len(keys) == 1}
 
@@ -41,11 +45,19 @@ def verify_numeric(
     checks: list[tuple[str, tuple[str, ...]]] = []
     if {"cfads", "debt_service", "dscr"} <= set(one):
         cash, service, ratio = series("cfads"), series("debt_service"), series("dscr")
-        pairs = [(cash[p] / abs(service[p]), abs(ratio[p])) for p in service if service[p] != 0 and p in cash and p in ratio]
+        pairs = [
+            (cash[p] / abs(service[p]), abs(ratio[p]))
+            for p in service
+            if service[p] != 0 and p in cash and p in ratio
+        ]
         if _agree(pairs):
             checks.append(("dscr_identity", ("cfads", "debt_service")))
     if {"debt_service", "interest", "principal"} <= set(one):
-        service, interest, principal = series("debt_service"), series("interest"), series("principal")
+        service, interest, principal = (
+            series("debt_service"),
+            series("interest"),
+            series("principal"),
+        )
         pairs = [
             (abs(service[p]), abs(interest[p]) + abs(principal[p]))
             for p in service
@@ -60,7 +72,10 @@ def verify_numeric(
             item = out[key]
             if item.source not in {"inferred", "verified"}:
                 continue
-            evidence = {**item.evidence, "verified": sorted({*item.evidence.get("verified", []), reason})}
+            evidence = {
+                **item.evidence,
+                "verified": sorted({*item.evidence.get("verified", []), reason}),
+            }
             out[key] = replace(item, source="verified", evidence=evidence)
     return out
 
@@ -68,7 +83,11 @@ def verify_numeric(
 def _agree(pairs: list[tuple[Decimal, Decimal]]) -> bool:
     if len(pairs) < 2:
         return False
-    hits = sum(1 for left, right in pairs if abs(left - right) <= max(Decimal("0.005"), abs(right) * Decimal("0.005")))
+    hits = sum(
+        1
+        for left, right in pairs
+        if abs(left - right) <= max(Decimal("0.005"), abs(right) * Decimal("0.005"))
+    )
     return Decimal(hits) / Decimal(len(pairs)) >= AGREE_SHARE
 
 
@@ -79,7 +98,9 @@ def absent_in_journal(events: list[dict]) -> frozenset[str]:
 
 
 def _service_confirmation(event: dict) -> bool:
-    return event.get("source") == "auto_confirmed" or event.get("actor_type") == "service"
+    return (
+        event.get("source") == "auto_confirmed" or event.get("actor_type") == "service"
+    )
 
 
 def _decisions(events: list[dict]):
@@ -106,7 +127,10 @@ def _decisions(events: list[dict]):
             marks[binding] = stamped_depreciation_evidence(raw, event)
         else:
             marks.pop(binding, None)
-        if event.get("meaning") == OPERATING_PROFIT_MEANING and value == "operating_profit":
+        if (
+            event.get("meaning") == OPERATING_PROFIT_MEANING
+            and value == "operating_profit"
+        ):
             accepted[binding] = OPERATING_PROFIT_MEANING
         else:
             accepted.pop(binding, None)

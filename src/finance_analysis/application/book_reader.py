@@ -44,15 +44,21 @@ class BookRead(Protocol):
 
     async def done(self, job_id: str, build: str, derive: str) -> dict: ...
 
-    def paths(self, job_id: str, build: str, manifest: dict, done: dict) -> dict[str, str]: ...
+    def paths(
+        self, job_id: str, build: str, manifest: dict, done: dict
+    ) -> dict[str, str]: ...
 
     async def pin(self, job_id: str, head: Head) -> dict: ...
 
-    async def dataset_rows(self, job_id: str, head: Head, dataset: str) -> list[dict]: ...
+    async def dataset_rows(
+        self, job_id: str, head: Head, dataset: str
+    ) -> list[dict]: ...
 
     async def package_for(self, version: str): ...
 
-    async def head_ready(self, job_id: str, actor: Actor, wait_sec: float) -> Head | Accepted: ...
+    async def head_ready(
+        self, job_id: str, actor: Actor, wait_sec: float
+    ) -> Head | Accepted: ...
 
     async def served(
         self, job_id: str, actor: Actor, wait_sec: float
@@ -98,9 +104,13 @@ class BookReader:
         return json.loads(await self._store.get(keys.manifest_key(job_id, build)))
 
     async def done(self, job_id: str, build: str, derive: str) -> dict:
-        return json.loads(await self._store.get(keys.derived_done(job_id, build, derive)))
+        return json.loads(
+            await self._store.get(keys.derived_done(job_id, build, derive))
+        )
 
-    def paths(self, job_id: str, build: str, manifest: dict, done: dict) -> dict[str, str]:
+    def paths(
+        self, job_id: str, build: str, manifest: dict, done: dict
+    ) -> dict[str, str]:
         files_manifest = manifest.get("files") or {}
         files_done = done.get("files") or {}
         wanted = {
@@ -111,10 +121,15 @@ class BookReader:
             "row_semantics": _rel(files_done, "row_semantics.parquet"),
             "period_semantics": _rel(files_done, "period_semantics.parquet"),
         }
-        coverage = next((rel for rel in files_done if rel.endswith("coverage.parquet")), None)
+        coverage = next(
+            (rel for rel in files_done if rel.endswith("coverage.parquet")), None
+        )
         if coverage is not None:
             wanted["coverage"] = coverage
-        return {name: self._store.physical(f"books/{job_id}/{build}/{rel}") for name, rel in wanted.items()}
+        return {
+            name: self._store.physical(f"books/{job_id}/{build}/{rel}")
+            for name, rel in wanted.items()
+        }
 
     async def pin(self, job_id: str, head: Head) -> dict:
         manifest = await self.manifest(job_id, head.build_key)
@@ -129,11 +144,21 @@ class BookReader:
 
     async def dataset_rows(self, job_id: str, head: Head, dataset: str) -> list[dict]:
         suffix = f"{dataset}.parquet"
-        if dataset in keys.PROJECTION and dataset not in PINNED_DATASETS and dataset != _COVERAGE:
+        if (
+            dataset in keys.PROJECTION
+            and dataset not in PINNED_DATASETS
+            and dataset != _COVERAGE
+        ):
             files = (await self.manifest(job_id, head.build_key)).get("files") or {}
         else:
-            files = (await self.done(job_id, head.build_key, head.derive_key)).get("files") or {}
-        rel = next(item for item in files if str(item).endswith("/" + suffix) or str(item).endswith(suffix))
+            files = (await self.done(job_id, head.build_key, head.derive_key)).get(
+                "files"
+            ) or {}
+        rel = next(
+            item
+            for item in files
+            if str(item).endswith("/" + suffix) or str(item).endswith(suffix)
+        )
         raw = await self._store.get(f"books/{job_id}/{head.build_key}/{rel}")
         return await self._parquet.read(raw)
 
@@ -145,8 +170,12 @@ class BookReader:
         except NotFound:
             return self._catalog
 
-    async def head_ready(self, job_id: str, actor: Actor, wait_sec: float) -> Head | Accepted:
-        ensured = await self._ensure(job_id, actor, wait_sec=min(wait_sec, self._settings.load_sync_sec))
+    async def head_ready(
+        self, job_id: str, actor: Actor, wait_sec: float
+    ) -> Head | Accepted:
+        ensured = await self._ensure(
+            job_id, actor, wait_sec=min(wait_sec, self._settings.load_sync_sec)
+        )
         if isinstance(ensured, Accepted):
             return ensured
         head = ensured.head if isinstance(ensured, Freshness) else ensured
@@ -154,8 +183,12 @@ class BookReader:
             raise NotFound("книга не загружена")
         return head
 
-    async def served(self, job_id: str, actor: Actor, wait_sec: float) -> Accepted | tuple[Head | None, bool]:
-        ensured = await self._ensure(job_id, actor, wait_sec=min(wait_sec, self._settings.load_sync_sec))
+    async def served(
+        self, job_id: str, actor: Actor, wait_sec: float
+    ) -> Accepted | tuple[Head | None, bool]:
+        ensured = await self._ensure(
+            job_id, actor, wait_sec=min(wait_sec, self._settings.load_sync_sec)
+        )
         if isinstance(ensured, Accepted):
             return ensured
         return serve(ensured)

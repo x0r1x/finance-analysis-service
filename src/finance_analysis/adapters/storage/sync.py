@@ -57,7 +57,9 @@ async def _manifest_errors(destination, key: str, data: bytes) -> list[dict]:
     return errors
 
 
-async def sync_stores(source, destination, *, dry_run: bool = False, verify: bool = False) -> dict:
+async def sync_stores(
+    source, destination, *, dry_run: bool = False, verify: bool = False
+) -> dict:
     items = [item async for item in source.list("")]
     items.sort(key=lambda item: sync_rank(item.key))
     total_bytes = sum(item.size for item in items)
@@ -86,7 +88,11 @@ async def sync_stores(source, destination, *, dry_run: bool = False, verify: boo
             existing = await destination.get(item.key)
             if existing != data:
                 conflicts.append(
-                    {"key": item.key, "source_sha256": _sha256(data), "destination_sha256": _sha256(existing)}
+                    {
+                        "key": item.key,
+                        "source_sha256": _sha256(data),
+                        "destination_sha256": _sha256(existing),
+                    }
                 )
             else:
                 skipped += 1

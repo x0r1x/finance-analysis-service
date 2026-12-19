@@ -15,6 +15,64 @@ from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.periods import normalize_label
 
 
+def _record_kind_signals(
+    signals, kind, concept, before, job_id, profile, key, label, common
+) -> None:
+    if kind == "concept.confirmed" and concept:
+        add_signal(
+            signals,
+            signal(
+                job_id, profile, key, label, concept, "+", "human.confirmed", **common
+            ),
+        )
+        return
+    if kind == "concept.set" and concept:
+        corrected = before and before != concept
+        add_signal(
+            signals,
+            signal(
+                job_id,
+                profile,
+                key,
+                label,
+                concept,
+                "+",
+                "human.corrected" if corrected else "human.confirmed",
+                **common,
+            ),
+        )
+        if corrected:
+            add_signal(
+                signals,
+                signal(
+                    job_id,
+                    profile,
+                    key,
+                    label,
+                    before,
+                    "-",
+                    "human.rejected",
+                    **common,
+                ),
+            )
+        return
+    if kind == "concept.rejected" and concept:
+        add_signal(
+            signals,
+            signal(
+                job_id, profile, key, label, concept, "-", "human.rejected", **common
+            ),
+        )
+        return
+    if kind == "concept.ignored":
+        add_signal(
+            signals,
+            signal(
+                job_id, profile, key, label, before, "-", "concept.ignored", **common
+            ),
+        )
+
+
 async def record_decisions(
     self,
     job_id: str,
@@ -32,7 +90,11 @@ async def record_decisions(
     signals: list[dict] = []
     examples: list[dict] = []
     active_examples: dict[str, dict] | None = None
-    by_seq = {int(event["seq"]): event for event in events if isinstance(event.get("seq"), int)}
+    by_seq = {
+        int(event["seq"]): event
+        for event in events
+        if isinstance(event.get("seq"), int)
+    }
     texts: list[str] = []
     for record in records:
         kind = record.get("type")
@@ -46,18 +108,22 @@ async def record_decisions(
         ref = f"{job_id}:{record.get('seq')}"
         current = bindings.get(key) or {}
         before = declared_concept(current) or None
-        common = {"actor": actor, "evidence_ref": ref, "glossary_version": glossary_version}
-        if kind == "concept.confirmed" and concept:
-            add_signal(signals, signal(job_id, profile, key, label, concept, "+", "human.confirmed", **common))
-        elif kind == "concept.set" and concept:
-            corrected = before and before != concept
-            add_signal(signals, signal(job_id, profile, key, label, concept, "+", "human.corrected" if corrected else "human.confirmed", **common))
-            if corrected:
-                add_signal(signals, signal(job_id, profile, key, label, before, "-", "human.rejected", **common))
-        elif kind == "concept.rejected" and concept:
-            add_signal(signals, signal(job_id, profile, key, label, concept, "-", "human.rejected", **common))
-        elif kind == "concept.ignored":
-            add_signal(signals, signal(job_id, profile, key, label, before, "-", "concept.ignored", **common))
+        common = {
+            "actor": actor,
+            "evidence_ref": ref,
+            "glossary_version": glossary_version,
+        }
+        _record_kind_signals(
+            signals,
+            kind,
+            concept,
+            before,
+            job_id,
+            profile,
+            key,
+            label,
+            common,
+        )
         evidence = json.loads(current.get("evidence_json") or "{}")
         label_norm = normalize_label(label).strip()
         if label_norm:
@@ -70,13 +136,19 @@ async def record_decisions(
                     "concept": concept or before,
                     "path_text": str(row.get("label_path_text") or label),
                     "label_norm": label_norm,
-                    "candidates_json": json.dumps(evidence, ensure_ascii=False, sort_keys=True),
+                    "candidates_json": json.dumps(
+                        evidence, ensure_ascii=False, sort_keys=True
+                    ),
                     "profile_id": profile,
                     "glossary_version": glossary_version,
                 }
             )
             texts.append(str(row.get("label_path_text") or label))
-        superseded = (record.get("supersedes") or {}).get("seq") if isinstance(record.get("supersedes"), dict) else record.get("supersedes_seq")
+        superseded = (
+            (record.get("supersedes") or {}).get("seq")
+            if isinstance(record.get("supersedes"), dict)
+            else record.get("supersedes_seq")
+        )
         old = by_seq.get(int(superseded)) if isinstance(superseded, int) else None
         if old and old.get("binding_key") and old.get("binding_key") != key:
             old_key = old["binding_key"]
@@ -102,7 +174,9 @@ async def record_decisions(
                         "binding_key": old_key,
                         "seq": int(record.get("seq") or 0),
                         "kind": "superseded",
-                        "concept": old.get("value") if isinstance(old.get("value"), str) else None,
+                        "concept": old.get("value")
+                        if isinstance(old.get("value"), str)
+                        else None,
                         "path_text": old_path,
                         "label_norm": old_norm,
                         "candidates_json": "{}",
@@ -111,9 +185,17 @@ async def record_decisions(
                     }
                 )
                 texts.append("")
-        if kind in {"concept.confirmed", "concept.set"} and concept and not label_is_known(package, label):
+        if (
+            kind in {"concept.confirmed", "concept.set"}
+            and concept
+            and not label_is_known(package, label)
+        ):
             # Метки нет в глоссарии → предложение synonym_of с готовой меткой, без LLM (§5.10.4 п. 7).
-            known = [package.concepts[concept].pref.get(lang, "") for lang in ("ru", "en")] if concept in package.concepts else []
+            known = (
+                [package.concepts[concept].pref.get(lang, "") for lang in ("ru", "en")]
+                if concept in package.concepts
+                else []
+            )
             from finance_analysis.domain.mapping import lexical_relation
 
             await self.glossary.add_proposal(
@@ -125,7 +207,11 @@ async def record_decisions(
                     "text": label,
                     "origin": "decision",
                     "books": 1,
-                    "evidence": {"job_id": job_id, "binding_key": key, "seq": record.get("seq")},
+                    "evidence": {
+                        "job_id": job_id,
+                        "binding_key": key,
+                        "seq": record.get("seq"),
+                    },
                 }
             )
     vectors = await self._embed_or_none(texts)
@@ -140,7 +226,7 @@ async def record_decisions(
 async def proposals_rejected(self, rejected: list[dict]) -> None:
     """reject → сигнал proposal.rejected: метка уходит в обучающий набор NIL (§5.10.4 п. 6)."""
 
-    rows = []
+    rows: list[dict] = []
     for item in rejected:
         text = str(item.get("text") or "")
         if not text:
@@ -148,9 +234,16 @@ async def proposals_rejected(self, rejected: list[dict]) -> None:
         add_signal(
             rows,
             signal(
-                "glossary", None, None, text, item.get("concept"), "-", "proposal.rejected", actor=None, evidence_ref=f"proposal:{item.get('id')}", glossary_version=None
+                "glossary",
+                None,
+                None,
+                text,
+                item.get("concept"),
+                "-",
+                "proposal.rejected",
+                actor=None,
+                evidence_ref=f"proposal:{item.get('id')}",
+                glossary_version=None,
             ),
         )
     await self._signals(rows)
-
-

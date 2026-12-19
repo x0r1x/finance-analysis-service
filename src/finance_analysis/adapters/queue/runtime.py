@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
+from typing import Any
 
 import anyio
 
@@ -17,7 +18,7 @@ ServiceFactory = Callable[..., FasService]
 
 @dataclass
 class WorkerRuntime:
-    settings: object
+    settings: Any
     redis: object
     store: object
     schedule: object
@@ -96,7 +97,7 @@ def _lock() -> asyncio.Lock:
 
 def configure(
     *,
-    settings: object,
+    settings: Any,
     redis: object,
     store: object,
     schedule: object,
@@ -149,6 +150,7 @@ async def current_worker_service() -> FasService:
     """Сервис фасада, собранный на хранилище текущего процесса worker-а."""
 
     return await _rt().worker_service()
+
 
 CACHE = _CACHE
 CPU = _CPU

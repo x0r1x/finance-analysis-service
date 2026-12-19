@@ -29,18 +29,26 @@ def _opening_rows(metric, bindings, primaries, absent, plan, stock, flow):
             for name, row in primaries.items()
         ]
         controls = inventory_window_inputs(
-            metric, bindings, inputs, absent, numerator=(flow,), denominator=(stock,),
+            metric,
+            bindings,
+            inputs,
+            absent,
+            numerator=(flow,),
+            denominator=(stock,),
         )
     else:
         controls = plan.execution_control
     return [
         row
-        for item in controls if item.concept == stock and item.role == "earlier_stock"
+        for item in controls
+        if item.concept == stock and item.role == "earlier_stock"
         if (row := recover_row(bindings, item)) is not None
     ]
 
 
-def _earlier_inventory(facts, periods, candidates, primaries, home_axes, sheet, stock, flow):
+def _earlier_inventory(
+    facts, periods, candidates, primaries, home_axes, sheet, stock, flow
+):
     """Единственный остаток на оси потока до начала основного ряда."""
 
     if not candidates:
@@ -50,10 +58,14 @@ def _earlier_inventory(facts, periods, candidates, primaries, home_axes, sheet, 
     if len(flow_axes) != 1 or flow_axes & home_axes:
         return None
     axis = next(iter(flow_axes))
-    calendar = {(period["axis_id"], period["period_id"]): _as_date(period.get("period_end")) for period in periods}
+    calendar = {
+        (period["axis_id"], period["period_id"]): _as_date(period.get("period_end"))
+        for period in periods
+    }
     first = min(
         (
-            end for fact in facts
+            end
+            for fact in facts
             if fact["row_key"] == primaries[stock]["row_key"]
             and (end := calendar.get((fact["axis_id"], fact["period_id"]))) is not None
             and _figure_taken(fact, sheet=sheet)[0] is not None
@@ -65,8 +77,10 @@ def _earlier_inventory(facts, periods, candidates, primaries, home_axes, sheet, 
     on_axis = [fact for fact in facts if fact["axis_id"] == axis]
     stock_rows = {fact["row_key"] for fact in on_axis}
     eligible = [
-        row for row in candidates
-        if row["row_key"] in stock_rows and _binding_evidence(row).get("component_of") not in stock_rows
+        row
+        for row in candidates
+        if row["row_key"] in stock_rows
+        and _binding_evidence(row).get("component_of") not in stock_rows
     ]
     if len(eligible) != 1:
         return None
@@ -75,7 +89,11 @@ def _earlier_inventory(facts, periods, candidates, primaries, home_axes, sheet, 
     if unconfirmed_scale(facts, pair) or _assume_sheet_units(facts, pair, []) != sheet:
         return None
     stock_facts = [fact for fact in on_axis if fact["row_key"] == chosen["row_key"]]
-    numeric = [fact["period_id"] for fact in stock_facts if _figure_taken(fact, sheet=sheet)[0] is not None]
+    numeric = [
+        fact["period_id"]
+        for fact in stock_facts
+        if _figure_taken(fact, sheet=sheet)[0] is not None
+    ]
     if len(numeric) != len(set(numeric)):
         return None
     return axis, first, chosen, stock_facts
@@ -87,17 +105,24 @@ def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock
     usable = []
     forecast_slots = {
         (period["axis_id"], period["period_id"])
-        for period in periods if period.get("marker_class") in {"plan", "estimate"}
+        for period in periods
+        if period.get("marker_class") in {"plan", "estimate"}
     }
     ambiguous: set[tuple] = set()
     for row in rows:
         pair = [flow_row, row]
-        if unconfirmed_scale(facts, pair) or _assume_sheet_units(facts, pair, []) != sheet:
+        if (
+            unconfirmed_scale(facts, pair)
+            or _assume_sheet_units(facts, pair, []) != sheet
+        ):
             continue
         single: dict[tuple, dict] = {}
         duplicates: set[tuple] = set()
         for fact in facts:
-            if fact.get("row_key") != row["row_key"] or _figure_taken(fact, sheet=sheet)[0] is None:
+            if (
+                fact.get("row_key") != row["row_key"]
+                or _figure_taken(fact, sheet=sheet)[0] is None
+            ):
                 continue
             own = (fact["axis_id"], fact["period_id"])
             if own in forecast_slots:
@@ -110,17 +135,26 @@ def _usable_openings(facts, rows, flow_row, periods, aligned, sheet, book, stock
         ambiguous.update(duplicates)
         values = _sums(
             [fact for key, fact in single.items() if key not in duplicates],
-            row, aligned, periods, sheet=sheet, book=book, concept=stock,
+            row,
+            aligned,
+            periods,
+            sheet=sheet,
+            book=book,
+            concept=stock,
         )
         if values:
             slots = {
-                key: (fact["axis_id"], fact["period_id"]) for key, fact in single.items() if key in values
+                key: (fact["axis_id"], fact["period_id"])
+                for key, fact in single.items()
+                if key in values
             }
             usable.append((row, values, slots))
     return usable, ambiguous
 
 
-def _borrowed_openings(primary: dict, candidates: list, ambiguous: set[tuple]) -> tuple[dict, dict, set[tuple]]:
+def _borrowed_openings(
+    primary: dict, candidates: list, ambiguous: set[tuple]
+) -> tuple[dict, dict, set[tuple]]:
     """Резервные остатки: ключ отсутствует в основном ряду и имеет единственный источник."""
 
     borrowed: dict = {}
@@ -132,7 +166,11 @@ def _borrowed_openings(primary: dict, candidates: list, ambiguous: set[tuple]) -
     for key in keys - ambiguous:
         if key in primary:
             continue
-        found = [(row, values[key], raw_slots[key]) for row, values, raw_slots in candidates if key in values]
+        found = [
+            (row, values[key], raw_slots[key])
+            for row, values, raw_slots in candidates
+            if key in values
+        ]
         if len(found) != 1:
             continue
         row, value, slot = found[0]
@@ -153,7 +191,14 @@ def _first_forecast_start(ordered: list[dict]) -> date | None:
     else:
         # Ось без отметок: первый период считается началом отдельного прогноза.
         candidates = ordered
-    return min((start for item in candidates if (start := item.get("period_start")) is not None), default=None)
+    return min(
+        (
+            start
+            for item in candidates
+            if (start := item.get("period_start")) is not None
+        ),
+        default=None,
+    )
 
 
 def _turnover_selected_facts(facts, aligned, sheet):
@@ -161,7 +206,9 @@ def _turnover_selected_facts(facts, aligned, sheet):
     for fact in facts:
         if _figure_taken(fact, sheet=sheet)[0] is not None:
             own = (fact["axis_id"], fact["period_id"])
-            selected.setdefault((fact["row_key"], aligned.get(own, own)), []).append(fact)
+            selected.setdefault((fact["row_key"], aligned.get(own, own)), []).append(
+                fact
+            )
     return selected
 
 
@@ -211,7 +258,11 @@ def _calendar_token(period: dict):
     marker = period.get("period_marker")
     if not isinstance(marker, str) or not marker.strip():
         period_id = period.get("period_id")
-        marker = period_id.split("@", 1)[1] if isinstance(period_id, str) and "@" in period_id else ""
+        marker = (
+            period_id.split("@", 1)[1]
+            if isinstance(period_id, str) and "@" in period_id
+            else ""
+        )
     return start, end, period.get("grain"), marker.strip().casefold()
 
 

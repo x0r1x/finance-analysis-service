@@ -29,14 +29,18 @@ def load_financial_catalog(
 ) -> FinancialModelCatalog:
     """Загружает и валидирует каталог показателей (целостность — через load_model_types)."""
 
-    catalog = model_types if model_types is not None else load_model_types(concepts=concepts)
+    catalog = (
+        model_types if model_types is not None else load_model_types(concepts=concepts)
+    )
     package = load_catalog()
     coverage = load_coverage_document(path)
     definitions, statuses, windows = _meta(coverage)
     stamp = stamp_path(configs_root(), "configs/metrics")[:16]
     return build_financial_catalog(
         model_types=catalog,
-        concept_dimensions={name: item.dimension for name, item in package.concepts.items()},
+        concept_dimensions={
+            name: item.dimension for name, item in package.concepts.items()
+        },
         dimensions=load_dimensions(),
         stamp=stamp,
         definitions=definitions,
@@ -45,7 +49,9 @@ def load_financial_catalog(
     )
 
 
-def _meta(coverage: dict) -> tuple[dict[str, str | None], dict[str, str], dict[str, str | None]]:
+def _meta(
+    coverage: dict,
+) -> tuple[dict[str, str | None], dict[str, str], dict[str, str | None]]:
     raw = coverage.get("metrics") or {}
     if not isinstance(raw, dict):
         raise ModelTypeInvalid("configs/metrics: metrics должен быть объектом")
@@ -70,7 +76,9 @@ def _meta(coverage: dict) -> tuple[dict[str, str | None], dict[str, str], dict[s
                 raise ModelTypeInvalid(f"{key}: вариант не объект")
             _read_definition(definitions, key, spec)
             if "status" in spec:
-                raise ModelTypeInvalid(f"{key}: status допустим только у показателя, не у варианта")
+                raise ModelTypeInvalid(
+                    f"{key}: status допустим только у показателя, не у варианта"
+                )
             _read_window(windows, key, spec)
     return definitions, statuses, windows
 

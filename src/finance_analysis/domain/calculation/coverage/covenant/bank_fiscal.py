@@ -37,9 +37,14 @@ def _fiscal_year_of(period: dict, month: int, day: int) -> int | None:
     return end.year + 1
 
 
-def _same_slot(ordered: list[dict], year: int, quarter: int, month: int, day: int) -> dict | None:
+def _same_slot(
+    ordered: list[dict], year: int, quarter: int, month: int, day: int
+) -> dict | None:
     for item in ordered:
-        if _fiscal_year_of(item, month, day) == year and _quarter_of(item, month) == quarter:
+        if (
+            _fiscal_year_of(item, month, day) == year
+            and _quarter_of(item, month) == quarter
+        ):
             return item
     return None
 
@@ -186,13 +191,12 @@ def _contiguous(block: list[tuple]) -> bool:
 
 
 def _quarters_on_grid(quarters: list[dict], year_end_month: int) -> bool:
-    for item in quarters:
-        if _quarter_of(item, year_end_month) is None:
-            return False
-    return True
+    return all(_quarter_of(item, year_end_month) is not None for item in quarters)
 
 
-def _ytd_comparable(current: dict, prior_same: dict, prior_end: dict, year_end_month: int) -> str | None:
+def _ytd_comparable(
+    current: dict, prior_same: dict, prior_end: dict, year_end_month: int
+) -> str | None:
     """None — кварталы одного финансового года сравнимы. Иначе причина needs_input.
 
     Консолидация и учётная база в метаданных периода не лежат: их проверяет договор
@@ -205,15 +209,28 @@ def _ytd_comparable(current: dict, prior_same: dict, prior_end: dict, year_end_m
         return "needs_input"
     current_len = _span_days(current)
     prior_len = _span_days(prior_same)
-    if current_len is None or prior_len is None or current_len != prior_len or _span_days(prior_end) is None:
+    if (
+        current_len is None
+        or prior_len is None
+        or current_len != prior_len
+        or _span_days(prior_end) is None
+    ):
         return "needs_input"
     current_end = _as_date(current.get("period_end"))
     prior_end_date = _as_date(prior_same.get("period_end"))
     year_end = _as_date(prior_end.get("period_end"))
     quarter = _quarter_of(current, year_end_month)
-    if current_end is None or prior_end_date is None or year_end is None or quarter is None:
+    if (
+        current_end is None
+        or prior_end_date is None
+        or year_end is None
+        or quarter is None
+    ):
         return "fiscal_calendar_mismatch"
-    if (current_end.month, current_end.day) != (prior_end_date.month, prior_end_date.day):
+    if (current_end.month, current_end.day) != (
+        prior_end_date.month,
+        prior_end_date.day,
+    ):
         return "needs_input"
     if year_end.month != year_end_month:
         return "fiscal_calendar_mismatch"

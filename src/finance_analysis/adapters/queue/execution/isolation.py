@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import multiprocessing
 import signal
 import time
@@ -61,7 +62,13 @@ def _isolated_entry(stage: str, args: dict, conn) -> None:
         if stage == "duckdb_scan":
             _duckdb_scan(args, conn)
         else:
-            conn.send({"ok": False, "status": "failed", "error": f"неизвестная стадия {stage}"})
+            conn.send(
+                {
+                    "ok": False,
+                    "status": "failed",
+                    "error": f"неизвестная стадия {stage}",
+                }
+            )
     except Exception as exc:  # noqa: BLE001 — ошибка стадии уходит родителю
         try:
             conn.send({"ok": False, "status": "failed", "error": str(exc)})
@@ -71,7 +78,7 @@ def _isolated_entry(stage: str, args: dict, conn) -> None:
         conn.close()
 
 
-async def _wait_dead(proc: multiprocessing.Process, timeout: float) -> None:
+async def _wait_dead(proc: multiprocessing.process.BaseProcess, timeout: float) -> None:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     while proc.is_alive() and loop.time() < deadline:
@@ -79,12 +86,12 @@ async def _wait_dead(proc: multiprocessing.Process, timeout: float) -> None:
     await asyncio.to_thread(proc.join, 0.1)
 
 
-async def _kill(proc: multiprocessing.Process, parent, *, grace: float, status: str) -> dict:
+async def _kill(
+    proc: multiprocessing.process.BaseProcess, parent, *, grace: float, status: str
+) -> dict:
     started = time.monotonic()
-    try:
+    with contextlib.suppress(OSError, BrokenPipeError):
         parent.send({"cmd": "interrupt"})
-    except (OSError, BrokenPipeError):
-        pass
     if proc.is_alive():
         proc.terminate()
         await _wait_dead(proc, grace)
@@ -110,7 +117,9 @@ async def run_isolated(
 ) -> dict:
     ctx = multiprocessing.get_context("spawn")
     parent, child = ctx.Pipe(duplex=True)
-    proc = ctx.Process(target=_isolated_entry, args=(stage, {**args, "memory_mb": memory_mb}, child))
+    proc = ctx.Process(
+        target=_isolated_entry, args=(stage, {**args, "memory_mb": memory_mb}, child)
+    )
     proc.start()
     child.close()
     loop = asyncio.get_running_loop()
@@ -122,7 +131,11 @@ async def run_isolated(
                 await _wait_dead(proc, 1)
                 if isinstance(result, dict):
                     return result
-                return {"ok": False, "status": "failed", "error": "пустой результат стадии"}
+                return {
+                    "ok": False,
+                    "status": "failed",
+                    "error": "пустой результат стадии",
+                }
             if cancelled and cancelled():
                 return await _kill(proc, parent, grace=grace, status="cancelled")
             if loop.time() >= deadline:
@@ -132,7 +145,12 @@ async def run_isolated(
             result = parent.recv()
             if isinstance(result, dict):
                 return result
-        return {"ok": False, "status": "failed", "error": "процесс стадии завершился", "exitcode": proc.exitcode}
+        return {
+            "ok": False,
+            "status": "failed",
+            "error": "процесс стадии завершился",
+            "exitcode": proc.exitcode,
+        }
     finally:
         if proc.is_alive():
             proc.kill()

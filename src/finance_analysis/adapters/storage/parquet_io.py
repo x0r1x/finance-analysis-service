@@ -72,7 +72,9 @@ def arrow_schema(dataset: str, *, build_key: str, created_at: str) -> pa.Schema:
         name = column["name"]
         if not _NAME.fullmatch(name):
             raise InvalidArgument(f"имя колонки {name!r} нарушает P2")
-        fields.append(pa.field(name, _arrow_type(column["type"]), nullable=column["nullable"]))
+        fields.append(
+            pa.field(name, _arrow_type(column["type"]), nullable=column["nullable"])
+        )
     schema = pa.schema(fields)
     meta = {
         b"fas.schema": f"{dataset}@{doc['version']}".encode(),
@@ -83,20 +85,40 @@ def arrow_schema(dataset: str, *, build_key: str, created_at: str) -> pa.Schema:
     return schema.with_metadata(meta)
 
 
+def _fit_decimal(value, typ: pa.DataType):
+    quantum = Decimal(1).scaleb(-typ.scale)
+    try:
+        dec = value if isinstance(value, Decimal) else Decimal(str(value))
+        dec = dec.quantize(quantum, rounding=ROUND_HALF_EVEN)
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    digits = len(dec.as_tuple().digits)
+    if digits > typ.precision:
+        return None
+    return dec
+
+
+def _fit_timestamp(value):
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+    return None
+
+
+def _fit_date(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return None
+
+
 def _fit(value, typ: pa.DataType):
     if value is None or value == "":
         return None
     if pa.types.is_decimal(typ):
-        quantum = Decimal(1).scaleb(-typ.scale)
-        try:
-            dec = value if isinstance(value, Decimal) else Decimal(str(value))
-            dec = dec.quantize(quantum, rounding=ROUND_HALF_EVEN)
-        except (InvalidOperation, ValueError, TypeError):
-            return None
-        digits = len(dec.as_tuple().digits)
-        if digits > typ.precision:
-            return None
-        return dec
+        return _fit_decimal(value, typ)
     if pa.types.is_floating(typ):
         try:
             return float(value)
@@ -107,19 +129,13 @@ def _fit(value, typ: pa.DataType):
     if pa.types.is_boolean(typ):
         return bool(value)
     if pa.types.is_timestamp(typ):
-        if isinstance(value, datetime):
-            if value.tzinfo is None:
-                return value.replace(tzinfo=UTC)
-            return value.astimezone(UTC)
-        return None
+        return _fit_timestamp(value)
     if pa.types.is_binary(typ):
-        return bytes(value) if isinstance(value, bytes | bytearray | memoryview) else None
+        return (
+            bytes(value) if isinstance(value, bytes | bytearray | memoryview) else None
+        )
     if pa.types.is_date(typ):
-        if isinstance(value, datetime):
-            return value.date()
-        if isinstance(value, date):
-            return value
-        return None
+        return _fit_date(value)
     if value is None:
         return None
     return str(value)
@@ -129,7 +145,11 @@ def _sort_key(dataset: str, row: dict):
     if dataset == "dim_period":
         return (row.get("axis_id") or "", row.get("period_index") or 0)
     if dataset == "fact_observation":
-        return (row.get("row_key") or "", row.get("axis_id") or "", row.get("period_id") or "")
+        return (
+            row.get("row_key") or "",
+            row.get("axis_id") or "",
+            row.get("period_id") or "",
+        )
     if dataset in {"row_semantics", "bindings"}:
         return (row.get("row_key") or "",)
     if dataset == "period_semantics":
@@ -172,8 +192,12 @@ def read_parquet_footer(payload: bytes) -> tuple[int, str]:
 
 
 class PyarrowParquet:
-    async def write(self, dataset: str, rows: list[dict], *, build_key: str) -> tuple[bytes, int]:
-        return await anyio.to_thread.run_sync(lambda: write_table(dataset, rows, build_key=build_key))
+    async def write(
+        self, dataset: str, rows: list[dict], *, build_key: str
+    ) -> tuple[bytes, int]:
+        return await anyio.to_thread.run_sync(
+            lambda: write_table(dataset, rows, build_key=build_key)
+        )
 
     async def read(self, payload: bytes) -> list[dict]:
         return await anyio.to_thread.run_sync(lambda: read_table(payload))

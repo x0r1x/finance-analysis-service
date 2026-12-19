@@ -132,8 +132,6 @@ async def _shutdown_cached() -> None:
             await service.settle()
 
 
-
-
 async def glossary_mine() -> dict:
     service = await runtime_mod.current_worker_service()
     package, document = await _active(service.glossary)
@@ -150,6 +148,8 @@ async def recalibrate() -> dict:
 
     learning, _glossary, calibrators = await _learning()
     rt = runtime_mod.RUNTIME
+    if rt is None:
+        raise RuntimeError("worker runtime не привязан")
     body = await calibrators.train(
         await learning.examples.all_rows(), max_risk=rt.settings.calibrator_max_risk
     )

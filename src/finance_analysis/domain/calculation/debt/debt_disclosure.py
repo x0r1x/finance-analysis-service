@@ -41,23 +41,30 @@ def _disclosure_measurements(facts, bindings, ends):
         if not concept or row.get("status") not in _BOUND or row.get("stale"):
             continue
         resolved_by_row[row.get("row_key")].append(row)
-        if (concept in _DATED_CONCEPTS
-                and (_evidence(row).get("role") != "component" or row.get("source") in HUMAN_SOURCES)):
+        if concept in _DATED_CONCEPTS and (
+            _evidence(row).get("role") != "component"
+            or row.get("source") in HUMAN_SOURCES
+        ):
             by_row[row.get("row_key")].append(row)
     disclosures = [
-        index for index, fact in enumerate(facts)
+        index
+        for index, fact in enumerate(facts)
         if fact.get("value_source_cell") and fact.get("row_key") in by_row
     ]
     if not disclosures:
         return facts
-    targets = {fact["value_source_cell"] for fact in facts if fact.get("value_source_cell")}
+    targets = {
+        fact["value_source_cell"] for fact in facts if fact.get("value_source_cell")
+    }
     by_cell = defaultdict(list)
     for fact in facts:
         if fact.get("cell_id") in targets:
             by_cell[fact["cell_id"]].append(fact)
     measured = list(facts)
     for index in disclosures:
-        measured[index] = _disclosure_measurement(facts[index], by_cell, by_row, resolved_by_row, ends)
+        measured[index] = _disclosure_measurement(
+            facts[index], by_cell, by_row, resolved_by_row, ends
+        )
     return measured
 
 
@@ -78,12 +85,20 @@ def _disclosure_source(fact, alias, candidates, by_row, ends):
     if _disclosure_identity_mismatch(row, alias):
         return None
     raw, source_raw = _disclosure_raw(fact), _disclosure_raw(source)
-    if raw is None or source_raw is None or not source_raw.is_finite() or not raw.is_finite() or raw != source_raw:
+    if (
+        raw is None
+        or source_raw is None
+        or not source_raw.is_finite()
+        or not raw.is_finite()
+        or raw != source_raw
+    ):
         return None
     return source, row
 
 
-def _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends) -> bool:
+def _unrelated_disclosure_source(
+    fact, alias, candidates, resolved_by_row, ends
+) -> bool:
     """Prove that the first source does not identify this debt, not that it is missing."""
     if len(candidates) != 1:
         return False
@@ -95,9 +110,8 @@ def _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)
     own_end = _period_end(ends, fact.get("axis_id"), fact.get("period_id"))
     source_end = _period_end(ends, source.get("axis_id"), source.get("period_id"))
     return (
-        (own_end is not None and source_end is not None and own_end != source_end)
-        or _disclosure_identity_mismatch(row, alias, definitive=True)
-    )
+        own_end is not None and source_end is not None and own_end != source_end
+    ) or _disclosure_identity_mismatch(row, alias, definitive=True)
 
 
 def _disclosure_identity_mismatch(row, alias, *, definitive: bool = False) -> bool:
@@ -112,15 +126,24 @@ def _disclosure_identity_mismatch(row, alias, *, definitive: bool = False) -> bo
         *zip(_reporting_scope(row), _reporting_scope(alias), strict=True),
     )
     unknown = {"", "unknown", "ambiguous"}
-    if any(a != b and (not definitive or (
-        str(a or "").strip().casefold() not in unknown and str(b or "").strip().casefold() not in unknown
-    )) for a, b in dimensions):
+    if any(
+        a != b
+        and (
+            not definitive
+            or (
+                str(a or "").strip().casefold() not in unknown
+                and str(b or "").strip().casefold() not in unknown
+            )
+        )
+        for a, b in dimensions
+    ):
         return True
     # A reference can represent the same debt as the total. Only an explicit
     # total proves that a known component belongs to a different row identity.
     role, alias_role = _evidence(row).get("role"), _evidence(alias).get("role")
-    if ((role == "component") != (alias_role == "component")
-            and (not definitive or "total" in (role, alias_role))):
+    if (role == "component") != (alias_role == "component") and (
+        not definitive or "total" in (role, alias_role)
+    ):
         return True
     if concept not in _LEASE_CONCEPTS:
         return False
@@ -130,7 +153,47 @@ def _disclosure_identity_mismatch(row, alias, *, definitive: bool = False) -> bo
     # The lease parser defaults to "total" without a maturity qualifier.
     if kind == "ambiguous" or alias_kind == "ambiguous":
         return False
-    return (kind != "total" or role == "total") and (alias_kind != "total" or alias_role == "total")
+    return (kind != "total" or role == "total") and (
+        alias_kind != "total" or alias_role == "total"
+    )
+
+
+def _disclosure_broken_edge(
+    fact,
+    alias,
+    candidates,
+    resolved_by_row,
+    ends,
+    proof,
+    currency,
+    local_scales,
+    conflict,
+):
+    if _foreign_phase_candidates(fact, candidates, ends):
+        # Формула из другой явной фазы не доказывает единицы этого компонента.
+        return fact
+    if (
+        len(proof) == 1
+        and currency
+        and local_scales
+        and _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)
+    ):
+        # Do not borrow anything from the unrelated branch. Local
+        # evidence must establish currency, multiplier and amount.
+        if _verified_disclosure_amount(fact, next(iter(local_scales))) is None:
+            return conflict
+        return {**fact, "disclosure_currency": next(iter(currency))}
+    # A source pointer can be a legitimate copy of an unrelated Excel
+    # value. An inapplicable stand-alone link attests nothing about the
+    # debt component. But a partial chain cannot attest a currency;
+    # nor may an inapplicable origin justify scaled, unlabelled debt.
+    if (
+        len(proof) > 1
+        or any(item.get("value_source_cell") for item in candidates)
+        or (local_scales and not currency)
+    ):
+        return conflict
+    return fact
 
 
 def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
@@ -154,24 +217,17 @@ def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
         candidates = by_cell.get(target, ())
         edge = _disclosure_source(source, row, candidates, by_row, ends)
         if edge is None:
-            if _foreign_phase_candidates(fact, candidates, ends):
-                # Формула из другой явной фазы не доказывает единицы этого компонента.
-                return fact
-            if (len(proof) == 1 and currency and local_scales
-                    and _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)):
-                # Do not borrow anything from the unrelated branch. Local
-                # evidence must establish currency, multiplier and amount.
-                if _verified_disclosure_amount(fact, next(iter(local_scales))) is None:
-                    return conflict
-                return {**fact, "disclosure_currency": next(iter(currency))}
-            # A source pointer can be a legitimate copy of an unrelated Excel
-            # value. An inapplicable stand-alone link attests nothing about the
-            # debt component. But a partial chain cannot attest a currency;
-            # nor may an inapplicable origin justify scaled, unlabelled debt.
-            if (len(proof) > 1 or any(item.get("value_source_cell") for item in candidates)
-                    or (local_scales and not currency)):
-                return conflict
-            return fact
+            return _disclosure_broken_edge(
+                fact,
+                alias,
+                candidates,
+                resolved_by_row,
+                ends,
+                proof,
+                currency,
+                local_scales,
+                conflict,
+            )
         source, row = edge
         seen.add(target)
         known, factors, source_valid = _row_measure(row, source, explicit_currency=True)
@@ -192,9 +248,12 @@ def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
     if not scales and len(proof) == 2:
         return measured
     factor = next(iter(scales), None)
-    amount = _verified_disclosure_amount(fact, factor, locally_unscaled=not local_scales)
+    amount = _verified_disclosure_amount(
+        fact, factor, locally_unscaled=not local_scales
+    )
     if amount is None or any(
-        _verified_disclosure_amount(item, factor, locally_unscaled=not local_factors) != amount
+        _verified_disclosure_amount(item, factor, locally_unscaled=not local_factors)
+        != amount
         for item, local_factors in proof[1:]
     ):
         return conflict

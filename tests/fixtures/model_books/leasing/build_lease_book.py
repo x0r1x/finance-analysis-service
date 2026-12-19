@@ -19,7 +19,20 @@ def main() -> None:
     book = Workbook()
     schedule = book.active
     schedule.title = "Schedule"
-    schedule.append(["Contract", "Year", "Opening", "Rate", "DPD", "Interest", "Principal", "Payment", "Closing", "NPL"])
+    schedule.append(
+        [
+            "Contract",
+            "Year",
+            "Opening",
+            "Rate",
+            "DPD",
+            "Interest",
+            "Principal",
+            "Payment",
+            "Closing",
+            "NPL",
+        ]
+    )
     # A и B обслуживаются. C — просрочка 180 дней, процент не начисляется.
     rows = [
         ("A", 1, 1000, 0.1, 0, 100),
@@ -29,7 +42,9 @@ def main() -> None:
         ("C", 1, 200, 0.1, 180, 0),
         ("C", 2, None, 0.1, 180, 0),
     ]
-    for index, (contract, year, opening, rate, dpd, principal) in enumerate(rows, start=2):
+    for index, (contract, year, opening, rate, dpd, principal) in enumerate(
+        rows, start=2
+    ):
         schedule.cell(index, 1, contract)
         schedule.cell(index, 2, year)
         if opening is None:

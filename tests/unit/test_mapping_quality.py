@@ -105,7 +105,9 @@ async def test_fas_eval_mapping_report_names_ambiguity_share(monkeypatch):
     def package_of(document):
         seen.append(document)
 
-    monkeypatch.setattr("finance_analysis.domain.periods.glossary_release.package_of", package_of)
+    monkeypatch.setattr(
+        "finance_analysis.domain.periods.glossary_release.package_of", package_of
+    )
     await cli._eval(None)
     assert seen
     report = captured["report"]

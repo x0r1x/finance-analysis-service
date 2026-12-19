@@ -20,7 +20,9 @@ class RedisPubSub:
         async with self.redis.pubsub() as pubsub:
             await pubsub.subscribe(channel)
             while True:
-                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                message = await pubsub.get_message(
+                    ignore_subscribe_messages=True, timeout=1.0
+                )
                 if not message or message.get("type") != "message":
                     await asyncio.sleep(0.2)
                     continue

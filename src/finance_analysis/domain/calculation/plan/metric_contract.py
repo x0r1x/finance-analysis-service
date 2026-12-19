@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 
 class DuplicateImplementation(ValueError):
@@ -26,7 +26,7 @@ class UndeclaredInput(KeyError):
         return f"вход не объявлен: {self.name}"
 
 
-class BoundInputs:
+class BoundInputs(Mapping[str, Any]):
     """Чтение входов формулы. Имя вне обязательных и условных — ошибка."""
 
     __slots__ = ("_declared", "_values")
@@ -34,13 +34,13 @@ class BoundInputs:
     def __init__(
         self,
         declared: tuple[str, ...],
-        values: Mapping[str, object],
+        values: Mapping[str, Any],
         optional: tuple[str, ...] = (),
     ) -> None:
         self._declared = frozenset(declared) | frozenset(optional)
         self._values = values
 
-    def get(self, name: str, default: object = None) -> object:
+    def get(self, name: str, default: Any = None) -> Any:
         self._require(name)
         return self._values.get(name, default)
 
@@ -50,9 +50,15 @@ class BoundInputs:
         self._require(name)
         return name in self._values
 
-    def __getitem__(self, name: str) -> object:
+    def __getitem__(self, name: str) -> Any:
         self._require(name)
         return self._values[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
 
     def _require(self, name: str) -> None:
         if name not in self._declared:
@@ -86,7 +92,9 @@ class ConceptDependency:
 
     def __post_init__(self) -> None:
         if self.kind not in _DEPENDENCY_KINDS:
-            raise ImplementationContractError(f"зависимость {self.key}: profile, standard или variant")
+            raise ImplementationContractError(
+                f"зависимость {self.key}: profile, standard или variant"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,13 +172,19 @@ def implements(
     def decorate(function: Callable[..., object]) -> Callable[..., object]:
         _require_mode(formula_id, mode, reason)
         if dynamic_inputs is not None and mode != "dynamic":
-            raise ImplementationContractError(f"{formula_id}: набор dynamic только у dynamic")
+            raise ImplementationContractError(
+                f"{formula_id}: набор dynamic только у dynamic"
+            )
         if unnamed_profile and not profile_field:
-            raise ImplementationContractError(f"{formula_id}: unnamed_profile требует profile_field")
+            raise ImplementationContractError(
+                f"{formula_id}: unnamed_profile требует profile_field"
+            )
         key = (metric_id, formula_id)
         current = REGISTRY.get(key)
         if current is not None and _qualified(current.function) != _qualified(function):
-            raise DuplicateImplementation(f"реализация уже зарегистрирована: {metric_id} {formula_id}")
+            raise DuplicateImplementation(
+                f"реализация уже зарегистрирована: {metric_id} {formula_id}"
+            )
         REGISTRY[key] = Implementation(
             metric_id,
             formula_id,
@@ -193,7 +207,9 @@ def implements(
 def _composed_placeholder(*_args: object, **_kwargs: object) -> None:
     """Лестница эту функцию не вызывает: формулу считает select_ratio → composed_ratio."""
 
-    raise ImplementationContractError("composed считается маршрутом select_ratio, не вызовом реестра")
+    raise ImplementationContractError(
+        "composed считается маршрутом select_ratio, не вызовом реестра"
+    )
 
 
 def composed(metric_id: str, formula_id: str, reason: str) -> None:
@@ -203,7 +219,9 @@ def composed(metric_id: str, formula_id: str, reason: str) -> None:
     key = (metric_id, formula_id)
     current = REGISTRY.get(key)
     if current is not None and current.mode != "composed":
-        raise DuplicateImplementation(f"реализация уже зарегистрирована: {metric_id} {formula_id}")
+        raise DuplicateImplementation(
+            f"реализация уже зарегистрирована: {metric_id} {formula_id}"
+        )
     REGISTRY[key] = Implementation(
         metric_id,
         formula_id,
@@ -219,7 +237,9 @@ def composed(metric_id: str, formula_id: str, reason: str) -> None:
 
 def _require_mode(formula_id: str, mode: str, reason: str) -> None:
     if mode not in _MODES:
-        raise ImplementationContractError(f"{formula_id}: способ реализации registered, composed или dynamic")
+        raise ImplementationContractError(
+            f"{formula_id}: способ реализации registered, composed или dynamic"
+        )
     if mode != "registered" and not reason.strip():
         raise ImplementationContractError(f"{formula_id}: у {mode} нет причины")
 
@@ -246,7 +266,9 @@ composed("inventory_turnover", "inventory_turnover", "состав целико�
 composed("receivables_turnover", "receivables_turnover", "состав целиком из каталога")
 composed("payables_turnover", "payables_turnover", "состав целиком из каталога")
 composed("cfo_margin", "cfo_margin", "состав целиком из каталога")
-composed("working_capital_turnover", "working_capital_turnover", "состав целиком из каталога")
+composed(
+    "working_capital_turnover", "working_capital_turnover", "состав целиком из каталога"
+)
 
 _IMPLEMENTATION_MODULES = (
     "finance_analysis.domain.calculation.cashflow.cash_flow",
@@ -273,7 +295,9 @@ def load_implementations() -> None:
         __import__(name)
 
 
-def formula_id_of(metric_id: str, variant: str | None, body: Mapping[str, object]) -> str:
+def formula_id_of(
+    metric_id: str, variant: str | None, body: Mapping[str, object]
+) -> str:
     declared = body.get("formula_id")
     if isinstance(declared, str) and declared:
         return declared
@@ -372,10 +396,16 @@ def profile_definition_problems(
         if item.profile_inputs is None:
             problems.append(f"{formula_id}: профильный состав не объявлен")
             continue
-        allowed = set(item.inputs) | set(item.optional_inputs) | set(item.profile_inputs)
-        extra = sorted(composition_concepts(definitions[(metric_id, formula_id)]) - allowed)
+        allowed = (
+            set(item.inputs) | set(item.optional_inputs) | set(item.profile_inputs)
+        )
+        extra = sorted(
+            composition_concepts(definitions[(metric_id, formula_id)]) - allowed
+        )
         if extra:
-            problems.append(f"{formula_id}: необъявленные профильные входы: {', '.join(extra)}")
+            problems.append(
+                f"{formula_id}: необъявленные профильные входы: {', '.join(extra)}"
+            )
     return problems
 
 
@@ -387,7 +417,11 @@ def _version_problem(formula_id: str, version: object) -> str | None:
     """
 
     prefix = f"{formula_id}@"
-    suffix = version[len(prefix) :] if isinstance(version, str) and version.startswith(prefix) else ""
+    suffix = (
+        version[len(prefix) :]
+        if isinstance(version, str) and version.startswith(prefix)
+        else ""
+    )
     if suffix.isascii() and suffix.isdigit() and str(int(suffix)) == suffix:
         return None
     return f"{formula_id}: implementation_version — {formula_id}@<целое>"

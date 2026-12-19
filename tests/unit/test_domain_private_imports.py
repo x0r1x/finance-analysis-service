@@ -41,7 +41,9 @@ def _known_domain_modules(domain: Path) -> set[str]:
     found: set[str] = set()
     for path in domain.rglob("*.py"):
         rel = path.relative_to(domain)
-        parts = rel.parent.parts if rel.name == "__init__.py" else rel.with_suffix("").parts
+        parts = (
+            rel.parent.parts if rel.name == "__init__.py" else rel.with_suffix("").parts
+        )
         if not parts or parts == (".",):
             continue
         dotted = ".".join(parts)
@@ -72,7 +74,9 @@ def _module_aliases(tree: ast.AST, package: str, known: set[str]) -> dict[str, s
                 if alias.asname:
                     aliases[alias.asname] = alias.name
                 else:
-                    aliases.setdefault(alias.name.split(".", 1)[0], alias.name.split(".", 1)[0])
+                    aliases.setdefault(
+                        alias.name.split(".", 1)[0], alias.name.split(".", 1)[0]
+                    )
             continue
         if not isinstance(node, ast.ImportFrom):
             continue
@@ -88,10 +92,14 @@ def _module_aliases(tree: ast.AST, package: str, known: set[str]) -> dict[str, s
     return aliases
 
 
-def _resolve_module(node: ast.AST, aliases: dict[str, str], known: set[str]) -> str | None:
+def _resolve_module(
+    node: ast.AST, aliases: dict[str, str], known: set[str]
+) -> str | None:
     if isinstance(node, ast.Name):
         found = aliases.get(node.id)
-        if found is not None and (_is_domain_module(found, known) or found == "finance_analysis"):
+        if found is not None and (
+            _is_domain_module(found, known) or found == "finance_analysis"
+        ):
             return found
         return None
     if isinstance(node, ast.Attribute):
@@ -147,7 +155,10 @@ def _private_uses(text: str, *, package: str, known: set[str]) -> list[str]:
 def _private_domain_imports(path: Path, known: set[str]) -> list[str]:
     text = path.read_text(encoding="utf-8")
     rel = path.relative_to(_ROOT).as_posix()
-    return [f"{rel}:{hit}" for hit in _private_uses(text, package=_package(path), known=known)]
+    return [
+        f"{rel}:{hit}"
+        for hit in _private_uses(text, package=_package(path), known=known)
+    ]
 
 
 def test_domain_modules_do_not_import_private_names():
@@ -164,9 +175,21 @@ _KNOWN = {"metrics", "mapping", "validation", "validation.catalog"}
 @pytest.mark.parametrize(
     ("source", "package", "hit"),
     [
-        ("import finance_analysis.domain.metrics as m\nx = m._x\n", "finance_analysis.domain", True),
-        ("import finance_analysis.domain.metrics as m\nm._x = 1\n", "finance_analysis.domain", True),
-        ("import finance_analysis.domain.metrics as m\ndel m._x\n", "finance_analysis.domain", True),
+        (
+            "import finance_analysis.domain.metrics as m\nx = m._x\n",
+            "finance_analysis.domain",
+            True,
+        ),
+        (
+            "import finance_analysis.domain.metrics as m\nm._x = 1\n",
+            "finance_analysis.domain",
+            True,
+        ),
+        (
+            "import finance_analysis.domain.metrics as m\ndel m._x\n",
+            "finance_analysis.domain",
+            True,
+        ),
         (
             "from finance_analysis.domain import metrics\nx = metrics._x\n",
             "finance_analysis.domain",
@@ -188,13 +211,21 @@ _KNOWN = {"metrics", "mapping", "validation", "validation.catalog"}
             "finance_analysis.domain",
             True,
         ),
-        ("from finance_analysis.domain.metrics import *\n", "finance_analysis.domain", True),
+        (
+            "from finance_analysis.domain.metrics import *\n",
+            "finance_analysis.domain",
+            True,
+        ),
         (
             "import finance_analysis.domain.metrics as m\nx = m.__name__\n",
             "finance_analysis.domain",
             False,
         ),
-        ("class C:\n    def f(self):\n        return self._x\n", "finance_analysis.domain", False),
+        (
+            "class C:\n    def f(self):\n        return self._x\n",
+            "finance_analysis.domain",
+            False,
+        ),
         ("def f(obj):\n    return obj._x\n", "finance_analysis.domain", False),
         ("mapping = {}\nx = mapping._x\n", "finance_analysis.domain", False),
         (
@@ -207,7 +238,11 @@ _KNOWN = {"metrics", "mapping", "validation", "validation.catalog"}
             "finance_analysis.domain",
             False,
         ),
-        ("from finance_analysis.domain.metrics import _sums\n", "finance_analysis.domain", True),
+        (
+            "from finance_analysis.domain.metrics import _sums\n",
+            "finance_analysis.domain",
+            True,
+        ),
         (
             "from .. import metrics\nx = metrics._x\n",
             "finance_analysis.domain.mapping",
@@ -245,7 +280,11 @@ def _outside_private_imports() -> set[tuple[str, str, tuple[str, ...]]]:
                 module = _resolved_module(package, node)
                 if module != _PREFIX and not module.startswith(_PREFIX + "."):
                     continue
-                names = tuple(sorted(alias.name for alias in node.names if _is_private(alias.name)))
+                names = tuple(
+                    sorted(
+                        alias.name for alias in node.names if _is_private(alias.name)
+                    )
+                )
                 if names:
                     found.add((rel, module, names))
     return found

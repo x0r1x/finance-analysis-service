@@ -32,7 +32,9 @@ def test_src_imports_glossary_through_the_facade():
 
 
 def test_glossary_store_keeps_the_label_limit_argument():
-    param = inspect.signature(GlossaryStore.__init__).parameters["model_type_max_labels"]
+    param = inspect.signature(GlossaryStore.__init__).parameters[
+        "model_type_max_labels"
+    ]
     assert param.kind is inspect.Parameter.KEYWORD_ONLY
     assert param.default == 3
     assert get_type_hints(GlossaryStore.__init__)["model_type_max_labels"] is int

@@ -48,7 +48,9 @@ def _col(index: int) -> str:
 def _book():
     """Три рабочих листа и баланс. Ось ОПиУ начинается с четвёртого квартала."""
 
-    cf_periods = [(2024, quarter) for quarter in range(1, 5)] + [(2025, quarter) for quarter in range(1, 5)]
+    cf_periods = [(2024, quarter) for quarter in range(1, 5)] + [
+        (2025, quarter) for quarter in range(1, 5)
+    ]
     pl_periods = [(2024, 4)] + [(2025, quarter) for quarter in range(1, 5)]
     book = Workbook()
     cf = book.active
@@ -132,7 +134,10 @@ def _model():
     for index, (year, quarter) in enumerate(cf_periods):
         period_id = add_period("cf", year, quarter, index, f"{quarter} кв. {year}")
         column = _col(index + 4)
-        for key, row_number, value in (("cf-interest", 5, Decimal(-10)), ("cf-debt", 8, Decimal(100))):
+        for key, row_number, value in (
+            ("cf-interest", 5, Decimal(-10)),
+            ("cf-debt", 8, Decimal(100)),
+        ):
             cell = f"CF!{column}{row_number}"
             facts.append(
                 {
@@ -159,13 +164,17 @@ def _model():
     rows.append(_row("cf-interest", _CF_INTEREST, sheet="CF", row_num=5, kind="fact"))
     rows.append(_row("cf-debt", _DEBT, sheet="CF", row_num=8, kind="fact"))
 
-    rows.append(_row("pl-title", _TITLE, sheet="PL", row_num=10, kind="abstract", indent=0))
+    rows.append(
+        _row("pl-title", _TITLE, sheet="PL", row_num=10, kind="abstract", indent=0)
+    )
     for key, number, label in (
         ("pl-revenue-head", 11, "Выручка"),
         ("pl-subtotal", 15, _SUBTOTAL),
         ("pl-tax-head", 22, "Налог"),
     ):
-        rows.append(_row(key, label, sheet="PL", row_num=number, kind="abstract", indent=0))
+        rows.append(
+            _row(key, label, sheet="PL", row_num=number, kind="abstract", indent=0)
+        )
     pl_path = [_TITLE, _SUBTOTAL]
     rows.append(
         _row(
@@ -206,7 +215,9 @@ def _model():
         period_id = add_period("pl", year, quarter, index, f"{quarter} кв. {year}")
         column = _col(index + 4)
         source_index = cf_periods.index((year, quarter))
-        letters = [_col(4 + cf_periods.index((year, older + 1))) for older in range(quarter)]
+        letters = [
+            _col(4 + cf_periods.index((year, older + 1))) for older in range(quarter)
+        ]
 
         def _sum(taken: list[str]) -> str:
             return "+".join(f"'CF'!{letter}5" for letter in reversed(taken))
@@ -240,7 +251,7 @@ def _model():
                 "ref_cell": f"PL!{column}10",
             }
         )
-        for key, row_number in (("pl-revenue", 12), ("pl-tax", 20)):
+        for key, _row_number in (("pl-revenue", 12), ("pl-tax", 20)):
             series.setdefault(key, {})[("pl", period_id)] = Decimal(1)
         series.setdefault("pl-interest", {})[("pl", period_id)] = Decimal(-10 * quarter)
         del source_index
@@ -274,7 +285,9 @@ def _model():
     )
     rows.append(_row("ratios-icr", "ICR", sheet="Ratios", row_num=5, kind="fact"))
     for key, number in (("balance-a", 4), ("balance-b", 8)):
-        rows.append(_row(key, "Займы и кредиты", sheet="Balance", row_num=number, kind="fact"))
+        rows.append(
+            _row(key, "Займы и кредиты", sheet="Balance", row_num=number, kind="fact")
+        )
         period_id = "balance-2025Q4"
         if ("balance", period_id) not in calendar:
             calendar[("balance", period_id)] = {
@@ -322,8 +335,17 @@ def test_synthetic_book_tags_the_income_statement_as_year_to_date():
         row_num=17,
         label_path=[_TITLE, _SUBTOTAL, _PL_INTEREST.strip()],
     )
-    assert classify_period_basis(bare, calendar=None, links=None, series=None) == ("ytd", "header")
-    formula_only = _row("pl-interest", _PL_INTEREST.strip(), sheet="PL", row_num=17, label_path=[_SUBTOTAL])
+    assert classify_period_basis(bare, calendar=None, links=None, series=None) == (
+        "ytd",
+        "header",
+    )
+    formula_only = _row(
+        "pl-interest",
+        _PL_INTEREST.strip(),
+        sheet="PL",
+        row_num=17,
+        label_path=[_SUBTOTAL],
+    )
     assert classify_period_basis(
         formula_only,
         calendar=model["calendar"],
@@ -367,12 +389,16 @@ def test_synthetic_book_tags_the_income_statement_as_year_to_date():
     assert last["components"]["ebitda"]
     assert last["scale_factor"]["ebitda"] == 1000
     assert last["scale_factor"]["interest"] is None
-    assert result["warnings"] == [{"code": "scale_assumed", "params": {"message": SCALE_ASSUMED}}]
+    assert result["warnings"] == [
+        {"code": "scale_assumed", "params": {"message": SCALE_ASSUMED}}
+    ]
     book, _cf_periods, _pl_periods = _book()
     assert book["Ratios"]["C2"].value == "тыс."
     assert all(book["CF"][f"{column}1"].value is None for column in "CDEFGHIJK")
     cited = ratio_cells(last, model["facts"], bindings, periods, frozenset())
-    assert {item["cell_id"] for item in cited} == set(last["components"]["interest"]) | set(last["components"]["ebitda"])
+    assert {item["cell_id"] for item in cited} == set(
+        last["components"]["interest"]
+    ) | set(last["components"]["ebitda"])
 
 
 def _ratio_binding(concept: str, key: str, item) -> dict:

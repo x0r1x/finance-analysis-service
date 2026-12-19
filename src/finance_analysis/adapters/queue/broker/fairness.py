@@ -39,7 +39,12 @@ def fair_keys(queue: str, user_id: str) -> tuple[str, str]:
 
 def _book(queue: str, user_id: str) -> tuple[str, str, str, str]:
     count, wait = fair_keys(queue, user_id)
-    return count, wait, f"fas:fair:open:{queue}:{user_id}", f"fas:fair:held:{queue}:{user_id}"
+    return (
+        count,
+        wait,
+        f"fas:fair:open:{queue}:{user_id}",
+        f"fas:fair:held:{queue}:{user_id}",
+    )
 
 
 def _kick_key(queue: str, user_id: str) -> str:
@@ -62,7 +67,9 @@ def _object(raw) -> dict | None:
     return json.loads(raw)
 
 
-async def admit(redis, queue: str, user_id: str, limit: int, op_id: str | None = None) -> int:
+async def admit(
+    redis, queue: str, user_id: str, limit: int, op_id: str | None = None
+) -> int:
     count_key, _wait, open_key, _held = _book(queue, user_id)
     try:
         admitted = await _eval(
@@ -89,14 +96,23 @@ async def push_waiting(redis, queue: str, user_id: str, payload: dict) -> None:
 
 async def rollback(redis, queue: str, user_id: str, op_id: str | None = None) -> None:
     count_key, _wait, open_key, _held = _book(queue, user_id)
-    await _eval(redis, _ROLLBACK, [count_key, open_key, _open_ops_key(queue, user_id)], [op_id or ""])
+    await _eval(
+        redis,
+        _ROLLBACK,
+        [count_key, open_key, _open_ops_key(queue, user_id)],
+        [op_id or ""],
+    )
 
 
-async def settle_open(redis, queue: str, user_id: str, op_id: str | None = None) -> None:
+async def settle_open(
+    redis, queue: str, user_id: str, op_id: str | None = None
+) -> None:
     """Допуск уже в ожидании или в потоке и больше не защищает слот."""
 
     _count, _wait, open_key, _held = _book(queue, user_id)
-    await _eval(redis, _SETTLE, [open_key, _open_ops_key(queue, user_id)], [op_id or ""])
+    await _eval(
+        redis, _SETTLE, [open_key, _open_ops_key(queue, user_id)], [op_id or ""]
+    )
 
 
 async def claim_delivery(redis, queue: str, user_id: str, op_id: str) -> bool:
@@ -112,7 +128,9 @@ async def claim_delivery(redis, queue: str, user_id: str, op_id: str) -> bool:
     return bool(int(won or 0))
 
 
-async def release_claim(redis, queue: str, user_id: str, op_id: str, *, delivered: bool) -> None:
+async def release_claim(
+    redis, queue: str, user_id: str, op_id: str, *, delivered: bool
+) -> None:
     """Отпускает право на kick. Доставленную операцию снимает и с held, сбойный kick — нет."""
 
     _count, _wait, _open, held_key = _book(queue, user_id)
@@ -248,14 +266,18 @@ async def _ensure_group(redis, queue: str):
         await redis.xgroup_create(queue, CONSUMER_GROUP, id="$", mkstream=True)
     except ResponseError as exc:
         if "BUSYGROUP" not in str(exc):
-            raise DependencyUnavailable("группа потребителя очереди не восстановлена") from exc
+            raise DependencyUnavailable(
+                "группа потребителя очереди не восстановлена"
+            ) from exc
     found = await _group(redis, queue)
     if found is None:
         raise DependencyUnavailable("группа потребителя очереди не восстановлена")
     return found
 
 
-def _holds(ident: tuple[int, int], last: tuple[int, int], pending: set[tuple[int, int]]) -> bool:
+def _holds(
+    ident: tuple[int, int], last: tuple[int, int], pending: set[tuple[int, int]]
+) -> bool:
     return ident in pending or ident > last
 
 
@@ -355,7 +377,9 @@ async def _pending_ids(redis, queue: str) -> set[tuple[int, int]]:
     if total <= 0:
         return set()
     try:
-        rows = await redis.xpending_range(queue, CONSUMER_GROUP, min="-", max="+", count=total)
+        rows = await redis.xpending_range(
+            queue, CONSUMER_GROUP, min="-", max="+", count=total
+        )
     except ResponseError as exc:
         raise DependencyUnavailable("ожидание группы потребителя не прочитано") from exc
     found = set()

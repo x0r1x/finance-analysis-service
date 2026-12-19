@@ -85,7 +85,9 @@ def runtime_row(
     plan = "missing"
     incomplete = False
     if definition:
-        plan, incomplete = _plan(metric, formula_id, expression, implementation, expressions, windows)
+        plan, incomplete = _plan(
+            metric, formula_id, expression, implementation, expressions, windows
+        )
     return RuntimeRow(
         metric=metric,
         implementation_version=version,
@@ -136,9 +138,13 @@ def _plan(metric, formula_id, expression, implementation, expressions, windows):
     if norm.rate and norm.rates == (norm.rate,):
         norm = replace(norm, rates=())
     branch = branch_for(metric, variant=variant)
-    refused = branch is not None and refuse_definition(
-        metric, branch, SimpleNamespace(normalized_expression=norm), None
-    ) is not None
+    refused = (
+        branch is not None
+        and refuse_definition(
+            metric, branch, SimpleNamespace(normalized_expression=norm), None
+        )
+        is not None
+    )
     if refused:
         return "refused", False
     return "declared", _unpinned(implementation, branch, _pins(norm))

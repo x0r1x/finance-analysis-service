@@ -47,11 +47,14 @@ class CashSectionIdentity(Rule):
 
 
 def _finding(rule: Rule, data: AuditInput, check: SectionCheck) -> Finding:
-    params = {"periods": [check.period_id]}
+    params: dict[str, object] = {"periods": [check.period_id]}
     if check.issues:
         params.update(
             message="Сверка итогов разделов денежных потоков не выполнена",
-            issues=[{"role": role, "reason": reason} for role, reason in check.issues.items()],
+            issues=[
+                {"role": role, "reason": reason}
+                for role, reason in check.issues.items()
+            ],
         )
     else:
         params.update(
@@ -64,8 +67,12 @@ def _finding(rule: Rule, data: AuditInput, check: SectionCheck) -> Finding:
         if check.embedded_fx is not None:
             params["embedded_fx"] = check.embedded_fx
     return rule.finding(
-        data, row_key=check.row_key, axis_id=check.axis_id, period_id=check.period_id,
-        locations=dict.fromkeys(check.locations), params=params,
+        data,
+        row_key=check.row_key,
+        axis_id=check.axis_id,
+        period_id=check.period_id,
+        locations=dict.fromkeys(check.locations),
+        params=params,
     )
 
 
@@ -75,33 +82,76 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[SectionCheck]):
         refs = []
         for item in check.inputs:
             fact = item.fact
-            book.fact_uses.append(FactUse(
-                concept=item.concept, cell_id=fact["cell_id"], axis_id=check.axis_id, period_id=check.period_id,
-                timeline_id=None, period_index=None, field="value_raw" if fact.get("value_raw") is not None else "value_dec",
-                sheet=True, raw_value=item.raw, effective_value=item.value, scale_factor=item.factor,
-                scale_policy="published_ncf_scale", scale_applied=item.factor != check.factor,
-                normalization_source="row_scale_factor", result_axis_id=check.axis_id,
-                result_period_id=check.period_id, operand=item.role,
-                binding_key=data.rows_by_key[fact["row_key"]]["binding_key"],
-            ))
+            book.fact_uses.append(
+                FactUse(
+                    concept=item.concept,
+                    cell_id=fact["cell_id"],
+                    axis_id=check.axis_id,
+                    period_id=check.period_id,
+                    timeline_id=None,
+                    period_index=None,
+                    field="value_raw"
+                    if fact.get("value_raw") is not None
+                    else "value_dec",
+                    sheet=True,
+                    raw_value=item.raw,
+                    effective_value=item.value,
+                    scale_factor=item.factor,
+                    scale_policy="published_ncf_scale",
+                    scale_applied=item.factor != check.factor,
+                    normalization_source="row_scale_factor",
+                    result_axis_id=check.axis_id,
+                    result_period_id=check.period_id,
+                    operand=item.role,
+                    binding_key=data.rows_by_key[fact["row_key"]]["binding_key"],
+                )
+            )
             refs.append(f"cell:{fact['cell_id']}")
-        params = {"currency": check.currency, "scale_factor": str(check.factor), "tolerance": str(TOLERANCE)}
+        params: dict[str, object] = {
+            "currency": check.currency,
+            "scale_factor": str(check.factor),
+            "tolerance": str(TOLERANCE),
+        }
         if check.embedded_fx is not None:
             params["embedded_fx"] = check.embedded_fx
-        step = TransformationStep(1, "cash_section_residual", tuple(refs), check.residual, params)
-        book.periods.append(PeriodResult(
-            check.axis_id, check.period_id, "computed", None, check.residual, None, None, (step,),
-        ))
+        step = TransformationStep(
+            1, "cash_section_residual", tuple(refs), check.residual, params
+        )
+        book.periods.append(
+            PeriodResult(
+                check.axis_id,
+                check.period_id,
+                "computed",
+                None,
+                check.residual,
+                None,
+                None,
+                (step,),
+            )
+        )
     return book.freeze("executed", rule.code)
 
 
 CASH_SECTION_IDENTITY_BREAK = CashSectionIdentity(
-    "cash_section_identity_break", "1", "quantitative", "high", (),
+    "cash_section_identity_break",
+    "1",
+    "quantitative",
+    "high",
+    (),
     "Итоги разделов денежных потоков расходятся с опубликованным чистым потоком",
-    ROWS_LINKS | {"glossary"}, 2, finding_kind="error",
+    ROWS_LINKS | {"glossary"},
+    2,
+    finding_kind="error",
 )
 CASH_SECTION_IDENTITY_UNCHECKED = CashSectionIdentity(
-    "cash_section_identity_unchecked", "1", "omission", "medium", (),
+    "cash_section_identity_unchecked",
+    "1",
+    "omission",
+    "medium",
+    (),
     "Сверка итогов разделов денежных потоков не выполнена",
-    ROWS_LINKS | {"glossary"}, 2, finding_kind="warning", unchecked=True,
+    ROWS_LINKS | {"glossary"},
+    2,
+    finding_kind="warning",
+    unchecked=True,
 )

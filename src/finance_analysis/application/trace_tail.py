@@ -128,7 +128,9 @@ def _accept_qualities(accept: str):
         yield media, quality
 
 
-def record_llcr_book_unavailable(analysis_id: str, execution_id: str, reason: str) -> None:
+def record_llcr_book_unavailable(
+    analysis_id: str, execution_id: str, reason: str
+) -> None:
     """Книга не опубликована. Заглушка и статус основного следа не меняются."""
 
     from finance_analysis.application.metrics import LLCR_BOOK_UNAVAILABLE
@@ -142,7 +144,9 @@ def record_llcr_book_unavailable(analysis_id: str, execution_id: str, reason: st
     )
 
 
-def record_trace_failure(analysis_id: str, execution_id: str, stage: str, exc: BaseException) -> None:
+def record_trace_failure(
+    analysis_id: str, execution_id: str, stage: str, exc: BaseException
+) -> None:
     """ERROR для повтора: идентификаторы, стадия и тип исключения. Значений нет."""
 
     from finance_analysis.application.metrics import TRACE_WRITE_FAILURES
@@ -164,6 +168,92 @@ def log_trace_metrics(*, cells: int, dropped: int, additions: int) -> None:
         dropped,
         additions,
     )
+
+
+def _trace_payload(
+    analysis_id,
+    execution_id,
+    *,
+    periods,
+    fact_uses,
+    evidence,
+    retention,
+    moment,
+    execution_source,
+    actor_fields,
+):
+    view = (
+        view_from_evidence(evidence)
+        if evidence is not None
+        else limit_trace(periods or [], fact_uses=fact_uses)
+    )
+    if execution_source is not None:
+        view["execution_source"] = execution_source
+    for key in (
+        "actor_type",
+        "actor_id",
+        "confirmation_kind",
+        "binding_key",
+        "state_seq",
+        "inputs",
+    ):
+        if actor_fields is not None and key in actor_fields:
+            view[key] = actor_fields[key]
+    policy = retention_policy(retention, now=moment)
+    dropped = list(view.pop("dropped_cells", []))
+    key = _object_key(analysis_id, execution_id)
+    envelope = {
+        "analysis_id": analysis_id,
+        "execution_id": execution_id,
+        "dropped_cells": dropped,
+    }
+    body = fit_object(view, envelope, byte_limit=OBJECT_BYTE_LIMIT)
+    return view, body, key, policy
+
+
+async def _write_trace_object(
+    store, pointer, analysis_id, execution_id, key, body, policy
+):
+    wrote = False
+    try:
+        await store.put_if_absent(key, body)
+        wrote = True
+    except AlreadyExists:
+        wrote = False
+    except Exception as exc:
+        raise TracePublishError("put", execution_id) from exc
+    if not wrote:
+        try:
+            found = await store.get(key)
+        except Exception as exc:
+            raise TracePublishError("put", execution_id) from exc
+        if found != body:
+            raise TracePublishError("put", execution_id) from InvalidArgument(
+                "след с этим execution_id уже записан другим телом"
+            )
+    slot = "pending_retention" if policy is not None else "pending_commit"
+    try:
+        pointer.set_state(analysis_id, execution_id, slot)
+    except Exception as exc:
+        raise TracePublishError("pointer", execution_id) from exc
+    return slot
+
+
+async def _hold_trace_object(pointer, analysis_id, execution_id, key, policy, retainer):
+    if policy is None or retainer is None:
+        raise TracePublishError("retention", execution_id) from InvalidArgument(
+            "для удержания нужен замок объекта"
+        )
+    try:
+        await retainer.hold(key, mode=policy.mode, until=policy.until)
+    except Exception as exc:
+        raise TracePublishError("retention", execution_id) from exc
+    slot = "pending_commit"
+    try:
+        pointer.set_state(analysis_id, execution_id, slot)
+    except Exception as exc:
+        raise TracePublishError("pointer", execution_id) from exc
+    return slot
 
 
 async def publish_trace(
@@ -196,21 +286,17 @@ async def publish_trace(
     """
 
     moment = now or datetime.now(UTC)
-    view = view_from_evidence(evidence) if evidence is not None else limit_trace(periods or [], fact_uses=fact_uses)
-    if execution_source is not None:
-        view["execution_source"] = execution_source
-    for key in ("actor_type", "actor_id", "confirmation_kind", "binding_key", "state_seq", "inputs"):
-        if actor_fields is not None and key in actor_fields:
-            view[key] = actor_fields[key]
-    policy = retention_policy(retention, now=moment)
-    dropped = list(view.pop("dropped_cells", []))
-    key = _object_key(analysis_id, execution_id)
-    envelope = {
-        "analysis_id": analysis_id,
-        "execution_id": execution_id,
-        "dropped_cells": dropped,
-    }
-    body = fit_object(view, envelope, byte_limit=OBJECT_BYTE_LIMIT)
+    view, body, key, policy = _trace_payload(
+        analysis_id,
+        execution_id,
+        periods=periods,
+        fact_uses=fact_uses,
+        evidence=evidence,
+        retention=retention,
+        moment=moment,
+        execution_source=execution_source,
+        actor_fields=actor_fields,
+    )
     retained = None if policy is None else policy.until.isoformat()
     try:
         slot = pointer.reserve(
@@ -228,30 +314,13 @@ async def publish_trace(
     if slot == "committed":
         # Ограничение этой версии: подтверждённый след возвращается как есть.
         # Повтор спутника без пересчёта метрики — работа следующей версии.
-        return await read_trace(store, pointer, analysis_id=analysis_id, execution_id=execution_id)
+        return await read_trace(
+            store, pointer, analysis_id=analysis_id, execution_id=execution_id
+        )
     if slot in {"reserved", "pending_object", "pending"}:
-        wrote = False
-        try:
-            await store.put_if_absent(key, body)
-            wrote = True
-        except AlreadyExists:
-            wrote = False
-        except Exception as exc:
-            raise TracePublishError("put", execution_id) from exc
-        if not wrote:
-            try:
-                found = await store.get(key)
-            except Exception as exc:
-                raise TracePublishError("put", execution_id) from exc
-            if found != body:
-                raise TracePublishError("put", execution_id) from InvalidArgument(
-                    "след с этим execution_id уже записан другим телом"
-                )
-        slot = "pending_retention" if policy is not None else "pending_commit"
-        try:
-            pointer.set_state(analysis_id, execution_id, slot)
-        except Exception as exc:
-            raise TracePublishError("pointer", execution_id) from exc
+        slot = await _write_trace_object(
+            store, pointer, analysis_id, execution_id, key, body, policy
+        )
     if slot in {"pending_retention", "pending_commit"}:
         await _require_same_body(
             store,
@@ -262,17 +331,9 @@ async def publish_trace(
             retainer=retainer,
         )
     if slot == "pending_retention":
-        if policy is None or retainer is None:
-            raise TracePublishError("retention", execution_id) from InvalidArgument("для удержания нужен замок объекта")
-        try:
-            await retainer.hold(key, mode=policy.mode, until=policy.until)
-        except Exception as exc:
-            raise TracePublishError("retention", execution_id) from exc
-        slot = "pending_commit"
-        try:
-            pointer.set_state(analysis_id, execution_id, slot)
-        except Exception as exc:
-            raise TracePublishError("pointer", execution_id) from exc
+        slot = await _hold_trace_object(
+            pointer, analysis_id, execution_id, key, policy, retainer
+        )
     row = {
         "analysis_id": analysis_id,
         "execution_id": execution_id,
@@ -303,7 +364,11 @@ async def publish_trace(
     except Exception as exc:
         raise TracePublishError("pointer", execution_id) from exc
     additions = sums_additions if evidence is None else evidence.sums_additions
-    log_trace_metrics(cells=len(view["cited_cells"]), dropped=view["dropped_cell_count"], additions=additions)
+    log_trace_metrics(
+        cells=len(view["cited_cells"]),
+        dropped=view["dropped_cell_count"],
+        additions=additions,
+    )
     return view
 
 
@@ -322,7 +387,10 @@ async def publish_llcr_book(
 ) -> None:
     """Пишет книгу LLCR отдельно от заглушки. Сбой книги заглушку не откатывает."""
 
-    if getattr(evidence, "metric", None) != "llcr" or evidence.evidence_status != "evidence_available":
+    if (
+        getattr(evidence, "metric", None) != "llcr"
+        or evidence.evidence_status != "evidence_available"
+    ):
         return
     row = pointer.get(analysis_id, execution_id)
     if row is None:
@@ -330,7 +398,14 @@ async def publish_llcr_book(
     view = view_from_evidence(evidence)
     if execution_source is not None:
         view["execution_source"] = execution_source
-    for key in ("actor_type", "actor_id", "confirmation_kind", "binding_key", "state_seq", "inputs"):
+    for key in (
+        "actor_type",
+        "actor_id",
+        "confirmation_kind",
+        "binding_key",
+        "state_seq",
+        "inputs",
+    ):
         if actor_fields is not None and key in actor_fields:
             view[key] = actor_fields[key]
     moment = now or datetime.now(UTC)
@@ -345,7 +420,9 @@ async def publish_llcr_book(
     try:
         body = fit_object(view, envelope, byte_limit=OBJECT_BYTE_LIMIT)
     except TraceLimitError:
-        await _mark_llcr_unavailable(store, key, analysis_id, execution_id, "over_limit")
+        await _mark_llcr_unavailable(
+            store, key, analysis_id, execution_id, "over_limit"
+        )
         record_llcr_book_unavailable(analysis_id, execution_id, "over_limit")
         return
     try:
@@ -360,7 +437,9 @@ async def publish_llcr_book(
         return
     if retainer is None:
         await store.delete_prefix(key)
-        raise TracePublishError("retention", execution_id) from InvalidArgument("для удержания нужен замок объекта")
+        raise TracePublishError("retention", execution_id) from InvalidArgument(
+            "для удержания нужен замок объекта"
+        )
     try:
         await retainer.hold(key, mode=policy.mode, until=policy.until)
     except Exception as exc:
@@ -368,7 +447,9 @@ async def publish_llcr_book(
         raise TracePublishError("retention", execution_id) from exc
 
 
-async def _keep_same_book(store, key: str, body: bytes, analysis_id: str, execution_id: str) -> None:
+async def _keep_same_book(
+    store, key: str, body: bytes, analysis_id: str, execution_id: str
+) -> None:
     """Повтор той же книги остаётся. Чужое тело не затирает первое."""
 
     try:
@@ -376,13 +457,19 @@ async def _keep_same_book(store, key: str, body: bytes, analysis_id: str, execut
     except NotFound as exc:
         raise TracePublishError("put", execution_id) from exc
     if found != body:
-        LOG.error("llcr_book_conflict analysis_id=%s execution_id=%s", analysis_id, execution_id)
+        LOG.error(
+            "llcr_book_conflict analysis_id=%s execution_id=%s",
+            analysis_id,
+            execution_id,
+        )
         raise TracePublishError("put", execution_id) from InvalidArgument(
             "книга llcr с этим execution_id уже записана другим телом"
         )
 
 
-async def _mark_llcr_unavailable(store, key: str, analysis_id: str, execution_id: str, reason: str) -> None:
+async def _mark_llcr_unavailable(
+    store, key: str, analysis_id: str, execution_id: str, reason: str
+) -> None:
     """Метка вместо книги. Заглушка её не читает: в теле нет ``trace``."""
 
     body = json.dumps(
@@ -397,7 +484,9 @@ async def _mark_llcr_unavailable(store, key: str, analysis_id: str, execution_id
         raise TracePublishError("put", execution_id) from exc
 
 
-async def llcr_unavailable_reason(store, pointer, *, analysis_id: str, execution_id: str) -> str | None:
+async def llcr_unavailable_reason(
+    store, pointer, *, analysis_id: str, execution_id: str
+) -> str | None:
     """Почему книги нет. Нет метки — причины нет, заглушка всё равно читается."""
 
     row = pointer.get(analysis_id, execution_id)
@@ -417,7 +506,9 @@ async def llcr_unavailable_reason(store, pointer, *, analysis_id: str, execution
     return str(reason) if reason else None
 
 
-async def read_llcr_book(store, pointer, *, analysis_id: str, execution_id: str) -> dict | None:
+async def read_llcr_book(
+    store, pointer, *, analysis_id: str, execution_id: str
+) -> dict | None:
     """Книга LLCR подтверждённого следа. Нет объекта — представления нет."""
 
     row = pointer.get(analysis_id, execution_id)
@@ -434,7 +525,10 @@ async def read_llcr_book(store, pointer, *, analysis_id: str, execution_id: str)
     trace = payload.get("trace") if isinstance(payload, dict) else None
     if not isinstance(trace, dict):
         return None
-    if trace.get("metric") != "llcr" or trace.get("evidence_status") != "evidence_available":
+    if (
+        trace.get("metric") != "llcr"
+        or trace.get("evidence_status") != "evidence_available"
+    ):
         return None
     return trace
 
@@ -442,17 +536,23 @@ async def read_llcr_book(store, pointer, *, analysis_id: str, execution_id: str)
 async def read_trace(store, pointer, *, analysis_id: str, execution_id: str) -> dict:
     """Компактный DTO. Отброшенные ячейки сюда не возвращаются."""
 
-    payload = await _payload(store, pointer, analysis_id=analysis_id, execution_id=execution_id)
+    payload = await _payload(
+        store, pointer, analysis_id=analysis_id, execution_id=execution_id
+    )
     trace = payload.get("trace")
     if not isinstance(trace, dict):
         return dict(_MISSING)
     return trace
 
 
-async def read_trace_archive(store, pointer, *, analysis_id: str, execution_id: str) -> dict:
+async def read_trace_archive(
+    store, pointer, *, analysis_id: str, execution_id: str
+) -> dict:
     """Полный объект, включая `dropped_cells`."""
 
-    payload = await _payload(store, pointer, analysis_id=analysis_id, execution_id=execution_id)
+    payload = await _payload(
+        store, pointer, analysis_id=analysis_id, execution_id=execution_id
+    )
     if not isinstance(payload.get("trace"), dict):
         return {"dropped_cells": [], "trace": dict(_MISSING)}
     return payload
@@ -514,7 +614,9 @@ async def reconcile_traces(store, pointer, *, retainer=None) -> dict:
     }
 
 
-async def delete_analysis_traces(store, pointer, analysis_id: str, *, now: datetime | None = None) -> None:
+async def delete_analysis_traces(
+    store, pointer, analysis_id: str, *, now: datetime | None = None
+) -> None:
     """До `retained_until` объект остаётся. После даты удаляются объект и строка."""
 
     moment = now or datetime.now(UTC)
@@ -544,13 +646,17 @@ async def sweep_expired_traces(store, pointer, *, now: datetime) -> int:
     return removed
 
 
-async def _require_same_body(store, key: str, body: bytes, execution_id: str, *, policy, retainer) -> None:
+async def _require_same_body(
+    store, key: str, body: bytes, execution_id: str, *, policy, retainer
+) -> None:
     """Чужое тело — конфликт. Пропавший объект на этой стадии восстанавливается, а не подтверждается."""
 
     try:
         found = await store.get(key)
     except NotFound:
-        await _recover_missing_object(store, key, body, execution_id, policy=policy, retainer=retainer)
+        await _recover_missing_object(
+            store, key, body, execution_id, policy=policy, retainer=retainer
+        )
         return
     if found != body:
         raise TracePublishError("put", execution_id) from InvalidArgument(
@@ -558,7 +664,9 @@ async def _require_same_body(store, key: str, body: bytes, execution_id: str, *,
         )
 
 
-async def _recover_missing_object(store, key: str, body: bytes, execution_id: str, *, policy, retainer) -> None:
+async def _recover_missing_object(
+    store, key: str, body: bytes, execution_id: str, *, policy, retainer
+) -> None:
     """Пишет тело заново через put_if_absent, сверяет его и ставит замок, если он нужен.
 
     Возврат из этой функции значит, что объект уже лежит и совпадает с телом.
@@ -582,7 +690,9 @@ async def _recover_missing_object(store, key: str, body: bytes, execution_id: st
     if policy is None:
         return
     if retainer is None:
-        raise TracePublishError("retention", execution_id) from InvalidArgument("для удержания нужен замок объекта")
+        raise TracePublishError("retention", execution_id) from InvalidArgument(
+            "для удержания нужен замок объекта"
+        )
     try:
         await retainer.hold(key, mode=policy.mode, until=policy.until)
     except Exception as exc:

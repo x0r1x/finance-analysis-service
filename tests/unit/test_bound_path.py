@@ -41,7 +41,9 @@ def _expr(**kwargs) -> MetricExpression:
     return MetricExpression(**kwargs)
 
 
-def _definition(metric: str, expression: MetricExpression, *, executor_key: str, **kwargs):
+def _definition(
+    metric: str, expression: MetricExpression, *, executor_key: str, **kwargs
+):
     semantic_model_version = kwargs.pop("semantic_model_version", None)
     return compile_definition(
         CatalogMetricRecord(
@@ -79,7 +81,12 @@ def _bind(concept: str, row: str) -> dict:
 
 
 def _fact(row: str, value: str, period: str = "Y1") -> dict:
-    return {"row_key": row, "axis_id": "a", "period_id": period, "normalized_value": value}
+    return {
+        "row_key": row,
+        "axis_id": "a",
+        "period_id": period,
+        "normalized_value": value,
+    }
 
 
 def _periods(*indexes: int) -> list[dict]:
@@ -96,7 +103,9 @@ def _periods(*indexes: int) -> list[dict]:
 
 
 def _request(metric: str, facts, bindings, **kwargs) -> CalculationRequest:
-    concepts = frozenset({"cfads", "ebitda", "ebit", "debt_service", "interest", "principal"})
+    concepts = frozenset(
+        {"cfads", "ebitda", "ebit", "debt_service", "interest", "principal"}
+    )
     return CalculationRequest(
         metric=metric,
         common={
@@ -123,7 +132,11 @@ def _context(definition=None, plan=None) -> MetricExecutionContext:
 def _plan(definition, concepts: tuple[str, ...], **kwargs):
     from finance_analysis.domain.calculation import resolve_metric_plan
 
-    if kwargs.get("inputs") is None and kwargs.get("status", "resolved") == "resolved" and not kwargs.get("manual"):
+    if (
+        kwargs.get("inputs") is None
+        and kwargs.get("status", "resolved") == "resolved"
+        and not kwargs.get("manual")
+    ):
         bindings = [_bind(name, name) for name in concepts]
         return resolve_metric_plan(
             definition.metric_id,
@@ -144,7 +157,10 @@ def _plan(definition, concepts: tuple[str, ...], **kwargs):
         status=kwargs.get("status", "resolved"),
         inputs=kwargs.get(
             "inputs",
-            tuple(ResolvedInput(name, "all_of", "formula", name, name) for name in concepts),
+            tuple(
+                ResolvedInput(name, "all_of", "formula", name, name)
+                for name in concepts
+            ),
         ),
         diagnostic=(),
         rejected=(),
@@ -167,8 +183,12 @@ def test_bound_dscr_uses_plan_slots(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("_plan_rows")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics._plan_rows", boom)
-    definition = _coverage("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    monkeypatch.setattr(
+        "finance_analysis.domain.calculation.coverage.engine.metrics._plan_rows", boom
+    )
+    definition = _coverage(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     confirmed = _bind("cfads", "z-confirmed")
     decoy = _bind("cfads", "a-decoy")
     debt = _bind("debt_service", "debt")
@@ -193,7 +213,10 @@ def test_bound_icr_keeps_selected_one_of(monkeypatch):
     def boom(*_args, **_kwargs):
         raise AssertionError("choose_one_of")
 
-    monkeypatch.setattr("finance_analysis.domain.calculation.coverage.engine.metrics.choose_one_of", boom)
+    monkeypatch.setattr(
+        "finance_analysis.domain.calculation.coverage.engine.metrics.choose_one_of",
+        boom,
+    )
     definition = _coverage(
         "icr",
         _expr(
@@ -212,7 +235,11 @@ def test_bound_icr_keeps_selected_one_of(monkeypatch):
         ),
     )
     facts = [_fact("ebitda", "80"), _fact("ebit", "20"), _fact("interest", "-10")]
-    bindings = [_bind("ebitda", "ebitda"), _bind("ebit", "ebit"), _bind("interest", "interest")]
+    bindings = [
+        _bind("ebitda", "ebitda"),
+        _bind("ebit", "ebit"),
+        _bind("interest", "interest"),
+    ]
     outcome = run_calculation(
         "select_ratio",
         _request("icr", facts, bindings),
@@ -227,7 +254,9 @@ def test_bound_calculation_does_not_promote_missing_to_zero():
 
     from finance_analysis.domain.calculation import resolve_metric_plan
 
-    definition = _coverage("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    definition = _coverage(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     bindings = [_bind("cfads", "cfads"), _bind("debt_service", "debt")]
     plan = resolve_metric_plan("dscr", bindings, None, definition=definition)
     facts = [
@@ -259,8 +288,18 @@ def test_bound_calculation_rejects_foreign_semantic_version():
         _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)),
         semantic_model_version="smv-current",
     )
-    same = _plan(definition, ("cfads", "debt_service"), manual=True, semantic_model_version="smv-current")
-    foreign = _plan(definition, ("cfads", "debt_service"), manual=True, semantic_model_version="smv-foreign")
+    same = _plan(
+        definition,
+        ("cfads", "debt_service"),
+        manual=True,
+        semantic_model_version="smv-current",
+    )
+    foreign = _plan(
+        definition,
+        ("cfads", "debt_service"),
+        manual=True,
+        semantic_model_version="smv-foreign",
+    )
     assert definition.definition_hash == same.definition_hash
     assert foreign.definition_hash == definition.definition_hash
 
@@ -281,7 +320,9 @@ def test_bound_calculation_rejects_foreign_semantic_version():
 
         def execute(self, _context) -> CalculationOutcome:
             self.called = True
-            return CalculationOutcome(result={"metric": "dscr", "rows": []}, evidence=None)
+            return CalculationOutcome(
+                result={"metric": "dscr", "rows": []}, evidence=None
+            )
 
     ran = _Ran()
     assert execute_bound(ran, definition, same).result["rows"] == []
@@ -322,17 +363,25 @@ def test_unbound_legacy_path_is_explicit(monkeypatch):
         return real_bound(executor, definition, plan, **kwargs)
 
     monkeypatch.setattr(metric_dispatch, "execute_bound", execute_bound_spy)
-    dscr = _coverage("dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",)))
+    dscr = _coverage(
+        "dscr", _expr(numerator_plus=("cfads",), denominator_plus=("debt_service",))
+    )
     legacy_facts = [_fact("cfads", "80"), _fact("debt_service", "-10")]
     legacy_bindings = [_bind("cfads", "cfads"), _bind("debt_service", "debt_service")]
     resolved = _plan(dscr, ("cfads", "debt_service"))
 
-    missing_plan = run_calculation("select_ratio", _request("dscr", [], []), _context(dscr, None))
+    missing_plan = run_calculation(
+        "select_ratio", _request("dscr", [], []), _context(dscr, None)
+    )
     assert missing_plan.result["status"] == "missing_input"
     assert missing_plan.result.get("reason") not in _BOUND_REASONS
 
-    unresolved = _plan(dscr, ("cfads", "debt_service"), manual=True, status="needs_input")
-    held = run_calculation("select_ratio", _request("dscr", [], []), _context(dscr, unresolved))
+    unresolved = _plan(
+        dscr, ("cfads", "debt_service"), manual=True, status="needs_input"
+    )
+    held = run_calculation(
+        "select_ratio", _request("dscr", [], []), _context(dscr, unresolved)
+    )
     assert held.result["status"] == "needs_input"
     assert held.result.get("reason") != "plan_not_resolved"
 
@@ -364,7 +413,9 @@ def test_unbound_legacy_path_is_explicit(monkeypatch):
         }
         if metric == "adscr":
             direct = adscr(direction="lookback", plan=resolved, collect=None, **common)
-            request = CalculationRequest(metric=metric, direction="lookback", common=common)
+            request = CalculationRequest(
+                metric=metric, direction="lookback", common=common
+            )
         else:
             direct = dscr_reductions(metric, plan=resolved, collect=None, **common)
             request = CalculationRequest(metric=metric, common=common)

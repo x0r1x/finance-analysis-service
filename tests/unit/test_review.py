@@ -87,7 +87,9 @@ def test_s3_ssl_follows_endpoint():
 
 
 def test_container_rejects_loopback_redis():
-    host = Settings(_env_file=None, FAS_REDIS_URL="redis://127.0.0.1:6379/1", FAS_IN_CONTAINER=False)
+    host = Settings(
+        _env_file=None, FAS_REDIS_URL="redis://127.0.0.1:6379/1", FAS_IN_CONTAINER=False
+    )
     assert host.fas_in_container is False
     for url in (
         "redis://127.0.0.1:6379/1",
@@ -96,7 +98,9 @@ def test_container_rejects_loopback_redis():
     ):
         with pytest.raises(ValidationError):
             Settings(_env_file=None, FAS_REDIS_URL=url, FAS_IN_CONTAINER=True)
-    remote = Settings(_env_file=None, FAS_REDIS_URL="redis://redis:6379/1", FAS_IN_CONTAINER=True)
+    remote = Settings(
+        _env_file=None, FAS_REDIS_URL="redis://redis:6379/1", FAS_IN_CONTAINER=True
+    )
     assert remote.fas_redis_url == "redis://redis:6379/1"
 
 
@@ -107,7 +111,9 @@ def test_require_admin_token_fail_closed():
     assert ok.fas_require_admin_token is False
     assert ok.fas_admin_token is None
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, FAS_REDIS_URL="redis://unused", FAS_REQUIRE_ADMIN_TOKEN=True)
+        Settings(
+            _env_file=None, FAS_REDIS_URL="redis://unused", FAS_REQUIRE_ADMIN_TOKEN=True
+        )
     with pytest.raises(ValidationError):
         Settings(
             _env_file=None,
@@ -126,7 +132,12 @@ def test_require_admin_token_fail_closed():
 
 
 def test_s3_url_without_credentials_is_rejected(monkeypatch):
-    for name in ("FAS_S3_BUCKET", "FAS_S3_ACCESS_KEY", "FAS_S3_SECRET_KEY", "FAS_S3_ENDPOINT"):
+    for name in (
+        "FAS_S3_BUCKET",
+        "FAS_S3_ACCESS_KEY",
+        "FAS_S3_SECRET_KEY",
+        "FAS_S3_ENDPOINT",
+    ):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(ValidationError):
         _settings_for("s3://bucket/prefix")
@@ -151,17 +162,25 @@ def test_required_duckdb_limit_failure_is_raised():
             return self
 
     with pytest.raises(RuntimeError):
-        _apply_limits(Engine(), Settings(WREN_DUCKDB_MEMORY_MB=256, WREN_DUCKDB_THREADS=1))
+        _apply_limits(
+            Engine(), Settings(WREN_DUCKDB_MEMORY_MB=256, WREN_DUCKDB_THREADS=1)
+        )
 
 
 def test_expand_ref_caps_rectangle():
-    cells, truncated = expand_ref("A1:B2", default_sheet="S", used_rows=100, used_cols=10)
+    cells, truncated = expand_ref(
+        "A1:B2", default_sheet="S", used_rows=100, used_cols=10
+    )
     assert truncated is False
     assert cells == ["S!A1", "S!B1", "S!A2", "S!B2"]
-    cells, truncated = expand_ref("A1:XFD1048576", default_sheet="S", used_rows=10, used_cols=3)
+    cells, truncated = expand_ref(
+        "A1:XFD1048576", default_sheet="S", used_rows=10, used_cols=3
+    )
     assert truncated is True
     assert len(cells) == 30
-    cells, truncated = expand_ref("A1:ZZ10000", default_sheet="S", used_rows=100_000, used_cols=100)
+    cells, truncated = expand_ref(
+        "A1:ZZ10000", default_sheet="S", used_rows=100_000, used_cols=100
+    )
     assert truncated is True
     assert len(cells) == 50_000
 
@@ -189,14 +208,16 @@ def test_k6_setup_waits_until_the_book_is_ready():
         text = (ROOT / "scripts" / "k6" / name).read_text(encoding="utf-8")
         assert "status === 202" not in text.split("export default")[0]
         assert "operations/" in text
-        assert 'r.status === 200' in text
+        assert "r.status === 200" in text
     assert "checks:" in (ROOT / "scripts" / "k6" / "s1.js").read_text(encoding="utf-8")
     assert "checks:" in (ROOT / "scripts" / "k6" / "s2.js").read_text(encoding="utf-8")
 
 
 def _guard(tmp_path):
     store = LocalStore(tmp_path / "store")
-    return SemanticWriteGuard(store, catalog=frozenset({"revenue", "cost"}), targets=frozenset({"row-1"}))
+    return SemanticWriteGuard(
+        store, catalog=frozenset({"revenue", "cost"}), targets=frozenset({"row-1"})
+    )
 
 
 async def test_replaced_value_is_appended_again(tmp_path):
@@ -364,7 +385,9 @@ async def test_failed_idempotency_key_is_released(redis_runtime):
     assert stored["response"] == {"ok": True}
 
 
-async def test_ensure_keeps_the_book_lock_after_the_sync_wait(settings, local_service, redis_runtime):
+async def test_ensure_keeps_the_book_lock_after_the_sync_wait(
+    settings, local_service, redis_runtime
+):
     started = asyncio.Event()
     release = asyncio.Event()
     original = local_service.perform_load
@@ -389,7 +412,9 @@ async def test_ensure_keeps_the_book_lock_after_the_sync_wait(settings, local_se
         raise AssertionError("замок книги остался занят после загрузки")
 
 
-async def test_old_idempotency_owner_cannot_abort_or_overwrite_replacement(redis_runtime):
+async def test_old_idempotency_owner_cannot_abort_or_overwrite_replacement(
+    redis_runtime,
+):
     actor = Actor("alex", "desk")
     route = "/v1/books/job/decisions"
     args = (actor, "POST", route, "new-lease", b"same")
@@ -403,10 +428,14 @@ async def test_old_idempotency_owner_cannot_abort_or_overwrite_replacement(redis
     await redis_runtime.idem_abort(*args, owner="first")
     assert json.loads(await redis_runtime.redis.get(key))["owner"] == "second"
     await redis_runtime.idem_finish(*args, {"right": True}, 200, owner="second")
-    assert (await redis_runtime.idem_begin(*args, owner="third"))["response"] == {"right": True}
+    assert (await redis_runtime.idem_begin(*args, owner="third"))["response"] == {
+        "right": True
+    }
 
 
-async def test_user_slot_logs_loss_and_keeps_renewing_after_transient_error(redis_runtime, monkeypatch, caplog):
+async def test_user_slot_logs_loss_and_keeps_renewing_after_transient_error(
+    redis_runtime, monkeypatch, caplog
+):
     import hashlib
 
     from redis.exceptions import ConnectionError as RedisConnectionError
@@ -441,4 +470,7 @@ async def test_user_slot_logs_loss_and_keeps_renewing_after_transient_error(redi
         assert await redis_runtime.redis.zcard(key) == 1
         await redis_runtime.redis.delete(key)
         await asyncio.wait_for(lost.wait(), 4)
-        assert any("Redis больше не хранит слот" in record.getMessage() for record in caplog.records)
+        assert any(
+            "Redis больше не хранит слот" in record.getMessage()
+            for record in caplog.records
+        )

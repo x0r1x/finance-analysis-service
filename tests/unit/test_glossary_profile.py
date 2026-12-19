@@ -20,7 +20,9 @@ from finance_analysis.settings import Settings
 def _learning(tmp_path, **settings):
     store = LocalStore(tmp_path)
     configured = Settings(FAS_REDIS_URL="redis://unused", **settings)
-    glossary = GlossaryStore(store, model_type_max_labels=configured.model_type_max_labels)
+    glossary = GlossaryStore(
+        store, model_type_max_labels=configured.model_type_max_labels
+    )
     learning = Learning(
         store,
         PyarrowParquet(),
@@ -35,15 +37,25 @@ def _learning(tmp_path, **settings):
 
 def test_profile_overlay_beats_global_for_that_profile_only():
     document = load_git_document()
-    document["glossaries"]["debt_service"].setdefault("scoped", {})["acme"] = {"hidden": {"en": ["Lender cash"]}}
+    document["glossaries"]["debt_service"].setdefault("scoped", {})["acme"] = {
+        "hidden": {"en": ["Lender cash"]}
+    }
     package = package_of(document)
     assert package.resolve("Lender cash") is None
-    assert with_profile(package, document, "acme").resolve("Lender cash").concept == "debt_service"
+    assert (
+        with_profile(package, document, "acme").resolve("Lender cash").concept
+        == "debt_service"
+    )
     assert with_profile(package, document, "other").resolve("Lender cash") is None
     assert with_profile(package, document, None).resolve("Lender cash") is None
     # Занятый ключ другого понятия профиль не забирает, даже если метка целиком из него.
-    document["glossaries"]["debt_service"]["scoped"]["acme"] = {"hidden": {"en": ["CFADS"]}}
-    assert with_profile(package_of(document), document, "acme").resolve("CFADS").concept == "cfads"
+    document["glossaries"]["debt_service"]["scoped"]["acme"] = {
+        "hidden": {"en": ["CFADS"]}
+    }
+    assert (
+        with_profile(package_of(document), document, "acme").resolve("CFADS").concept
+        == "cfads"
+    )
 
 
 async def test_label_search_sees_text_inside_a_parenthesis(tmp_path):
@@ -55,7 +67,9 @@ async def test_label_search_sees_text_inside_a_parenthesis(tmp_path):
 
 async def test_shadow_book_uses_the_profile_label():
     document = load_git_document()
-    document["glossaries"]["debt_service"].setdefault("scoped", {})["acme"] = {"hidden": {"en": ["Lender cash"]}}
+    document["glossaries"]["debt_service"].setdefault("scoped", {})["acme"] = {
+        "hidden": {"en": ["Lender cash"]}
+    }
     package = package_of(document)
     head = Head("b", 1, "d", {"profile": "acme@1", "glossary": "g"})
 
@@ -67,7 +81,9 @@ async def test_shadow_book_uses_the_profile_label():
         guard = Guard()
 
         def __init__(self) -> None:
-            self.books = SimpleNamespace(read_head=self.read_head, dataset_rows=self.dataset_rows)
+            self.books = SimpleNamespace(
+                read_head=self.read_head, dataset_rows=self.dataset_rows
+            )
 
         async def read_head(self, job_id):
             return head, "t"
@@ -90,7 +106,9 @@ async def test_shadow_book_uses_the_profile_label():
                 return [{"row_key": "k", "value_status": "value", "value": "1"}]
             return []
 
-    bindings, _rows = await Evaluator(Svc()).book("job", package, document=document, use_models=False)
+    bindings, _rows = await Evaluator(Svc()).book(
+        "job", package, document=document, use_models=False
+    )
     found = next(row for row in bindings if row["binding_key"] == "k")
     assert found["effective_concept"] == "debt_service"
 
@@ -102,7 +120,9 @@ def _two_labels() -> dict:
     return {"labels": labels[:2], "primary": labels[0]}
 
 
-async def test_put_profile_accepts_two_labels_when_the_passed_limit_allows_them(tmp_path, monkeypatch):
+async def test_put_profile_accepts_two_labels_when_the_passed_limit_allows_them(
+    tmp_path, monkeypatch
+):
     from finance_analysis.application.glossary import GlossaryStore as Store
 
     monkeypatch.setenv("FAS_MODEL_TYPE_MAX_LABELS", "1")
@@ -116,7 +136,9 @@ async def test_put_profile_accepts_two_labels_when_the_passed_limit_allows_them(
     assert saved["body"]["model_type_default"]["labels"] == _two_labels()["labels"]
 
 
-async def test_put_profile_rejects_two_labels_when_the_passed_limit_is_one(tmp_path, monkeypatch):
+async def test_put_profile_rejects_two_labels_when_the_passed_limit_is_one(
+    tmp_path, monkeypatch
+):
     import pytest
 
     from finance_analysis.application.glossary import GlossaryStore as Store

@@ -45,7 +45,9 @@ class FormulaRule(Rule):
                 matched[cell] = found
         findings = []
         for key, cells in group_cells(data.placed(cell) for cell in matched).items():
-            merged = self.merge([matched[item.cell_id] for item in cells if item.cell_id])
+            merged = self.merge(
+                [matched[item.cell_id] for item in cells if item.cell_id]
+            )
             findings.append(grouped_finding(self, data, key, cells, params=merged))
         return findings
 
@@ -81,12 +83,20 @@ class HardcodedFormula(Rule):
                     continue
                 for fact in facts:
                     cell = fact["cell_id"]
-                    if fact["value_status"] not in _VALUED or cell in links or cell in exceptions:
+                    if (
+                        fact["value_status"] not in _VALUED
+                        or cell in links
+                        or cell in exceptions
+                    ):
                         continue
                     findings.append(
                         self.finding(
                             data,
-                            locations=[Location(cell, row["row_key"], axis_id, fact["period_id"])],
+                            locations=[
+                                Location(
+                                    cell, row["row_key"], axis_id, fact["period_id"]
+                                )
+                            ],
                             row_key=row["row_key"],
                             axis_id=axis_id,
                             period_id=fact["period_id"],
@@ -112,14 +122,20 @@ class LiteralInFormula(FormulaRule):
         for finding in super().check(data):
             if finding.params.get("varies"):
                 severity = "medium"
-                kind = self.finding_kind or default_finding_kind(finding.error_class, severity)
-                finding = Finding(**{**finding.__dict__, "severity": severity, "finding_kind": kind})
+                kind = self.finding_kind or default_finding_kind(
+                    finding.error_class, severity
+                )
+                finding = Finding(
+                    **{**finding.__dict__, "severity": severity, "finding_kind": kind}
+                )
             findings.append(finding)
         return findings
 
     def merge(self, matches: list[dict]) -> dict:
         shapes = {tuple(item["literals"]) for item in matches}
-        values = sorted({value for item in matches for value in item["literals"]}, key=Decimal)
+        values = sorted(
+            {value for item in matches for value in item["literals"]}, key=Decimal
+        )
         return {
             "literals": values[:LITERALS_SHOWN],
             "distinct": len(values),
@@ -128,7 +144,9 @@ class LiteralInFormula(FormulaRule):
         }
 
 
-def _shape_locations(data: AuditInput, cells: tuple[str, ...] | list[str]) -> list[Location]:
+def _shape_locations(
+    data: AuditInput, cells: tuple[str, ...] | list[str]
+) -> list[Location]:
     return [data.placed(cell) for cell in cells]
 
 
@@ -240,7 +258,9 @@ class ZeroAddend(Rule):
             if not shape.zeros:
                 continue
             cells = tuple(dict.fromkeys(cell for cell, _term in shape.zeros))
-            formula_cells = {cell for _pattern, group in shape.patterns for cell in group}
+            formula_cells = {
+                cell for _pattern, group in shape.patterns for cell in group
+            }
             findings.append(
                 self.finding(
                     data,
@@ -263,12 +283,22 @@ class MissingCachedValue(Rule):
     def check(self, data: AuditInput) -> list[Finding]:
         findings = []
         for fact in data.facts:
-            if fact["value_status"] != "empty" or fact["cell_id"] not in data.link_cells:
+            if (
+                fact["value_status"] != "empty"
+                or fact["cell_id"] not in data.link_cells
+            ):
                 continue
             findings.append(
                 self.finding(
                     data,
-                    locations=[Location(fact["cell_id"], fact["row_key"], fact["axis_id"], fact["period_id"])],
+                    locations=[
+                        Location(
+                            fact["cell_id"],
+                            fact["row_key"],
+                            fact["axis_id"],
+                            fact["period_id"],
+                        )
+                    ],
                     row_key=fact["row_key"],
                     axis_id=fact["axis_id"],
                     period_id=fact["period_id"],
@@ -281,7 +311,11 @@ class MissingCachedValue(Rule):
             findings.append(
                 self.finding(
                     data,
-                    params={"count": counted, "located": len(findings), "unlocated": counted - len(findings)},
+                    params={
+                        "count": counted,
+                        "located": len(findings),
+                        "unlocated": counted - len(findings),
+                    },
                     truncated=True,
                 )
             )
@@ -297,7 +331,12 @@ class FunctionRule(FormulaRule):
         return {"functions": used} if used else None
 
     def merge(self, matches: list[dict]) -> dict:
-        return {"functions": sorted({name for item in matches for name in item["functions"]}), "cells": len(matches)}
+        return {
+            "functions": sorted(
+                {name for item in matches for name in item["functions"]}
+            ),
+            "cells": len(matches),
+        }
 
 
 @dataclass(frozen=True)
@@ -327,51 +366,117 @@ class LongFormula(FormulaRule):
 
 
 HARDCODED_FORMULA = HardcodedFormula(
-    "hardcoded_formula", "1", "logic", "high", ("FAST 3.02-01", "ICAEW consistent formulas"),
-    "Константа в строке формул", ROWS_LINKS,
+    "hardcoded_formula",
+    "1",
+    "logic",
+    "high",
+    ("FAST 3.02-01", "ICAEW consistent formulas"),
+    "Константа в строке формул",
+    ROWS_LINKS,
 )
 LITERAL_IN_FORMULA = LiteralInFormula(
-    "literal_in_formula", "1", "qualitative", "low", ("FAST 3.04-01", "ICAEW avoid hardcoding"),
-    "Числовой литерал в формуле", ROWS_LINKS,
+    "literal_in_formula",
+    "1",
+    "qualitative",
+    "low",
+    ("FAST 3.04-01", "ICAEW avoid hardcoding"),
+    "Числовой литерал в формуле",
+    ROWS_LINKS,
 )
 FORMULA_PATTERN_BREAK = FormulaPatternBreak(
-    "formula_pattern_break", "1", "logic", "high", ("FAST 3.02-01", "FAST 3.02-02", "ICAEW"),
-    "Шаблон формулы меняется вдоль ряда", ROWS_LINKS,
+    "formula_pattern_break",
+    "1",
+    "logic",
+    "high",
+    ("FAST 3.02-01", "FAST 3.02-02", "ICAEW"),
+    "Шаблон формулы меняется вдоль ряда",
+    ROWS_LINKS,
 )
 FORMULA_SEGMENT = FormulaSegment(
-    "formula_segment", "1", "qualitative", "info", ("FAST 3.02-01", "ICAEW"),
-    "Два шаблона формулы на ряде", ROWS_LINKS, finding_kind="methodology",
+    "formula_segment",
+    "1",
+    "qualitative",
+    "info",
+    ("FAST 3.02-01", "ICAEW"),
+    "Два шаблона формулы на ряде",
+    ROWS_LINKS,
+    finding_kind="methodology",
 )
 CROSS_PERIOD_REF = CrossPeriodRef(
-    "cross_period_ref", "1", "logic", "medium", ("ICAEW",),
-    "Формула ссылается на другой период", ROWS_LINKS,
+    "cross_period_ref",
+    "1",
+    "logic",
+    "medium",
+    ("ICAEW",),
+    "Формула ссылается на другой период",
+    ROWS_LINKS,
 )
 PRIOR_COLUMN = PriorColumn(
-    "prior_column", "1", "qualitative", "info", ("FAST 2.02-05",),
-    "Штопор на предыдущий столбец", ROWS_LINKS, finding_kind="methodology",
+    "prior_column",
+    "1",
+    "qualitative",
+    "info",
+    ("FAST 2.02-05",),
+    "Штопор на предыдущий столбец",
+    ROWS_LINKS,
+    finding_kind="methodology",
 )
 ZERO_ADDEND = ZeroAddend(
-    "zero_addend", "1", "logic", "medium", ("ICAEW",),
-    "Нулевое слагаемое", ROWS_LINKS,
+    "zero_addend",
+    "1",
+    "logic",
+    "medium",
+    ("ICAEW",),
+    "Нулевое слагаемое",
+    ROWS_LINKS,
 )
 MISSING_CACHED_VALUE = MissingCachedValue(
-    "missing_cached_value", "1", "omission", "medium", (), "Формула без значения в кэше",
+    "missing_cached_value",
+    "1",
+    "omission",
+    "medium",
+    (),
+    "Формула без значения в кэше",
     ROWS_LINKS | ROWS_COUNTERS,
 )
 OFFSET_INDIRECT_USED = FunctionRule(
-    "offset_indirect_used", "1", "qualitative", "low", ("FAST 4.01-03",),
-    "OFFSET или INDIRECT в формуле", ROWS_LINKS, finding_kind="methodology",
+    "offset_indirect_used",
+    "1",
+    "qualitative",
+    "low",
+    ("FAST 4.01-03",),
+    "OFFSET или INDIRECT в формуле",
+    ROWS_LINKS,
+    finding_kind="methodology",
     names=frozenset({"OFFSET", "INDIRECT"}),
 )
 EXCEL_NPV_USED = FunctionRule(
-    "excel_npv_used", "1", "logic", "medium", ("FAST 4.01-02", "Mazars XNPV"),
-    "Функция NPV вместо XNPV", ROWS_LINKS, names=frozenset({"NPV"}),
+    "excel_npv_used",
+    "1",
+    "logic",
+    "medium",
+    ("FAST 4.01-02", "Mazars XNPV"),
+    "Функция NPV вместо XNPV",
+    ROWS_LINKS,
+    names=frozenset({"NPV"}),
 )
 NESTED_IF = NestedIf(
-    "nested_if", "1", "qualitative", "low", ("FAST 3.03-07",), "Вложенные IF", ROWS_LINKS,
+    "nested_if",
+    "1",
+    "qualitative",
+    "low",
+    ("FAST 3.03-07",),
+    "Вложенные IF",
+    ROWS_LINKS,
     finding_kind="methodology",
 )
 LONG_FORMULA = LongFormula(
-    "long_formula", "1", "qualitative", "info", ("FAST 3.03-01", "ICAEW minimise complexity"),
-    "Длинная формула", ROWS_LINKS, finding_kind="methodology",
+    "long_formula",
+    "1",
+    "qualitative",
+    "info",
+    ("FAST 3.03-01", "ICAEW minimise complexity"),
+    "Длинная формула",
+    ROWS_LINKS,
+    finding_kind="methodology",
 )

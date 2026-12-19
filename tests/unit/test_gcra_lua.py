@@ -11,10 +11,16 @@ _ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_gcra_is_loaded_from_package_data():
-    source = Path(runtime.__file__).read_text(encoding="utf-8") + Path(client.__file__).read_text(encoding="utf-8")
+    source = Path(runtime.__file__).read_text(encoding="utf-8") + Path(
+        client.__file__
+    ).read_text(encoding="utf-8")
     assert '_GCRA = """' not in source
     assert "redis.call" not in source
-    loaded = files("finance_analysis.adapters.redis").joinpath("lua", "gcra.lua").read_text(encoding="utf-8")
+    loaded = (
+        files("finance_analysis.adapters.redis")
+        .joinpath("lua", "gcra.lua")
+        .read_text(encoding="utf-8")
+    )
     assert client._lua("gcra") == loaded
     assert client._lua("gcra") is client._lua("gcra")
     assert "redis.call('GET', KEYS[1])" in loaded

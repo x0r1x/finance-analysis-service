@@ -21,7 +21,11 @@ def _all_names(path: Path) -> set[str]:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == "__all__":
-                    return {item.value for item in node.value.elts if isinstance(item, ast.Constant)}
+                    return {
+                        item.value
+                        for item in node.value.elts
+                        if isinstance(item, ast.Constant)
+                    }
     raise AssertionError(f"no __all__ in {path}")
 
 
@@ -38,7 +42,11 @@ def _type_checking_aliases(path: Path) -> set[str]:
     names: set[str] = set()
     for node in tree.body:
         test = getattr(node, "test", None)
-        if isinstance(node, ast.If) and isinstance(test, ast.Name) and test.id == "TYPE_CHECKING":
+        if (
+            isinstance(node, ast.If)
+            and isinstance(test, ast.Name)
+            and test.id == "TYPE_CHECKING"
+        ):
             names.update(_imported_aliases(node.body))
     return names
 

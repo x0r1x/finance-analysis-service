@@ -74,15 +74,25 @@ def reconcile(data: AuditInput, spec: NoiDifference | None = None) -> list[NoiNo
     result = _one(data, spec.result)
     land = [(name, row) for name in spec.exclusive if (row := _one(data, name))]
     if len(spec.exclusive) >= 2 and len(land) == len(spec.exclusive):
-        notes.append(NoiNote("double_land", result or land[0][1], {"concepts": [name for name, _row in land]}))
+        notes.append(
+            NoiNote(
+                "double_land",
+                result or land[0][1],
+                {"concepts": [name for name, _row in land]},
+            )
+        )
     if result:
         precedents = _precedents(data, result)
         for name in spec.forbid:
             row = _one(data, name)
             if row and row in precedents:
                 notes.append(NoiNote("forbidden", result, {"concept": name}))
-    required = {name: _one(data, name) for name in (spec.result, *spec.plus, *spec.minus)}
-    if any(row is None for row in required.values()) or any(note.tag == "double_land" for note in notes):
+    required = {
+        name: _one(data, name) for name in (spec.result, *spec.plus, *spec.minus)
+    }
+    if any(row is None for row in required.values()) or any(
+        note.tag == "double_land" for note in notes
+    ):
         return notes
     expenses = required[spec.minus[0]]
     reserve = required[spec.minus[-1]]
@@ -143,7 +153,8 @@ def _one(data: AuditInput, concept: str) -> str | None:
 def _precedents(data: AuditInput, row_key: str) -> set[str]:
     found: set[str] = set()
     for fact in data.facts_by_row.get(row_key, ()):
-        link = data.link_cells.get(fact.get("cell_id"))
+        cell_id = fact.get("cell_id")
+        link = data.link_cells.get(cell_id) if isinstance(cell_id, str) else None
         if link is None:
             continue
         for ref in link.refs:
@@ -158,7 +169,9 @@ def _series(data: AuditInput, row_key: str) -> dict[tuple[str, str], Decimal]:
     for fact in data.facts_by_row.get(row_key, ()):
         if fact.get("value_status") not in _VALUED or fact.get("value_dec") is None:
             continue
-        found[(str(fact.get("axis_id")), str(fact.get("period_id")))] = Decimal(fact["value_dec"])
+        found[(str(fact.get("axis_id")), str(fact.get("period_id")))] = Decimal(
+            fact["value_dec"]
+        )
     return found
 
 
@@ -180,7 +193,9 @@ def _compared(
             continue
         numbers = [item for item in values if item is not None]
         plus_n = len(plus)
-        reconstructed = sum(numbers[:plus_n], Decimal(0)) - sum((abs(item) for item in numbers[plus_n:]), Decimal(0))
+        reconstructed = sum(numbers[:plus_n], Decimal(0)) - sum(
+            (abs(item) for item in numbers[plus_n:]), Decimal(0)
+        )
         if abs(reconstructed - book) > _TOLERANCE:
             broken.append(key[1])
     return broken, unchecked

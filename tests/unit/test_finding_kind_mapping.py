@@ -51,14 +51,20 @@ def test_methodology_kind_from_practice_override():
 def test_insufficient_data_kind_from_omission_rule():
     [found] = check(
         "missing_cached_value",
-        AuditInput(rows=[row("S|1|S!r2")], periods=PERIODS, counters={"missing_cached_values": 2}),
+        AuditInput(
+            rows=[row("S|1|S!r2")],
+            periods=PERIODS,
+            counters={"missing_cached_values": 2},
+        ),
     )
     assert found.finding_kind == "insufficient_data"
     assert found.error_class == MISSING_CACHED_VALUE.error_class
 
 
 def test_ambiguity_kind_from_promote_and_icr_default():
-    promoted = promote_needs_findings([{"kind": "concept", "reason": "ambiguous", "subject": "cfads"}])
+    promoted = promote_needs_findings(
+        [{"kind": "concept", "reason": "ambiguous", "subject": "cfads"}]
+    )
     assert promoted[0].finding_kind == "ambiguity"
     assert promoted[0].code == "binding_ambiguity"
     # Правило само по умолчанию не ambiguity (quantitative/low → warning);

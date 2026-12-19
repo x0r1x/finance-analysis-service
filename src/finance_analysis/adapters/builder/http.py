@@ -53,7 +53,9 @@ def _advance(steps):
 
 
 class HttpBuilder:
-    def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None, *, cpu=None) -> None:
+    def __init__(
+        self, settings: Settings, client: httpx.AsyncClient | None = None, *, cpu=None
+    ) -> None:
         self._settings = settings
         self._base = (settings.builder_base_url or "").rstrip("/")
         self._client = client
@@ -83,9 +85,13 @@ class HttpBuilder:
     def _fail(self) -> None:
         self._failures += 1
         if self._failures >= self._settings.cb_failures:
-            self._open_until = datetime.now(UTC) + timedelta(seconds=self._settings.cb_open_sec)
+            self._open_until = datetime.now(UTC) + timedelta(
+                seconds=self._settings.cb_open_sec
+            )
 
-    async def _request(self, method: str, path: str, *, headers: dict | None = None) -> httpx.Response:
+    async def _request(
+        self, method: str, path: str, *, headers: dict | None = None
+    ) -> httpx.Response:
         if not self._base:
             raise DependencyUnavailable("BUILDER_BASE_URL не задан")
         if await self.breaker_state() == "open":
@@ -94,7 +100,9 @@ class HttpBuilder:
         last: Exception | None = None
         for attempt in range(self._settings.retry_max + 1):
             try:
-                response = await client.request(method, f"{self._base}{path}", headers=headers)
+                response = await client.request(
+                    method, f"{self._base}{path}", headers=headers
+                )
             except httpx.HTTPError as exc:
                 last = exc
                 self._fail()
@@ -112,12 +120,18 @@ class HttpBuilder:
     def _path(self, job_id: str, suffix: str) -> str:
         return f"/v1/context-jobs/{job_id}/{suffix}"
 
-    async def summary(self, job_id: str, etag: str | None) -> Summary | NotModified | ReportNotReady:
+    async def summary(
+        self, job_id: str, etag: str | None
+    ) -> Summary | NotModified | ReportNotReady:
         headers = {"If-None-Match": etag} if etag else None
-        response = await self._request("GET", self._path(job_id, "summary"), headers=headers)
+        response = await self._request(
+            "GET", self._path(job_id, "summary"), headers=headers
+        )
         return self._summary_response(response, fallback=etag)
 
-    async def head_summary(self, job_id: str, etag: str) -> NotModified | Changed | ReportNotReady:
+    async def head_summary(
+        self, job_id: str, etag: str
+    ) -> NotModified | Changed | ReportNotReady:
         response = await self._request(
             "HEAD",
             self._path(job_id, "summary"),
@@ -132,7 +146,9 @@ class HttpBuilder:
         response.raise_for_status()
         return Changed(response.headers.get("etag") or "")
 
-    def _summary_response(self, response: httpx.Response, *, fallback: str | None) -> Summary | NotModified | ReportNotReady:
+    def _summary_response(
+        self, response: httpx.Response, *, fallback: str | None
+    ) -> Summary | NotModified | ReportNotReady:
         if response.status_code == 304:
             return NotModified(response.headers.get("etag") or fallback or "")
         if response.status_code == 409 and _is_not_ready(response):
@@ -140,7 +156,9 @@ class HttpBuilder:
         if response.status_code == 404:
             raise NotFound("книга builder не найдена")
         response.raise_for_status()
-        return parse_summary(response.json(), etag=response.headers.get("etag") or fallback or "")
+        return parse_summary(
+            response.json(), etag=response.headers.get("etag") or fallback or ""
+        )
 
     async def context(self, job_id: str) -> WorkbookSnapshot | ReportNotReady:
         response = await self._request("GET", self._path(job_id, "context.json"))
@@ -162,7 +180,9 @@ class HttpBuilder:
             if step is PAUSE:
                 continue
             if step is _END or not isinstance(step, WorkbookSnapshot):
-                raise UnsupportedBuilderShape("context.json не объект", extra={"fields": ["context"]})
+                raise UnsupportedBuilderShape(
+                    "context.json не объект", extra={"fields": ["context"]}
+                )
             snapshot = step
         return snapshot
 
@@ -175,9 +195,13 @@ class HttpBuilder:
         response.raise_for_status()
         return parse_links(response.json())
 
-    async def trace(self, job_id: str, origin: str, *, direction: str, depth: int) -> dict | ReportNotReady:
+    async def trace(
+        self, job_id: str, origin: str, *, direction: str, depth: int
+    ) -> dict | ReportNotReady:
         query = urlencode({"from": origin, "direction": direction, "depth": depth})
-        response = await self._request("GET", self._path(job_id, f"graph/trace?{query}"))
+        response = await self._request(
+            "GET", self._path(job_id, f"graph/trace?{query}")
+        )
         if response.status_code == 409 and _is_not_ready(response):
             return ReportNotReady()
         if response.status_code == 404:

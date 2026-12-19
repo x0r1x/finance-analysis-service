@@ -20,7 +20,9 @@ CATALOG = load_catalog()
 def _learning(tmp_path, **settings):
     store = LocalStore(tmp_path)
     configured = Settings(FAS_REDIS_URL="redis://unused", **settings)
-    glossary = GlossaryStore(store, model_type_max_labels=configured.model_type_max_labels)
+    glossary = GlossaryStore(
+        store, model_type_max_labels=configured.model_type_max_labels
+    )
     learning = Learning(
         store,
         PyarrowParquet(),
@@ -34,21 +36,50 @@ def _learning(tmp_path, **settings):
 
 
 async def _confirm(learning, job: str, actor: str, profile: str):
-    rows = {"k": {"binding_key": "k", "row_key": "k", "label": "Lender cash", "label_path_text": "Lender cash"}}
-    record = {"seq": 1, "type": "concept.confirmed", "binding_key": "k", "value": "cfads", "actor": {"user_id": actor}}
+    rows = {
+        "k": {
+            "binding_key": "k",
+            "row_key": "k",
+            "label": "Lender cash",
+            "label_path_text": "Lender cash",
+        }
+    }
+    record = {
+        "seq": 1,
+        "type": "concept.confirmed",
+        "binding_key": "k",
+        "value": "cfads",
+        "actor": {"user_id": actor},
+    }
     await learning.record_decisions(
-        job, [record], rows=rows, bindings={}, events=[record], profile=profile, glossary_version="g", package=CATALOG
+        job,
+        [record],
+        rows=rows,
+        bindings={},
+        events=[record],
+        profile=profile,
+        glossary_version="g",
+        package=CATALOG,
     )
 
 
 def test_canary_verdict_waits_without_volume_or_time():
     since = datetime(2026, 1, 1, tzinfo=UTC)
     kwargs = {"hours": 48, "min_books": 10, "min_rows": 200, "max_hours": 168}
-    assert canary_verdict(since, 10, 200, since + timedelta(hours=48), **kwargs) == "promote"
-    assert canary_verdict(since, 9, 200, since + timedelta(hours=49), **kwargs) == "wait"
-    assert canary_verdict(since, 10, 200, since + timedelta(hours=47), **kwargs) == "wait"
+    assert (
+        canary_verdict(since, 10, 200, since + timedelta(hours=48), **kwargs)
+        == "promote"
+    )
+    assert (
+        canary_verdict(since, 9, 200, since + timedelta(hours=49), **kwargs) == "wait"
+    )
+    assert (
+        canary_verdict(since, 10, 200, since + timedelta(hours=47), **kwargs) == "wait"
+    )
     assert canary_verdict(since, 1, 1, since + timedelta(hours=200), **kwargs) == "wait"
-    assert canary_verdict(since, 10, 200, since + timedelta(hours=200), **kwargs) == "wait"
+    assert (
+        canary_verdict(since, 10, 200, since + timedelta(hours=200), **kwargs) == "wait"
+    )
 
 
 def test_canary_bucket_is_stable_and_share_zero_stays_active():
@@ -70,7 +101,9 @@ async def test_auto_promote_stops_at_profile_canary(tmp_path):
     document = await glossary.document(head["canary"])
     scoped = document["glossaries"]["cfads"]["scoped"]["acme"]["alt"]["en"]
     assert "Lender cash" in scoped
-    assert "Lender cash" not in list((document["glossaries"]["cfads"].get("alt") or {}).get("en") or [])
+    assert "Lender cash" not in list(
+        (document["glossaries"]["cfads"].get("alt") or {}).get("en") or []
+    )
     again = await learning.mine(CATALOG, load_git_document())
     assert again["mode"] == "proposals" and again["candidates"] == 0
     assert (await glossary.bootstrap())["canary"] == head["canary"]
@@ -90,5 +123,11 @@ async def test_shadow_failure_keeps_auto_proposal(tmp_path):
     assert result["mode"] == "proposals"
     head = await glossary.bootstrap()
     assert head.get("canary") is None
-    opened = [item for item in (await glossary.proposals())["proposals"] if item["origin"] == "auto"]
-    assert opened and opened[0]["status"] == "open" and opened[0]["text"] == "Lender cash"
+    opened = [
+        item
+        for item in (await glossary.proposals())["proposals"]
+        if item["origin"] == "auto"
+    ]
+    assert (
+        opened and opened[0]["status"] == "open" and opened[0]["text"] == "Lender cash"
+    )

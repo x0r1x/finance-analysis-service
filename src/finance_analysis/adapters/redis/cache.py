@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import uuid
+from typing import Any
 
 import redis.asyncio as redis_async
 
@@ -36,7 +38,9 @@ def _flight_value(raw: bytes | str):
     if kind == "accepted" and isinstance(parsed.get("operation"), dict):
         from finance_analysis.application.acceptance import Accepted
 
-        return Accepted(parsed["operation"], retry_after=int(parsed.get("retry_after") or 1))
+        return Accepted(
+            parsed["operation"], retry_after=int(parsed.get("retry_after") or 1)
+        )
     if kind is None:
         return parsed
     return None
@@ -45,7 +49,9 @@ def _flight_value(raw: bytes | str):
 class RedisCache:
     redis: redis_async.Redis
 
-    async def cache_get(self, key: str) -> bytes | None:
+    def _script(self, name: str) -> Any: ...
+
+    async def cache_get(self, key: str) -> bytes | str | None:
         try:
             value = await self.redis.get(key)
         except redis_async.RedisError:
@@ -87,13 +93,9 @@ class RedisCache:
             value = await factory()
             encoded = _flight_dump(value)
             if encoded is not None:
-                try:
+                with contextlib.suppress(redis_async.RedisError):
                     await self.redis.set(result_key, encoded, px=30_000)
-                except redis_async.RedisError:
-                    pass
             return value
         finally:
-            try:
+            with contextlib.suppress(redis_async.RedisError):
                 await self._script("release")(keys=[lock], args=[token])
-            except redis_async.RedisError:
-                pass

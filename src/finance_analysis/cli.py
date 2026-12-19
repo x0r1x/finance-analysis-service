@@ -54,7 +54,9 @@ async def _export() -> None:
     settings = Settings()
     store = build_storage(settings)
     print(
-        await GlossaryStore(store, model_type_max_labels=settings.model_type_max_labels).export_patch(),
+        await GlossaryStore(
+            store, model_type_max_labels=settings.model_type_max_labels
+        ).export_patch(),
         end="",
     )
 
@@ -71,7 +73,11 @@ async def _restore_findings(job_id: str, analysis_id: str, op_id: str) -> None:
     if result is None:
         print("признак не записан")
         raise SystemExit(1)
-    print(json.dumps({"analysis_id": analysis_id, "findings_complete": True}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {"analysis_id": analysis_id, "findings_complete": True}, ensure_ascii=False
+        )
+    )
 
 
 async def _requeue(entry_id: str | None) -> None:
@@ -117,15 +123,22 @@ async def _with_service(run):
 
 
 def _print(payload) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, default=str))
+    print(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, default=str)
+    )
 
 
 async def _calibrator(command: str, version: str | None) -> None:
     async def run(service):
         if command == "train":
-            return await service.calibrators.train(await service.examples.all_rows(), max_risk=service.settings.calibrator_max_risk)
+            return await service.calibrators.train(
+                await service.examples.all_rows(),
+                max_risk=service.settings.calibrator_max_risk,
+            )
         if command == "activate":
-            return await service.calibrators.activate(None if version in (None, "none") else version)
+            return await service.calibrators.activate(
+                None if version in (None, "none") else version
+            )
         return await service.calibrators.head()
 
     _print(await _with_service(run))
@@ -139,11 +152,17 @@ async def _eval(prune: str | None) -> None:
         state = await service.glossary.ensure()
         document = await service.glossary.document(state["active"])
         calibrator = await service.calibrators.active()
-        report = await service.evaluator.run(package_of(document), calibrator=calibrator)
+        report = await service.evaluator.run(
+            package_of(document), calibrator=calibrator
+        )
         books = report.pop("book_counts", [])
         report.pop("scores", None)
         if prune:
-            report["pruned"] = await service.evaluator.pruned(document, [item for item in prune.split(",") if item], calibrator=calibrator)
+            report["pruned"] = await service.evaluator.pruned(
+                document,
+                [item for item in prune.split(",") if item],
+                calibrator=calibrator,
+            )
         report["glossary"] = state["active"]
         report["calibrator"] = service.calibrators.version
         report["quality"] = quality_of(report, books)
@@ -193,7 +212,11 @@ def _check_config() -> None:
         financial = load_financial_catalog(model_types=catalog)
         load_implementations()
         check_registry(load_coverage_document()["metrics"])
-    except (ModelTypeInvalid, CatalogIntegrityError, ImplementationContractError) as exc:
+    except (
+        ModelTypeInvalid,
+        CatalogIntegrityError,
+        ImplementationContractError,
+    ) as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1) from exc
     print(
@@ -235,7 +258,9 @@ def main(argv: list[str] | None = None) -> None:
     sync.add_argument("--verify", action="store_true")
     glossary = sub.add_parser("glossary")
     glossary_sub = glossary.add_subparsers(dest="glossary_command")
-    glossary_sub.add_parser("bootstrap", help="опубликовать git-пакет как первый релиз, если головы нет")
+    glossary_sub.add_parser(
+        "bootstrap", help="опубликовать git-пакет как первый релиз, если головы нет"
+    )
     export = glossary_sub.add_parser("export")
     export.add_argument("--since", action="store_true")
     shadow = glossary_sub.add_parser("shadow")
@@ -245,7 +270,9 @@ def main(argv: list[str] | None = None) -> None:
     calibrator.add_argument("version", nargs="?")
     evaluate = sub.add_parser("eval")
     evaluate.add_argument("eval_command", choices=["mapping"])
-    evaluate.add_argument("--prune", help="понятия через запятую для eval с удалённым понятием")
+    evaluate.add_argument(
+        "--prune", help="понятия через запятую для eval с удалённым понятием"
+    )
     learn = sub.add_parser("learn")
     learn.add_argument("learn_command", choices=["cluster", "mine", "compact"])
     sub.add_parser("check-config")
@@ -271,7 +298,11 @@ def main(argv: list[str] | None = None) -> None:
     restore.add_argument("op_id")
     args = parser.parse_args(argv)
     if args.command == "storage" and args.storage_command == "sync":
-        asyncio.run(_sync(args.source, args.destination, dry_run=args.dry_run, verify=args.verify))
+        asyncio.run(
+            _sync(
+                args.source, args.destination, dry_run=args.dry_run, verify=args.verify
+            )
+        )
         return
     if args.command == "glossary" and args.glossary_command == "bootstrap":
         asyncio.run(_glossary_bootstrap())

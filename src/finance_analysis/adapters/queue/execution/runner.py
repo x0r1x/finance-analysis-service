@@ -41,12 +41,14 @@ from finance_analysis.domain.kernel import FasError
 
 _DIAGNOSTIC_TTL_SEC = 86_400
 
+
 async def _incr_expiring(redis, key: str, ttl: int = _DIAGNOSTIC_TTL_SEC) -> int:
     async with redis.pipeline(transaction=True) as pipe:
         pipe.incr(key)
         pipe.expire(key, ttl, nx=True)
         used, _expire = await pipe.execute()
     return int(used)
+
 
 def _payload_of(message) -> dict:
     if message.args and isinstance(message.args[0], dict):
@@ -55,6 +57,7 @@ def _payload_of(message) -> dict:
         return message.kwargs
     return {}
 
+
 async def fail_exhausted(message, exception: BaseException) -> None:
     rt = _rt()
     payload = _payload_of(message)
@@ -62,8 +65,11 @@ async def fail_exhausted(message, exception: BaseException) -> None:
     reason = f"{type(exception).__name__}: {exception}"
     await _dlq(rt, op_id or "", reason, payload)
     if op_id:
-        await finish(rt, op_id, None, "failed", error={"code": "task_failed", "detail": reason})
+        await finish(
+            rt, op_id, None, "failed", error={"code": "task_failed", "detail": reason}
+        )
         await release_fair(rt, payload)
+
 
 async def run_operation(payload: dict) -> dict:
     rt = _rt()
@@ -73,12 +79,15 @@ async def run_operation(payload: dict) -> dict:
         await release_fair(rt, payload)
         return {"status": "cancelled"}
     if payload.get("needs_book_lock") and payload.get("job_id"):
-        async with rt.locks.try_lock(f"book:{payload['job_id']}", rt.settings.lock_ttl_ms) as fence:
+        async with rt.locks.try_lock(
+            f"book:{payload['job_id']}", rt.settings.lock_ttl_ms
+        ) as fence:
             if fence is None:
                 await _reschedule(rt, payload)
                 return {"status": "rescheduled"}
             return await _run_locked(rt, payload)
     return await _run_locked(rt, payload)
+
 
 async def _run_locked(rt, payload: dict) -> dict:
     op_id = payload["op_id"]
@@ -96,7 +105,11 @@ async def _run_locked(rt, payload: dict) -> dict:
                 op_id,
                 attempt,
                 "failed",
-                error={"code": "poison_task", "title": "Задача исчерпала попытки", "status": 500},
+                error={
+                    "code": "poison_task",
+                    "title": "Задача исчерпала попытки",
+                    "status": 500,
+                },
             )
             return {"status": "failed", "code": "poison_task"}
         result = await _stage(rt, payload, attempt)
@@ -107,7 +120,7 @@ async def _run_locked(rt, payload: dict) -> dict:
         if status == "skipped":
             terminal = True
             return result
-        if not is_terminal(status):
+        if not isinstance(status, str) or not is_terminal(status):
             status = "succeeded" if result.get("ok", True) else "failed"
         error = result.get("error")
         if status == "failed" and isinstance(error, dict):
@@ -126,6 +139,7 @@ async def _run_locked(rt, payload: dict) -> dict:
         await rt.redis.delete(f"fas:op:{op_id}:hb")
         if terminal:
             await release_fair(rt, payload)
+
 
 async def _begin_run(rt, op_id: str) -> tuple[str, int]:
     key = f"fas:op:{op_id}:attempt"
@@ -156,22 +170,26 @@ async def _begin_run(rt, op_id: str) -> tuple[str, int]:
     if current and is_terminal(current.get("status", "")):
         await rt.redis.decr(key)
         return "skip", attempt
-    await append_event(rt.store, op_id, {"type": "run.started", "status": "running", "run_attempt": attempt})
+    await append_event(
+        rt.store,
+        op_id,
+        {"type": "run.started", "status": "running", "run_attempt": attempt},
+    )
     return "run", attempt
+
 
 async def _beat(rt, op_id: str, attempt: int, stop: asyncio.Event) -> None:
     interval = rt.settings.op_heartbeat_sec
     ttl = max(int(interval * 2), 1)
     key = f"fas:op:{op_id}:hb"
     while not stop.is_set():
-        try:
+        with suppress(redis_async.RedisError):
             await rt.redis.set(key, f"{attempt}:{time.time()}", ex=ttl)
-        except redis_async.RedisError:
-            pass
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
             continue
+
 
 async def _stage(rt, payload: dict, attempt: int) -> dict:
     if not payload.get("stage"):
@@ -180,7 +198,11 @@ async def _stage(rt, payload: dict, attempt: int) -> dict:
         # незавершённую загрузку как успех.
         from finance_analysis.domain.kernel import Interrupted
 
-        return {"ok": False, "status": "failed", "error": _operation_problem(Interrupted())}
+        return {
+            "ok": False,
+            "status": "failed",
+            "error": _operation_problem(Interrupted()),
+        }
     name = payload["stage"]
     args = payload.get("stage_args") or {}
     op_id = payload["op_id"]
@@ -211,6 +233,7 @@ async def _stage(rt, payload: dict, attempt: int) -> dict:
         return await _service_stage(name, args, op_id)
     return {"ok": True, "status": "succeeded"}
 
+
 async def _service_stage(name: str, args: dict, op_id: str) -> dict:
     """Выполняет шаг глоссария или подбора на сервисе воркера.
 
@@ -227,7 +250,6 @@ async def _service_stage(name: str, args: dict, op_id: str) -> dict:
     не считается успехом.
     """
 
-
     service = await runtime_mod.current_worker_service()
     handler = service.stages[name]
     call = dict(args)
@@ -239,6 +261,7 @@ async def _service_stage(name: str, args: dict, op_id: str) -> dict:
     if isinstance(value, dict) and value.get("skipped"):
         return {"ok": True, "status": "skipped"}
     return {"ok": True, "status": "succeeded", "result": value}
+
 
 async def _sleep(rt, op_id: str, attempt: int, seconds: float) -> dict:
     await _incr_expiring(rt.redis, f"fas:exec:{op_id}")
@@ -263,6 +286,7 @@ async def _sleep(rt, op_id: str, attempt: int, seconds: float) -> dict:
     finally:
         await rt.redis.hdel(f"fas:op:{op_id}:runners", str(attempt))
 
+
 async def _overlap(rt, op_id: str, attempt: int) -> bool:
     """Другой живой запуск — параллельный дубль."""
     key = f"fas:op:{op_id}:runners"
@@ -283,6 +307,7 @@ async def _overlap(rt, op_id: str, attempt: int) -> bool:
             continue
     return False
 
+
 def _write_cgroup(path: Path, text: str) -> None:
     payload = text if text.endswith("\n") else f"{text}\n"
     try:
@@ -296,10 +321,12 @@ def _write_cgroup(path: Path, text: str) -> None:
             stdout=subprocess.DEVNULL,
         )
 
+
 def _enter_cgroup(cgroup: str) -> None:
     """Переносит текущий процесс в cgroup. На чужом sibling это может сделать только root."""
 
     _write_cgroup(Path(cgroup, "cgroup.procs"), str(os.getpid()))
+
 
 def _oom() -> None:
     """Входит в cgroup и только потом ставит memory.max, чтобы OOM остался внутри него."""
@@ -319,6 +346,7 @@ def _oom() -> None:
     blobs: list[bytearray] = []
     while True:
         blobs.append(bytearray(8 * 1024 * 1024))
+
 
 async def _duckdb(rt, payload: dict) -> dict:
     op_id = payload["op_id"]
@@ -344,6 +372,7 @@ async def _duckdb(rt, payload: dict) -> dict:
     finally:
         watcher.cancel()
 
+
 async def _cancelled(rt, op_id: str) -> bool:
     if await rt.redis.exists(f"fas:op:{op_id}:cancel"):
         return True
@@ -353,16 +382,26 @@ async def _cancelled(rt, op_id: str) -> bool:
         return False
     return current.get("status") == "cancelled"
 
+
 async def _dlq(rt, op_id: str, reason: str, payload: dict) -> None:
     await rt.redis.xadd(
         DLQ,
-        {"op_id": op_id, "reason": reason, "payload": json.dumps(payload, ensure_ascii=False)},
+        {
+            "op_id": op_id,
+            "reason": reason,
+            "payload": json.dumps(payload, ensure_ascii=False),
+        },
         maxlen=rt.settings.taskiq_stream_maxlen,
         approximate=True,
     )
 
+
 async def _reschedule(rt, payload: dict) -> None:
-    delay = full_jitter(rt.settings.task_retry_base_sec, rt.settings.task_retry_max_delay_sec, 1)
+    delay = full_jitter(
+        rt.settings.task_retry_base_sec, rt.settings.task_retry_max_delay_sec, 1
+    )
     when = datetime.now(UTC) + timedelta(seconds=delay)
-    kicker = AsyncKicker(RUN_TASK, rt.broker, {}).with_labels(queue_name=payload.get("queue") or INTERACTIVE)
+    kicker: AsyncKicker = AsyncKicker(RUN_TASK, rt.broker, {}).with_labels(
+        queue_name=payload.get("queue") or INTERACTIVE
+    )
     await kicker.schedule_by_time(rt.schedule, when, payload)

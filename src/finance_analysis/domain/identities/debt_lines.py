@@ -53,7 +53,12 @@ _REPAYMENT = "principal"
 _CLOSING = "closing_balance"
 
 
-_ROLE = {_OPENING: "opening", _DRAW: "draw", _REPAYMENT: "repayment", _CLOSING: "closing"}
+_ROLE = {
+    _OPENING: "opening",
+    _DRAW: "draw",
+    _REPAYMENT: "repayment",
+    _CLOSING: "closing",
+}
 
 
 _EXTRAS = frozenset({"capitalized_interest", "revaluation", "fx_revaluation"})
@@ -124,14 +129,21 @@ def _lines(data: AuditInput) -> list[_Line]:
                 or _schedule_component(data, binding, concept)
             ):
                 continue
-            row = data.rows_by_key.get(binding.get("row_key"))
+            row_key = binding.get("row_key")
+            row = data.rows_by_key.get(row_key) if isinstance(row_key, str) else None
             if row is None or row.get("check_row"):
                 continue
             facts: dict[str, dict[str, list[dict]]] = {}
             for fact in data.facts_by_row.get(row["row_key"], ()):
-                if fact.get("axis_kind") == "params" or not fact.get("axis_id") or not fact.get("period_id"):
+                if (
+                    fact.get("axis_kind") == "params"
+                    or not fact.get("axis_id")
+                    or not fact.get("period_id")
+                ):
                     continue
-                facts.setdefault(fact["axis_id"], {}).setdefault(fact["period_id"], []).append(fact)
+                facts.setdefault(fact["axis_id"], {}).setdefault(
+                    fact["period_id"], []
+                ).append(fact)
             lines.append(_Line(role, row, binding, facts))
     return lines
 
@@ -145,15 +157,22 @@ def _schedule_component(data: AuditInput, binding: dict, concept: str) -> bool:
 
     if concept not in _ROLE:
         return False
-    if declared_concept(binding) != concept or binding.get("status") not in _BOUND or binding.get("stale"):
+    if (
+        declared_concept(binding) != concept
+        or binding.get("status") not in _BOUND
+        or binding.get("stale")
+    ):
         return False
     if concept in data.absent and binding.get("source") not in HUMAN_SOURCES:
         return False
     evidence = _binding_evidence(binding)
     if evidence.get("schedule_role") == _ROLE[concept]:
         return True
-    row = data.rows_by_key.get(binding.get("row_key")) or {}
-    return evidence.get("role") == "component" and debt_instrument(str(row.get("parent_label") or ""))
+    row_key = binding.get("row_key")
+    row = (data.rows_by_key.get(row_key) if isinstance(row_key, str) else None) or {}
+    return evidence.get("role") == "component" and debt_instrument(
+        str(row.get("parent_label") or "")
+    )
 
 
 def _instrument(row: dict) -> str:
@@ -260,11 +279,14 @@ def _debt_home(bundle: list[_Line]) -> bool:
         return True
     for line in bundle:
         row = line.row
-        if any(_debt_text(text) for text in (
-            str(row.get("parent_label") or ""),
-            str(row.get("sheet") or ""),
-            _parent_group(row),
-        )):
+        if any(
+            _debt_text(text)
+            for text in (
+                str(row.get("parent_label") or ""),
+                str(row.get("sheet") or ""),
+                _parent_group(row),
+            )
+        ):
             return True
     return False
 
@@ -280,7 +302,11 @@ def _lease_only(bundle: list[_Line]) -> bool:
         if any(_lease_text(part) and not _debt_text(part) for part in parts):
             return True
         sheet = str(line.row.get("sheet") or "")
-        if _lease_text(sheet) and not _debt_text(sheet) and not any(_debt_text(part) for part in parts):
+        if (
+            _lease_text(sheet)
+            and not _debt_text(sheet)
+            and not any(_debt_text(part) for part in parts)
+        ):
             return True
     return False
 
@@ -308,7 +334,7 @@ def _groups(lines: list[_Line]) -> list[list[_Line]]:
     grouped: dict[tuple[tuple[str, str, str], str], list[_Line]] = {}
     for line in lines:
         grouped.setdefault((_schedule_key(line.row), _scenario(line)), []).append(line)
-    found = []
+    found: list[list[_Line]] = []
     for bundle in grouped.values():
         found.extend(run for run in _runs(bundle) if _active(run))
     return found
@@ -339,11 +365,19 @@ def _measure(row: dict, currency: str | None, factor: Decimal | None) -> str | N
 
 
 def _locate(check: DebtCheck, fact: dict, row_key: str) -> None:
-    check.locations.append(Location(fact.get("cell_id"), row_key, fact.get("axis_id"), fact.get("period_id")))
+    check.locations.append(
+        Location(
+            fact.get("cell_id"), row_key, fact.get("axis_id"), fact.get("period_id")
+        )
+    )
 
 
 def _valued(line: _Line, axis: str, period: str) -> list[dict]:
-    return [fact for fact in line.facts.get(axis, {}).get(period, ()) if _raw(fact) is not None]
+    return [
+        fact
+        for fact in line.facts.get(axis, {}).get(period, ())
+        if _raw(fact) is not None
+    ]
 
 
 def _has_value(lines: list[_Line], axis: str, period: str) -> bool:
@@ -351,15 +385,26 @@ def _has_value(lines: list[_Line], axis: str, period: str) -> bool:
 
 
 def _bounds(period: dict) -> tuple[date, date] | None:
-    start, end = _as_date(period.get("period_start")), _as_date(period.get("period_end"))
+    start, end = (
+        _as_date(period.get("period_start")),
+        _as_date(period.get("period_end")),
+    )
     if start and end:
         return start, end
     base, _marker = split_period_key(str(period.get("period_id") or ""))
     key = str(period.get("period_key_base") or base)
     year = period.get("calendar_year")
-    calendar_year = int(year) if isinstance(year, int) or (isinstance(year, str) and str(year).isdigit()) else None
+    calendar_year = (
+        int(year)
+        if isinstance(year, int) or (isinstance(year, str) and str(year).isdigit())
+        else None
+    )
     resolved_start, resolved_end, source = resolve_period_dates(
-        key, calendar_year=calendar_year, start_date=None, end_date=None, previous_end=None,
+        key,
+        calendar_year=calendar_year,
+        start_date=None,
+        end_date=None,
+        previous_end=None,
     )
     if source == "none" or resolved_start is None or resolved_end is None:
         return None

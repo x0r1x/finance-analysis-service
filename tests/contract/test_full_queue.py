@@ -53,7 +53,9 @@ async def test_full_submits_to_interactive_queue(app, local_service, task_worker
     assert done["result"]["resource"].endswith(done["result"]["analysis_id"])
 
 
-async def test_full_worker_uses_enqueue_snapshot_not_live_head(app, local_service, settings, tmp_path):
+async def test_full_worker_uses_enqueue_snapshot_not_live_head(
+    app, local_service, settings, tmp_path
+):
     """После постановки голова книги может уйти вперёд; worker считает по pins."""
 
     jobs = await TaskiqJobs.open(settings)
@@ -83,7 +85,9 @@ async def test_full_worker_uses_enqueue_snapshot_not_live_head(app, local_servic
             "state_seq": head.state_seq + 999,
             "derive_key": "advanced-derive-not-used-by-full",
         }
-        await local_service.store.put_if_match(keys.head_key(RVI), json.dumps(advanced).encode(), token)
+        await local_service.store.put_if_match(
+            keys.head_key(RVI), json.dumps(advanced).encode(), token
+        )
         live, _ = await local_service.books.read_head(RVI)
         assert live is not None
         assert live.state_seq == head.state_seq + 999

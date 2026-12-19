@@ -16,7 +16,9 @@ from finance_analysis.settings import Settings
 
 
 def _settings() -> Settings:
-    return Settings(FAS_REDIS_URL="redis://127.0.0.1:1/0", FAS_DATA_DIR="/tmp/fas-lifecycle")
+    return Settings(
+        FAS_REDIS_URL="redis://127.0.0.1:1/0", FAS_DATA_DIR="/tmp/fas-lifecycle"
+    )
 
 
 async def test_assemble_closes_opened_resources_when_jobs_fail(monkeypatch):
@@ -86,7 +88,9 @@ async def test_watch_glossary_reconnects_after_redis_error():
     async def catch(version):
         seen.append(version)
 
-    task = asyncio.create_task(main_mod._watch_glossary(SimpleNamespace(catch_glossary=catch), Support()))
+    task = asyncio.create_task(
+        main_mod._watch_glossary(SimpleNamespace(catch_glossary=catch), Support())
+    )
     try:
         for _ in range(40):
             if seen == ["v2"]:
@@ -132,7 +136,9 @@ async def test_lifespan_shutdown_continues_when_pubsub_fails(monkeypatch):
     monkeypatch.setattr(main_mod, "assemble", assemble)
     monkeypatch.setattr(main_mod, "_watch_glossary", broken_watch)
     monkeypatch.setattr(main_mod, "close_models", _record(closed, "models"))
-    monkeypatch.setattr(main_mod, "stop_for_serve", lambda _supervisor: closed.append("children"))
+    monkeypatch.setattr(
+        main_mod, "stop_for_serve", lambda _supervisor: closed.append("children")
+    )
 
     app = SimpleNamespace(state=SimpleNamespace())
     async with main_mod.app_lifespan(_settings(), object())(app):
@@ -187,7 +193,9 @@ async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path)
     monkeypatch.setattr(worker_mod, "build_broker", lambda *_args, **_kwargs: Broker())
     monkeypatch.setattr(worker_mod, "shutdown_cached", shutdown_cached)
     monkeypatch.setattr(worker_mod, "Receiver", Receiver)
-    monkeypatch.setattr(asyncio.get_running_loop(), "add_signal_handler", lambda *_args: None)
+    monkeypatch.setattr(
+        asyncio.get_running_loop(), "add_signal_handler", lambda *_args: None
+    )
     runtime_mod.RUNTIME = object()
     try:
         await worker_mod.serve(
@@ -204,7 +212,9 @@ async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path)
 
 
 @pytest.mark.parametrize("fails", ["startup", "ready"])
-async def test_worker_clears_runtime_when_startup_or_ready_file_fails(monkeypatch, tmp_path, fails):
+async def test_worker_clears_runtime_when_startup_or_ready_file_fails(
+    monkeypatch, tmp_path, fails
+):
     import finance_analysis.adapters.queue.processes.worker as worker_mod
 
     order: list[str] = []
@@ -464,7 +474,9 @@ async def test_with_service_closes_every_resource_when_jobs_fail(monkeypatch):
         return service, support
 
     monkeypatch.setattr("finance_analysis.main.assemble", assemble)
-    monkeypatch.setattr("finance_analysis.adapters.ml.close_models", _record(closed, "models"))
+    monkeypatch.setattr(
+        "finance_analysis.adapters.ml.close_models", _record(closed, "models")
+    )
     with pytest.raises(RuntimeError, match="jobs"):
         await _with_service(lambda _service: _ok())
     assert closed == ["settle", "jobs", "models", "builder", "support"]

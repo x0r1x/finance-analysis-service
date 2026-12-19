@@ -66,7 +66,9 @@ def _binding_evidence(row: dict) -> dict:
     return evidence if isinstance(evidence, dict) else {}
 
 
-def check_derived(tables: dict, *, catalog: frozenset[str], row_keys: frozenset[str]) -> Verdict:
+def check_derived(
+    tables: dict, *, catalog: frozenset[str], row_keys: frozenset[str]
+) -> Verdict:
     for dataset in ("bindings", "row_semantics"):
         for row in tables.get(dataset) or []:
             key = row.get("row_key")
@@ -84,9 +86,15 @@ def check_derived(tables: dict, *, catalog: frozenset[str], row_keys: frozenset[
         if bound is None:
             continue
         if is_local_binding(bound):
-            return Verdict(False, "concept_already_bound", "у локального понятия нет основной строки")
+            return Verdict(
+                False,
+                "concept_already_bound",
+                "у локального понятия нет основной строки",
+            )
         evidence = primaries.setdefault(bound, [])
         evidence.append(_binding_evidence(row) if bound == "financing_inflows" else {})
         if len(evidence) > 1 and not many_primaries_ok(bound, evidence):
-            return Verdict(False, "concept_already_bound", "у понятия больше одной основной строки")
+            return Verdict(
+                False, "concept_already_bound", "у понятия больше одной основной строки"
+            )
     return Verdict(True)

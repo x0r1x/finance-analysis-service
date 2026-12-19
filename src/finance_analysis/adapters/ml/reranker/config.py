@@ -10,10 +10,14 @@ from finance_analysis.adapters.ml.transport.client import open_endpoint
 from finance_analysis.settings import Settings
 
 
-def build_reranker(settings: Settings, *, budget: RetryBudget, tls_context: ssl.SSLContext | None) -> HttpRerank | None:
+def build_reranker(
+    settings: Settings, *, budget: RetryBudget, tls_context: ssl.SSLContext | None
+) -> HttpRerank | None:
     if not (settings.rerank_base_url and settings.rerank_model):
         return None
-    headers = {"X-API-Key": settings.rerank_api_key} if settings.rerank_api_key else None
+    headers = (
+        {"X-API-Key": settings.rerank_api_key} if settings.rerank_api_key else None
+    )
     endpoint = open_endpoint(
         "rerank",
         settings.rerank_base_url,

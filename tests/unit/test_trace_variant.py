@@ -17,7 +17,10 @@ from finance_analysis.domain.model_types import Effective, resolve_trace_variant
 def test_omitted_variant_follows_corporate_covenant():
     types = load_model_types()
     corporate = types.types["corporate"].variants
-    assert resolve_trace_variant(None, "inferred", corporate, "dscr") == "corporate_covenant"
+    assert (
+        resolve_trace_variant(None, "inferred", corporate, "dscr")
+        == "corporate_covenant"
+    )
     assert resolve_trace_variant("pf", "inferred", corporate, "dscr") == "pf"
     assert resolve_trace_variant(None, "unresolved", corporate, "dscr") is None
 
@@ -48,7 +51,14 @@ def test_covenant_trace_names_cash_taxes_not_cfads():
                 "stale": False,
             }
         ],
-        rows=[{"model_id": "job", "build_key": "build", "row_key": "ebitda", "binding_key": "ebitda"}],
+        rows=[
+            {
+                "model_id": "job",
+                "build_key": "build",
+                "row_key": "ebitda",
+                "binding_key": "ebitda",
+            }
+        ],
         facts=[],
         variant="corporate_covenant",
         model_id="job",
@@ -58,7 +68,9 @@ def test_covenant_trace_names_cash_taxes_not_cfads():
     assert "cash_taxes" in concepts
     assert "cfads" not in concepts
     assert "debt_service" not in concepts
-    missing = [step.concept for step in trace.steps if step.missing_trace == MISSING_NO_PRIMARY]
+    missing = [
+        step.concept for step in trace.steps if step.missing_trace == MISSING_NO_PRIMARY
+    ]
     assert "cash_taxes" in missing
     assert trace.variant == "corporate_covenant"
 
@@ -124,7 +136,9 @@ async def test_metric_trace_view_omitted_variant_uses_book_covenant(source):
     service.resolve_model_type = resolve_model_type
     service.guard = _Guard()
 
-    body = await service.metric_trace_view("job", "dscr", Actor(), wait_sec=0, variant=None)
+    body = await service.metric_trace_view(
+        "job", "dscr", Actor(), wait_sec=0, variant=None
+    )
     concepts = [step["concept"] for step in body["steps"]]
     assert body["variant"] == "corporate_covenant"
     assert "cash_taxes" in concepts
@@ -164,12 +178,19 @@ async def test_profile_variant_overrides_omitted_query():
 
     class _Guard:
         async def read_all(self, _job_id):
-            return [{"seq": 1, "type": "profile.set", "target": "book", "value": "auchan@1"}]
+            return [
+                {"seq": 1, "type": "profile.set", "target": "book", "value": "auchan@1"}
+            ]
 
     class _Glossary:
         async def profile_body(self, profile_id):
             assert profile_id == "auchan@1"
-            return {"dscr_definition": {"variant": "ocf_covenant", "basis_ref": "Формулы!B53"}}
+            return {
+                "dscr_definition": {
+                    "variant": "ocf_covenant",
+                    "basis_ref": "Формулы!B53",
+                }
+            }
 
     service.books = SimpleNamespace(head_ready=head_ready, dataset_rows=dataset_rows)
     service._rows_or_accepted = rows_or_accepted
@@ -177,20 +198,29 @@ async def test_profile_variant_overrides_omitted_query():
     service.guard = _Guard()
     service.glossary = _Glossary()
 
-    body = await service.metric_trace_view("job", "dscr", Actor(), wait_sec=0, variant=None)
+    body = await service.metric_trace_view(
+        "job", "dscr", Actor(), wait_sec=0, variant=None
+    )
     concepts = [step["concept"] for step in body["steps"]]
     assert body["variant"] == "ocf_covenant"
     assert "operating_cash_flow" in concepts
     assert "cash_taxes" not in concepts
 
-    explicit = await service.metric_trace_view("job", "dscr", Actor(), wait_sec=0, variant="corporate_covenant")
+    explicit = await service.metric_trace_view(
+        "job", "dscr", Actor(), wait_sec=0, variant="corporate_covenant"
+    )
     explicit_concepts = [step["concept"] for step in explicit["steps"]]
     assert explicit["variant"] == "corporate_covenant"
     assert "cash_taxes" in explicit_concepts
 
 
 async def test_profile_dscr_variant_selects_the_cash_covenant_trace():
-    body = await _traced({"dscr_variant": "cash_covenant", "dscr_definition": {"variant": "ocf_covenant"}})
+    body = await _traced(
+        {
+            "dscr_variant": "cash_covenant",
+            "dscr_definition": {"variant": "ocf_covenant"},
+        }
+    )
     concepts = [step["concept"] for step in body["steps"]]
     assert body["variant"] == "cash_covenant"
     assert "operating_cash_flow" in concepts
@@ -243,7 +273,9 @@ async def _traced(profile: dict) -> dict:
 
     class _Guard:
         async def read_all(self, _job_id):
-            return [{"seq": 1, "type": "profile.set", "target": "book", "value": "desk@1"}]
+            return [
+                {"seq": 1, "type": "profile.set", "target": "book", "value": "desk@1"}
+            ]
 
     class _Glossary:
         async def profile_body(self, profile_id):
@@ -255,4 +287,6 @@ async def _traced(profile: dict) -> dict:
     service.resolve_model_type = resolve_model_type
     service.guard = _Guard()
     service.glossary = _Glossary()
-    return await service.metric_trace_view("job", "dscr", Actor(), wait_sec=0, variant=None)
+    return await service.metric_trace_view(
+        "job", "dscr", Actor(), wait_sec=0, variant=None
+    )

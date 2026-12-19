@@ -34,7 +34,9 @@ def classify_actor(
     Иначе `service` и `client_id`. Заявленный тип, если он другой, только помечается.
     """
 
-    subjects = DEFAULT_SERVICE_SUBJECTS if service_subjects is None else service_subjects
+    subjects = (
+        DEFAULT_SERVICE_SUBJECTS if service_subjects is None else service_subjects
+    )
     user = actor.user_id.strip() if isinstance(actor.user_id, str) else ""
     if user and user != "anonymous" and user not in subjects:
         kind, ident = "human", user
@@ -68,6 +70,17 @@ def trace_actor_fields(
         "state_seq": state_seq,
         "inputs": [dict(item) for item in inputs],
     }
+
+
+def _fact_binding_key(fact, by_concept) -> str | None:
+    key = getattr(fact, "binding_key", None)
+    if isinstance(key, str) and key:
+        return key
+    concept = getattr(fact, "concept", None)
+    matches = (
+        by_concept.get(concept, []) if isinstance(concept, str) and concept else []
+    )
+    return matches[0] if len(matches) == 1 else None
 
 
 def confirmation_of(evidence, bindings) -> tuple[str, str | None, tuple[dict, ...]]:
@@ -115,23 +128,26 @@ def confirmation_of(evidence, bindings) -> tuple[str, str | None, tuple[dict, ..
         *(getattr(evidence, "fact_observations", ()) or ()),
     )
     for fact in facts:
-        key = getattr(fact, "binding_key", None)
-        if not isinstance(key, str) or not key:
-            concept = getattr(fact, "concept", None)
-            matches = by_concept.get(concept, []) if isinstance(concept, str) and concept else []
-            key = matches[0] if len(matches) == 1 else None
+        key = _fact_binding_key(fact, by_concept)
         if isinstance(key, str) and key:
             if key not in seen:
                 seen.add(key)
                 inputs.append(described(key))
             continue
-        concept = getattr(fact, "concept", None)
-        marker = concept if isinstance(concept, str) and concept else None
+        fact_concept = getattr(fact, "concept", None)
+        marker = (
+            fact_concept if isinstance(fact_concept, str) and fact_concept else None
+        )
         if marker in unresolved:
             continue
         unresolved.add(marker)
         inputs.append(
-            {"binding_key": None, "source": None, "confirmation_kind": "unresolved", "concept": marker}
+            {
+                "binding_key": None,
+                "source": None,
+                "confirmation_kind": "unresolved",
+                "concept": marker,
+            }
         )
     if any(item["confirmation_kind"] == "unresolved" for item in inputs):
         return "unresolved", None, tuple(inputs)

@@ -14,7 +14,9 @@ from finance_analysis.domain.book import Actor
 
 
 @pytest.mark.asyncio
-async def test_progress_after_cancel_does_not_reopen_the_operation(settings, redis_runtime, tmp_path):
+async def test_progress_after_cancel_does_not_reopen_the_operation(
+    settings, redis_runtime, tmp_path
+):
     store = LocalStore(tmp_path / "ops")
     operation = await create_op(store, "analysis", None, Actor(), {"type": "full"})
     ops = Operations(settings, store, redis_runtime)
@@ -36,8 +38,12 @@ async def test_progress_after_cancel_does_not_reopen_the_operation(settings, red
 async def test_later_success_does_not_replace_cancel(settings, redis_runtime, tmp_path):
     store = LocalStore(tmp_path / "ops")
     operation = await create_op(store, "analysis", None, Actor(), {"type": "full"})
-    await append_event(store, operation["id"], {"status": "cancelled", "result": {"actor": "a"}})
-    await append_event(store, operation["id"], {"status": "succeeded", "result": {"analysis_id": "x"}})
+    await append_event(
+        store, operation["id"], {"status": "cancelled", "result": {"actor": "a"}}
+    )
+    await append_event(
+        store, operation["id"], {"status": "succeeded", "result": {"analysis_id": "x"}}
+    )
     body = await read_op(store, operation["id"])
     assert body["status"] == "cancelled"
     assert body["result"] == {"actor": "a"}
@@ -78,6 +84,8 @@ async def test_full_does_not_save_after_cancel():
 
     analyses.input = unused
     analyses._save_tables = unused
-    await analyses.execute_full("job", None, "analysis", ["dscr"], None, {}, Actor(), "op")
+    await analyses.execute_full(
+        "job", None, "analysis", ["dscr"], None, {}, Actor(), "op"
+    )
     assert saved == []
     assert svc.finished == ("op", "cancelled")

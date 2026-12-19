@@ -51,7 +51,11 @@ def test_read_only_via_valid_marker():
     assert not is_committed_readable({"fas_schema_version": "1.1"})
     # empty meta — не commit (P7)
     assert not is_committed_readable(
-        {"files": {"a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet": {}}}
+        {
+            "files": {
+                "a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet": {}
+            }
+        }
     )
     marker = {
         "fas_schema_version": "1.1",
@@ -64,7 +68,9 @@ def test_read_only_via_valid_marker():
         },
     }
     files = parse_marker_files(marker)
-    assert list(files) == ["a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet"]
+    assert list(files) == [
+        "a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet"
+    ]
     assert is_committed_readable(marker)
 
 
@@ -104,7 +110,9 @@ def test_list_before_marker_refused():
         "a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet",
         "a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/orphan.parquet",
     ]
-    assert refuse_list_before_marker(marker=None, listed_keys=listed) == tuple(sorted(listed))
+    assert refuse_list_before_marker(marker=None, listed_keys=listed) == tuple(
+        sorted(listed)
+    )
     marker = {
         "files": {
             "a/01ARZ3NDEKTSV4RRFFQ69G5FAV/projection/fact_observation.parquet": {
@@ -175,7 +183,9 @@ def test_verify_committed_files_requires_footer_reader_for_parquet():
     rel = "results/run.parquet"
     payload = b"payload-bytes"
     marker = _parquet_marker(rel, payload, rows=1, schema="run@1.1")
-    errors = verify_committed_files(marker, {rel: payload}, allowed_prefixes=("results/",))
+    errors = verify_committed_files(
+        marker, {rel: payload}, allowed_prefixes=("results/",)
+    )
     assert any("нет читателя footer" in item for item in errors)
 
 
@@ -241,7 +251,10 @@ def test_schema_file_names_skips_api_json_schema():
         [
             (
                 "book_rows.json",
-                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "array"},
+                {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "type": "array",
+                },
             ),
             ("dim_row.json", {"dataset": "dim_row", "version": "1.0", "columns": []}),
         ]
@@ -250,7 +263,11 @@ def test_schema_file_names_skips_api_json_schema():
 
 
 def test_bindings_index_requires_glossary_version():
-    bindings = next(item for item in load_published_contract()["datasets"] if item["name"] == "bindings")
+    bindings = next(
+        item
+        for item in load_published_contract()["datasets"]
+        if item["name"] == "bindings"
+    )
     assert "glossary_version" in bindings["required_keys"]
     doc = load_schema("bindings")
     assert any(col["name"] == "glossary_version" for col in doc["columns"])
@@ -318,7 +335,9 @@ def test_written_run_parquet_matches_schema_and_footer():
     assert count == 1
     doc = load_schema("run")
     pf = pq.ParquetFile(__import__("io").BytesIO(payload))
-    assert [field.name for field in pf.schema_arrow] == [c["name"] for c in doc["columns"]]
+    assert [field.name for field in pf.schema_arrow] == [
+        c["name"] for c in doc["columns"]
+    ]
     assert pf.schema_arrow.names[-1] == "semantic_model_version"
     meta = pf.schema_arrow.metadata or {}
     assert meta[b"fas.schema"] == f"run@{doc['version']}".encode()
@@ -337,7 +356,14 @@ def test_no_iceberg_hive_writer_dependencies():
         deps.extend(extra)
     names = []
     for item in deps:
-        name = item.split(">", 1)[0].split("=", 1)[0].split("<", 1)[0].split("[", 1)[0].strip().lower()
+        name = (
+            item.split(">", 1)[0]
+            .split("=", 1)[0]
+            .split("<", 1)[0]
+            .split("[", 1)[0]
+            .strip()
+            .lower()
+        )
         names.append(name)
     errors = check_no_forbidden_writers(dependency_names=names)
     assert errors == [], errors
@@ -364,7 +390,9 @@ _FORBIDDEN_IMPORTS = (
 
 
 def _forbidden_import(name: str) -> bool:
-    return any(name == root or name.startswith(f"{root}.") for root in _FORBIDDEN_IMPORTS)
+    return any(
+        name == root or name.startswith(f"{root}.") for root in _FORBIDDEN_IMPORTS
+    )
 
 
 def test_domain_py_does_not_touch_pyarrow_or_adapters():
@@ -390,5 +418,9 @@ def test_domain_py_does_not_touch_pyarrow_or_adapters():
                 and isinstance(node.args[0].value, str)
             ):
                 modules.append(node.args[0].value)
-            hits.extend(f"{rel}:{node.lineno} {name}" for name in modules if _forbidden_import(name))
+            hits.extend(
+                f"{rel}:{node.lineno} {name}"
+                for name in modules
+                if _forbidden_import(name)
+            )
     assert hits == []

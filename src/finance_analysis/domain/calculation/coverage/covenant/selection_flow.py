@@ -24,7 +24,7 @@ def select_flow(
     statement_sheets: frozenset[str] | None,
     plan: Any | None,
     definition: Any | None,
-    composed: dict,
+    composed: dict | None,
 ) -> dict | None:
     """Долг, NPV, IRR и денежный поток. Другая метрика сюда не входит."""
 
@@ -46,7 +46,7 @@ def select_flow(
             debt_incl_off_balance,
         )
 
-        formula = composed.get(metric)
+        formula = None if composed is None else composed.get(metric)
         plus = formula.numerator.plus if formula is not None else ()
         return debt_incl_off_balance(
             components=plus,

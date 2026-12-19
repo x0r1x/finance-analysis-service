@@ -6,20 +6,21 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
+from typing import Any
 
-_active: ContextVar[object | None] = ContextVar("execution_branch_run", default=None)
+_active: ContextVar[Any] = ContextVar("execution_branch_run", default=None)
 
 
-def current_run():
+def current_run() -> Any:
     return _active.get()
 
 
-def bind_run(run):
+def bind_run(run: Any) -> Token[Any]:
     return _active.set(run)
 
 
-def reset_run(token) -> None:
+def reset_run(token: Token[Any]) -> None:
     _active.reset(token)
 
 

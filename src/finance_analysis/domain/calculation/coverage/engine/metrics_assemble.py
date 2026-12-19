@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    CalculationOutcome,
+)
 from finance_analysis.domain.mapping import aligned_keys, unconfirmed_scale
 from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
 from finance_analysis.domain.mapping import axes_of as _axes_of
@@ -24,13 +28,127 @@ from .metrics_trace import consider as _consider
 from .metrics_trace import finish as _finish
 
 
+def _coverage_named(primaries, numerator_name, denominator_name, fallback_parts):
+    named = {
+        numerator_name: primaries[numerator_name],
+        denominator_name: primaries[denominator_name],
+    }
+    if fallback_parts is not None:
+        named["principal"] = primaries["principal"]
+    return named
+
+
+def _coverage_scale_stop(
+    metric, facts, primaries, periods, named, warnings, book, numerator_name
+):
+    if not unconfirmed_scale(facts, list(named.values())):
+        return None
+    components, scales = _scale_bundle(facts, named)
+    _consider(book, facts, named, periods, "scale")
+    return _finish(
+        book,
+        _explained(
+            metric,
+            periods,
+            "scale_unconfirmed",
+            SCALE_UNCONFIRMED,
+            warnings,
+            home=_home_period(facts, primaries[numerator_name], periods),
+            components=components,
+            scales=scales,
+        ),
+    )
+
+
+def _coverage_basis_stop(
+    metric,
+    facts,
+    primaries,
+    periods,
+    named,
+    warnings,
+    book,
+    numerator_name,
+    denominator_name,
+    numerator_basis,
+    denominator_basis,
+    fallback_parts,
+):
+    if (
+        fallback_parts is not None
+        and _flow_basis(primaries["principal"]) != denominator_basis
+    ):
+        _consider(book, facts, named, periods, "basis")
+        return _finish(
+            book, _explained(metric, periods, "basis_mismatch", MIXED_BASIS, warnings)
+        )
+    if numerator_basis != denominator_basis and not (
+        numerator_basis == "ltm" and denominator_basis == "period"
+    ):
+        message = MIXED_BASIS
+        if metric in {"icr", "icr_ebit"}:
+            message = (
+                _basis_message(
+                    numerator_name,
+                    primaries[numerator_name],
+                    primaries[denominator_name],
+                )
+                or MIXED_BASIS
+            )
+        _consider(book, facts, named, periods, "basis")
+        return _finish(
+            book, _explained(metric, periods, "basis_mismatch", message, warnings)
+        )
+    return None
+
+
+def _binding_ltm_result(
+    metric,
+    facts,
+    primaries,
+    periods,
+    warnings,
+    sign_convention,
+    period_phase,
+    explicit_phases,
+    marker_class,
+    sheet,
+    fallback_parts,
+    book,
+    numerator_name,
+    denominator_name,
+    scale_policy,
+):
+    extra = []
+    if fallback_parts is not None:
+        extra.append(primaries["principal"])
+    return _ltm_numerator(
+        metric,
+        facts,
+        primaries[numerator_name],
+        primaries[denominator_name],
+        periods,
+        warnings,
+        sign_convention,
+        period_phase=period_phase,
+        explicit_phases=explicit_phases,
+        marker_class=marker_class,
+        sheet=sheet,
+        extra_denominators=extra,
+        book=book,
+        numerator_name=numerator_name,
+        denominator_name=denominator_name,
+        scale_policy=scale_policy,
+    )
+
+
 def assemble_coverage(
     *,
     metric: str,
     facts: list[dict],
-    primaries: dict,
+    primaries: Mapping[str, Any],
     periods: list[dict],
-    period_phase: dict[tuple[str, str], str | None],
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str,
     marker_class: str | None,
@@ -41,7 +159,7 @@ def assemble_coverage(
     definition: Any | None,
     book,
     sums,
-) -> dict:
+) -> CalculationOutcome:
     """Базис, масштаб, LTM и ряд периодов. Выбор строк сюда уже не входит."""
 
     numerator_basis = _flow_basis(primaries[numerator_name])
@@ -49,34 +167,33 @@ def assemble_coverage(
     formula_window = None
     if definition is not None:
         formula_window = definition.normalized_expression.window
-    named = {numerator_name: primaries[numerator_name], denominator_name: primaries[denominator_name]}
-    if fallback_parts is not None:
-        named["principal"] = primaries["principal"]
-    if unconfirmed_scale(facts, list(named.values())):
-        components, scales = _scale_bundle(facts, named)
-        _consider(book, facts, named, periods, "scale")
-        return _finish(
-            book,
-            _explained(
-                metric,
-                periods,
-                "scale_unconfirmed",
-                SCALE_UNCONFIRMED,
-                warnings,
-                home=_home_period(facts, primaries[numerator_name], periods),
-                components=components,
-                scales=scales,
-            ),
-        )
-    if fallback_parts is not None and _flow_basis(primaries["principal"]) != denominator_basis:
-        _consider(book, facts, named, periods, "basis")
-        return _finish(book, _explained(metric, periods, "basis_mismatch", MIXED_BASIS, warnings))
-    if numerator_basis != denominator_basis and not (numerator_basis == "ltm" and denominator_basis == "period"):
-        message = MIXED_BASIS
-        if metric in {"icr", "icr_ebit"}:
-            message = _basis_message(numerator_name, primaries[numerator_name], primaries[denominator_name]) or MIXED_BASIS
-        _consider(book, facts, named, periods, "basis")
-        return _finish(book, _explained(metric, periods, "basis_mismatch", message, warnings))
+    named = _coverage_named(primaries, numerator_name, denominator_name, fallback_parts)
+    if stopped := _coverage_scale_stop(
+        metric,
+        facts,
+        primaries,
+        periods,
+        named,
+        warnings,
+        book,
+        numerator_name,
+    ):
+        return stopped
+    if stopped := _coverage_basis_stop(
+        metric,
+        facts,
+        primaries,
+        periods,
+        named,
+        warnings,
+        book,
+        numerator_name,
+        denominator_name,
+        numerator_basis,
+        denominator_basis,
+        fallback_parts,
+    ):
+        return stopped
     sheet = _assume_sheet_units(facts, list(named.values()), warnings)
     scale_policy = "sheet" if sheet else _scale_policy(facts, list(named.values()))
     if book is not None:
@@ -87,28 +204,24 @@ def assemble_coverage(
     if formula_window in {"period", "LTM"}:
         binding_ltm = False
     if binding_ltm:
-        extra = []
-        if fallback_parts is not None:
-            extra.append(primaries["principal"])
         return _finish(
             book,
-            _ltm_numerator(
+            _binding_ltm_result(
                 metric,
                 facts,
-                primaries[numerator_name],
-                primaries[denominator_name],
+                primaries,
                 periods,
                 warnings,
                 sign_convention,
-                period_phase=period_phase,
-                explicit_phases=explicit_phases,
-                marker_class=marker_class,
-                sheet=sheet,
-                extra_denominators=extra,
-                book=book,
-                numerator_name=numerator_name,
-                denominator_name=denominator_name,
-                scale_policy=scale_policy,
+                period_phase,
+                explicit_phases,
+                marker_class,
+                sheet,
+                fallback_parts,
+                book,
+                numerator_name,
+                denominator_name,
+                scale_policy,
             ),
         )
     aligned = aligned_keys(periods)
@@ -165,13 +278,21 @@ def assemble_coverage(
             if book is not None:
                 book.fallback[key] = {
                     "parts": (
-                        {"concept": fallback_parts[0], "before": paid[key], "after": left},
+                        {
+                            "concept": fallback_parts[0],
+                            "before": paid[key],
+                            "after": left,
+                        },
                         {"concept": "principal", "before": repaid[key], "after": right},
                     ),
                     "assembled": left + right,
                 }
-        home = _axes_of(facts, primaries[fallback_parts[0]]) | _axes_of(facts, primaries["principal"])
-    if metric in {"icr", "icr_ebit"} and _numerator_misses_axis(numerator, denominator, periods, aligned, home):
+        home = _axes_of(facts, primaries[fallback_parts[0]]) | _axes_of(
+            facts, primaries["principal"]
+        )
+    if metric in {"icr", "icr_ebit"} and _numerator_misses_axis(
+        numerator, denominator, periods, aligned, home
+    ):
         raw = sums(facts, primaries[numerator_name], aligned, None, sheet=sheet)
         if not _numerator_misses_axis(raw, denominator, periods, aligned, home):
             message = (
@@ -180,7 +301,9 @@ def assemble_coverage(
             )
         else:
             message = "Числитель ICR не содержит значений на оси процентов. Коэффициент не рассчитан."
-        return _finish(book, _explained(metric, periods, "input_absent", message, warnings))
+        return _finish(
+            book, _explained(metric, periods, "input_absent", message, warnings)
+        )
     if formula_window == "LTM":
         return _finish(
             book,
@@ -220,4 +343,13 @@ def assemble_coverage(
         marker_class=marker_class,
         book=book,
     )
-    return _finish(book, {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": "succeeded"})
+    return _finish(
+        book,
+        {
+            "metric": metric,
+            "rows": rows,
+            "needs_input": [],
+            "warnings": warnings,
+            "status": "succeeded",
+        },
+    )

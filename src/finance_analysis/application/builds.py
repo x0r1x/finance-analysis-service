@@ -72,5 +72,10 @@ def index_document(
         "fas_projection_version": projection,
         "fas_schema_version": manifest.get("fas_schema_version") or FAS_SCHEMA_VERSION,
         "rebuild_reason": reason,
-        "stats": {"rows": rows, "periods": periods, "observations": observations, "bytes": total},
+        "stats": {
+            "rows": rows,
+            "periods": periods,
+            "observations": observations,
+            "bytes": total,
+        },
     }

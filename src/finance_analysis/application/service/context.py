@@ -6,7 +6,7 @@ import json
 import logging
 import math
 from collections.abc import Mapping
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -174,19 +174,23 @@ class ServiceContext:
     jobs: JobQueuePort | None = None
     glossary_seen: str = ""
 
+
 class _LockTimeout(Exception):
     """Замок книги не взят за отведённое время.
 
     Это не таймаут работы, которая замок уже держит.
     """
 
+
 @dataclass
 class BookView:
     body: dict
     warnings: list = field(default_factory=list)
 
+
 def _dumps(payload: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False, default=_json_default).encode()
+
 
 def _json_default(value):
     if isinstance(value, Decimal):
@@ -194,6 +198,7 @@ def _json_default(value):
     if isinstance(value, datetime):
         return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     raise TypeError(type(value))
+
 
 _DECISION_KINDS = {
     "phase.set": "phase.set",
@@ -209,6 +214,7 @@ _DECISION_KINDS = {
     "model_type.set": "model_type.set",
 }
 
+
 def _model_type_seq(events: list[dict]) -> int:
     found = 0
     for event in fold(events).values():
@@ -216,13 +222,19 @@ def _model_type_seq(events: list[dict]) -> int:
             found = int(event["seq"])
     return found
 
+
 def _model_type_value(events: list[dict]) -> dict | None:
     for event in fold(events).values():
-        if event.get("type") == "model_type.set" and isinstance(event.get("value"), dict):
+        if event.get("type") == "model_type.set" and isinstance(
+            event.get("value"), dict
+        ):
             return {**event["value"], "seq": event.get("seq")}
     return None
 
-def spawn(self, coro, *, inherit_deadline: bool = False, log_failure: bool = True) -> asyncio.Task:
+
+def spawn(
+    self, coro, *, inherit_deadline: bool = False, log_failure: bool = True
+) -> asyncio.Task:
     # Фоновая работа не наследует дедлайн запроса, который её запустил.
     context = contextvars.copy_context()
     if not inherit_deadline:
@@ -231,6 +243,7 @@ def spawn(self, coro, *, inherit_deadline: bool = False, log_failure: bool = Tru
     self._tasks.add(task)
     task.add_done_callback(partial(self._finish_background, log_failure=log_failure))
     return task
+
 
 def _finish_background(self, task: asyncio.Task, *, log_failure: bool) -> None:
     """Держит ссылку до конца и забирает исключение, чтобы цикл его не терял.
@@ -245,22 +258,28 @@ def _finish_background(self, task: asyncio.Task, *, log_failure: bool) -> None:
     if exc is not None and log_failure:
         LOG.error("фоновая задача завершилась с ошибкой", exc_info=exc)
 
+
 async def _use_active_catalog(self) -> None:
     state = await self.glossary.peek()
     version = (state or {}).get("active")
     ids = self.catalog.ids
     if version and str(version).startswith("g-"):
-        try:
+        with suppress(NotFound):
             ids = package_of(await self.glossary.document(version)).ids
-        except NotFound:
-            pass
     self.guard._catalog = frozenset(ids)
 
-async def _versions_for(self, head: Head | None, events: list[dict], job_id: str | None = None) -> Versions:
+
+async def _versions_for(
+    self, head: Head | None, events: list[dict], job_id: str | None = None
+) -> Versions:
     current_g = head.versions.get("glossary", "none") if head else "none"
     if current_g in (None, "", "none"):
         state = await self.glossary.peek()
-        chosen = glossary_for_job(state, job_id) if state and job_id else (state or {}).get("active")
+        chosen = (
+            glossary_for_job(state, job_id)
+            if state and job_id
+            else (state or {}).get("active")
+        )
         if chosen:
             current_g = chosen
     current_p = head.versions.get("profile", "p-0") if head else "p-0"
@@ -279,6 +298,7 @@ async def _versions_for(self, head: Head | None, events: list[dict], job_id: str
         sheet_roles=self.sheet_roles_version,
     )
 
+
 async def _profile_version(self, events: list[dict], current: str) -> str:
     chosen = None
     for event in fold(events).values():
@@ -289,6 +309,7 @@ async def _profile_version(self, events: list[dict], current: str) -> str:
     ref = await self.glossary.profile_ref(chosen)
     return ref or current
 
+
 async def _book_package(self, version: str, events: list[dict]):
     package = await self.books.package_for(version)
     profile = _profile_name(events)
@@ -298,6 +319,7 @@ async def _book_package(self, version: str, events: list[dict]):
         return with_profile(package, await self.glossary.document(version), profile)
     except NotFound:
         return package
+
 
 def _versions(self, glossary: str | None = None) -> Versions:
     return Versions(
@@ -310,7 +332,10 @@ def _versions(self, glossary: str | None = None) -> Versions:
         sheet_roles=self.sheet_roles_version,
     )
 
-async def _write_attempt(self, job_id: str, build: str, attempt: str, tables: dict[str, list[dict]]) -> dict:
+
+async def _write_attempt(
+    self, job_id: str, build: str, attempt: str, tables: dict[str, list[dict]]
+) -> dict:
     files = {}
     for dataset, rows in tables.items():
         if dataset not in keys.PROJECTION:
@@ -327,11 +352,13 @@ async def _write_attempt(self, job_id: str, build: str, attempt: str, tables: di
         }
     return files
 
+
 async def settle(self) -> None:
     """Дождаться фоновых задач (тесты, drain)."""
 
     while self._tasks:
         await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
 
 def _book_lock_attempts(self) -> int:
     # shortcut: LOAD_SYNC_SEC плюс один TTL; поднять, если держатель живёт
@@ -340,6 +367,7 @@ def _book_lock_attempts(self) -> int:
     if ttl_sec <= 0:
         return 2
     return max(2, math.ceil(self.settings.load_sync_sec / ttl_sec) + 1)
+
 
 async def _under_book_lock(self, job_id: str, work):
     last: BaseException | None = None
@@ -356,6 +384,7 @@ async def _under_book_lock(self, job_id: str, work):
             await held.__aexit__(None, None, None)
     raise _LockTimeout(job_id) from last
 
+
 async def _known_etag(self, job_id: str, head: Head) -> str | None:
     """ETag для `If-None-Match`. Сборка старой проекции его не получает.
 
@@ -371,9 +400,11 @@ async def _known_etag(self, job_id: str, head: Head) -> str | None:
         return None
     return (manifest.get("builder_ref") or {}).get("summary_etag")
 
+
 async def refresh_owner_lease(self) -> None:
     ttl = max(int(self.settings.op_heartbeat_sec) * 3, 5)
     await self.support.cache_set(f"fas:api:{self.ops.instance_id}", b"1", ttl)
+
 
 def hold_owner(self) -> None:
     if self._owner_held:
@@ -381,16 +412,16 @@ def hold_owner(self) -> None:
     self._owner_held = True
     self.spawn(self.owner_lease())
 
+
 async def owner_lease(self) -> None:
     while not self.draining:
-        try:
+        with suppress(Exception):  # аренда обновится на следующем круге
             await self.refresh_owner_lease()
-        except Exception:  # noqa: BLE001, S110 — аренда обновится на следующем круге
-            pass
         for _ in range(max(int(self.settings.op_heartbeat_sec), 1)):
             if self.draining:
                 return
             await asyncio.sleep(1)
+
 
 async def sweep_orphans(self) -> int:
     """Закрывает операции, которые остались в работе после смерти процесса API.
@@ -416,13 +447,18 @@ async def sweep_orphans(self) -> int:
                 terminal = await recover_load_terminal(self.store, op["id"])
                 if terminal is None and not await self._worker_or_live_owner(op):
                     terminal = await claim_load_terminal(
-                        self.store, op["id"], "failed", error=_operation_problem(Interrupted()),
+                        self.store,
+                        op["id"],
+                        "failed",
+                        error=_operation_problem(Interrupted()),
                     )
                 if terminal is not None:
                     await self.ops.finish_op(op["id"], **terminal)
                     closed += 1
             except (FasError, OSError, ValueError, TypeError):
-                LOG.warning("не удалось восстановить исход загрузки %s", op["id"], exc_info=True)
+                LOG.warning(
+                    "не удалось восстановить исход загрузки %s", op["id"], exc_info=True
+                )
             continue
         if await self._worker_or_live_owner(op):
             continue
@@ -432,6 +468,7 @@ async def sweep_orphans(self) -> int:
         await self.ops.finish_op(op["id"], "failed", error=error)
         closed += 1
     return closed
+
 
 async def _worker_or_live_owner(self, op: dict) -> bool:
     payload = op.get("payload") or {}
@@ -443,6 +480,7 @@ async def _worker_or_live_owner(self, op: dict) -> bool:
     if owner == self.ops.instance_id:
         return True
     return bool(owner and await self.support.cache_get(f"fas:api:{owner}"))
+
 
 async def _type_guess(self, job_id: str, head: Head):
     """Score типов по привязанным понятиям и именам листов. `other` не голосует."""
@@ -463,6 +501,7 @@ async def _type_guess(self, job_id: str, head: Head):
         gap=self.settings.model_type_gap,
     )
 
+
 async def _submit(self, kind: str, queue: str, actor: Actor, payload: dict) -> Accepted:
     """Ставит операцию в очередь Taskiq и возвращает её как принятую.
 
@@ -479,6 +518,7 @@ async def _submit(self, kind: str, queue: str, actor: Actor, payload: dict) -> A
     operation = await self.jobs.submit(kind, payload, queue=queue, actor=actor)
     return Accepted(operation)
 
+
 async def _glossary_writable(self, op_id: str) -> bool:
     """Можно ли ещё писать данные от имени этой операции.
 
@@ -493,6 +533,7 @@ async def _glossary_writable(self, op_id: str) -> bool:
     current = await self.ops.get_op(op_id)
     return not is_terminal(current["status"])
 
+
 async def _close_cancelled_glossary(self, op_id: str) -> None:
     """Закрывает операцию как отменённую, если запись глоссария уже пропущена.
 
@@ -505,12 +546,14 @@ async def _close_cancelled_glossary(self, op_id: str) -> None:
     if current["status"] == "running":
         await self.ops.finish_op(op_id, "cancelled")
 
+
 def _profile_id(events: list[dict]) -> str | None:
     chosen = None
     for event in fold(events).values():
         if event.get("type") == "profile.set" and isinstance(event.get("value"), str):
             chosen = event["value"]
     return chosen
+
 
 def _profile_name(events: list[dict]) -> str | None:
     raw = _profile_id(events)
@@ -521,11 +564,13 @@ def _profile_name(events: list[dict]) -> str | None:
         return None
     return name
 
+
 def _glossary_seq(version: str) -> int:
     if not version.startswith("g-"):
         return 0
     number = version[2:].split(":", 1)[0]
     return int(number) if number.isdigit() else 0
+
 
 DECISION_KINDS = _DECISION_KINDS
 LockTimeout = _LockTimeout

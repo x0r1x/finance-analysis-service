@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import UTC, datetime
 
@@ -37,10 +38,8 @@ async def mine_glossary(self, package, document: dict) -> dict:
     head = await self.glossary.ensure()
     documents = [document]
     if head.get("canary"):
-        try:
+        with contextlib.suppress(NotFound):
             documents.append(await self.glossary.document(head["canary"]))
-        except NotFound:
-            pass
     owned, negatives, known = glossary_labels(package, documents)
     signals = await self.signals.rows()
     accuracy = lf_accuracy(signals)
@@ -48,7 +47,14 @@ async def mine_glossary(self, package, document: dict) -> dict:
         min_books=self.settings.glossary_auto_min_books,
         min_confirmations=self.settings.glossary_auto_min_confirmations,
     )
-    rows = mine(signals, owned=owned, negatives=negatives, known_labels=known, lf_accuracy=accuracy, thresholds=thresholds)
+    rows = mine(
+        signals,
+        owned=owned,
+        negatives=negatives,
+        known_labels=known,
+        lf_accuracy=accuracy,
+        thresholds=thresholds,
+    )
     auto_rows: list[dict] = []
     propose_rows: list[dict] = []
     allow_auto = bool(self.settings.glossary_auto_promote) and not head.get("canary")
@@ -121,7 +127,19 @@ async def propose(self, row: dict) -> None:
             "origin": "auto" if row["decision"] == "auto" else "mine",
             "books": row["books"],
             "impact": float(row["books"]) * float(row.get("p_weak") or 0.0),
-            "evidence": {key: row[key] for key in ("books", "profiles", "confirmations", "lf_for", "lf_against", "p_weak", "conflicts", "scope")},
+            "evidence": {
+                key: row[key]
+                for key in (
+                    "books",
+                    "profiles",
+                    "confirmations",
+                    "lf_for",
+                    "lf_against",
+                    "p_weak",
+                    "conflicts",
+                    "scope",
+                )
+            },
         }
     )
 
@@ -131,7 +149,9 @@ async def with_shots(self, label: str, state: str) -> str:
     if embed is None:
         return state
     try:
-        vectors = await embed.embed([label], deadline=Deadline.after_ms(self.settings.embed_timeout_sec * 1000))
+        vectors = await embed.embed(
+            [label], deadline=Deadline.after_ms(self.settings.embed_timeout_sec * 1000)
+        )
         found = await self.examples.search(vectors, self.settings.knn_k)
     except ModelDegraded:
         return state
@@ -143,12 +163,16 @@ async def advance_canary(self) -> dict:
     head = await self.glossary.peek()
     if not head or not head.get("canary") or not head.get("canary_since"):
         return {}
-    since = datetime.strptime(head["canary_since"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    since = datetime.strptime(head["canary_since"], "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=UTC
+    )
     books, rows = await self._canary_volume(head["canary"])
     etag = f"h-{head['seq']}"
     try:
         if books > 0 and await self._canary_rejected(head, since):
-            await self.glossary.transition(head["canary"], "rejected", etag, reason="canary_regression")
+            await self.glossary.transition(
+                head["canary"], "rejected", etag, reason="canary_regression"
+            )
             return {"canary": "reject"}
         verdict = canary_verdict(
             since,
@@ -170,7 +194,10 @@ async def advance_canary(self) -> dict:
 
 async def canary_rejected(self, head: dict, since: datetime) -> bool:
     added = set()
-    for change in label_diff(await self.glossary.document(head["active"]), await self.glossary.document(head["canary"])):
+    for change in label_diff(
+        await self.glossary.document(head["active"]),
+        await self.glossary.document(head["canary"]),
+    ):
         if change.get("change") == "add" and change.get("text"):
             added.add(normalize_label(change["text"]).strip())
     if not added:
@@ -178,7 +205,9 @@ async def canary_rejected(self, head: dict, since: datetime) -> bool:
     for row in await self.signals.rows():
         if row.get("kind") not in STRONG_AGAINST or row.get("polarity") != "-":
             continue
-        label = normalize_label(row.get("label_text") or row.get("label_norm") or "").strip()
+        label = normalize_label(
+            row.get("label_text") or row.get("label_norm") or ""
+        ).strip()
         if label not in added or row.get("at_utc") is None:
             continue
         if stamp(row["at_utc"]) >= since:
@@ -206,7 +235,9 @@ async def coverage_rows(self, job_id: str, head: dict) -> int:
     if not build or not derive:
         return 0
     try:
-        done = json.loads(await self.store.get(keys.derived_done(job_id, build, derive)))
+        done = json.loads(
+            await self.store.get(keys.derived_done(job_id, build, derive))
+        )
     except NotFound:
         return 0
     files = done.get("files") or {}
@@ -215,7 +246,9 @@ async def coverage_rows(self, job_id: str, head: dict) -> int:
     if rel is None:
         return 0
     total = 0
-    for row in await self.parquet.read(await self.store.get(f"books/{job_id}/{build}/{rel}")):
+    for row in await self.parquet.read(
+        await self.store.get(f"books/{job_id}/{build}/{rel}")
+    ):
         total += int(row.get("rows") or 0)
     return total
 
@@ -227,13 +260,16 @@ async def recalibrate_if_due(self) -> dict:
     count = sum(
         1
         for row in await self.signals.rows()
-        if row.get("kind") in {"human.confirmed", "human.corrected"} and row.get("polarity") == "+"
+        if row.get("kind") in {"human.confirmed", "human.corrected"}
+        and row.get("polarity") == "+"
     )
     stored = await calibrators.head()
     if count - int(stored.get("signal_count") or 0) < self.settings.recalibrate_every:
         return {"recalibrate": "wait"}
     try:
-        body = await calibrators.train(await self.examples.all_rows(), max_risk=self.settings.calibrator_max_risk)
+        body = await calibrators.train(
+            await self.examples.all_rows(), max_risk=self.settings.calibrator_max_risk
+        )
     except InvalidArgument:
         await calibrators.note_progress(count)
         return {"recalibrate": "skipped"}
@@ -246,7 +282,10 @@ async def recalibrate_if_due(self) -> dict:
         await calibrators.activate(body["version"])
         activated = True
     await calibrators.note_progress(count)
-    return {"recalibrate": "active" if activated else "candidate", "version": body.get("version")}
+    return {
+        "recalibrate": "active" if activated else "candidate",
+        "version": body.get("version"),
+    }
 
 
 async def compact(self) -> dict:
@@ -255,5 +294,3 @@ async def compact(self) -> dict:
         "unmapped": await self.unmapped.merge(),
         "signals": await self.signals.merge(),
     }
-
-

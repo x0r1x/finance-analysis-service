@@ -18,7 +18,9 @@ from tests.books import BUILDER_ROOT, job_id
 def _rows(alias: str) -> list[dict]:
     job = job_id(alias)
     context = json.loads((BUILDER_ROOT / job / "context.json").read_text())
-    tables, _warnings = project(parse_context(context), model_id=job, build="0123456789abcdef")
+    tables, _warnings = project(
+        parse_context(context), model_id=job, build="0123456789abcdef"
+    )
     return tables["dim_row"]
 
 
@@ -34,10 +36,17 @@ def test_dim_row_schema_has_currency_source_and_outline_provenance():
     assert doc["version"] == "1.1"
     assert names[names.index("currency") + 1] == "currency_source"
     outline = doc["columns"][-1]
-    assert (outline["name"], outline["type"], outline["nullable"], outline["since"]) == (
-        "hidden_by_outline", "bool", True, "1.1"
+    assert (
+        outline["name"],
+        outline["type"],
+        outline["nullable"],
+        outline["since"],
+    ) == ("hidden_by_outline", "bool", True, "1.1")
+    period = json.loads(
+        Path(
+            "src/finance_analysis/adapters/storage/schemas/dim_period.json"
+        ).read_text()
     )
-    period = json.loads(Path("src/finance_analysis/adapters/storage/schemas/dim_period.json").read_text())
     assert period["version"] == "1.0"
 
 
@@ -109,7 +118,9 @@ def test_packt_currency_is_gbp():
         (None, None): 54,
     }
     facts = [row for row in rows if row["kind"] == "fact"]
-    assert Counter((row["currency"], row["currency_source"], row["unit"]) for row in facts) == {
+    assert Counter(
+        (row["currency"], row["currency_source"], row["unit"]) for row in facts
+    ) == {
         ("GBP", "hints", "money"): 77,
         (None, None, "rate"): 12,
         (None, None, "count"): 4,

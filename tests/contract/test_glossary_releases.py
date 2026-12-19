@@ -14,11 +14,21 @@ from tests.contract.conftest import _client
 pytestmark = pytest.mark.asyncio
 
 HEADERS = {"X-User-Id": "alex", "X-Client-Id": "desk"}
-_PREF = {"op": "set_pref", "concept": "cfads", "kind": "pref", "lang": "en", "text": "Flow for debt"}
+_PREF = {
+    "op": "set_pref",
+    "concept": "cfads",
+    "kind": "pref",
+    "lang": "en",
+    "text": "Flow for debt",
+}
 
 
-async def _bootstrap(client: AsyncClient, *, headers: dict | None = None) -> tuple[dict, str]:
-    response = await client.post("/v1/glossary/bootstrap", headers=headers or HEADERS, json={})
+async def _bootstrap(
+    client: AsyncClient, *, headers: dict | None = None
+) -> tuple[dict, str]:
+    response = await client.post(
+        "/v1/glossary/bootstrap", headers=headers or HEADERS, json={}
+    )
     assert response.status_code == 200, response.text
     return response.json(), response.headers["etag"]
 
@@ -43,14 +53,20 @@ async def _transition(client: AsyncClient, service, headers: dict, body: dict) -
     return done["result"]
 
 
-async def test_preconditions_dry_run_rollback_and_export(app, local_service, task_workers):
+async def test_preconditions_dry_run_rollback_and_export(
+    app, local_service, task_workers
+):
     async with _client(app) as client:
-        unbootstrapped = await client.post("/v1/glossary/releases", headers=HEADERS, json={"ops": []})
+        unbootstrapped = await client.post(
+            "/v1/glossary/releases", headers=HEADERS, json={"ops": []}
+        )
         assert unbootstrapped.status_code == 404
         assert unbootstrapped.json()["code"] == "not_found"
 
         await _bootstrap(client)
-        missing = await client.post("/v1/glossary/releases", headers=HEADERS, json={"ops": []})
+        missing = await client.post(
+            "/v1/glossary/releases", headers=HEADERS, json={"ops": []}
+        )
         assert missing.status_code == 428
         assert missing.headers["cache-control"] == "no-store"
 
@@ -74,7 +90,9 @@ async def test_preconditions_dry_run_rollback_and_export(app, local_service, tas
         again, etag = await _state(client)
         assert again["seq"] == 1
 
-        odd = await client.get("/v1/glossary/content", headers=HEADERS, params={"format": "md"})
+        odd = await client.get(
+            "/v1/glossary/content", headers=HEADERS, params={"format": "md"}
+        )
         assert odd.status_code == 406
         assert odd.json()["formats"] == ["json", "yaml"]
         impact = await client.get("/v1/glossary/impact", headers=HEADERS)
@@ -104,11 +122,22 @@ async def test_preconditions_dry_run_rollback_and_export(app, local_service, tas
         )
         assert rolled.status_code == 200, rolled.text
         assert rolled.json()["state"]["active"] == again["active"]
-        history = (await client.get("/v1/glossary/releases", headers=HEADERS)).json()["releases"]
-        assert any(item["version"] == again["active"] and item["status"] == "active" for item in history)
-        assert any(item["version"] == version and item["status"] == "retired" for item in history)
+        history = (await client.get("/v1/glossary/releases", headers=HEADERS)).json()[
+            "releases"
+        ]
+        assert any(
+            item["version"] == again["active"] and item["status"] == "active"
+            for item in history
+        )
+        assert any(
+            item["version"] == version and item["status"] == "retired"
+            for item in history
+        )
         restored = await client.get("/v1/glossary/content", headers=HEADERS)
-        assert restored.json()["glossaries"]["cfads"]["pref"]["en"] == "Cash flow available for debt service"
+        assert (
+            restored.json()["glossaries"]["cfads"]["pref"]["en"]
+            == "Cash flow available for debt service"
+        )
         patch = await local_service.glossary.export_patch()
         assert "changes: []" in patch or patch.strip().endswith("[]")
 
@@ -119,13 +148,33 @@ async def test_stale_parent_and_idempotent_release(app, local_service, task_work
         first = await client.post(
             "/v1/glossary/releases",
             headers={**HEADERS, "If-Match": etag, "Idempotency-Key": "rel-1"},
-            json={"ops": [{"op": "add_label", "concept": "cfads", "kind": "alt", "lang": "en", "text": "alpha"}]},
+            json={
+                "ops": [
+                    {
+                        "op": "add_label",
+                        "concept": "cfads",
+                        "kind": "alt",
+                        "lang": "en",
+                        "text": "alpha",
+                    }
+                ]
+            },
         )
         assert first.status_code == 200, first.text
         replay = await client.post(
             "/v1/glossary/releases",
             headers={**HEADERS, "If-Match": etag, "Idempotency-Key": "rel-1"},
-            json={"ops": [{"op": "add_label", "concept": "cfads", "kind": "alt", "lang": "en", "text": "alpha"}]},
+            json={
+                "ops": [
+                    {
+                        "op": "add_label",
+                        "concept": "cfads",
+                        "kind": "alt",
+                        "lang": "en",
+                        "text": "alpha",
+                    }
+                ]
+            },
         )
         assert replay.status_code == 200
         assert replay.json()["version"] == first.json()["version"]
@@ -135,7 +184,17 @@ async def test_stale_parent_and_idempotent_release(app, local_service, task_work
         second = await client.post(
             "/v1/glossary/releases",
             headers={**HEADERS, "If-Match": etag},
-            json={"ops": [{"op": "add_label", "concept": "cfads", "kind": "alt", "lang": "en", "text": "beta"}]},
+            json={
+                "ops": [
+                    {
+                        "op": "add_label",
+                        "concept": "cfads",
+                        "kind": "alt",
+                        "lang": "en",
+                        "text": "beta",
+                    }
+                ]
+            },
         )
         assert second.status_code == 200, second.text
         activated = await _transition(
@@ -158,10 +217,14 @@ async def test_stale_parent_and_idempotent_release(app, local_service, task_work
 async def test_admin_token_when_configured(app, settings):
     settings.fas_admin_token = "secret"
     async with _client(app) as client:
-        denied_bootstrap = await client.post("/v1/glossary/bootstrap", headers=HEADERS, json={})
+        denied_bootstrap = await client.post(
+            "/v1/glossary/bootstrap", headers=HEADERS, json={}
+        )
         assert denied_bootstrap.status_code == 403
         assert denied_bootstrap.json()["code"] == "admin_token_required"
-        _body, etag = await _bootstrap(client, headers={**HEADERS, "X-Admin-Token": "secret"})
+        _body, etag = await _bootstrap(
+            client, headers={**HEADERS, "X-Admin-Token": "secret"}
+        )
         denied = await client.post(
             "/v1/glossary/releases",
             headers={**HEADERS, "If-Match": etag},
@@ -241,7 +304,9 @@ async def test_get_does_not_bootstrap_and_bootstrap_publishes(app, local_service
         assert state.json()["active"] == boot.json()["active"]
 
 
-async def test_parallel_bootstrap_converges_under_redis_lock(local_service, redis_runtime):
+async def test_parallel_bootstrap_converges_under_redis_lock(
+    local_service, redis_runtime
+):
     import asyncio
 
     from finance_analysis.application.glossary import GlossaryStore
@@ -304,7 +369,9 @@ async def test_replace_upload_and_read_routes(app):
         assert one.json()["release"]["version"] == version
 
 
-async def test_transition_is_async_and_etag_conflict_stays_on_the_request(app, local_service, task_workers):
+async def test_transition_is_async_and_etag_conflict_stays_on_the_request(
+    app, local_service, task_workers
+):
     async with _client(app) as client:
         _body, etag = await _state(client)
         made = await client.post(
@@ -327,7 +394,9 @@ async def test_transition_is_async_and_etag_conflict_stays_on_the_request(app, l
         )
         assert stale.status_code == 412
         assert stale.json()["code"] == "precondition_failed"
-        listed = await client.get("/v1/operations", headers=HEADERS, params={"kind": "glossary.validate"})
+        listed = await client.get(
+            "/v1/operations", headers=HEADERS, params={"kind": "glossary.validate"}
+        )
         assert listed.json()["operations"] == []
         canary = await _transition(
             client,
@@ -339,8 +408,17 @@ async def test_transition_is_async_and_etag_conflict_stays_on_the_request(app, l
         assert canary["state"]["canary"] == version
 
 
-async def test_glossary_activation_on_s3_lists_books(s3_store, settings, redis_runtime, builder):
-    service = FasService(settings, s3_store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime)
+async def test_glossary_activation_on_s3_lists_books(
+    s3_store, settings, redis_runtime, builder
+):
+    service = FasService(
+        settings,
+        s3_store,
+        PyarrowParquet(),
+        builder,
+        WrenQuery(settings),
+        redis_runtime,
+    )
     app = create_app(settings, service=service, support=redis_runtime)
     async with _client(app) as client:
         _body, etag = await _state(client)
@@ -420,7 +498,10 @@ async def test_release_dry_run_query_agrees_with_body(app):
         )
         assert odd.status_code == 400, odd.text
         assert odd.json()["code"] == "invalid_argument"
-        assert odd.json()["detail"] == "Параметр dry_run в строке запроса должен иметь значение true или false."
+        assert (
+            odd.json()["detail"]
+            == "Параметр dry_run в строке запроса должен иметь значение true или false."
+        )
         text = await client.post(
             "/v1/glossary/releases",
             headers={**HEADERS, "If-Match": etag},
@@ -428,7 +509,10 @@ async def test_release_dry_run_query_agrees_with_body(app):
         )
         assert text.status_code == 400, text.text
         assert text.json()["code"] == "invalid_argument"
-        assert text.json()["detail"] == "Поле dry_run в теле запроса должно быть логическим значением true или false."
+        assert (
+            text.json()["detail"]
+            == "Поле dry_run в теле запроса должно быть логическим значением true или false."
+        )
         quoted = await client.post(
             "/v1/glossary/releases",
             headers={**HEADERS, "If-Match": etag},
@@ -436,11 +520,18 @@ async def test_release_dry_run_query_agrees_with_body(app):
         )
         assert quoted.status_code == 400, quoted.text
         assert quoted.json()["code"] == "invalid_argument"
-        assert quoted.json()["detail"] == "Поле dry_run в теле запроса должно быть логическим значением true или false."
-        broken = await client.post("/v1/glossary/releases", headers=HEADERS, content=b"{")
+        assert (
+            quoted.json()["detail"]
+            == "Поле dry_run в теле запроса должно быть логическим значением true или false."
+        )
+        broken = await client.post(
+            "/v1/glossary/releases", headers=HEADERS, content=b"{"
+        )
         assert broken.status_code == 400, broken.text
         assert broken.json()["detail"] == "Тело запроса не является корректным JSON."
-        array = await client.post("/v1/glossary/releases", headers=HEADERS, content=b"[]")
+        array = await client.post(
+            "/v1/glossary/releases", headers=HEADERS, content=b"[]"
+        )
         assert array.status_code == 400, array.text
         assert array.json()["detail"] == "Тело запроса должно быть JSON-объектом."
         state, etag = await _state(client)

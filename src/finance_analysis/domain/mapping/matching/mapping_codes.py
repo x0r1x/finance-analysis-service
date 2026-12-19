@@ -34,7 +34,9 @@ _BALANCE_LINE_CODES = frozenset({"1400", "1410", "1500", "1510", "1520", "510", 
 
 # Коды сальдо и поступлений ОДДС. Голые 4123, 4224 и 4323 кодом не становятся:
 # их узнаёт только явная подпись «стр. NNNN». Сальдо 4300 и платежи 4320 в каталог не входят.
-_CASHFLOW_LINE_CODES = frozenset({"4100", "4200", "4310", "4311", "4312", "4313", "4314", "4319"})
+_CASHFLOW_LINE_CODES = frozenset(
+    {"4100", "4200", "4310", "4311", "4312", "4313", "4314", "4319"}
+)
 
 
 _STATEMENT_CODE = {
@@ -49,30 +51,49 @@ _STATEMENT_CODE = {
 }
 
 
-_SENIOR_CASH_CODE = {"4224": "senior_interest_paid", "4123": "senior_interest_paid", "4323": "senior_principal"}
+_SENIOR_CASH_CODE = {
+    "4224": "senior_interest_paid",
+    "4123": "senior_interest_paid",
+    "4323": "senior_principal",
+}
 
 
 # Голые 4123, 4224, 4323 и внутренний номер формы (2330) кодом строки не становятся.
-_PAGE_MARK_ONLY = frozenset(_SENIOR_CASH_CODE) | frozenset(digits for _form, digits in _MARKED_LINE_CODES)
+_PAGE_MARK_ONLY = frozenset(_SENIOR_CASH_CODE) | frozenset(
+    digits for _form, digits in _MARKED_LINE_CODES
+)
 
 
 _SENIOR_MARKS = ("несубордин", "старш", "senior")
 
 
-_JUNIOR_MARKS = ("субордин", "акционер", "участник", "учредител", "shareholder", "subordinated")
+_JUNIOR_MARKS = (
+    "субордин",
+    "акционер",
+    "участник",
+    "учредител",
+    "shareholder",
+    "subordinated",
+)
 
 
 _LOCAL_CONCEPTS = frozenset({"opening_balance", "closing_balance", "ppe_purchases"})
 
 
-_SENIOR_ADDITIVE = frozenset({"senior_principal", "senior_interest_paid", "senior_fees", "senior_swaps"})
+_SENIOR_ADDITIVE = frozenset(
+    {"senior_principal", "senior_interest_paid", "senior_fees", "senior_swaps"}
+)
 
 
-_SPECIAL_PRIMARY = _LOCAL_CONCEPTS | _SENIOR_ADDITIVE | {"lease_liability", "financing_inflows"}
+_SPECIAL_PRIMARY = (
+    _LOCAL_CONCEPTS | _SENIOR_ADDITIVE | {"lease_liability", "financing_inflows"}
+)
 
 
 # Итог баланса живёт на листе баланса. Соседний отчёт с той же подписью его не забирает.
-_BALANCE_HOME = frozenset({"current_assets_total", "current_liabilities_total", "inventory"})
+_BALANCE_HOME = frozenset(
+    {"current_assets_total", "current_liabilities_total", "inventory"}
+)
 
 
 _FINANCING_TOTAL_LABELS = frozenset(
@@ -85,7 +106,10 @@ _FINANCING_TOTAL_LABELS = frozenset(
 
 
 _FINANCING_PART_LABELS = frozenset(
-    {normalize_label("Proceeds from borrowings"), normalize_label("Получение кредитов и займов")}
+    {
+        normalize_label("Proceeds from borrowings"),
+        normalize_label("Получение кредитов и займов"),
+    }
 )
 
 
@@ -191,11 +215,15 @@ def _line_code_assignment(row: dict, glossary: GlossaryPackage) -> Assignment | 
         concept, role = _STATEMENT_CODE[digits]
         return _coded_assignment(row, glossary, concept, code or digits, role)
     if digits in _SENIOR_CASH_CODE and debt_seniority(row) == "senior":
-        return _coded_assignment(row, glossary, _SENIOR_CASH_CODE[digits], code or digits, "part")
+        return _coded_assignment(
+            row, glossary, _SENIOR_CASH_CODE[digits], code or digits, "part"
+        )
     return None
 
 
-def _coded_assignment(row: dict, glossary: GlossaryPackage, concept: str, code: str, role: str) -> Assignment | None:
+def _coded_assignment(
+    row: dict, glossary: GlossaryPackage, concept: str, code: str, role: str
+) -> Assignment | None:
     spec = glossary.concepts.get(concept)
     if spec is None:
         return None
@@ -217,8 +245,13 @@ def _coded_assignment(row: dict, glossary: GlossaryPackage, concept: str, code: 
 def _financing_part(evidence: dict) -> str | None:
     if evidence.get("flow_role") != "part":
         return None
-    digits = _stated_digits(marked_line_code(evidence.get("line_code") or evidence.get("flow_part_code")))
-    if _STATEMENT_CODE.get(digits) == ("financing_inflows", "part"):
+    digits = _stated_digits(
+        marked_line_code(evidence.get("line_code") or evidence.get("flow_part_code"))
+    )
+    if digits is not None and _STATEMENT_CODE.get(digits) == (
+        "financing_inflows",
+        "part",
+    ):
         return digits
     return None
 
@@ -238,7 +271,11 @@ def _financing_role_evidence(row: dict) -> dict:
 
 
 def _blob(row: dict) -> str:
-    parts = [str(row.get("label") or ""), str(row.get("parent_label") or ""), str(row.get("label_path_text") or "")]
+    parts = [
+        str(row.get("label") or ""),
+        str(row.get("parent_label") or ""),
+        str(row.get("label_path_text") or ""),
+    ]
     path = row.get("label_path")
     if isinstance(path, (list, tuple)):
         parts.extend(str(item) for item in path)
@@ -278,7 +315,9 @@ def _not_a_line(row: dict, periods: dict | None) -> bool:
 
     if row.get("formula") or row.get("has_formula"):
         return False
-    series = (periods or {}).get(row.get("row_key")) or (periods or {}).get(row.get("binding_key"))
+    series = (periods or {}).get(row.get("row_key")) or (periods or {}).get(
+        row.get("binding_key")
+    )
     if series:
         return False
     return normalize_label(str(row.get("label") or "")) in _HEADING_LABELS

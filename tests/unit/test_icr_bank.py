@@ -28,7 +28,12 @@ def _bind(concept: str, row: str | None = None, **extra) -> dict:
 
 
 def _fact(row: str, period: str, value: str) -> dict:
-    return {"row_key": row, "axis_id": "a", "period_id": period, "normalized_value": value}
+    return {
+        "row_key": row,
+        "axis_id": "a",
+        "period_id": period,
+        "normalized_value": value,
+    }
 
 
 def _year() -> dict:
@@ -115,10 +120,16 @@ def _lease(scope: str) -> dict:
 
 
 def _ytd() -> dict:
-    return {"evidence_json": json.dumps({"period_basis": "ytd", "period_basis_source": "header"})}
+    return {
+        "evidence_json": json.dumps(
+            {"period_basis": "ytd", "period_basis_source": "header"}
+        )
+    }
 
 
-def _select(metric: str, common: dict, profile: dict | None, variant: str | None = None) -> dict:
+def _select(
+    metric: str, common: dict, profile: dict | None, variant: str | None = None
+) -> dict:
     catalog = load_model_types()
     return select_ratio(
         metric,
@@ -148,7 +159,11 @@ def _common(facts, bindings, periods) -> dict:
 
 
 def _at(got: dict, period: str, variant: str = "bank") -> dict:
-    return next(row for row in got["rows"] if row["period_id"] == period and row.get("variant") == variant)
+    return next(
+        row
+        for row in got["rows"]
+        if row["period_id"] == period and row.get("variant") == variant
+    )
 
 
 def test_marked_form_codes_are_whitelisted():
@@ -204,7 +219,11 @@ def test_default_icr_still_uses_ebit_and_the_bank_variant_does_not():
 
 def test_icr_ebit_uses_ebit_even_when_ebitda_is_bound():
     common = _common(
-        [_fact("ebitda", "Y1", "80"), _fact("ebit", "Y1", "10"), _fact("interest", "Y1", "20")],
+        [
+            _fact("ebitda", "Y1", "80"),
+            _fact("ebit", "Y1", "10"),
+            _fact("interest", "Y1", "20"),
+        ],
         [_bind("ebitda"), _bind("ebit"), _bind("interest")],
         [_year()],
     )
@@ -251,7 +270,10 @@ def test_ras_without_depreciation_is_not_computed():
             ],
             [_year()],
         ),
-        {"ebitda_definition": "ras", **_profile(denominator=_evidence(standard="fsbu25"))},
+        {
+            "ebitda_definition": "ras",
+            **_profile(denominator=_evidence(standard="fsbu25")),
+        },
     )
     assert got["status"] == "not_computed"
     assert got["rows"] == []
@@ -263,7 +285,11 @@ def test_in_interest_warns_and_does_not_add_lease_interest_again():
     got = _select(
         "icr",
         _common(
-            [_fact("ebitda", "Y1", "8"), _fact("interest", "Y1", "4"), _fact("lease_interest", "Y1", "9")],
+            [
+                _fact("ebitda", "Y1", "8"),
+                _fact("interest", "Y1", "4"),
+                _fact("lease_interest", "Y1", "9"),
+            ],
             [_bind("ebitda"), _bind("interest"), _bind("lease_interest")],
             [_year()],
         ),
@@ -286,7 +312,16 @@ def test_add_interest_takes_an_explicit_lease_interest_row():
                 _fact("lease_payments", "Y1", "10"),
                 _fact("lease_principal", "Y1", "3"),
             ],
-            [_bind(name) for name in ("ebitda", "interest", "lease_interest", "lease_payments", "lease_principal")],
+            [
+                _bind(name)
+                for name in (
+                    "ebitda",
+                    "interest",
+                    "lease_interest",
+                    "lease_payments",
+                    "lease_principal",
+                )
+            ],
             [_year()],
         ),
         _profile("add_interest"),
@@ -319,7 +354,11 @@ def test_add_interest_subtracts_principal_only_when_both_rows_exist():
     missing = _select(
         "icr",
         _common(
-            [_fact("ebitda", "Y1", "16"), _fact("interest", "Y1", "1"), _fact("lease_payments", "Y1", "10")],
+            [
+                _fact("ebitda", "Y1", "16"),
+                _fact("interest", "Y1", "1"),
+                _fact("lease_payments", "Y1", "10"),
+            ],
             [_bind(name) for name in ("ebitda", "interest", "lease_payments")],
             [_year()],
         ),
@@ -336,7 +375,11 @@ def test_nominal_and_a_missing_lease_mode_ask_instead_of_guessing():
         [_year()],
     )
     nominal = _select("icr", common, _profile("nominal"))
-    assert nominal["needs_input"][0] == {"kind": "concept", "reason": "nominal", "subject": "lease_mode"}
+    assert nominal["needs_input"][0] == {
+        "kind": "concept",
+        "reason": "nominal",
+        "subject": "lease_mode",
+    }
     missing = _select("icr", common, _profile(None))
     assert missing["needs_input"][0]["reason"] == "missing"
     typed = _select(
@@ -375,7 +418,9 @@ def test_ytd_without_the_prior_year_is_needs_input():
     ]
     got = _select(
         "icr",
-        _common(facts, [_bind("ebitda", **_ytd()), _bind("interest", **_ytd())], periods),
+        _common(
+            facts, [_bind("ebitda", **_ytd()), _bind("interest", **_ytd())], periods
+        ),
         _profile(),
     )
     assert got["status"] == "needs_input"
@@ -402,7 +447,9 @@ def test_period_ltm_sums_four_quarters_and_one_quarter_is_not_times_four():
         *_series("ebitda", periods, ["10", "20", "30", "40"]),
         *_series("interest", periods, ["1", "2", "3", "4"]),
     ]
-    got = _select("icr", _common(facts, [_bind("ebitda"), _bind("interest")], periods), _profile())
+    got = _select(
+        "icr", _common(facts, [_bind("ebitda"), _bind("interest")], periods), _profile()
+    )
     assert _at(got, "2025Q2")["value"] == Decimal("10.0000000000")
     assert _at(got, "2025Q2", "quarter_reference")["value"] == Decimal("10.0000000000")
     alone = periods[-1:]
@@ -494,7 +541,11 @@ def test_zero_and_negative_denominator_and_a_negative_numerator():
 
 def test_finance_costs_stay_unpublished_until_the_composition_is_confirmed():
     common = _common(
-        [_fact("ebitda", "Y1", "12"), _fact("finance_costs", "Y1", "10"), _fact("other_expense", "Y1", "4")],
+        [
+            _fact("ebitda", "Y1", "12"),
+            _fact("finance_costs", "Y1", "10"),
+            _fact("other_expense", "Y1", "4"),
+        ],
         [
             _bind("ebitda"),
             _bind("finance_costs", label="Финансовые расходы и курсовые разницы"),
@@ -521,15 +572,26 @@ def test_finance_costs_stay_unpublished_until_the_composition_is_confirmed():
 
 def test_in_interest_needs_denominator_evidence_and_keeps_the_methods_apart():
     common = _common(
-        [_fact("ebitda", "Y1", "8"), _fact("interest", "Y1", "4"), _fact("lease_payments", "Y1", "20")],
+        [
+            _fact("ebitda", "Y1", "8"),
+            _fact("interest", "Y1", "4"),
+            _fact("lease_payments", "Y1", "20"),
+        ],
         [_bind("ebitda"), _bind("interest"), _bind("lease_payments")],
         [_year()],
     )
     bare = {"icr_definition": {"variant": "bank", "lease_mode": "in_interest"}}
-    assert _select("icr", common, bare)["needs_input"][0]["subject"] == "denominator_evidence"
-    capitalised = _select("icr", common, _profile(denominator=_evidence(method="capitalised")))
+    assert (
+        _select("icr", common, bare)["needs_input"][0]["subject"]
+        == "denominator_evidence"
+    )
+    capitalised = _select(
+        "icr", common, _profile(denominator=_evidence(method="capitalised"))
+    )
     assert capitalised["needs_input"][0]["subject"] == "capitalised"
-    paid = _select("icr", common, _profile(denominator=_evidence(method="interest_paid")))
+    paid = _select(
+        "icr", common, _profile(denominator=_evidence(method="interest_paid"))
+    )
     assert paid["needs_input"][0]["subject"] == "interest_paid"
     expense = _select("icr", common, _profile())
     assert expense["rows"][0]["value"] == Decimal("2.0000000000")
@@ -562,7 +624,12 @@ def test_lease_split_needs_one_scope_on_both_rows():
         "icr",
         _common(
             facts,
-            [_bind("ebitda"), _bind("interest"), _bind("lease_payments"), _bind("lease_principal")],
+            [
+                _bind("ebitda"),
+                _bind("interest"),
+                _bind("lease_payments"),
+                _bind("lease_principal"),
+            ],
             [_year()],
         ),
         _profile("add_interest"),
@@ -612,7 +679,9 @@ def test_ytd_identity_rejects_a_shifted_fiscal_year_end():
     ]
     got = _select(
         "icr",
-        _common(facts, [_bind("ebitda", **_ytd()), _bind("interest", **_ytd())], periods),
+        _common(
+            facts, [_bind("ebitda", **_ytd()), _bind("interest", **_ytd())], periods
+        ),
         _profile(),
     )
     assert _at(got, "2025Q2")["status"] == "needs_input"
@@ -643,7 +712,9 @@ def _ytd_ratio(periods: list[dict], period_id: str):
     ]
     got = _select(
         "icr",
-        _common(facts, [_bind("ebitda", **_ytd()), _bind("interest", **_ytd())], periods),
+        _common(
+            facts, [_bind("ebitda", **_ytd()), _bind("interest", **_ytd())], periods
+        ),
         _profile(),
     )
     return got, _at(got, period_id), _at(got, period_id, "quarter_reference")
@@ -703,7 +774,9 @@ def test_a_quarter_off_the_fiscal_grid_is_a_mismatch():
     ]
     got = _select(
         "icr",
-        _common(facts, [_bind("ebitda", **_ytd()), _bind("interest", **_ytd())], periods),
+        _common(
+            facts, [_bind("ebitda", **_ytd()), _bind("interest", **_ytd())], periods
+        ),
         _profile(),
     )
     assert _at(got, "2025Q2")["status"] == "needs_input"
@@ -718,7 +791,10 @@ def test_profile_stores_icr_definition_and_rejects_a_number(tmp_path):
 
     async def run():
         gloss = GlossaryStore(LocalStore(tmp_path))
-        body = {"sign_convention": "outflow_negative", "icr_definition": {"variant": "bank", "lease_mode": "nominal"}}
+        body = {
+            "sign_convention": "outflow_negative",
+            "icr_definition": {"variant": "bank", "lease_mode": "nominal"},
+        }
         saved = await gloss.put_profile("desk", body, if_match=None, if_none_match="*")
         assert saved["body"]["icr_definition"]["lease_mode"] == "nominal"
         kept = await gloss.put_profile(
@@ -740,7 +816,13 @@ def test_profile_stores_icr_definition_and_rejects_a_number(tmp_path):
 
 
 def test_denominator_evidence_for_one_period_does_not_cover_the_next():
-    other = {**_year(), "period_id": "Y2", "period_index": 2, "calendar_year": 2025, "period_end": "2025-12-31"}
+    other = {
+        **_year(),
+        "period_id": "Y2",
+        "period_index": 2,
+        "calendar_year": 2025,
+        "period_end": "2025-12-31",
+    }
     got = _select(
         "icr",
         _common(
@@ -767,21 +849,45 @@ def test_denominator_evidence_does_not_cross_axes_unless_both_scopes_are_each():
     ]
     facts = []
     for axis in ("actuals", "forecast"):
-        facts.append({"row_key": "ebitda", "axis_id": axis, "period_id": "2025Q4", "normalized_value": "8"})
-        facts.append({"row_key": "interest", "axis_id": axis, "period_id": "2025Q4", "normalized_value": "4"})
+        facts.append(
+            {
+                "row_key": "ebitda",
+                "axis_id": axis,
+                "period_id": "2025Q4",
+                "normalized_value": "8",
+            }
+        )
+        facts.append(
+            {
+                "row_key": "interest",
+                "axis_id": axis,
+                "period_id": "2025Q4",
+                "normalized_value": "4",
+            }
+        )
     common = _common(facts, [_bind("ebitda"), _bind("interest")], periods)
-    one = _select("icr", common, _profile(denominator=_evidence(axis="actuals", period="2025Q4")))
-    by_axis = {row["axis_id"]: row for row in one["rows"] if row.get("variant") == "bank"}
+    one = _select(
+        "icr", common, _profile(denominator=_evidence(axis="actuals", period="2025Q4"))
+    )
+    by_axis = {
+        row["axis_id"]: row for row in one["rows"] if row.get("variant") == "bank"
+    }
     assert by_axis["actuals"]["value"] == Decimal("2.0000000000")
     assert by_axis["forecast"]["status"] == "needs_input"
     assert by_axis["forecast"]["reason"] == "denominator_axis"
     assert by_axis["forecast"]["value"] is None
-    leaked = _select("icr", common, _profile(denominator=_evidence(axis="each", period="2025Q4")))
+    leaked = _select(
+        "icr", common, _profile(denominator=_evidence(axis="each", period="2025Q4"))
+    )
     assert leaked["rows"] == []
     assert leaked["needs_input"][0]["subject"] == "denominator_evidence"
     assert leaked["needs_input"][0]["reason"] == "axis"
     both = _select("icr", common, _profile())
-    published = {row["axis_id"]: row["value"] for row in both["rows"] if row.get("variant") == "bank"}
+    published = {
+        row["axis_id"]: row["value"]
+        for row in both["rows"]
+        if row.get("variant") == "bank"
+    }
     assert published == {
         "actuals": Decimal("2.0000000000"),
         "forecast": Decimal("2.0000000000"),
@@ -789,7 +895,10 @@ def test_denominator_evidence_does_not_cross_axes_unless_both_scopes_are_each():
 
 
 def _series(row: str, periods: list[dict], values: list[str]) -> list[dict]:
-    return [_fact(row, period["period_id"], value) for period, value in zip(periods, values, strict=True)]
+    return [
+        _fact(row, period["period_id"], value)
+        for period, value in zip(periods, values, strict=True)
+    ]
 
 
 def _form(code: str) -> dict:
@@ -799,7 +908,11 @@ def _form(code: str) -> dict:
 def _ytd_dep() -> dict:
     return {
         "evidence_json": json.dumps(
-            {"period_basis": "ytd", "period_basis_source": "header", "value_basis": "ytd"}
+            {
+                "period_basis": "ytd",
+                "period_basis_source": "header",
+                "value_basis": "ytd",
+            }
         )
     }
 
@@ -830,7 +943,10 @@ def test_ras_ebitda_is_sales_profit_plus_depreciation():
             ],
             [_year()],
         ),
-        {"ebitda_definition": "ras", **_profile(denominator=_evidence(standard="fsbu25"))},
+        {
+            "ebitda_definition": "ras",
+            **_profile(denominator=_evidence(standard="fsbu25")),
+        },
     )
     row = got["rows"][0]
     assert row["value"] == Decimal("7.0000000000")
@@ -895,12 +1011,20 @@ def test_ifrs_ebitda_is_operating_profit_plus_depreciation():
     assert row["value"] == Decimal("4.0000000000")
     assert "operating_profit" not in row["inputs"]
     assert "ebitda" not in row["inputs"]
-    assert row["inputs"] == ["ifrs_operating_profit", "depreciation_notes", "finance_costs"]
+    assert row["inputs"] == [
+        "ifrs_operating_profit",
+        "depreciation_notes",
+        "finance_costs",
+    ]
     assert "универсальн" in disclosed["profile_note"]
     model_only = _select(
         "icr",
         _common(
-            [_fact("model", "Y1", "80"), _fact("dep", "Y1", "20"), _fact("finance", "Y1", "25")],
+            [
+                _fact("model", "Y1", "80"),
+                _fact("dep", "Y1", "20"),
+                _fact("finance", "Y1", "25"),
+            ],
             [
                 _bind("operating_profit", "model"),
                 _bind("depreciation_notes", "dep"),
@@ -938,7 +1062,10 @@ def test_quarterly_ras_ebitda_sums_matching_depreciation():
             ],
             periods,
         ),
-        {"ebitda_definition": "ras", **_profile(denominator=_evidence(standard="fsbu25"))},
+        {
+            "ebitda_definition": "ras",
+            **_profile(denominator=_evidence(standard="fsbu25")),
+        },
     )
     assert _at(got, "2025Q2")["value"] == quantize_ratio(Decimal(104) / Decimal(10))
     step = _at(got, "2025Q2", "quarter_reference")
@@ -962,7 +1089,12 @@ def test_annual_depreciation_does_not_fill_a_quarterly_ltm():
     facts = [
         *_series("sales", _flow_quarters(), ["10", "20", "30", "40"]),
         *_series("interest", _flow_quarters(), ["1", "2", "3", "4"]),
-        {"row_key": "dep", "axis_id": "notes", "period_id": "Y", "normalized_value": "400"},
+        {
+            "row_key": "dep",
+            "axis_id": "notes",
+            "period_id": "Y",
+            "normalized_value": "400",
+        },
     ]
     got = _select(
         "icr",
@@ -975,7 +1107,10 @@ def test_annual_depreciation_does_not_fill_a_quarterly_ltm():
             ],
             periods,
         ),
-        {"ebitda_definition": "ras", **_profile(denominator=_evidence(standard="fsbu25"))},
+        {
+            "ebitda_definition": "ras",
+            **_profile(denominator=_evidence(standard="fsbu25")),
+        },
     )
     assert got["status"] == "not_computed"
     assert _at(got, "2025Q2")["reason"] == "depreciation_period_mismatch"
@@ -1001,10 +1136,15 @@ def test_ytd_ltm_applies_to_profit_depreciation_and_interest():
             ],
             periods,
         ),
-        {"ebitda_definition": "ras", **_profile(denominator=_evidence(standard="fsbu25"))},
+        {
+            "ebitda_definition": "ras",
+            **_profile(denominator=_evidence(standard="fsbu25")),
+        },
     )
     assert _at(got, "2025Q2")["value"] == quantize_ratio(Decimal(114) / Decimal(12))
-    assert _at(got, "2025Q2", "quarter_reference")["value"] == quantize_ratio(Decimal(29) / Decimal(3))
+    assert _at(got, "2025Q2", "quarter_reference")["value"] == quantize_ratio(
+        Decimal(29) / Decimal(3)
+    )
 
 
 def test_statement_basis_must_match_the_denominator():
@@ -1046,7 +1186,10 @@ def test_statement_basis_must_match_the_denominator():
             ],
             [_year()],
         ),
-        {"ebitda_definition": "ifrs", **_profile(denominator=_evidence(standard="ifrs16"))},
+        {
+            "ebitda_definition": "ifrs",
+            **_profile(denominator=_evidence(standard="ifrs16")),
+        },
     )
     assert ifrs_on_ras["status"] == "not_computed"
     assert ifrs_on_ras["reason"] == "statement_basis_mismatch"
@@ -1061,7 +1204,10 @@ def test_statement_basis_must_match_the_denominator():
             ],
             [_year()],
         ),
-        {"ebitda_definition": "ras", **_profile(denominator=_evidence(standard="fsbu25"))},
+        {
+            "ebitda_definition": "ras",
+            **_profile(denominator=_evidence(standard="fsbu25")),
+        },
     )
     assert ras_without_code["reason"] == "statement_basis_mismatch"
 
@@ -1133,7 +1279,10 @@ def test_capital_lease_ebitda_cannot_add_lease_interest_again():
     kept = _select(
         "icr",
         common,
-        {"ebitda_definition": "ifrs", **_profile(denominator=_evidence(standard="ifrs16"))},
+        {
+            "ebitda_definition": "ifrs",
+            **_profile(denominator=_evidence(standard="ifrs16")),
+        },
     )
     assert kept["rows"][0]["value"] == Decimal("10.0000000000")
     assert "lease_interest" not in kept["rows"][0]["inputs"]
@@ -1167,7 +1316,10 @@ def test_quarterly_cell_needs_its_own_depreciation_basis():
         _bind("depreciation_notes", "dep"),
         _bind("interest", **_form("ф.2 (2330)")),
     ]
-    profile = {"ebitda_definition": "ras", **_profile(denominator=_evidence(standard="fsbu25"))}
+    profile = {
+        "ebitda_definition": "ras",
+        **_profile(denominator=_evidence(standard="fsbu25")),
+    }
     unknown = _select("icr", _common(facts, bindings, periods), profile)
     assert unknown["status"] == "not_computed"
     assert unknown["reason"] == "depreciation_basis_unknown"
@@ -1210,7 +1362,9 @@ def test_includes_rou_is_a_confirmed_mark_on_depreciation_notes_only(tmp_path):
     from finance_analysis.domain.kernel import InvalidArgument
     from finance_analysis.domain.mapping import depreciation_evidence_error
 
-    assert depreciation_evidence_error("interest", {"includes_rou": True, "includes_rou_source": "пояснения"})
+    assert depreciation_evidence_error(
+        "interest", {"includes_rou": True, "includes_rou_source": "пояснения"}
+    )
     assert depreciation_evidence_error("depreciation_notes", {"includes_rou": "yes"})
     assert depreciation_evidence_error("depreciation_notes", {"includes_rou": True})
     assert depreciation_evidence_error("depreciation_notes", {"value_basis": "quarter"})
@@ -1218,7 +1372,11 @@ def test_includes_rou_is_a_confirmed_mark_on_depreciation_notes_only(tmp_path):
     assert (
         depreciation_evidence_error(
             "depreciation_notes",
-            {"includes_rou": True, "includes_rou_source": "пояснение 4", "value_basis": "annual"},
+            {
+                "includes_rou": True,
+                "includes_rou_source": "пояснение 4",
+                "value_basis": "annual",
+            },
         )
         is None
     )
@@ -1227,7 +1385,11 @@ def test_includes_rou_is_a_confirmed_mark_on_depreciation_notes_only(tmp_path):
         journal = Journal(LocalStore(tmp_path))
         job = "c" * 64
         actor = Actor(user_id="alex", client_id="desk")
-        evidence = {"includes_rou": True, "includes_rou_source": "пояснение 4", "value_basis": "annual"}
+        evidence = {
+            "includes_rou": True,
+            "includes_rou_source": "пояснение 4",
+            "value_basis": "annual",
+        }
         try:
             await journal.commit(
                 job,
@@ -1279,11 +1441,17 @@ def test_includes_rou_is_a_confirmed_mark_on_depreciation_notes_only(tmp_path):
 
 
 def _ras_profile(**extra) -> dict:
-    return {"ebitda_definition": "ras", **_profile(denominator=_evidence(standard="fsbu25"), **extra)}
+    return {
+        "ebitda_definition": "ras",
+        **_profile(denominator=_evidence(standard="fsbu25"), **extra),
+    }
 
 
 def _ifrs_profile(**extra) -> dict:
-    return {"ebitda_definition": "ifrs", **_profile(denominator=_evidence(standard="ifrs16"), **extra)}
+    return {
+        "ebitda_definition": "ifrs",
+        **_profile(denominator=_evidence(standard="ifrs16"), **extra),
+    }
 
 
 def test_the_same_depreciation_total_keeps_rou_out_of_ras_and_inside_ifrs():

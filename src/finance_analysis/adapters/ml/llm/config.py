@@ -10,10 +10,16 @@ from finance_analysis.adapters.ml.transport.client import open_endpoint
 from finance_analysis.settings import Settings
 
 
-def build_llm(settings: Settings, *, budget: RetryBudget, tls_context: ssl.SSLContext | None) -> HttpLlm | None:
+def build_llm(
+    settings: Settings, *, budget: RetryBudget, tls_context: ssl.SSLContext | None
+) -> HttpLlm | None:
     if not (settings.llm_base_url and settings.llm_model):
         return None
-    headers = {"Authorization": f"Bearer {settings.llm_api_key}"} if settings.llm_api_key else None
+    headers = (
+        {"Authorization": f"Bearer {settings.llm_api_key}"}
+        if settings.llm_api_key
+        else None
+    )
     endpoint = open_endpoint(
         "llm",
         settings.llm_base_url,

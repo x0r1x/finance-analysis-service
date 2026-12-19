@@ -43,7 +43,11 @@ def _bind(concept, row, **extra):
         "status": "bound",
         "source": "inferred",
         "unit": "money",
-        "evidence": {"scenario": "base", "period_basis": "period", "period_basis_source": "header"},
+        "evidence": {
+            "scenario": "base",
+            "period_basis": "period",
+            "period_basis_source": "header",
+        },
     }
     item.update(extra)
     return item
@@ -62,10 +66,15 @@ def _fact(row, axis, index, value):
 def _turnover(bindings, facts, periods, target):
     models = load_model_types()
     definition = composed_definitions(
-        models, load_financial_catalog(), outflows=frozenset({"cogs"}),
+        models,
+        load_financial_catalog(),
+        outflows=frozenset({"cogs"}),
     )["inventory_turnover"]
     plan = resolve_metric_plan(
-        "inventory_turnover", bindings, models.metric_expressions, definition=definition,
+        "inventory_turnover",
+        bindings,
+        models.metric_expressions,
+        definition=definition,
     )
     result = composed_ratio(
         "inventory_turnover",
@@ -79,7 +88,11 @@ def _turnover(bindings, facts, periods, target):
         slots=slots_for(definition, plan),
         collect=[],
     )
-    row = next(item for item in result["rows"] if (item["axis_id"], item["period_id"]) == target)
+    row = next(
+        item
+        for item in result["rows"]
+        if (item["axis_id"], item["period_id"]) == target
+    )
     return row
 
 
@@ -119,7 +132,10 @@ def test_window_uses_the_stock_series_that_covers_it():
     assert {item["row_key"]: item["is_primary"] for item in bindings} == primaries
     assert row["status"] == "computed"
     assert row["value"] == Decimal("2.0000000000")
-    assert row["components"]["denominator"] == ["history-stock!history-0", "history-stock!history-4"]
+    assert row["components"]["denominator"] == [
+        "history-stock!history-0",
+        "history-stock!history-4",
+    ]
     assert "gap-stock!model-4" not in row["components"]["denominator"]
 
 
@@ -151,7 +167,10 @@ def test_primary_stock_keeps_the_window_it_covers():
     assert bindings[1]["is_primary"] is False
     assert row["status"] == "computed"
     assert row["value"] == Decimal("2.0000000000")
-    assert row["components"]["denominator"] == ["balance-stock!balance-0", "balance-stock!balance-4"]
+    assert row["components"]["denominator"] == [
+        "balance-stock!balance-0",
+        "balance-stock!balance-4",
+    ]
 
 
 def test_stock_row_of_another_window_does_not_make_this_one_ambiguous():
@@ -218,7 +237,8 @@ def test_opening_stays_when_the_other_row_covers_a_different_window():
     assert row["reason"] != "ambiguous_stock"
     assert row["value"] == Decimal("1.0000000000")
     assert row["components"]["denominator"] == [
-        "history-stock!history-0", "balance-stock!balance-4",
+        "history-stock!history-0",
+        "balance-stock!balance-4",
     ]
 
 
@@ -251,7 +271,10 @@ def _bound_turnover(primary_facts, other_facts):
 def test_replacement_stock_that_disagrees_on_the_shared_close_is_not_a_number():
     row = _bound_turnover(
         [_fact("balance-stock", BALANCE, 4, "50")],
-        [_fact("history-stock", HISTORY, 0, "30"), _fact("history-stock", HISTORY, 4, "60")],
+        [
+            _fact("history-stock", HISTORY, 0, "30"),
+            _fact("history-stock", HISTORY, 4, "60"),
+        ],
     )
 
     assert row["value"] is None
@@ -262,7 +285,10 @@ def test_replacement_stock_that_disagrees_on_the_shared_close_is_not_a_number():
 def test_replacement_stock_that_disagrees_on_the_shared_open_is_not_a_number():
     row = _bound_turnover(
         [_fact("balance-stock", BALANCE, 0, "31")],
-        [_fact("history-stock", HISTORY, 0, "30"), _fact("history-stock", HISTORY, 4, "50")],
+        [
+            _fact("history-stock", HISTORY, 0, "30"),
+            _fact("history-stock", HISTORY, 4, "50"),
+        ],
     )
 
     assert row["value"] is None
@@ -273,7 +299,10 @@ def test_replacement_stock_that_disagrees_on_the_shared_open_is_not_a_number():
 def test_replacement_stock_keeps_a_boundary_the_primary_already_has():
     row = _bound_turnover(
         [_fact("balance-stock", BALANCE, 4, "50")],
-        [_fact("history-stock", HISTORY, 0, "30"), _fact("history-stock", HISTORY, 4, "50")],
+        [
+            _fact("history-stock", HISTORY, 0, "30"),
+            _fact("history-stock", HISTORY, 4, "50"),
+        ],
     )
 
     assert row["status"] == "computed"
@@ -307,29 +336,42 @@ def test_primary_stock_keeps_its_cells_after_an_earlier_replacement():
         _fact("history-stock", HISTORY, 4, "20"),
         _fact("balance-stock", BALANCE, 8, "30"),
         _fact("balance-stock", BALANCE, 12, "50"),
-        *[_fact("balance-cost", BALANCE, index, "10") for index in (1, 2, 3, 4, 9, 10, 11, 12)],
+        *[
+            _fact("balance-cost", BALANCE, index, "10")
+            for index in (1, 2, 3, 4, 9, 10, 11, 12)
+        ],
     ]
     early = _turnover(bindings, facts, periods, (BALANCE, "balance-4"))
     later = _turnover(bindings, facts, periods, (BALANCE, "balance-12"))
 
     assert early["status"] == "computed"
-    assert early["components"]["denominator"] == ["history-stock!history-0", "history-stock!history-4"]
+    assert early["components"]["denominator"] == [
+        "history-stock!history-0",
+        "history-stock!history-4",
+    ]
     assert later["status"] == "computed"
     assert later["value"] == Decimal("1.0000000000")
-    assert later["components"]["denominator"] == ["balance-stock!balance-8", "balance-stock!balance-12"]
+    assert later["components"]["denominator"] == [
+        "balance-stock!balance-8",
+        "balance-stock!balance-12",
+    ]
 
 
 def test_two_stocks_that_cover_one_window_are_not_a_number():
     periods, bindings, facts = _early_window()
     bindings.append(_bind("inventory", "other-stock", is_primary=False))
-    facts.extend([
-        _fact("other-stock", "other", 0, "30"),
-        _fact("other-stock", "other", 4, "30"),
-    ])
-    periods.extend([
-        _period("other", 0, date(2014, 7, 1), date(2014, 9, 30)),
-        _period("other", 4, date(2015, 7, 1), date(2015, 9, 30)),
-    ])
+    facts.extend(
+        [
+            _fact("other-stock", "other", 0, "30"),
+            _fact("other-stock", "other", 4, "30"),
+        ]
+    )
+    periods.extend(
+        [
+            _period("other", 0, date(2014, 7, 1), date(2014, 9, 30)),
+            _period("other", 4, date(2015, 7, 1), date(2015, 9, 30)),
+        ]
+    )
     row = _turnover(bindings, facts, periods, (MODEL, "model-4"))
 
     assert row["value"] is None

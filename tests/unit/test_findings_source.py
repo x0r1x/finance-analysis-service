@@ -70,7 +70,9 @@ class _Store:
 
 
 class _Parquet:
-    async def write(self, dataset: str, rows: list, *, build_key: str) -> tuple[bytes, int]:
+    async def write(
+        self, dataset: str, rows: list, *, build_key: str
+    ) -> tuple[bytes, int]:
         return b"p", len(rows)
 
     async def read(self, payload: bytes) -> list:
@@ -105,7 +107,9 @@ def _finding(print_: str, cell: str = "S!A1", *, code: str = "not_in_registry") 
         "code": code,
         "severity": "high",
         "finding_kind": "error",
-        "locations": [{"cell_id": cell, "row_key": None, "axis_id": None, "period_id": None}],
+        "locations": [
+            {"cell_id": cell, "row_key": None, "axis_id": None, "period_id": None}
+        ],
         "params": {},
         "explanation": "x",
     }
@@ -140,7 +144,9 @@ async def _seed(
         index["findings_complete"] = findings_complete
     await store.put(keys.report_index_key(JOB, analysis_id), _dumps(index))
     if result_bytes is not None:
-        await store.put(keys.result_key(JOB, BUILD, analysis_id, "result.json"), result_bytes)
+        await store.put(
+            keys.result_key(JOB, BUILD, analysis_id, "result.json"), result_bytes
+        )
         return
     if not result:
         return
@@ -155,7 +161,9 @@ async def _seed(
     }
     if findings_complete is not None:
         marker["findings_complete"] = findings_complete
-    await store.put(keys.result_key(JOB, BUILD, analysis_id, "result.json"), _dumps(marker))
+    await store.put(
+        keys.result_key(JOB, BUILD, analysis_id, "result.json"), _dumps(marker)
+    )
 
 
 def _marker(analysis_id: str, *, status: str = "succeeded") -> dict:
@@ -223,7 +231,9 @@ async def test_complete_full_is_the_findings_source():
 async def test_partial_full_does_not_displace_a_complete_audit():
     store = _Store()
     await _seed(store, AUDIT, "audit", findings=[_finding(PRINT)])
-    await _seed(store, PARTIAL, "full", findings=[_finding(OTHER)], findings_complete=False)
+    await _seed(
+        store, PARTIAL, "full", findings=[_finding(OTHER)], findings_complete=False
+    )
     marker = await _analyses(store)._last_findings_report(JOB, _target())
     assert marker["analysis_id"] == AUDIT
 
@@ -251,7 +261,9 @@ async def test_the_newest_succeeded_source_wins():
     assert marker["analysis_id"] == FULL
 
     later_audit = _Store()
-    await _seed(later_audit, FULL, "full", findings=[_finding(OTHER)], findings_complete=True)
+    await _seed(
+        later_audit, FULL, "full", findings=[_finding(OTHER)], findings_complete=True
+    )
     await _seed(later_audit, PARTIAL, "audit", findings=[_finding(PRINT)])
     chosen = await _analyses(later_audit)._last_findings_report(JOB, _target())
     assert chosen["analysis_id"] == PARTIAL
@@ -311,14 +323,30 @@ def test_findings_complete_follows_rules_and_scope(body, expected):
 
 def test_restoration_skips_a_partial_or_unconfirmed_body():
     marker = _marker(FULL)
-    assert restoration_from_operation(_operation({"type": "full", "rules": []}, FULL), marker) is None
+    assert (
+        restoration_from_operation(
+            _operation({"type": "full", "rules": []}, FULL), marker
+        )
+        is None
+    )
     scoped = {"type": "full", "scope": {"sheets": ["PF Model"]}}
     assert restoration_from_operation(_operation(scoped, FULL), marker) is None
     assert restoration_from_operation(_operation(None, FULL), marker) is None
-    assert restoration_from_operation(_operation({"type": "full", "render": "json"}, AUDIT), marker) is None
+    assert (
+        restoration_from_operation(
+            _operation({"type": "full", "render": "json"}, AUDIT), marker
+        )
+        is None
+    )
     failed = _operation({"type": "full", "render": "json"}, FULL, status="failed")
     assert restoration_from_operation(failed, marker) is None
-    assert restoration_from_operation(_operation({"type": "full", "render": "json"}, FULL), _marker(FULL, status="failed")) is None
+    assert (
+        restoration_from_operation(
+            _operation({"type": "full", "render": "json"}, FULL),
+            _marker(FULL, status="failed"),
+        )
+        is None
+    )
     assert restoration_from_operation(_operation("full", FULL), marker) is None
 
 
@@ -326,7 +354,10 @@ def test_publication_and_restoration_build_the_same_index():
     marker = _marker(FULL)
     body = {"type": "full", "render": "json"}
     patch = restoration_from_operation(_operation(body, FULL), marker)
-    assert patch == {"findings_complete": True, "findings_request": {"rules": None, "scope": {}}}
+    assert patch == {
+        "findings_complete": True,
+        "findings_request": {"rules": None, "scope": {}},
+    }
     actor = Actor("alex", "desk")
     published = {**marker, **patch}
     count, rules = index_counts(published)
@@ -371,7 +402,9 @@ async def test_restore_keeps_index_metadata_and_only_adds_the_flag():
     assert index["created_at_utc"] == "2020-01-01T00:00:00Z"
     assert index["finding_count"] == 0
     assert index["rules"] == ["kept"]
-    saved = json.loads(await store.get(keys.result_key(JOB, BUILD, FULL, "result.json")))
+    saved = json.loads(
+        await store.get(keys.result_key(JOB, BUILD, FULL, "result.json"))
+    )
     assert saved["note"] == "keep"
     assert saved["created_at_utc"] == marker["created_at_utc"]
     assert saved["findings_complete"] is True
@@ -381,15 +414,24 @@ async def test_restore_keeps_index_metadata_and_only_adds_the_flag():
     index_bytes = await store.get(keys.report_index_key(JOB, FULL))
     again = await restore_findings_source(store, JOB, FULL, operation)
     assert again == index
-    assert await store.get(keys.result_key(JOB, BUILD, FULL, "result.json")) == marker_bytes
+    assert (
+        await store.get(keys.result_key(JOB, BUILD, FULL, "result.json"))
+        == marker_bytes
+    )
     assert await store.get(keys.report_index_key(JOB, FULL)) == index_bytes
 
 
 def test_restoration_refuses_a_different_build_or_state():
     marker = _marker(FULL)
     body = {"type": "full", "render": "json"}
-    assert restoration_from_operation(_operation(body, FULL, build="c" * 16), marker) is None
-    assert restoration_from_operation(_operation(body, FULL, state=STATE + 1), marker) is None
+    assert (
+        restoration_from_operation(_operation(body, FULL, build="c" * 16), marker)
+        is None
+    )
+    assert (
+        restoration_from_operation(_operation(body, FULL, state=STATE + 1), marker)
+        is None
+    )
 
 
 async def test_full_marker_records_completeness_before_the_first_put():
@@ -429,11 +471,15 @@ async def test_full_marker_records_completeness_before_the_first_put():
     assert empty_index["findings_complete"] is False
     assert empty_index["finding_count"] == 0
 
-    empty_scope = await _save(PARTIAL, "full", {"type": "full", "scope": {"sheets": []}})
+    empty_scope = await _save(
+        PARTIAL, "full", {"type": "full", "scope": {"sheets": []}}
+    )
     assert empty_scope["findings_complete"] is True
     assert empty_scope["findings_request"]["scope"] == {}
 
-    cut = await _save(OLDER, "full", {"type": "full", "scope": {"sheets": ["PF Model"]}})
+    cut = await _save(
+        OLDER, "full", {"type": "full", "scope": {"sheets": ["PF Model"]}}
+    )
     assert cut["findings_complete"] is False
     assert cut["findings_request"] == {"rules": None, "scope": {"sheets": ["PF Model"]}}
 
@@ -443,7 +489,13 @@ async def test_full_marker_records_completeness_before_the_first_put():
 
 async def test_history_count_follows_the_page():
     counted = _Store()
-    await _seed(counted, FULL, "full", findings=[_finding(PRINT), _finding(OTHER)], finding_count=0)
+    await _seed(
+        counted,
+        FULL,
+        "full",
+        findings=[_finding(PRINT), _finding(OTHER)],
+        finding_count=0,
+    )
     before = await counted.get(keys.report_index_key(JOB, FULL))
     page = await _analyses(counted).history(JOB, page_size=50)
     assert page["items"][0]["finding_count"] == 2
@@ -490,7 +542,9 @@ async def test_findings_lists_the_selected_full():
     )
     analyses = _analyses(store)
     analyses.target = _accept_target
-    page = await analyses.findings(JOB, Actor(), {"rule": "hardcoded_formula", "page_size": 1}, wait_sec=0)
+    page = await analyses.findings(
+        JOB, Actor(), {"rule": "hardcoded_formula", "page_size": 1}, wait_sec=0
+    )
     assert page["analysis_id"] == FULL
     assert page["build_key"] == BUILD
     assert page["state_seq"] == STATE
@@ -511,9 +565,14 @@ async def test_restore_refuses_another_book_and_a_missing_index():
 
     missing = _Store()
     await missing.put(keys.result_key(JOB, BUILD, FULL, "result.json"), _dumps(marker))
-    assert await restore_findings_source(missing, JOB, FULL, _operation(body, FULL)) is None
+    assert (
+        await restore_findings_source(missing, JOB, FULL, _operation(body, FULL))
+        is None
+    )
     assert keys.report_index_key(JOB, FULL) not in missing.objects
-    left = json.loads(await missing.get(keys.result_key(JOB, BUILD, FULL, "result.json")))
+    left = json.loads(
+        await missing.get(keys.result_key(JOB, BUILD, FULL, "result.json"))
+    )
     assert "findings_complete" not in left
 
 
@@ -546,7 +605,9 @@ async def test_full_impact_uses_findings_from_the_same_execution():
             "value_raw": "2",
         },
     ]
-    links = [{"cell": "S!B1", "formula": "=A1", "formula_class": "input", "row_key": "S|1"}]
+    links = [
+        {"cell": "S!B1", "formula": "=A1", "formula_class": "input", "row_key": "S|1"}
+    ]
     data = AuditInput(rows=[row], facts=facts, links=links)
 
     async def _input(*_args, **_kwargs):
@@ -585,13 +646,23 @@ async def test_full_impact_uses_findings_from_the_same_execution():
     analyses._trace = _trace
     analyses.compute_metrics = _metrics
     analyses._annotate = _quiet
-    body = {"type": "full", "rules": ["hardcoded_formula"], "target": {"cell_id": "S!A1"}}
-    await analyses.execute_full(JOB, _target(), FULL, ["dscr"], {"cell_id": "S!A1"}, body, Actor(), "")
-    saved = json.loads(await store.get(keys.result_key(JOB, BUILD, FULL, "result.json")))
+    body = {
+        "type": "full",
+        "rules": ["hardcoded_formula"],
+        "target": {"cell_id": "S!A1"},
+    }
+    await analyses.execute_full(
+        JOB, _target(), FULL, ["dscr"], {"cell_id": "S!A1"}, body, Actor(), ""
+    )
+    saved = json.loads(
+        await store.get(keys.result_key(JOB, BUILD, FULL, "result.json"))
+    )
     found = saved["result"]["result_data"]["findings"]
     assert found
     assert found[0]["code"] == "hardcoded_formula"
-    assert found[0]["fingerprint"] in saved["result"]["result_data"]["impact"]["findings"]
+    assert (
+        found[0]["fingerprint"] in saved["result"]["result_data"]["impact"]["findings"]
+    )
 
 
 def test_restore_findings_command_is_explicit(monkeypatch):
@@ -600,7 +671,10 @@ def test_restore_findings_command_is_explicit(monkeypatch):
     opened: dict = {}
 
     monkeypatch.setattr("finance_analysis.cli.Settings", lambda: object())
-    monkeypatch.setattr("finance_analysis.cli.build_storage", lambda _settings: opened.setdefault("store", object()))
+    monkeypatch.setattr(
+        "finance_analysis.cli.build_storage",
+        lambda _settings: opened.setdefault("store", object()),
+    )
 
     async def _read(store, op_id):
         opened["op"] = op_id
@@ -611,7 +685,9 @@ def test_restore_findings_command_is_explicit(monkeypatch):
         return {"findings_complete": True}
 
     monkeypatch.setattr("finance_analysis.application.operations.read_op", _read)
-    monkeypatch.setattr("finance_analysis.application.analyses.restore_findings_source", _restore)
+    monkeypatch.setattr(
+        "finance_analysis.application.analyses.restore_findings_source", _restore
+    )
     main(["ops", "restore-findings", JOB, FULL, "00000000000000000000000010"])
     assert opened["op"] == "00000000000000000000000010"
     assert opened["call"][0] == JOB

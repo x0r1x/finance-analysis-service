@@ -26,7 +26,7 @@ def _interest_set_aside(words: list[str]) -> bool:
     for index, word in enumerate(words):
         if not _exclusion_word(word):
             continue
-        tail = words[index + 1:index + 6]
+        tail = words[index + 1 : index + 6]
         if any(
             item.startswith(("начислен", "accrued", "процент", "interest"))
             and not item.startswith("беспроцент")
@@ -57,7 +57,9 @@ def _fixed_asset_text(text: str) -> bool:
     words = re.findall(r"[^\W\d_]+", folded)
     if "ppe" in words:
         return True
-    return any(word.startswith("основн") for word in words) and any(word.startswith("средств") for word in words)
+    return any(word.startswith("основн") for word in words) and any(
+        word.startswith("средств") for word in words
+    )
 
 
 def _blank_unit(row: dict) -> bool:

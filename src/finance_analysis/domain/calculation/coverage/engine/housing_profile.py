@@ -15,12 +15,18 @@ def profile_variant(profile: dict | None, key: str):
     return None
 
 
-def use_housing_cover(metric: str, metric_variant, dscr_variant, profile: dict | None) -> bool:
+def use_housing_cover(
+    metric: str, metric_variant, dscr_variant, profile: dict | None
+) -> bool:
     """pf и NPV LLCR остаются, пока вариант или профиль явно не просят другой состав."""
 
     if metric in _FAMILY:
         named = profile_variant(profile, "dscr_definition")
-        return metric_variant == "housing" or dscr_variant == "housing" or named == "housing"
+        return (
+            metric_variant == "housing"
+            or dscr_variant == "housing"
+            or named == "housing"
+        )
     if metric == "llcr":
         named = profile_variant(profile, "llcr_definition")
         if named:
@@ -30,7 +36,11 @@ def use_housing_cover(metric: str, metric_variant, dscr_variant, profile: dict |
 
 
 def llcr_definition_error(value) -> str | None:
-    if isinstance(value, dict) and value.get("variant") in _NOMINAL and set(value) <= {"variant"}:
+    if (
+        isinstance(value, dict)
+        and value.get("variant") in _NOMINAL
+        and set(value) <= {"variant"}
+    ):
         return None
     return "llcr_definition.variant: cbr590 или domrf"
 

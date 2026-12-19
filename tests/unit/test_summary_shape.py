@@ -98,7 +98,9 @@ def test_build_summary_falls_back_to_context_meta():
     context = _context()
     body = build_summary(context, _graph())
     SummaryDocument.model_validate(body)
-    assert [body[key] for key in _IDENTITY] == [context["meta"][key] for key in _IDENTITY]
+    assert [body[key] for key in _IDENTITY] == [
+        context["meta"][key] for key in _IDENTITY
+    ]
 
 
 def test_golden_summaries_match_summary_document():
@@ -107,13 +109,19 @@ def test_golden_summaries_match_summary_document():
         context = json.loads((folder / "context.json").read_text(encoding="utf-8"))
         graph = json.loads((folder / "graph.json").read_text(encoding="utf-8"))
         meta_path = folder / "meta.json"
-        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else None
+        meta = (
+            json.loads(meta_path.read_text(encoding="utf-8"))
+            if meta_path.is_file()
+            else None
+        )
         stored = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
         SummaryDocument.model_validate(stored)
         assert stored == build_summary(context, graph, meta)
         assert stored["iterate"] == context["workbook"]["iterate"]
         identity = meta if meta is not None else context["meta"]
-        assert [stored[key] for key in _IDENTITY] == [identity[key] for key in _IDENTITY]
+        assert [stored[key] for key in _IDENTITY] == [
+            identity[key] for key in _IDENTITY
+        ]
         for hint in stored["circularity_hints"]:
             assert set(hint) == {"sheet", "row", "label"}
         for cycle in stored["cycles"]:

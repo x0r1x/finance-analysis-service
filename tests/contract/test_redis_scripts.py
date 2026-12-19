@@ -5,7 +5,9 @@ from pathlib import Path
 from finance_analysis.adapters.queue.broker.fairness import admit
 from finance_analysis.domain.book import Actor
 
-_ADAPTERS = Path(__file__).resolve().parents[2] / "src" / "finance_analysis" / "adapters"
+_ADAPTERS = (
+    Path(__file__).resolve().parents[2] / "src" / "finance_analysis" / "adapters"
+)
 
 
 def test_python_adapters_have_no_inline_lua():

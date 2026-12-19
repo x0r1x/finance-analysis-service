@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 import redis.asyncio as redis_async
 
@@ -17,6 +18,7 @@ from finance_analysis.domain.kernel import (
     RateLimited,
     TooManyInflight,
 )
+from finance_analysis.settings import Settings
 
 LOG = logging.getLogger(__name__)
 _USER_INFLIGHT_STALE_SEC = 120
@@ -24,15 +26,28 @@ _USER_INFLIGHT_STALE_SEC = 120
 
 class RedisLimits:
     redis: redis_async.Redis
+    settings: Settings
+
+    def _script(self, name: str) -> Any: ...
 
     async def rate_limit(self, actor: Actor) -> None:
         now_ms = int(time.time() * 1000)
         checks: list[tuple[str, float, int]] = []
         if actor.user_id != "anonymous":
-            checks.append((f"fas:rl:user:{actor.user_id}", self.settings.rate_user_rps, self.settings.rate_user_burst))
+            checks.append(
+                (
+                    f"fas:rl:user:{actor.user_id}",
+                    self.settings.rate_user_rps,
+                    self.settings.rate_user_burst,
+                )
+            )
         if actor.client_id != "anonymous":
             checks.append(
-                (f"fas:rl:client:{actor.client_id}", self.settings.rate_client_rps, self.settings.rate_client_burst)
+                (
+                    f"fas:rl:client:{actor.client_id}",
+                    self.settings.rate_client_rps,
+                    self.settings.rate_client_burst,
+                )
             )
         if actor.user_id == "anonymous" and actor.client_id == "anonymous":
             checks.append(("fas:rl:anon", self.settings.rate_anon_rps, 20))
@@ -45,7 +60,9 @@ class RedisLimits:
             except redis_async.RedisError:
                 return
             if int(allowed) == 0:
-                raise RateLimited("превышена квота", extra={"retry_after": max(int(retry), 1)})
+                raise RateLimited(
+                    "превышена квота", extra={"retry_after": max(int(retry), 1)}
+                )
 
     @asynccontextmanager
     async def user_inflight(self, actor: Actor) -> AsyncIterator[None]:
@@ -54,8 +71,13 @@ class RedisLimits:
         ttl = _USER_INFLIGHT_STALE_SEC
         limit = self.settings.user_max_inflight
         try:
-            if not await self._script("acquire_user_slot")(keys=[key], args=[time.time(), ttl, limit, member]):
-                raise TooManyInflight("слишком много запросов пользователя", extra={"retry_after": 1, "limit": limit})
+            if not await self._script("acquire_user_slot")(
+                keys=[key], args=[time.time(), ttl, limit, member]
+            ):
+                raise TooManyInflight(
+                    "слишком много запросов пользователя",
+                    extra={"retry_after": 1, "limit": limit},
+                )
         except redis_async.RedisError as exc:
             raise DependencyUnavailable("Redis недоступен") from exc
 
@@ -63,7 +85,9 @@ class RedisLimits:
             while True:
                 await asyncio.sleep(ttl / 3)
                 try:
-                    if not await self._script("renew_user_slot")(keys=[key], args=[time.time(), ttl, member]):
+                    if not await self._script("renew_user_slot")(
+                        keys=[key], args=[time.time(), ttl, member]
+                    ):
                         LOG.warning("Redis больше не хранит слот выполняемого запроса")
                         return
                 except redis_async.RedisError:
@@ -76,7 +100,5 @@ class RedisLimits:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
-            try:
+            with suppress(redis_async.RedisError):
                 await self.redis.zrem(key, member)
-            except redis_async.RedisError:
-                pass

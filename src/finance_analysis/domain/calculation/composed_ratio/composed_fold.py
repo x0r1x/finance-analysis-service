@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 
 from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     ratio as _ratio,
@@ -71,8 +72,12 @@ def fold_period_row(
     first_forecast,
     selected_facts,
 ) -> dict:
-    num_terms = [] if book is not None else None
-    den_terms = [] if book is not None else None
+    num_terms: list[dict[str, str | int | Decimal]] | None = (
+        [] if book is not None else None
+    )
+    den_terms: list[dict[str, str | int | Decimal]] | None = (
+        [] if book is not None else None
+    )
     numerator, num_fold, num_used = _fold_side(
         keys,
         numerator_series,
@@ -104,17 +109,33 @@ def fold_period_row(
         periods=den_periods,
         aligned=aligned,
         opening_end=opening_end,
-        opening_values=den_openings if (
-            first_forecast is not None and opening_end == first_forecast - timedelta(days=1)
+        opening_values=den_openings
+        if (
+            first_forecast is not None
+            and opening_end == first_forecast - timedelta(days=1)
             and marker not in {"actual", "estimate"}
-        ) else None,
+        )
+        else None,
         terms=den_terms,
     )
     fold_problem = num_fold or den_fold
     if fold_problem:
         text = _AMBIGUOUS_STOCK if fold_problem == "ambiguous_stock" else None
-        return _line(metric, period, None, "not_computed", fold_problem, inputs, window, message=text)
-    if numerator_stock and numerator is None and not _series_present(keys, series, num_names):
+        return _line(
+            metric,
+            period,
+            None,
+            "not_computed",
+            fold_problem,
+            inputs,
+            window,
+            message=text,
+        )
+    if (
+        numerator_stock
+        and numerator is None
+        and not _series_present(keys, series, num_names)
+    ):
         return _line(
             metric,
             period,
@@ -127,10 +148,22 @@ def fold_period_row(
         )
     if numerator is None or denominator is None:
         if book is not None and metric in STATEMENT_TRACE_METRICS:
-            steps = _missing_ytd_steps(book, keys, inputs, basis, aggregations)
-            if steps:
-                _record_period(book, period, "missing_input", "no_binding", None, None, None, steps, window)
-        return _line(metric, period, None, "missing_input", "no_binding", inputs, window)
+            missing_steps = _missing_ytd_steps(book, keys, inputs, basis, aggregations)
+            if missing_steps:
+                _record_period(
+                    book,
+                    period,
+                    "missing_input",
+                    "no_binding",
+                    None,
+                    None,
+                    None,
+                    missing_steps,
+                    window,
+                )
+        return _line(
+            metric, period, None, "missing_input", "no_binding", inputs, window
+        )
     if den_used and den_used[0][1] in den_owners:
         opening_key = den_used[0][1]
         picks = [
@@ -141,39 +174,83 @@ def fold_period_row(
             return _line(metric, period, None, "not_computed", reason, inputs, window)
     steps: list = []
     num_refs = _assembly_refs(
-        steps, book, period, aligned, num_used, "numerator",
-        binding_key=numerator_binding, key_alias=numerator_alias,
+        steps,
+        book,
+        period,
+        aligned,
+        num_used,
+        "numerator",
+        binding_key=numerator_binding,
+        key_alias=numerator_alias,
     )
     _step(steps, "numerator_assembly", num_refs, numerator, terms=num_terms)
     numerator_step = steps[-1].step_id
     den_refs = _assembly_refs(
-        steps, book, period, aligned, den_used, "denominator",
-        binding_key=cited_stock, binding_by_key=den_owners,
+        steps,
+        book,
+        period,
+        aligned,
+        den_used,
+        "denominator",
+        binding_key=cited_stock,
+        binding_by_key=den_owners,
     )
     _step(steps, "denominator_assembly", den_refs, denominator, terms=den_terms)
     if denominator == 0:
         status = "no_debt_service" if metric == "dscr" else "missing_input"
-        _record_period(book, period, status, "zero_denominator", None, numerator, denominator, steps, window)
+        _record_period(
+            book,
+            period,
+            status,
+            "zero_denominator",
+            None,
+            numerator,
+            denominator,
+            steps,
+            window,
+        )
         return _line(metric, period, None, status, "zero_denominator", inputs, window)
     if denominator < 0 and metric in _POSITIVE_DENOMINATOR_METRICS:
-        _record_period(book, period, "not_computed", "negative_denominator", None, numerator, denominator, steps, window)
-        return _line(metric, period, None, "not_computed", "negative_denominator", inputs, window)
+        _record_period(
+            book,
+            period,
+            "not_computed",
+            "negative_denominator",
+            None,
+            numerator,
+            denominator,
+            steps,
+            window,
+        )
+        return _line(
+            metric, period, None, "not_computed", "negative_denominator", inputs, window
+        )
     value = _ratio(numerator, denominator)
-    _step(steps, "ratio", (f"step:{numerator_step}", f"step:{steps[-1].step_id}"), value)
-    _record_period(book, period, "computed", None, value, numerator, denominator, steps, window)
+    _step(
+        steps, "ratio", (f"step:{numerator_step}", f"step:{steps[-1].step_id}"), value
+    )
+    _record_period(
+        book, period, "computed", None, value, numerator, denominator, steps, window
+    )
     line = _line(metric, period, value, "computed", None, inputs, window)
     if turnover and book is not None:
         line["components"] = {
             operand: [
-                ref.removeprefix("cell:") for ref in _operand_refs(book, period, operand)
+                ref.removeprefix("cell:")
+                for ref in _operand_refs(book, period, operand)
                 if ref.startswith("cell:")
             ]
             for operand in ("numerator", "denominator")
         }
     if metric == "net_debt_ebitda":
-        used = [period] if flow_ltm else [item for item in ordered if item["period_id"] in set(window or [])]
+        used = (
+            [period]
+            if flow_ltm
+            else [item for item in ordered if item["period_id"] in set(window or [])]
+        )
         line["components"] = {
-            name: _component_cells(facts, primaries[name], _same_end(periods, period)) for name in num_names
+            name: _component_cells(facts, primaries[name], _same_end(periods, period))
+            for name in num_names
         }
         line["components"].update(
             {
@@ -202,13 +279,21 @@ def composed_status(
     if scale_assumed:
         warnings.append({"code": "scale_assumed", "params": {"message": SCALE_ASSUMED}})
     if metric == "escrow_coverage":
-        warnings.extend(_escrow_coverage_book(rows, facts, bindings, periods, absent, warnings))
+        warnings.extend(
+            _escrow_coverage_book(rows, facts, bindings, periods, absent, warnings)
+        )
     status = "succeeded"
     message = None
-    stock_absent = numerator_stock and window_name == "LTM" and any(row["status"] == "input_absent" for row in rows)
+    stock_absent = (
+        numerator_stock
+        and window_name == "LTM"
+        and any(row["status"] == "input_absent" for row in rows)
+    )
     if stock_absent and not any(row["status"] == "computed" for row in rows):
         status = "input_absent"
-        message = next((row.get("message") for row in rows if row.get("message")), absent_message)
+        message = next(
+            (row.get("message") for row in rows if row.get("message")), absent_message
+        )
     elif roll and rows and not any(row["status"] == "computed" for row in rows):
         if any(row.get("reason") == "partial_window" for row in rows):
             status = "partial_window"
@@ -219,13 +304,23 @@ def composed_status(
         status = "not_computed"
         message = _AMBIGUOUS_STOCK
     elif any(
-        row.get("reason") in {
-            "not_folded", "aggregation_unknown", "stock_boundaries_absent", "negative_denominator",
+        row.get("reason")
+        in {
+            "not_folded",
+            "aggregation_unknown",
+            "stock_boundaries_absent",
+            "negative_denominator",
         }
         for row in rows
     ) and not any(row["status"] == "computed" for row in rows):
         status = "not_computed"
-    result = {"metric": metric, "rows": rows, "needs_input": [], "warnings": warnings, "status": status}
+    result = {
+        "metric": metric,
+        "rows": rows,
+        "needs_input": [],
+        "warnings": warnings,
+        "status": status,
+    }
     if message:
         result["message"] = message
     return result

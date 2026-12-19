@@ -33,44 +33,58 @@ def balance_book(builder, tmp_path):
         ),
         start=2,
     ):
-        rows.append({
-            "row_key": f"{sheet}|{index}|{axis}",
-            "sheet": sheet,
-            "row": index,
-            "kind": "fact",
-            "label": label,
-            "unit": "money",
-            "cells": [],
-            "series": [{
-                "axis_id": axis,
-                "values": [amount],
-                "value_statuses": ["cached"],
-            }],
-        })
+        rows.append(
+            {
+                "row_key": f"{sheet}|{index}|{axis}",
+                "sheet": sheet,
+                "row": index,
+                "kind": "fact",
+                "label": label,
+                "unit": "money",
+                "cells": [],
+                "series": [
+                    {
+                        "axis_id": axis,
+                        "values": [amount],
+                        "value_statuses": ["cached"],
+                    }
+                ],
+            }
+        )
     context = {
         "schema_version": "1.15.0",
-        "axes": [{
-            "id": axis,
-            "timeline_id": axis,
-            "sheet": sheet,
-            "grain": "year",
-            "periods": [{"col": 3, "period_key": "2017", "text": "2017", "index": 0}],
-        }],
-        "blocks": [{
-            "block_id": axis,
-            "sheet": sheet,
-            "kind": "timeline",
-            "label_col": 1,
-            "rows": rows,
-        }],
+        "axes": [
+            {
+                "id": axis,
+                "timeline_id": axis,
+                "sheet": sheet,
+                "grain": "year",
+                "periods": [
+                    {"col": 3, "period_key": "2017", "text": "2017", "index": 0}
+                ],
+            }
+        ],
+        "blocks": [
+            {
+                "block_id": axis,
+                "sheet": sheet,
+                "kind": "timeline",
+                "label_col": 1,
+                "rows": rows,
+            }
+        ],
     }
     (book / "context.json").write_text(json.dumps(context), encoding="utf-8")
-    (book / "graph.json").write_text('{"schema_version":"1.7.0","links":[]}', encoding="utf-8")
+    (book / "graph.json").write_text(
+        '{"schema_version":"1.7.0","links":[]}', encoding="utf-8"
+    )
     builder.root = tmp_path
     return JOB, axis
 
 
-async def test_quick_ratio_uses_numbered_balance_totals(balance_book, app, task_workers):
+async def test_quick_ratio_uses_numbered_balance_totals(
+    balance_book, app, task_workers
+):
     book, axis = balance_book
     async with _client(app) as client:
         loaded = await client.post(f"/v1/books/{book}:load", headers=HEADERS)
@@ -80,19 +94,24 @@ async def test_quick_ratio_uses_numbered_balance_totals(balance_book, app, task_
         primaries = {
             row.get("effective_concept")
             for row in mapping.json()["rows"]
-            if row.get("is_primary") and row.get("status") in {"bound", "bound_with_warning"}
+            if row.get("is_primary")
+            and row.get("status") in {"bound", "bound_with_warning"}
         }
         assert set(_CONCEPTS) <= primaries
 
         classified = await client.post(
             f"/v1/books/{book}/decisions",
             headers=HEADERS,
-            json={"decisions": [{
-                "kind": "model_type.set",
-                "target": "book",
-                "value": {"labels": ["corporate"], "primary": "corporate"},
-                "expected_seq": None,
-            }]},
+            json={
+                "decisions": [
+                    {
+                        "kind": "model_type.set",
+                        "target": "book",
+                        "value": {"labels": ["corporate"], "primary": "corporate"},
+                        "expected_seq": None,
+                    }
+                ]
+            },
         )
         assert classified.status_code == 200, classified.text
         assert classified.json()["results"][0]["status"] == "accepted", classified.text
@@ -103,7 +122,9 @@ async def test_quick_ratio_uses_numbered_balance_totals(balance_book, app, task_
             json={"type": "ratios", "metrics": ["quick_ratio"]},
         )
         assert accepted.status_code == 202, accepted.text
-        operation = await client.get(accepted.headers["Operation-Location"], params={"wait_ms": 20_000})
+        operation = await client.get(
+            accepted.headers["Operation-Location"], params={"wait_ms": 20_000}
+        )
         assert operation.status_code == 200, operation.text
         assert operation.json()["status"] == "succeeded", operation.text
         result = operation.json()["result"]
@@ -113,10 +134,16 @@ async def test_quick_ratio_uses_numbered_balance_totals(balance_book, app, task_
 
     assert body["model_type"]["primary"] == "corporate"
     assert all(note["code"] != "model_type_unresolved" for note in body["warnings"])
-    use = next(item for item in body["result_data"]["metrics"] if item["metric"] == "quick_ratio")
+    use = next(
+        item
+        for item in body["result_data"]["metrics"]
+        if item["metric"] == "quick_ratio"
+    )
     assert use["applicability"] == "optional"
     assert "skipped" not in use
-    ratio = next(row for row in body["result_data"]["ratios"] if row["metric"] == "quick_ratio")
+    ratio = next(
+        row for row in body["result_data"]["ratios"] if row["metric"] == "quick_ratio"
+    )
     assert (ratio["axis_id"], ratio["period_id"], ratio["status"], ratio["value"]) == (
         axis,
         "2017",

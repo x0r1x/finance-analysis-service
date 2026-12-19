@@ -44,7 +44,12 @@ async def embeddings(request: Request):
     if (failed := await _gate()) is not None:
         return failed
     body = await request.json()
-    return {"data": [{"index": index, "embedding": _vector(text)} for index, text in enumerate(body["input"])]}
+    return {
+        "data": [
+            {"index": index, "embedding": _vector(text)}
+            for index, text in enumerate(body["input"])
+        ]
+    }
 
 
 @app.post("/v1/rerank")
@@ -52,7 +57,10 @@ async def rerank(request: Request):
     if (failed := await _gate()) is not None:
         return failed
     body = await request.json()
-    scores = [{"index": index, "relevance_score": 1 / (index + 1)} for index, _doc in enumerate(body["documents"])]
+    scores = [
+        {"index": index, "relevance_score": 1 / (index + 1)}
+        for index, _doc in enumerate(body["documents"])
+    ]
     return {"results": scores[: body.get("top_n") or len(scores)]}
 
 
@@ -64,5 +72,11 @@ async def systemone(request: Request):
     out = {}
     for name, question in body["questions"].items():
         keys = list(question["criteria"])
-        out[name] = {"choice": keys[0], "probabilities": {key: (0.7 if i == 0 else 0.3 / max(len(keys) - 1, 1)) for i, key in enumerate(keys)}}
+        out[name] = {
+            "choice": keys[0],
+            "probabilities": {
+                key: (0.7 if i == 0 else 0.3 / max(len(keys) - 1, 1))
+                for i, key in enumerate(keys)
+            },
+        }
     return {"questions": out}

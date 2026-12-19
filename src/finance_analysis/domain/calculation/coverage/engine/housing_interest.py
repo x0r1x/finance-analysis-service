@@ -25,7 +25,14 @@ _CASH_INTEREST = frozenset({"4123", "4224"})
 _STATED = frozenset({"senior_principal", "senior_interest_paid"})
 
 
-_JUNIOR_MARKS = ("субордин", "акционер", "участник", "учредител", "shareholder", "subordinated")
+_JUNIOR_MARKS = (
+    "субордин",
+    "акционер",
+    "участник",
+    "учредител",
+    "shareholder",
+    "subordinated",
+)
 
 
 _TRANCHE = re.compile(r"(?:транш|tranche)\s*([0-9a-zа-я]+)")
@@ -57,7 +64,11 @@ def _named_flag(profile: dict | None, name: str) -> bool | None:
 def interest_addback(profile: dict | None) -> bool | None:
     """Выключен, когда поля нет. Чужое значение не читается как ложь."""
 
-    if profile is None or "interest_addback" not in profile or profile.get("interest_addback") is None:
+    if (
+        profile is None
+        or "interest_addback" not in profile
+        or profile.get("interest_addback") is None
+    ):
         return False
     raw = profile.get("interest_addback")
     if raw is True or raw is False:
@@ -65,13 +76,17 @@ def interest_addback(profile: dict | None) -> bool | None:
     return None
 
 
-def _resolve_interest(principal_rows, interest_rows, caps, facts, key, aligned, convention):
+def _resolve_interest(
+    principal_rows, interest_rows, caps, facts, key, aligned, convention
+):
     """Ноль процентов подтверждается только у своего транша и только в этом периоде."""
 
     if not principal_rows:
         if not interest_rows:
             return None, [], True
-        amount, cells, hole = _sum_rows(interest_rows, facts, key, aligned, True, convention)
+        amount, cells, hole = _sum_rows(
+            interest_rows, facts, key, aligned, True, convention
+        )
         return amount, cells, hole or amount is None
 
     def capped(principal) -> bool:
@@ -84,28 +99,26 @@ def _resolve_interest(principal_rows, interest_rows, caps, facts, key, aligned, 
         return False
 
     total = Decimal(0)
-    cells: list[str] = []
+    used_cells: list[str] = []
     unresolved = False
     specific_any = False
     shared = [row for row in interest_rows if _token(row) is None]
     for principal in principal_rows:
-        token = _token(principal)
-        specific = [row for row in interest_rows if token is not None and _token(row) == token]
-        if specific:
-            specific_any = True
-            amount, row_cells, hole = _sum_rows(specific, facts, key, aligned, True, convention)
-            if not hole and amount is not None:
-                total += amount
-                cells.extend(row_cells)
-                continue
-            if capped(principal):
-                continue
-            unresolved = True
-            continue
-        if capped(principal):
-            continue
-        if not shared:
-            unresolved = True
+        added, row_cells, specific, unresolved_row = _principal_interest(
+            principal,
+            interest_rows,
+            facts,
+            key,
+            aligned,
+            convention,
+            capped,
+            shared,
+        )
+        specific_any = specific_any or specific
+        unresolved = unresolved or unresolved_row
+        if added is not None:
+            total += added
+            used_cells.extend(row_cells)
 
     def is_dependent(principal) -> bool:
         token = _token(principal)
@@ -113,16 +126,48 @@ def _resolve_interest(principal_rows, interest_rows, caps, facts, key, aligned, 
         return not own and not capped(principal)
 
     dependents = [principal for principal in principal_rows if is_dependent(principal)]
-    if shared and (dependents or not specific_any):
-        amount, row_cells, hole = _sum_rows(shared, facts, key, aligned, True, convention)
-        if dependents and (hole or amount is None):
-            unresolved = True
-        elif not hole and amount is not None:
-            total += amount
-            cells.extend(row_cells)
+    shared_added, shared_cells, shared_unresolved = _shared_interest(
+        shared, dependents, specific_any, facts, key, aligned, convention
+    )
+    unresolved = unresolved or shared_unresolved
+    if shared_added is not None:
+        total += shared_added
+        used_cells.extend(shared_cells)
     if unresolved:
-        return None, cells, True
-    return total, cells, False
+        return None, used_cells, True
+    return total, used_cells, False
+
+
+def _principal_interest(
+    principal, interest_rows, facts, key, aligned, convention, capped, shared
+):
+    token = _token(principal)
+    specific = [
+        row for row in interest_rows if token is not None and _token(row) == token
+    ]
+    if specific:
+        amount, row_cells, hole = _sum_rows(
+            specific, facts, key, aligned, True, convention
+        )
+        if not hole and amount is not None:
+            return amount, row_cells, True, False
+        if capped(principal):
+            return None, [], True, False
+        return None, [], True, True
+    if capped(principal) or shared:
+        return None, [], False, False
+    return None, [], False, True
+
+
+def _shared_interest(shared, dependents, specific_any, facts, key, aligned, convention):
+    if not shared or not (dependents or not specific_any):
+        return None, [], False
+    amount, row_cells, hole = _sum_rows(shared, facts, key, aligned, True, convention)
+    if dependents and (hole or amount is None):
+        return None, [], True
+    if not hole and amount is not None:
+        return amount, row_cells, False
+    return None, [], False
 
 
 def _same_tranche(row, principal, principals) -> bool:
@@ -167,7 +212,9 @@ def _role(row: dict) -> str | None:
     code = _code(row)
     if concept == "senior_principal" or code == "4323":
         return "principal"
-    if concept == "senior_interest_paid" or (concept == "interest" and code in _CASH_INTEREST):
+    if concept == "senior_interest_paid" or (
+        concept == "interest" and code in _CASH_INTEREST
+    ):
         return "interest"
     if concept == "principal":
         return "principal"
@@ -262,7 +309,11 @@ def _text(row: dict) -> str:
 
 
 def _cash_interest_rows(bindings) -> list[dict]:
-    return [row for row in bindings if _code(row) in _CASH_INTEREST and row.get("status", "bound") in _BOUND]
+    return [
+        row
+        for row in bindings
+        if _code(row) in _CASH_INTEREST and row.get("status", "bound") in _BOUND
+    ]
 
 
 def _cash_interest(bindings, facts, key, aligned, convention, absent):
@@ -302,7 +353,12 @@ def _cash_interest(bindings, facts, key, aligned, convention, absent):
 
 
 def _senior_cash(row: dict) -> bool:
-    return bool(row.get("is_primary")) and _seniority(row) == "senior" and not _mixed(row) and not _is_cap(row)
+    return (
+        bool(row.get("is_primary"))
+        and _seniority(row) == "senior"
+        and not _mixed(row)
+        and not _is_cap(row)
+    )
 
 
 def _attributed_cash(bindings, facts, key, aligned, convention, absent, concept):
@@ -324,7 +380,9 @@ def _draw_and_repay(bindings, facts, key, aligned, absent, denominator) -> bool:
     if denominator is None or denominator == 0:
         return False
     principal = Decimal(0)
-    for row in _bound(bindings, "senior_principal", absent) + _bound(bindings, "principal", absent):
+    for row in _bound(bindings, "senior_principal", absent) + _bound(
+        bindings, "principal", absent
+    ):
         if _seniority(row) != "senior" or _role(row) != "principal":
             continue
         amount, _cells, hole = _amount(facts, row, key, aligned)
@@ -336,7 +394,8 @@ def _draw_and_repay(bindings, facts, key, aligned, absent, denominator) -> bool:
     for row in _bound(bindings, "financing_inflows", absent, primary=False):
         evidence = _binding_evidence(row)
         if not row.get("is_primary") and (
-            evidence.get("flow_role") != "part" or evidence.get("selection") != "flow_total"
+            evidence.get("flow_role") != "part"
+            or evidence.get("selection") != "flow_total"
         ):
             continue
         if not _draw(row):
@@ -364,7 +423,9 @@ def _escrow_outside(bindings, facts, key, aligned, absent, cfo) -> bool:
     return False
 
 
-def _compare_book(notes, numerator, ratio, bindings, facts, key, aligned, absent) -> None:
+def _compare_book(
+    notes, numerator, ratio, bindings, facts, key, aligned, absent
+) -> None:
     """Строка книги сверяется и не подменяет расчёт. Нет строки — нет предупреждения."""
 
     if numerator is not None:

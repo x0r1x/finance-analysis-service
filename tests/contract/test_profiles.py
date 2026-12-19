@@ -49,7 +49,16 @@ async def test_profile_etag_and_derive_key(app, local_service):
     head = (await local_service.books.read_head(JOB))[0]
     posted = await local_service.submit_decisions(
         JOB,
-        {"decisions": [{"kind": "profile.set", "target": "book", "value": "bank", "expected_seq": None}]},
+        {
+            "decisions": [
+                {
+                    "kind": "profile.set",
+                    "target": "book",
+                    "value": "bank",
+                    "expected_seq": None,
+                }
+            ]
+        },
         Actor(),
         wait_sec=60,
     )

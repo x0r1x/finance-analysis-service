@@ -10,8 +10,12 @@ from finance_analysis.domain.book import Actor
 pytestmark = pytest.mark.asyncio
 
 
-async def test_startup_sweep_fails_orphans_and_keeps_worker_ops(local_service, redis_runtime):
-    mine = await local_service.ops.create_op("mapping.infer", "packt", Actor(user_id="alex"), {})
+async def test_startup_sweep_fails_orphans_and_keeps_worker_ops(
+    local_service, redis_runtime
+):
+    mine = await local_service.ops.create_op(
+        "mapping.infer", "packt", Actor(user_id="alex"), {}
+    )
     gone = await create_op(
         local_service.store,
         "glossary.validate",

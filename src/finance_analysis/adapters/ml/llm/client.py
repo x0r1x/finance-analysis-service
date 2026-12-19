@@ -14,9 +14,18 @@ class HttpLlm:
     async def breaker_state(self) -> str:
         return self.endpoint.breaker.state()
 
-    async def complete(self, messages: list[dict], *, deadline: Deadline, max_tokens: int = 800) -> str:
-        payload = {"model": self.model, "messages": messages, "max_tokens": max_tokens, "temperature": 0}
-        body = await self.endpoint.post("/v1/chat/completions", payload, deadline=deadline)
+    async def complete(
+        self, messages: list[dict], *, deadline: Deadline, max_tokens: int = 800
+    ) -> str:
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": 0,
+        }
+        body = await self.endpoint.post(
+            "/v1/chat/completions", payload, deadline=deadline
+        )
         try:
             text = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):

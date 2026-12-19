@@ -154,4 +154,6 @@ def test_service_context_fields_are_typed():
         annotation = item.type
         assert isinstance(annotation, str) and annotation.strip(), item.name
         assert annotation != "object", item.name
-        assert "object" not in {part.strip() for part in annotation.replace("|", " ").split()}, item.name
+        assert "object" not in {
+            part.strip() for part in annotation.replace("|", " ").split()
+        }, item.name

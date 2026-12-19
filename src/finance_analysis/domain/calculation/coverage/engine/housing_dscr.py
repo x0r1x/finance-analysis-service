@@ -44,12 +44,18 @@ from .housing_interest import sum_rows as _sum_rows
 _NUMERATOR = ("cfo_statement", "cfi_statement", "financing_inflows")
 
 
-_DEBT = frozenset({"senior_principal", "senior_interest_paid", "principal", "interest", "debt_service"})
-
-
-COMPOSITION = (
-    "cfo_statement + cfi_statement + financing_inflows / senior_principal + senior_interest_paid"
+_DEBT = frozenset(
+    {
+        "senior_principal",
+        "senior_interest_paid",
+        "principal",
+        "interest",
+        "debt_service",
+    }
 )
+
+
+COMPOSITION = "cfo_statement + cfi_statement + financing_inflows / senior_principal + senior_interest_paid"
 
 
 SERVICE_NOTE = " Реализация сервиса опубликованного определения, не воспроизведение закрытой модели банка."
@@ -64,8 +70,7 @@ METHODOLOGY = (
     "(cfo_statement) плюс сальдо от инвестиционных операций (cfi_statement) плюс поступления "
     "по финансовой деятельности (financing_inflows), делённые на погашение основного долга "
     "(senior_principal) и уплаченные проценты по несубординированным кредитам и займам "
-    "(senior_interest_paid). Пустая ячейка не заменяется нулём."
-    + SERVICE_NOTE
+    "(senior_interest_paid). Пустая ячейка не заменяется нулём." + SERVICE_NOTE
 )
 
 
@@ -76,7 +81,13 @@ _HOUSING_DYNAMIC = DynamicInputs(
         ConceptGroup("оддс", _NUMERATOR),
         ConceptGroup(
             "старший долг",
-            ("senior_principal", "senior_interest_paid", "principal", "interest", "debt_service"),
+            (
+                "senior_principal",
+                "senior_interest_paid",
+                "principal",
+                "interest",
+                "debt_service",
+            ),
         ),
     ),
     dependencies=(
@@ -172,7 +183,7 @@ def housing_dscr(
             aligned,
             sign_convention,
             absent,
-            flag,
+            flag is True,
             fees is True,
             swaps is True,
         )
@@ -212,7 +223,12 @@ def collect_interval(period, facts, bindings, aligned, convention, absent) -> di
     for concept in _NUMERATOR:
         claim(concept)
         amount, found, hole = _concept_amount(
-            _bound(bindings, concept, absent), facts, key, aligned, payment=False, convention=convention
+            _bound(bindings, concept, absent),
+            facts,
+            key,
+            aligned,
+            payment=False,
+            convention=convention,
         )
         if hole or amount is None:
             missing.append(concept)
@@ -239,21 +255,28 @@ def collect_interval(period, facts, bindings, aligned, convention, absent) -> di
     }
 
 
-def _period_row(period, facts, bindings, aligned, convention, absent, addback: bool, fees: bool = False, swaps: bool = False):
-    own = (period.get("axis_id"), period.get("period_id"))
-    key = aligned.get(own, own)
-    collected = collect_interval(period, facts, bindings, aligned, convention, absent)
-    missing = list(collected["missing"])
-    components = {name: format(amount, "f") for name, amount in collected["flows"].items()}
-    cells = list(collected["cells"])
-    notes = list(collected["notes"])
-    numerator = sum(collected["flows"].values(), Decimal(0))
+def _housing_addback(
+    addback,
+    bindings,
+    facts,
+    key,
+    aligned,
+    convention,
+    absent,
+    missing,
+    components,
+    cells,
+    notes,
+    numerator,
+):
     addback_reason = None
     if addback:
         from finance_analysis.domain.calculation.plan.execution_branches import claim
 
         claim("interest")
-        extra, extra_cells, addback_reason = _cash_interest(bindings, facts, key, aligned, convention, absent)
+        extra, extra_cells, addback_reason = _cash_interest(
+            bindings, facts, key, aligned, convention, absent
+        )
         if (
             addback_reason is None
             and extra is not None
@@ -267,8 +290,24 @@ def _period_row(period, facts, bindings, aligned, convention, absent, addback: b
         notes.append("interest_inside_numerator")
     if addback_reason:
         notes.append(addback_reason)
-    denominator = collected["denominator"]
-    denom_reason = collected["denom_reason"]
+    return numerator, addback_reason
+
+
+def _housing_extras(
+    fees,
+    swaps,
+    bindings,
+    facts,
+    key,
+    aligned,
+    convention,
+    absent,
+    missing,
+    cells,
+    components,
+    denominator,
+    denom_reason,
+):
     from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     for concept, enabled in (("senior_fees", fees), ("senior_swaps", swaps)):
@@ -286,39 +325,110 @@ def _period_row(period, facts, bindings, aligned, convention, absent, addback: b
         elif extra is not None and denominator is not None:
             denominator += extra
             components[concept] = format(extra, "f")
-    if _draw_and_repay(bindings, facts, key, aligned, absent, denominator):
-        notes.append("same_interval_draw_and_repay")
-    if _escrow_outside(bindings, facts, key, aligned, absent, components.get("cfo_statement")):
-        notes.append("escrow_outside_cfads")
-    numerator_ready = not any(concept in missing for concept in _NUMERATOR)
+    return denominator, denom_reason
+
+
+def _housing_status(missing, addback_reason, denom_reason, denominator, numerator):
     if missing:
-        status, reason, value = "not_computed", "missing_component", None
-    elif addback_reason:
-        status, reason, value = "not_computed", addback_reason, None
-    elif denom_reason or denominator is None:
-        status, reason, value = "not_computed", denom_reason or "seniority_unknown", None
-    elif denominator == 0:
-        status, reason, value = "no_debt_service", "zero_denominator", None
-    else:
-        with localcontext() as ctx:
-            ctx.prec = 38
-            ctx.rounding = "ROUND_HALF_EVEN"
-            value = quantize_ratio(numerator / denominator)
-        status, reason = "computed", None
+        return "not_computed", "missing_component", None
+    if addback_reason:
+        return "not_computed", addback_reason, None
+    if denom_reason or denominator is None:
+        return "not_computed", denom_reason or "seniority_unknown", None
+    if denominator == 0:
+        return "no_debt_service", "zero_denominator", None
+    with localcontext() as ctx:
+        ctx.prec = 38
+        ctx.rounding = "ROUND_HALF_EVEN"
+        value = quantize_ratio(numerator / denominator)
+    return "computed", None, value
+
+
+def _housing_components(components, collected, denominator, fees, swaps):
     if denominator is not None:
         components["denominator"] = format(denominator, "f")
     if collected["principal"] is not None:
         components["senior_principal"] = format(collected["principal"], "f")
     if collected["interest"] is not None:
         components["senior_interest_paid"] = format(collected["interest"], "f")
+
+
+def _housing_composition(fees, swaps):
     den_names = ["senior_principal", "senior_interest_paid"]
     if fees:
         den_names.append("senior_fees")
     if swaps:
         den_names.append("senior_swaps")
-    composition = COMPOSITION
     if fees or swaps:
-        composition = "cfo_statement + cfi_statement + financing_inflows / " + " + ".join(den_names)
+        return "cfo_statement + cfi_statement + financing_inflows / " + " + ".join(
+            den_names
+        )
+    return COMPOSITION
+
+
+def _period_row(
+    period,
+    facts,
+    bindings,
+    aligned,
+    convention,
+    absent,
+    addback: bool,
+    fees: bool = False,
+    swaps: bool = False,
+):
+    own = (period.get("axis_id"), period.get("period_id"))
+    key = aligned.get(own, own)
+    collected = collect_interval(period, facts, bindings, aligned, convention, absent)
+    missing = list(collected["missing"])
+    components: dict[str, object] = {
+        name: format(amount, "f") for name, amount in collected["flows"].items()
+    }
+    cells = list(collected["cells"])
+    notes = list(collected["notes"])
+    numerator, addback_reason = _housing_addback(
+        addback,
+        bindings,
+        facts,
+        key,
+        aligned,
+        convention,
+        absent,
+        missing,
+        components,
+        cells,
+        notes,
+        sum(collected["flows"].values(), Decimal(0)),
+    )
+    denominator = collected["denominator"]
+    denom_reason = collected["denom_reason"]
+    denominator, denom_reason = _housing_extras(
+        fees,
+        swaps,
+        bindings,
+        facts,
+        key,
+        aligned,
+        convention,
+        absent,
+        missing,
+        cells,
+        components,
+        denominator,
+        denom_reason,
+    )
+    if _draw_and_repay(bindings, facts, key, aligned, absent, denominator):
+        notes.append("same_interval_draw_and_repay")
+    if _escrow_outside(
+        bindings, facts, key, aligned, absent, components.get("cfo_statement")
+    ):
+        notes.append("escrow_outside_cfads")
+    numerator_ready = not any(concept in missing for concept in _NUMERATOR)
+    status, reason, value = _housing_status(
+        missing, addback_reason, denom_reason, denominator, numerator
+    )
+    _housing_components(components, collected, denominator, fees, swaps)
+    composition = _housing_composition(fees, swaps)
     components["cells"] = cells
     _compare_book(
         notes,
@@ -347,7 +457,10 @@ def _period_row(period, facts, bindings, aligned, convention, absent, addback: b
         "inputs": [*_NUMERATOR, "senior_principal", "senior_interest_paid"],
         "warnings": notes,
     }
-    return row, [{"code": code, "params": {"period_id": period.get("period_id")}} for code in notes]
+    return row, [
+        {"code": code, "params": {"period_id": period.get("period_id")}}
+        for code in notes
+    ]
 
 
 def _denominator(bindings, facts, key, aligned, convention, absent, split=None):
@@ -356,11 +469,18 @@ def _denominator(bindings, facts, key, aligned, convention, absent, split=None):
     for concept in _DEBT:
         claim(concept)
     debt = [row for concept in _DEBT for row in _bound(bindings, concept, absent)]
-    caps = [row for row in debt if _is_cap(row) and _seniority(row) == "senior" and not _mixed(row)]
+    caps = [
+        row
+        for row in debt
+        if _is_cap(row) and _seniority(row) == "senior" and not _mixed(row)
+    ]
     senior = [
         row
         for row in debt
-        if _seniority(row) == "senior" and _role(row) and not _is_cap(row) and not _mixed(row)
+        if _seniority(row) == "senior"
+        and _role(row)
+        and not _is_cap(row)
+        and not _mixed(row)
     ]
     mixed = [row for row in debt if _mixed(row) and _role(row) and not _is_cap(row)]
     parts = [row for row in senior if _role(row) in {"principal", "interest"}]
@@ -370,7 +490,9 @@ def _denominator(bindings, facts, key, aligned, convention, absent, split=None):
         interest_rows = [row for row in parts if _role(row) == "interest"]
         missing = []
         cells: list[str] = []
-        principal, principal_cells, principal_hole = _sum_rows(principal_rows, facts, key, aligned, True, convention)
+        principal, principal_cells, principal_hole = _sum_rows(
+            principal_rows, facts, key, aligned, True, convention
+        )
         cells.extend(principal_cells)
         if not principal_rows or principal_hole or principal is None:
             missing.append("senior_principal")

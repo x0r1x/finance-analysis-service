@@ -68,7 +68,13 @@ def _stamp_compatibility(
         basis_of,
     )
 
-    basis = ("lexical",) if lexical else basis_of(candidate) if candidate is not None else ()
+    basis = (
+        ("lexical",)
+        if lexical
+        else basis_of(candidate)
+        if candidate is not None
+        else ()
+    )
     report = assess(
         concept,
         row=row,
@@ -107,13 +113,17 @@ def _drop_primary(item: Assignment, *, ambiguous: bool = False) -> Assignment:
 
 
 def _abbrev_only(item: Assignment) -> bool:
-    return item.evidence.get("match_strength") == "abbrev" and item.source != "confirmed"
+    return (
+        item.evidence.get("match_strength") == "abbrev" and item.source != "confirmed"
+    )
 
 
 _ROLE_RANK = {"statement": 0, "outputs": 1, "unranked": 2, "assumptions": 3}
 
 
-def _statement_filtered(row: dict, glossary: GlossaryPackage, roles: SheetRoles | None) -> str | None:
+def _statement_filtered(
+    row: dict, glossary: GlossaryPackage, roles: SheetRoles | None
+) -> str | None:
     """Точная метка на листе формы, которую стадия 4 сняла единицей или знаком."""
 
     if roles is None or row.get("excluded") or _sheet_role(row, roles) != "statement":

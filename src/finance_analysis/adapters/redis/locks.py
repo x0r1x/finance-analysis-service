@@ -6,6 +6,7 @@ import asyncio
 import time
 import uuid
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 import redis.asyncio as redis_async
 
@@ -15,6 +16,8 @@ from finance_analysis.domain.kernel import DependencyUnavailable
 
 class RedisLocks:
     redis: redis_async.Redis
+
+    def _script(self, name: str) -> Any: ...
 
     def lock(self, name: str, ttl_ms: int):
         runtime = self
@@ -41,10 +44,8 @@ class RedisLocks:
             try:
                 fence = int(await runtime.redis.incr(fence_key))
             except redis_async.RedisError as exc:
-                try:
+                with suppress(redis_async.RedisError):
                     await runtime._script("release")(keys=[key], args=[token])
-                except redis_async.RedisError:
-                    pass
                 raise DependencyUnavailable("Redis недоступен") from exc
             stop = asyncio.Event()
 
@@ -57,7 +58,9 @@ class RedisLocks:
                     except TimeoutError:
                         pass
                     try:
-                        await runtime._script("renew")(keys=[key], args=[token, str(ttl_ms)])
+                        await runtime._script("renew")(
+                            keys=[key], args=[token, str(ttl_ms)]
+                        )
                     except redis_async.RedisError:
                         return
 
@@ -69,10 +72,8 @@ class RedisLocks:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
-                try:
+                with suppress(redis_async.RedisError):
                     await runtime._script("release")(keys=[key], args=[token])
-                except redis_async.RedisError:
-                    pass
 
         return _ctx()
 
@@ -95,10 +96,8 @@ class RedisLocks:
             try:
                 fence = int(await runtime.redis.incr(fence_key))
             except redis_async.RedisError as exc:
-                try:
+                with suppress(redis_async.RedisError):
                     await runtime._script("release")(keys=[key], args=[token])
-                except redis_async.RedisError:
-                    pass
                 raise DependencyUnavailable("Redis недоступен") from exc
             stop = asyncio.Event()
 
@@ -111,7 +110,9 @@ class RedisLocks:
                     except TimeoutError:
                         pass
                     try:
-                        await runtime._script("renew")(keys=[key], args=[token, str(ttl_ms)])
+                        await runtime._script("renew")(
+                            keys=[key], args=[token, str(ttl_ms)]
+                        )
                     except redis_async.RedisError:
                         return
 
@@ -123,10 +124,8 @@ class RedisLocks:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
-                try:
+                with suppress(redis_async.RedisError):
                     await runtime._script("release")(keys=[key], args=[token])
-                except redis_async.RedisError:
-                    pass
 
         return _ctx()
 

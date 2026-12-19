@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal
+from typing import Any
 
 from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     EvidenceBook,
@@ -26,9 +28,13 @@ def _note(book: EvidenceBook | None, concept: str | None, key) -> dict | None:
             return item
     return None
 
+
 note = _note
 
-def _scale_mark(fact: dict, *, sheet: bool, policy: str) -> tuple[Decimal | None, str, bool, str]:
+
+def _scale_mark(
+    fact: dict, *, sheet: bool, policy: str
+) -> tuple[Decimal | None, str, bool, str]:
     """Решение о масштабе факта. Пустой шаг из него не пишется."""
 
     scale = _scale(fact.get("scale_factor"))
@@ -48,9 +54,58 @@ def _scale_mark(fact: dict, *, sheet: bool, policy: str) -> tuple[Decimal | None
         return scale, "apply", True, "multiplied"
     return scale, "apply", True, "normalized_value"
 
+
+def _duplicate_sum_facts(facts, row_key, aligned, located, sheet):
+    buckets: dict[tuple, list[tuple[Decimal, dict]]] = {}
+    for fact in facts:
+        if fact.get("row_key") != row_key:
+            continue
+        number, field, raw = _figure_taken(fact, sheet=sheet)
+        if number is None or field is None or raw is None:
+            continue
+        own = (fact["axis_id"], fact["period_id"])
+        period = located.get(own) or {}
+        start, end = period.get("period_start"), period.get("period_end")
+        if start is None or end is None:
+            continue
+        marker = period.get("period_marker")
+        if not isinstance(marker, str) or not marker.strip():
+            period_id = period.get("period_id")
+            marker = (
+                period_id.split("@", 1)[1]
+                if isinstance(period_id, str) and "@" in period_id
+                else ""
+            )
+        token = (
+            aligned.get(own, own),
+            start,
+            end,
+            period.get("grain"),
+            marker.strip().casefold() if isinstance(marker, str) else "",
+        )
+        buckets.setdefault(token, []).append((Decimal(number), fact))
+    drop: set[int] = set()
+    for items in buckets.values():
+        if len({amount for amount, _fact in items}) > 1:
+            drop.update(id(item) for _amount, item in items)
+            continue
+        if len(items) < 2:
+            continue
+        kept = min(
+            items,
+            key=lambda item: (
+                "" if item[1].get("cell_id") is None else str(item[1]["cell_id"]),
+                str(item[1].get("period_id") or ""),
+                str(item[1].get("axis_id") or ""),
+            ),
+        )
+        drop.update(id(item) for _amount, item in items if item is not kept[1])
+    return drop
+
+
 def _sums(
     facts: list[dict],
-    binding: dict,
+    binding: Mapping[str, Any],
     aligned: dict | None = None,
     periods: list[dict] | None = None,
     *,
@@ -71,46 +126,13 @@ def _sums(
     grouped: dict[tuple, list[dict]] = {}
     row_key = binding["row_key"]
     aligned = aligned or {}
-    located = {(period.get("axis_id"), period.get("period_id")): period for period in periods or []}
+    located = {
+        (period.get("axis_id"), period.get("period_id")): period
+        for period in periods or []
+    }
     # Один физический период на ключе и в сценарии: равные дубли схлопываются
     # в одну цитату, разные числа в сумму не входят.
-    buckets: dict[tuple, list[tuple[Decimal, dict]]] = {}
-    for fact in facts:
-        if fact.get("row_key") != row_key:
-            continue
-        number, field, raw = _figure_taken(fact, sheet=sheet)
-        if number is None or field is None or raw is None:
-            continue
-        own = (fact["axis_id"], fact["period_id"])
-        period = located.get(own) or {}
-        start, end = period.get("period_start"), period.get("period_end")
-        if start is None or end is None:
-            continue
-        marker = period.get("period_marker")
-        if not isinstance(marker, str) or not marker.strip():
-            period_id = period.get("period_id")
-            marker = period_id.split("@", 1)[1] if isinstance(period_id, str) and "@" in period_id else ""
-        token = (
-            aligned.get(own, own), start, end, period.get("grain"),
-            marker.strip().casefold() if isinstance(marker, str) else "",
-        )
-        buckets.setdefault(token, []).append((Decimal(number), fact))
-    drop: set[int] = set()
-    for items in buckets.values():
-        if len({amount for amount, _fact in items}) > 1:
-            drop.update(id(item) for _amount, item in items)
-            continue
-        if len(items) < 2:
-            continue
-        kept = min(
-            items,
-            key=lambda item: (
-                "" if item[1].get("cell_id") is None else str(item[1]["cell_id"]),
-                str(item[1].get("period_id") or ""),
-                str(item[1].get("axis_id") or ""),
-            ),
-        )
-        drop.update(id(item) for _amount, item in items if item is not kept[1])
+    drop = _duplicate_sum_facts(facts, row_key, aligned, located, sheet)
     for fact in facts:
         if fact.get("row_key") != row_key:
             continue
@@ -137,18 +159,29 @@ def _sums(
                 book.opened_inputs.append(concept)
         cell = fact.get("cell_id")
         ref = f"cell:{cell}" if cell else f"fact:{fact['axis_id']}:{fact['period_id']}"
-        grouped.setdefault(key, []).append({"cell": str(cell) if cell else None, "ref": ref, "raw": raw, "effective": number})
+        grouped.setdefault(key, []).append(
+            {
+                "cell": str(cell) if cell else None,
+                "ref": ref,
+                "raw": raw,
+                "effective": number,
+            }
+        )
         if book is not None and concept is not None:
             period = located.get(own) or {}
             index = period.get("period_index")
-            factor, marked_policy, applied, source = _scale_mark(fact, sheet=sheet, policy=scale_policy)
+            factor, marked_policy, applied, source = _scale_mark(
+                fact, sheet=sheet, policy=scale_policy
+            )
             book.observations.append(
                 FactObservation(
                     concept=concept,
                     cell_id=str(cell) if cell else None,
                     axis_id=str(fact["axis_id"]),
                     period_id=str(fact["period_id"]),
-                    timeline_id=None if period.get("timeline_id") is None else str(period.get("timeline_id")),
+                    timeline_id=None
+                    if period.get("timeline_id") is None
+                    else str(period.get("timeline_id")),
                     period_index=None if index is None else int(index),
                     field=field,
                     sheet=sheet,
@@ -159,7 +192,9 @@ def _sums(
                     scale_applied=applied,
                     normalization_source=source,
                     considered=considered,
-                    binding_key=binding.get("binding_key") if isinstance(binding.get("binding_key"), str) else None,
+                    binding_key=binding.get("binding_key")
+                    if isinstance(binding.get("binding_key"), str)
+                    else None,
                 )
             )
     origins = {
@@ -176,14 +211,18 @@ def _sums(
     if periods is None:
         return totals
     journal: list | None = [] if book is not None else None
-    restated = restate_series(totals, binding, periods, aligned, journal=journal, origins=origins)
+    restated = restate_series(
+        totals, binding, periods, aligned, journal=journal, origins=origins
+    )
     if book is not None and journal:
         for note in journal:
             note["concept"] = concept
         book.notes.extend(journal)
     return restated
 
+
 sums = _sums
+
 
 def _figure(fact: dict, *, sheet: bool = False) -> Decimal | None:
     """Величина ячейки.
@@ -197,6 +236,7 @@ def _figure(fact: dict, *, sheet: bool = False) -> Decimal | None:
     if value is not None:
         note_fact(fact)
     return value
+
 
 figure = _figure
 

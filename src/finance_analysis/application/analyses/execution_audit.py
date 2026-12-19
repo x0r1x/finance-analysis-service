@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from typing import TYPE_CHECKING
 
 import anyio
 
@@ -13,8 +14,15 @@ from finance_analysis.application.analyses.target import Target, in_scope
 from finance_analysis.application.rule_engine import requirements
 from finance_analysis.domain.book import FAS_VERSION, Actor
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import (
+        AnalysesSelf as _AuditBase,
+    )
+else:
+    _AuditBase = object
 
-class AuditMixin:
+
+class AuditMixin(_AuditBase):
     """Аудит правил книги."""
 
     async def execute(
@@ -29,6 +37,7 @@ class AuditMixin:
         op_id: str | None = None,
     ) -> dict:
         from finance_analysis.application.analyses import execution as execution_mod
+
         ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
         if ready is not None:
             return ready["result"]
@@ -84,7 +93,9 @@ class AuditMixin:
             "builder_counters"
         ):
             skipped = sorted(
-                rule.code for rule in rules if execution_mod.COUNTER_RULES_INPUT in rule.requires
+                rule.code
+                for rule in rules
+                if execution_mod.COUNTER_RULES_INPUT in rule.requires
             )
             warnings.append(
                 {"code": "builder_counters_missing", "params": {"rules": skipped}}

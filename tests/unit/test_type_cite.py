@@ -163,7 +163,8 @@ def test_lease_portfolio_cites_the_three_scalars():
     provision_rate = _cached(book, "Summary", "B6")
     assert income == 260 and share == 0.125 and cover == 0.5 and provision_rate == 0.5
     schedule_interest = [
-        (f"Schedule!F{row}", _cached(book, "Schedule", f"F{row}")) for row in range(2, 8)
+        (f"Schedule!F{row}", _cached(book, "Schedule", f"F{row}"))
+        for row in range(2, 8)
     ]
     assert [cell_id for cell_id, _value in schedule_interest] == [
         "Schedule!F2",
@@ -391,9 +392,13 @@ def test_solar_cites_degradation_generation_and_tariff_not_capacity():
     for row, cells in ((got[1], generation), (got[2], tariff)):
         observed = row["observations"]
         assert len(observed) == 30
-        assert [item["cell_id"] for item in observed] == [cell_id for cell_id, _ in cells]
+        assert [item["cell_id"] for item in observed] == [
+            cell_id for cell_id, _ in cells
+        ]
         assert [item["period_index"] for item in observed] == list(range(1, 31))
-        assert [item["period_id"] for item in observed] == [str(year) for year in range(2020, 2050)]
+        assert [item["period_id"] for item in observed] == [
+            str(year) for year in range(2020, 2050)
+        ]
         assert [item["axis_id"] for item in observed] == ["Model"] * 30
         assert [item["value_status"] for item in observed] == ["cached"] * 30
         assert [item["value"] for item in observed] == [
@@ -447,7 +452,9 @@ def test_solar_capacity_primaries_stay_ambiguous_if_cited(monkeypatch):
     original = CITED_BY_TYPE["renewables_dpm"]
     assert original == ("degradation", "energy_generation", "energy_tariff")
     assert "installed_capacity" not in original
-    monkeypatch.setitem(CITED_BY_TYPE, "renewables_dpm", (*original, "installed_capacity"))
+    monkeypatch.setitem(
+        CITED_BY_TYPE, "renewables_dpm", (*original, "installed_capacity")
+    )
     pair = [
         _binding("installed_capacity", "Model!B20", label=dc),
         _binding("installed_capacity", "Model!B21", label=ac),
@@ -679,7 +686,10 @@ def test_escrow_cites_inflow_disclosure_and_rate():
         assert grid["G26"].value == 0
         for row in range(25, 38):
             assert grid.cell(row, 13).value is None, row
-            assert formulas["Модель"].cell(row, 13).value == f'=IF(Q{row}<=0,"",I{row}/Q{row})'
+            assert (
+                formulas["Модель"].cell(row, 13).value
+                == f'=IF(Q{row}<=0,"",I{row}/Q{row})'
+            )
         series = {
             concept: _escrow_column(grid, column, row_key)
             for concept, (column, row_key) in headers.items()
@@ -691,9 +701,15 @@ def test_escrow_cites_inflow_disclosure_and_rate():
         source="inferred",
         primary="development_escrow",
         bindings=[
-            *[_binding(concept, row_key) for concept, (_column, row_key) in headers.items()],
+            *[
+                _binding(concept, row_key)
+                for concept, (_column, row_key) in headers.items()
+            ],
             _binding("escrow_inflow", "Модель!G99", primary=False),
-            *[_binding(concept, row_key) for concept, (_column, row_key) in uncited.items()],
+            *[
+                _binding(concept, row_key)
+                for concept, (_column, row_key) in uncited.items()
+            ],
         ],
         facts=[fact for values in series.values() for fact in values],
     )
@@ -717,7 +733,9 @@ def test_escrow_cites_inflow_disclosure_and_rate():
         observed = row["observations"]
         assert [item["cell_id"] for item in observed] == expected_ids[row["concept"]]
         assert [item["period_index"] for item in observed] == list(range(1, 37))
-        assert [item["period_id"] for item in observed] == [str(month) for month in range(1, 37)]
+        assert [item["period_id"] for item in observed] == [
+            str(month) for month in range(1, 37)
+        ]
         assert [item["axis_id"] for item in observed] == ["Модель"] * 36
         assert [item["value_status"] for item in observed] == ["cached"] * 36
     by_cell = {
@@ -1041,7 +1059,9 @@ def test_two_primaries_are_ambiguous_and_human_type_skips_inferred_rows():
 
 
 def test_book_rows_are_attached_on_ratios_and_full():
-    ratios = Path(Analyses.execute_ratios.__code__.co_filename).read_text(encoding="utf-8")
+    ratios = Path(Analyses.execute_ratios.__code__.co_filename).read_text(
+        encoding="utf-8"
+    )
     full = Path(Analyses.execute_full.__code__.co_filename).read_text(encoding="utf-8")
     assert ratios.count("attach_book_rows(envelope, got)") == 1
     assert full.count("attach_book_rows(envelope, got)") == 1

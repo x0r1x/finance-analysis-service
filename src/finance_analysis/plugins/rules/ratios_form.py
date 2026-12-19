@@ -16,7 +16,7 @@ _STATEMENT_CONCEPTS = ("revenue", "operating_profit", "net_income")
 
 
 def _refs_of(data: AuditInput, cell: str) -> list[str]:
-    found = []
+    found: list[str] = []
     link = data.link_cells.get(cell)
     if link is not None:
         found.extend(link.refs)
@@ -68,7 +68,11 @@ def _on_statement_sheet(data: AuditInput, row_key: str) -> bool:
 def _primary_grain(data: AuditInput, primary: dict) -> str | None:
     """Зернистость основной строки. Несколько зерён или их отсутствие не угадываются."""
 
-    axes = {fact.get("axis_id") for fact in data.facts if fact.get("row_key") == primary.get("row_key")}
+    axes = {
+        fact.get("axis_id")
+        for fact in data.facts
+        if fact.get("row_key") == primary.get("row_key")
+    }
     grains = {
         str(period.get("grain")).lower()
         for period in data.periods
@@ -80,7 +84,8 @@ def _primary_grain(data: AuditInput, primary: dict) -> str | None:
 
 
 def _role(row: dict) -> str | None:
-    evidence = row.get("evidence") if isinstance(row.get("evidence"), dict) else {}
+    raw_evidence = row.get("evidence")
+    evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
     if not evidence:
         raw = row.get("evidence_json")
         if isinstance(raw, str) and raw:
@@ -89,7 +94,8 @@ def _role(row: dict) -> str | None:
             except json.JSONDecodeError:
                 loaded = {}
             evidence = loaded if isinstance(loaded, dict) else {}
-    return evidence.get("role") or row.get("role")
+    role = evidence.get("role") or row.get("role")
+    return role if isinstance(role, str) else None
 
 
 STATEMENT_CONCEPTS = _STATEMENT_CONCEPTS

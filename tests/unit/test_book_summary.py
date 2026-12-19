@@ -35,6 +35,7 @@ async def test_fixture_summary_etag_head_and_rebuild():
     blocked_head = await builder.head_summary(JOB, first.etag)
     assert isinstance(blocked_head, ReportNotReady)
 
+
 async def test_http_summary_is_one_get():
     calls: list[tuple[str, str | None]] = []
 
@@ -68,6 +69,7 @@ async def test_http_summary_is_one_get():
     assert isinstance(head, NotModified)
     assert calls[-1][0] == "HEAD"
 
+
 def test_captured_summary_matches_the_publication():
     from tests.fixtures.builder.build_summary import build_summary
 
@@ -78,9 +80,16 @@ def test_captured_summary_matches_the_publication():
         stored = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
         assert stored == build_summary(context, graph)
         assert stored["warnings"] == context["warnings"]
-        assert stored["missing_cached_values"] == context["workbook"]["missing_cached_values"]
-    packt = json.loads((BUILDER_ROOT / JOB / "summary.json").read_text(encoding="utf-8"))
-    rvi = json.loads((BUILDER_ROOT / job_id("rvi") / "summary.json").read_text(encoding="utf-8"))
+        assert (
+            stored["missing_cached_values"]
+            == context["workbook"]["missing_cached_values"]
+        )
+    packt = json.loads(
+        (BUILDER_ROOT / JOB / "summary.json").read_text(encoding="utf-8")
+    )
+    rvi = json.loads(
+        (BUILDER_ROOT / job_id("rvi") / "summary.json").read_text(encoding="utf-8")
+    )
     assert packt["warnings"] == []
     assert packt["missing_cached_values"] == 0
     assert rvi["missing_cached_values"] == 20
@@ -95,7 +104,9 @@ async def _load(settings, redis_runtime, builder, job: str):
     from finance_analysis.domain.book import Actor
 
     store = await open_storage(settings)
-    service = FasService(settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime)
+    service = FasService(
+        settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime
+    )
     await service.perform_load(job, actor=Actor(), fence=1)
     return await service.book_view(job, Actor(), wait_sec=5)
 
@@ -109,14 +120,18 @@ async def test_summary_warning_reaches_the_book(settings, redis_runtime):
     view = await _load(settings, redis_runtime, FixtureBuilder(BUILDER_ROOT), rvi)
     messages = _builder_messages(view)
     assert len(messages) == 1
-    assert messages[0]["params"]["message"].startswith("20 formula cell(s) missing cached values")
+    assert messages[0]["params"]["message"].startswith(
+        "20 formula cell(s) missing cached values"
+    )
     assert "missing_cached_values" not in view.body
 
 
 async def test_truncated_warning_list_still_loads(settings, redis_runtime):
     rvi = job_id("rvi")
     builder = FixtureBuilder(BUILDER_ROOT)
-    builder.warnings_override[rvi] = [f"Unparsed formula at PF Model!A{index}" for index in range(1, 51)]
+    builder.warnings_override[rvi] = [
+        f"Unparsed formula at PF Model!A{index}" for index in range(1, 51)
+    ]
     view = await _load(settings, redis_runtime, builder, rvi)
     messages = _builder_messages(view)
     assert len(messages) == 50
@@ -144,10 +159,14 @@ async def test_running_status_is_not_a_cached_etag(settings, redis_runtime):
 
     store = await open_storage(settings)
     builder = FixtureBuilder(BUILDER_ROOT)
-    service = FasService(settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime)
+    service = FasService(
+        settings, store, PyarrowParquet(), builder, WrenQuery(settings), redis_runtime
+    )
     actor = Actor()
     head = await service.perform_load(JOB, actor=actor, fence=1)
-    etag = (await service.books.manifest(JOB, head.build_key))["builder_ref"]["summary_etag"]
+    etag = (await service.books.manifest(JOB, head.build_key))["builder_ref"][
+        "summary_etag"
+    ]
     builder.calls.clear()
     builder.status_override[JOB] = "running"
     view = await service.book_view(JOB, actor, wait_sec=30)
@@ -155,11 +174,15 @@ async def test_running_status_is_not_a_cached_etag(settings, redis_runtime):
     assert view.body["is_latest"] is None
     assert {"code": "freshness_unknown", "params": {}} in view.body["warnings"]
     assert view.body["build_key"] == head.build_key
-    assert (await service.books.manifest(JOB, head.build_key))["builder_ref"]["summary_etag"] == etag
+    assert (await service.books.manifest(JOB, head.build_key))["builder_ref"][
+        "summary_etag"
+    ] == etag
     assert builder.calls == [("GET", "/summary")]
     fresh = FixtureBuilder(BUILDER_ROOT)
     fresh.rebuilding.add(job_id("rvi"))
-    other = FasService(settings, store, PyarrowParquet(), fresh, WrenQuery(settings), redis_runtime)
+    other = FasService(
+        settings, store, PyarrowParquet(), fresh, WrenQuery(settings), redis_runtime
+    )
     blocked = await other.book_view(job_id("rvi"), actor, wait_sec=5)
     assert blocked.body["loaded"] is False
     assert blocked.body["is_latest"] is None

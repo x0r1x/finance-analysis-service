@@ -158,7 +158,12 @@ class Effective:
             "profile_version": self.profile_version,
             "reason": self.reason,
             "candidates": [
-                {"label": item.type_id, "score": item.score, "reasons": list(item.reasons)} for item in self.candidates
+                {
+                    "label": item.type_id,
+                    "score": item.score,
+                    "reasons": list(item.reasons),
+                }
+                for item in self.candidates
             ],
         }
 
@@ -175,19 +180,29 @@ def _sheet_hit(name: str, group: tuple[str, ...]) -> bool:
 
 
 # Равный score этих типов оставляет их: investment_project — более широкий ярлык.
-_YIELDS_TO = {"investment_project": frozenset({"corporate", "ppp_concession", "development_escrow"})}
+_YIELDS_TO = {
+    "investment_project": frozenset(
+        {"corporate", "ppp_concession", "development_escrow"}
+    )
+}
 
 
 def _fired(signal: Signal, *, bound: frozenset[str], sheets: frozenset[str]) -> bool:
     if signal.kind == "concepts_bound_all":
-        present = bool(signal.concepts) and all(name in bound for name in signal.concepts)
+        present = bool(signal.concepts) and all(
+            name in bound for name in signal.concepts
+        )
         return present and all(name not in bound for name in signal.absent)
     if signal.kind == "concepts_bound_any":
         return bool(signal.concepts) and any(name in bound for name in signal.concepts)
     if signal.kind == "concepts_absent_all":
-        return bool(signal.concepts) and all(name not in bound for name in signal.concepts)
+        return bool(signal.concepts) and all(
+            name not in bound for name in signal.concepts
+        )
     if signal.kind == "sheets_any":
-        return bool(signal.groups) and all(any(_sheet_hit(name, group) for name in sheets) for group in signal.groups)
+        return bool(signal.groups) and all(
+            any(_sheet_hit(name, group) for name in sheets) for group in signal.groups
+        )
     return False
 
 
@@ -215,7 +230,11 @@ def infer(
     """Score каждого типа в [0, 1]. `other` не голосует: его ставит человек."""
 
     ranked = sorted(
-        (_score(spec, bound=bound, sheets=sheets) for spec in catalog.types.values() if spec.id != "other"),
+        (
+            _score(spec, bound=bound, sheets=sheets)
+            for spec in catalog.types.values()
+            if spec.id != "other"
+        ),
         key=lambda item: (-item.score, item.type_id),
     )
     scores = {item.type_id: item.score for item in ranked}
@@ -225,8 +244,14 @@ def infer(
     leader, second = ranked[0], ranked[1] if len(ranked) > 1 else None
     accepted = tuple(item for item in ranked if item.score >= accept)
     gap_ok = second is None or leader.score - second.score >= gap
-    pair = frozenset({leader.type_id, second.type_id}) if second is not None else frozenset()
-    hybrid = second is not None and second.score >= accept and pair in catalog.compatible
+    pair = (
+        frozenset({leader.type_id, second.type_id})
+        if second is not None
+        else frozenset()
+    )
+    hybrid = (
+        second is not None and second.score >= accept and pair in catalog.compatible
+    )
     if accepted and (gap_ok or hybrid):
         labels = [leader.type_id]
         if hybrid and second is not None:
@@ -254,7 +279,9 @@ def _stand_down(ranked: list[Scored], accept: float) -> list[Scored]:
         for item in ranked
         if item.score >= accept
         and (peers := _YIELDS_TO.get(item.type_id)) is not None
-        and any(other.type_id in peers and other.score >= item.score for other in ranked)
+        and any(
+            other.type_id in peers and other.score >= item.score for other in ranked
+        )
     }
     if not blocked:
         return ranked
@@ -263,10 +290,14 @@ def _stand_down(ranked: list[Scored], accept: float) -> list[Scored]:
 
 def contradicts_signals(scores: dict[str, float], stated: str) -> bool:
     stated_score = scores.get(stated, 0.0)
-    return stated_score < CONFLICT_LOW and any(score > CONFLICT_HIGH for name, score in scores.items() if name != stated)
+    return stated_score < CONFLICT_LOW and any(
+        score > CONFLICT_HIGH for name, score in scores.items() if name != stated
+    )
 
 
-def _from_value(value: dict, *, source: str, scores: dict[str, float], profile_version: str | None) -> Effective:
+def _from_value(
+    value: dict, *, source: str, scores: dict[str, float], profile_version: str | None
+) -> Effective:
     primary = str(value["primary"])
     return Effective(
         labels=tuple(value["labels"]),
@@ -291,8 +322,15 @@ def effective(
     """confirmed книги > уверенный inferred > профиль. Сильный конфликт с профилем — вопрос."""
 
     if confirmed:
-        return _from_value(confirmed, source="confirmed", scores=inference.scores, profile_version=profile_version)
-    if profile_default and contradicts_signals(inference.scores, str(profile_default.get("primary") or "")):
+        return _from_value(
+            confirmed,
+            source="confirmed",
+            scores=inference.scores,
+            profile_version=profile_version,
+        )
+    if profile_default and contradicts_signals(
+        inference.scores, str(profile_default.get("primary") or "")
+    ):
         names = [item.type_id for item in inference.candidates]
         stated = str(profile_default.get("primary") or "")
         for name in (*inference.labels, stated):
@@ -300,7 +338,9 @@ def effective(
                 names.append(name)
         candidates = list(inference.candidates)
         if stated and all(item.type_id != stated for item in candidates):
-            candidates.append(Scored(stated, float(inference.scores.get(stated, 0.0)), ()))
+            candidates.append(
+                Scored(stated, float(inference.scores.get(stated, 0.0)), ())
+            )
         return Effective(
             labels=tuple(names),
             primary=inference.primary,
@@ -308,7 +348,9 @@ def effective(
             reason="profile_conflict",
             seq=None,
             profile_version=profile_version,
-            score=inference.scores.get(inference.primary) if inference.primary else None,
+            score=inference.scores.get(inference.primary)
+            if inference.primary
+            else None,
             scores=inference.scores,
             candidates=tuple(candidates),
         )
@@ -325,7 +367,12 @@ def effective(
             candidates=inference.candidates,
         )
     if profile_default:
-        return _from_value(profile_default, source="profile", scores=inference.scores, profile_version=profile_version)
+        return _from_value(
+            profile_default,
+            source="profile",
+            scores=inference.scores,
+            profile_version=profile_version,
+        )
     return Effective(
         labels=tuple(item.type_id for item in inference.candidates),
         primary=inference.primary,
@@ -339,7 +386,9 @@ def effective(
     )
 
 
-def applicability(catalog: ModelTypeCatalog, labels: tuple[str, ...], metric: str) -> str:
+def applicability(
+    catalog: ModelTypeCatalog, labels: tuple[str, ...], metric: str
+) -> str:
     """Максимум required > optional > not_applicable. Пустой набор — все типы каталога."""
 
     chosen = labels or tuple(catalog.types)
@@ -353,10 +402,16 @@ def applicability(catalog: ModelTypeCatalog, labels: tuple[str, ...], metric: st
     return best
 
 
-def assignment_error(value, *, known: frozenset[str], max_labels: int) -> tuple[str, str] | None:
+def assignment_error(
+    value: object, *, known: frozenset[str], max_labels: int
+) -> tuple[str, str] | None:
     """Ошибка схемы model_type. None — значение можно записать."""
 
-    if not isinstance(value, dict) or set(value) - {"labels", "primary"} or _number(value):
+    if (
+        not isinstance(value, dict)
+        or set(value) - {"labels", "primary"}
+        or _number(value)
+    ):
         return "schema_invalid", "model_type: только labels и primary, без чисел"
     labels = value.get("labels")
     primary = value.get("primary")
@@ -376,7 +431,7 @@ def assignment_error(value, *, known: frozenset[str], max_labels: int) -> tuple[
     return None
 
 
-def _number(value) -> bool:
+def _number(value: object) -> bool:
     if isinstance(value, bool):
         return False
     if isinstance(value, (int, float)):
@@ -388,20 +443,32 @@ def _number(value) -> bool:
     return False
 
 
-def asks_for(users: tuple[str, ...], catalog: ModelTypeCatalog, labels: tuple[str, ...]) -> bool:
+def asks_for(
+    users: tuple[str, ...], catalog: ModelTypeCatalog, labels: tuple[str, ...]
+) -> bool:
     """Вопрос по понятию нужен, только если хотя бы одна метрика-потребитель required."""
 
     return any(applicability(catalog, labels, metric) == "required" for metric in users)
 
 
-def applicable_metrics(catalog: ModelTypeCatalog, labels: tuple[str, ...], metrics: tuple[str, ...]) -> frozenset[str]:
-    return frozenset(metric for metric in metrics if applicability(catalog, labels, metric) != "not_applicable")
+def applicable_metrics(
+    catalog: ModelTypeCatalog, labels: tuple[str, ...], metrics: tuple[str, ...]
+) -> frozenset[str]:
+    return frozenset(
+        metric
+        for metric in metrics
+        if applicability(catalog, labels, metric) != "not_applicable"
+    )
 
 
 def confirmed_variants(catalog: ModelTypeCatalog, verdict: Effective) -> dict[str, str]:
     """Варианты формул уверенного primary. Пока тип не уверен, считается базовая формула."""
 
-    if verdict.source == "unresolved" or not verdict.primary or verdict.primary not in catalog.types:
+    if (
+        verdict.source == "unresolved"
+        or not verdict.primary
+        or verdict.primary not in catalog.types
+    ):
         return {}
     return dict(catalog.types[verdict.primary].variants)
 
@@ -480,12 +547,16 @@ def concept_metrics(
         spec = _required_inputs(catalog, labels, metric)
         if spec is None:
             continue
-        if concept in spec.all_of or (concept in spec.one_of and not (spec.one_of & bound)):
+        if concept in spec.all_of or (
+            concept in spec.one_of and not (spec.one_of & bound)
+        ):
             found.append(metric)
     return tuple(found)
 
 
-def _required_inputs(catalog: ModelTypeCatalog, labels: tuple[str, ...], metric: str) -> MetricInputs | None:
+def _required_inputs(
+    catalog: ModelTypeCatalog, labels: tuple[str, ...], metric: str
+) -> MetricInputs | None:
     """Входы required-метрики. Вариант берётся, если все такие метки называют один и тот же."""
 
     if applicability(catalog, labels, metric) != "required":
@@ -496,7 +567,9 @@ def _required_inputs(catalog: ModelTypeCatalog, labels: tuple[str, ...], metric:
         if type_id not in catalog.types or catalog.use(type_id, metric) != "required":
             continue
         variant = catalog.types[type_id].variants.get(metric)
-        override = catalog.variant_inputs.get(metric, {}).get(variant) if variant else None
+        override = (
+            catalog.variant_inputs.get(metric, {}).get(variant) if variant else None
+        )
         chosen.append(override or base)
     if not chosen or any(item != chosen[0] for item in chosen[1:]):
         return base

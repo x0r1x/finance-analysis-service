@@ -47,7 +47,10 @@ LOG = logging.getLogger("fas.glossary")
 
 _ORIGIN = {"git_base": "base_git", "auto": "auto"}
 
-def check_transition_request(status: str, version: str | None, *, force: bool, reason: str | None) -> None:
+
+def check_transition_request(
+    status: str, version: str | None, *, force: bool, reason: str | None
+) -> None:
     """Проверяет тело запроса на переход релиза до постановки операции.
 
     `status` — целевой статус: `canary`, `active` или `rejected`. `version` —
@@ -65,8 +68,10 @@ def check_transition_request(status: str, version: str | None, *, force: bool, r
     if force and not (isinstance(reason, str) and reason.strip()):
         raise InvalidArgument("force требует reason")
 
+
 def git_base_sha() -> str:
     return hashlib.sha256(canonical_json(load_git_document()).encode()).hexdigest()
+
 
 async def bootstrap(self) -> dict:
     """Публикует git-пакет как первый релиз, если головы ещё нет.
@@ -80,6 +85,7 @@ async def bootstrap(self) -> dict:
     async with self._lock:
         return await self._bootstrap_locked()
 
+
 async def _bootstrap_locked(self) -> dict:
     head, etag = await self._read()
     if head is not None:
@@ -92,6 +98,7 @@ async def _bootstrap_locked(self) -> dict:
             return await self._publish_git_safe(etag)
     return await self._publish_git_safe(etag)
 
+
 async def _publish_git_safe(self, etag: str | None) -> dict:
     """Пишет git-базу; при гонке за голову возвращает уже записанную."""
 
@@ -103,6 +110,7 @@ async def _publish_git_safe(self, etag: str | None) -> dict:
             return head
         raise
 
+
 async def recover_semantic_model(self) -> str | None:
     """Повторно публикует SMV для активного глоссария (идемпотентно)."""
 
@@ -112,6 +120,7 @@ async def recover_semantic_model(self) -> str | None:
     if self.on_publish is None:
         return None
     return await self.on_publish(head["active"])
+
 
 async def release(
     self,
@@ -141,7 +150,17 @@ async def release(
         diff = label_diff(current, updated)
         if dry_run:
             return {"dry_run": True, "diff": diff, "state": state_of(head)}
-        return await self._commit(head, etag, updated, ops, parent=parent, source=source, diff=diff, activate=False)
+        return await self._commit(
+            head,
+            etag,
+            updated,
+            ops,
+            parent=parent,
+            source=source,
+            diff=diff,
+            activate=False,
+        )
+
 
 async def require_match(self, if_match: str | None) -> None:
     """Сверяет If-Match с головой глоссария, не дожидаясь теневой проверки.
@@ -158,6 +177,7 @@ async def require_match(self, if_match: str | None) -> None:
     head = await self.ensure()
     self._match(head, if_match)
 
+
 async def transition(
     self,
     version: str | None,
@@ -173,7 +193,9 @@ async def transition(
         head, etag = await self._ensure_locked()
         self._match(head, if_match)
         if status == "canary":
-            return await self._to_canary(head, etag, version, force=force, reason=reason, may_commit=may_commit)
+            return await self._to_canary(
+                head, etag, version, force=force, reason=reason, may_commit=may_commit
+            )
         if status == "rejected":
             if not await write_allowed(may_commit):
                 return {"skipped": True}
@@ -188,21 +210,28 @@ async def transition(
                 )
         if not await write_allowed(may_commit):
             return {"skipped": True}
-        result = await self._activate(head, etag, version, forced={"reason": reason} if force else None)
+        result = await self._activate(
+            head, etag, version, forced={"reason": reason} if force else None
+        )
         if report is not None:
             result["shadow"] = shadow_summary(report)
         return result
+
 
 async def _shadow(self, version: str) -> dict | None:
     if self.gate is None:
         return None
     return await self.gate(version)
 
+
 async def shadow_report(self, version: str) -> dict:
     try:
-        return json.loads(await self.store.get(f"glossary/releases/{version}/shadow.json"))
+        return json.loads(
+            await self.store.get(f"glossary/releases/{version}/shadow.json")
+        )
     except NotFound:
         raise NotFound("shadow-отчёта нет") from None
+
 
 async def rollback(self, if_match: str | None) -> dict:
     async with self._lock:
@@ -213,9 +242,11 @@ async def rollback(self, if_match: str | None) -> dict:
         self._match(head, if_match)
         return await self._activate(head, etag, previous, source="rollback")
 
+
 async def releases(self) -> dict:
     head = await self.ensure()
     return {"releases": state_of(head)["history"], "state": state_of(head)}
+
 
 async def release_view(self, version: str) -> dict:
     record = await self._release_record(version)
@@ -225,11 +256,12 @@ async def release_view(self, version: str) -> dict:
         shadow = None
     return {"release": record, "shadow": shadow, "state": state_of(await self.ensure())}
 
+
 async def _publish_git(self, etag: str | None) -> dict:
     document = load_git_document()
     digest = sha256_bytes(canonical_json(document).encode())
     version = version_for(1, document)
-    release = {
+    release: dict[str, object] = {
         "version": version,
         "parent_version": None,
         "base_git_sha": digest,
@@ -238,7 +270,12 @@ async def _publish_git(self, etag: str | None) -> dict:
         "status": "active",
         "seq": 1,
         "provenance": provenance_of(
-            label_diff({"glossaries": {}}, document), {}, origin="base_git", seq=1, version=version, proposals=None
+            label_diff({"glossaries": {}}, document),
+            {},
+            origin="base_git",
+            seq=1,
+            version=version,
+            proposals=None,
         ),
     }
     await self._put_release(version, release, document)
@@ -252,11 +289,20 @@ async def _publish_git(self, etag: str | None) -> dict:
         "pending": None,
         "base_git_sha": digest,
         "fence": 1,
-        "history": [{"version": version, "status": "active", "parent_version": None, "source": "git_base", "seq": 1}],
+        "history": [
+            {
+                "version": version,
+                "status": "active",
+                "parent_version": None,
+                "source": "git_base",
+                "seq": 1,
+            }
+        ],
     }
     await self._write_head(head, etag)
     await self._notify(version)
     return head
+
 
 async def _commit(
     self,
@@ -287,14 +333,25 @@ async def _commit(
         "status": "active" if activate else "ready",
         "seq": seq,
         "provenance": provenance_of(
-            diff, inherited, origin=origin or _ORIGIN.get(source, "review"), seq=seq, version=version, proposals=proposals
+            diff,
+            inherited,
+            origin=origin or _ORIGIN.get(source, "review"),
+            seq=seq,
+            version=version,
+            proposals=proposals,
         ),
     }
     await self._put_release(version, release, document)
     await self._event(seq, {"type": "release", "version": version, "source": source})
     history = list(head.get("history") or [])
     history.append(
-        {"version": version, "status": release["status"], "parent_version": parent, "source": source, "seq": seq}
+        {
+            "version": version,
+            "status": release["status"],
+            "parent_version": parent,
+            "source": source,
+            "seq": seq,
+        }
     )
     updated = {
         **head,
@@ -309,7 +366,14 @@ async def _commit(
     await self._write_head(updated, etag)
     if activate:
         await self._notify(version)
-    return {"version": version, "status": release["status"], "diff": diff, "state": state_of(updated), "etag": f"h-{seq}"}
+    return {
+        "version": version,
+        "status": release["status"],
+        "diff": diff,
+        "state": state_of(updated),
+        "etag": f"h-{seq}",
+    }
+
 
 def _status(self, head: dict, version: str) -> str | None:
     found = None
@@ -317,6 +381,7 @@ def _status(self, head: dict, version: str) -> str | None:
         if item.get("version") == version:
             found = item.get("status")
     return found
+
 
 async def _to_canary(
     self,
@@ -328,12 +393,22 @@ async def _to_canary(
     reason: str | None,
     may_commit: Callable[[], Awaitable[bool]] | None = None,
 ) -> dict:
-    if version == head.get("active") or self._status(head, version) in {"rejected", "active", "retired"}:
-        raise InvalidTransition("в canary только готовый релиз", extra={"version": version, "state": state_of(head)})
+    if version == head.get("active") or self._status(head, version) in {
+        "rejected",
+        "active",
+        "retired",
+    }:
+        raise InvalidTransition(
+            "в canary только готовый релиз",
+            extra={"version": version, "state": state_of(head)},
+        )
     record = await self._release_record(version)
     parent = record.get("parent_version")
     if parent != head["active"]:
-        raise StaleParent("родитель релиза не активен", extra={"parent": parent, "active": head["active"], "state": state_of(head)})
+        raise StaleParent(
+            "родитель релиза не активен",
+            extra={"parent": parent, "active": head["active"], "state": state_of(head)},
+        )
     report = await self._shadow(version)
     if report is not None and not report.get("passed") and not force:
         raise GlossaryRegression(
@@ -349,7 +424,15 @@ async def _to_canary(
             row["status"] = "canary"
         history.append(row)
     seq = int(head["seq"]) + 1
-    history.append({"version": version, "status": "canary", "parent_version": parent, "source": record.get("source"), "seq": seq})
+    history.append(
+        {
+            "version": version,
+            "status": "canary",
+            "parent_version": parent,
+            "source": record.get("source"),
+            "seq": seq,
+        }
+    )
     record["status"] = "canary"
     await self.store.put(self._release_key(version), dumps(record))
     updated = {
@@ -368,14 +451,25 @@ async def _to_canary(
         event["reason"] = reason
     await self._event(seq, event)
     await self._write_head(updated, etag)
-    result = {"version": version, "status": "canary", "state": state_of(updated), "etag": f"h-{seq}"}
+    result = {
+        "version": version,
+        "status": "canary",
+        "state": state_of(updated),
+        "etag": f"h-{seq}",
+    }
     if report is not None:
         result["shadow"] = shadow_summary(report)
     return result
 
-async def _reject(self, head: dict, etag: str | None, version: str, *, reason: str | None) -> dict:
+
+async def _reject(
+    self, head: dict, etag: str | None, version: str, *, reason: str | None
+) -> dict:
     if self._status(head, version) not in {"ready", "canary"}:
-        raise InvalidTransition("отклонить можно ready или canary", extra={"version": version, "state": state_of(head)})
+        raise InvalidTransition(
+            "отклонить можно ready или canary",
+            extra={"version": version, "state": state_of(head)},
+        )
     record = await self._release_record(version)
     history = []
     for item in head.get("history") or []:
@@ -385,11 +479,22 @@ async def _reject(self, head: dict, etag: str | None, version: str, *, reason: s
         history.append(row)
     seq = int(head["seq"]) + 1
     history.append(
-        {"version": version, "status": "rejected", "parent_version": record.get("parent_version"), "source": record.get("source"), "seq": seq}
+        {
+            "version": version,
+            "status": "rejected",
+            "parent_version": record.get("parent_version"),
+            "source": record.get("source"),
+            "seq": seq,
+        }
     )
     record["status"] = "rejected"
     await self.store.put(self._release_key(version), dumps(record))
-    updated = {**head, "seq": seq, "fence": int(head.get("fence") or 0) + 1, "history": history}
+    updated = {
+        **head,
+        "seq": seq,
+        "fence": int(head.get("fence") or 0) + 1,
+        "history": history,
+    }
     if head.get("canary") == version:
         updated["canary"] = None
         updated["canary_share"] = None
@@ -398,16 +503,31 @@ async def _reject(self, head: dict, etag: str | None, version: str, *, reason: s
         updated["pending"] = None
     await self._event(seq, {"type": "rejected", "version": version, "reason": reason})
     await self._write_head(updated, etag)
-    return {"version": version, "status": "rejected", "state": state_of(updated), "etag": f"h-{seq}"}
+    return {
+        "version": version,
+        "status": "rejected",
+        "state": state_of(updated),
+        "etag": f"h-{seq}",
+    }
+
 
 async def _activate(
-    self, head: dict, etag: str | None, version: str, *, source: str = "activate", forced: dict | None = None
+    self,
+    head: dict,
+    etag: str | None,
+    version: str,
+    *,
+    source: str = "activate",
+    forced: dict | None = None,
 ) -> dict:
     record = await self._release_record(version)
     parent = record.get("parent_version")
     rollback = version == head.get("previous")
     if not rollback and parent != head["active"]:
-        raise StaleParent("родитель релиза не активен", extra={"parent": parent, "active": head["active"], "state": state_of(head)})
+        raise StaleParent(
+            "родитель релиза не активен",
+            extra={"parent": parent, "active": head["active"], "state": state_of(head)},
+        )
     history = []
     for item in head.get("history") or []:
         row = dict(item)
@@ -417,7 +537,15 @@ async def _activate(
             row["status"] = "active"
         history.append(row)
     seq = int(head["seq"]) + 1
-    history.append({"version": version, "status": "active", "parent_version": parent, "source": source, "seq": seq})
+    history.append(
+        {
+            "version": version,
+            "status": "active",
+            "parent_version": parent,
+            "source": source,
+            "seq": seq,
+        }
+    )
     record["status"] = "active"
     await self.store.put(self._release_key(version), dumps(record))
     updated = {
@@ -432,7 +560,7 @@ async def _activate(
         "fence": int(head.get("fence") or 0) + 1,
         "history": history,
     }
-    event = {"type": source, "version": version}
+    event: dict[str, object] = {"type": source, "version": version}
     if source == "rollback":
         event["reason"] = "rolled_back"
     if forced:
@@ -441,7 +569,13 @@ async def _activate(
     await self._event(seq, event)
     await self._write_head(updated, etag)
     await self._notify(version)
-    return {"version": version, "status": "active", "state": state_of(updated), "etag": f"h-{seq}"}
+    return {
+        "version": version,
+        "status": "active",
+        "state": state_of(updated),
+        "etag": f"h-{seq}",
+    }
+
 
 def _match(self, head: dict, if_match: str | None) -> None:
     token = _token(if_match)
@@ -449,7 +583,10 @@ def _match(self, head: dict, if_match: str | None) -> None:
         raise PreconditionRequired("нужен If-Match")
     current = f"h-{head['seq']}"
     if token != current:
-        raise PreconditionFailed("If-Match не совпал", extra={"state": state_of(head), "etag": current})
+        raise PreconditionFailed(
+            "If-Match не совпал", extra={"state": state_of(head), "etag": current}
+        )
+
 
 async def _publish_smv(self, version: str) -> None:
     """Публикует SMV; ошибки не откатывают уже записанную голову глоссария."""
@@ -461,12 +598,14 @@ async def _publish_smv(self, version: str) -> None:
     except Exception:
         LOG.exception("публикация SemanticModelVersion для %s не удалась", version)
 
+
 async def _notify(self, version: str) -> None:
     await self._publish_smv(version)
     if self.support is None:
         return
     await self.support.publish("fas:glossary:changed", version)
     await self.support.cache_set("fas:glossary:version", version.encode(), 86_400)
+
 
 activate = _activate
 bootstrap_locked = _bootstrap_locked

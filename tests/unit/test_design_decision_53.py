@@ -4,7 +4,9 @@ from pathlib import Path
 
 _DESIGN = Path(__file__).resolve().parents[2] / "docs" / "design-v0.23.md"
 
-_SMV_AND_EVIDENCE = "`semantic_model_version` входит в тело `content_sha256` и в `evidence_id`"
+_SMV_AND_EVIDENCE = (
+    "`semantic_model_version` входит в тело `content_sha256` и в `evidence_id`"
+)
 _SMV_IN_BODY = "`semantic_model_version` входит в тело `content_sha256`"
 _ORIGIN = (
     "`origin_view` при переданном плане читает семена из `plan.lineage` "

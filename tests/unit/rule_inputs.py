@@ -22,9 +22,24 @@ from finance_analysis.domain.findings import AuditInput, Finding
 from tests.books import BUILDER_ROOT, job_id
 
 PERIODS = [
-    {"axis_id": "S!r2", "period_id": "2024", "period_key_base": "2024", "period_marker": None},
-    {"axis_id": "S!r2", "period_id": "2025", "period_key_base": "2025", "period_marker": None},
-    {"axis_id": "S!r2", "period_id": "2026@план", "period_key_base": "2026", "period_marker": "план"},
+    {
+        "axis_id": "S!r2",
+        "period_id": "2024",
+        "period_key_base": "2024",
+        "period_marker": None,
+    },
+    {
+        "axis_id": "S!r2",
+        "period_id": "2025",
+        "period_key_base": "2025",
+        "period_marker": None,
+    },
+    {
+        "axis_id": "S!r2",
+        "period_id": "2026@план",
+        "period_key_base": "2026",
+        "period_marker": "план",
+    },
 ]
 
 
@@ -43,7 +58,14 @@ def row(row_key: str, **extra) -> dict:
     }
 
 
-def fact(row_key: str, cell: str, period: str, value: str | None, status: str = "cached", axis: str = "S!r2") -> dict:
+def fact(
+    row_key: str,
+    cell: str,
+    period: str,
+    value: str | None,
+    status: str = "cached",
+    axis: str = "S!r2",
+) -> dict:
     return {
         "row_key": row_key,
         "cell_id": cell,
@@ -65,9 +87,25 @@ def link(
     formula_class: str = "same_period",
 ) -> list[dict]:
     return [
-        {"cell": cell, "formula": formula, "formula_class": formula_class, "ref_cell": ref, "row_key": row_key, "period_id": period}
+        {
+            "cell": cell,
+            "formula": formula,
+            "formula_class": formula_class,
+            "ref_cell": ref,
+            "row_key": row_key,
+            "period_id": period,
+        }
         for ref in refs
-    ] or [{"cell": cell, "formula": formula, "formula_class": formula_class, "ref_cell": None, "row_key": row_key, "period_id": period}]
+    ] or [
+        {
+            "cell": cell,
+            "formula": formula,
+            "formula_class": formula_class,
+            "ref_cell": None,
+            "row_key": row_key,
+            "period_id": period,
+        }
+    ]
 
 
 def check(code: str, data: AuditInput) -> list[Finding]:
@@ -84,9 +122,14 @@ def golden(alias: str) -> AuditInput:
         parse_context(json.loads((folder / "context.json").read_text())),
         parse_links(json.loads((folder / "graph.json").read_text())),
     )
-    summary = parse_summary(json.loads((folder / "summary.json").read_text()), etag='"summary-2:x"')
+    summary = parse_summary(
+        json.loads((folder / "summary.json").read_text()), etag='"summary-2:x"'
+    )
     tables, _warnings = project(snapshot, model_id=job, build="0123456789abcdef")
-    rows = [dict(item, formula_exceptions=json.loads(item["formula_exceptions_json"])) for item in tables["dim_row"]]
+    rows = [
+        dict(item, formula_exceptions=json.loads(item["formula_exceptions_json"]))
+        for item in tables["dim_row"]
+    ]
     return AuditInput(
         rows=rows,
         periods=tables["dim_period"],
@@ -97,4 +140,6 @@ def golden(alias: str) -> AuditInput:
 
 
 def golden_count(alias: str, code: str) -> int:
-    return len(execute_rules(select_rules(load_rules(), [code]), golden(alias)).findings)
+    return len(
+        execute_rules(select_rules(load_rules(), [code]), golden(alias)).findings
+    )

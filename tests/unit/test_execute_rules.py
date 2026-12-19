@@ -47,7 +47,13 @@ from finance_analysis.settings import Settings
 
 BEFORE_STATEMENT = "4e29b030a6d9948cc8bf7e1525c4fafc87ba44f6"
 BEFORE_RATIO = "54f693a5058fd05e2920e38faa86a3b5d1a2ad74"
-_ACTOR_KEYS = ("actor_type", "actor_id", "confirmation_kind", "binding_key", "state_seq")
+_ACTOR_KEYS = (
+    "actor_type",
+    "actor_id",
+    "confirmation_kind",
+    "binding_key",
+    "state_seq",
+)
 
 
 def _echo(code: str = "echo") -> Rule:
@@ -65,7 +71,11 @@ def _dscr_book() -> AuditInput:
         calc._fact("d", "2025", "-2", cell_id="Debt!B"),
         calc._fact("m", "2025", "9", cell_id="Model!D"),
     ]
-    bindings = [calc._binding("cfads", "c"), calc._binding("debt_service", "d"), calc._binding("dscr", "m")]
+    bindings = [
+        calc._binding("cfads", "c"),
+        calc._binding("debt_service", "d"),
+        calc._binding("dscr", "m"),
+    ]
     return AuditInput(
         facts=facts,
         bindings=bindings,
@@ -113,12 +123,17 @@ def test_statement_fingerprint_matches_the_run_before_the_move():
     ]
     bindings = [
         ratio._binding("revenue", "model"),
-        ratio._binding("revenue", "form", is_primary=False, evidence={"role": "reference"}),
+        ratio._binding(
+            "revenue", "form", is_primary=False, evidence={"role": "reference"}
+        ),
     ]
     data = AuditInput(
         rows=rows,
         periods=[ratio._quarter("q1", 1)],
-        facts=[{**ratio._fact("model", "100", "q1"), "scale_factor": "1 000"}, ratio._fact("form", "110", "q1")],
+        facts=[
+            {**ratio._fact("model", "100", "q1"), "scale_factor": "1 000"},
+            ratio._fact("form", "110", "q1"),
+        ],
         bindings=bindings,
         actuals_end="q1",
         plans={"dscr": object()},
@@ -137,15 +152,24 @@ def test_ratio_mismatch_keeps_the_finding_and_keeps_the_evidence():
     result = execute_rules([RATIO_MISMATCH], data)
     assert len(result.findings) == 1
     assert result.findings[0].fingerprint == BEFORE_RATIO
-    assert result.findings[0].params == {"metric": "dscr", "fas": "3.3333333333", "model": "9"}
+    assert result.findings[0].params == {
+        "metric": "dscr",
+        "fas": "3.3333333333",
+        "model": "9",
+    }
     assert result.sources == ("rule:ratio_mismatch",)
     assert result.calculation_evidence[0].metric == "dscr"
     assert result.calculation_evidence[0].implementation == "dscr@1"
 
 
 def test_a_plan_alone_does_not_make_rule_evidence():
-    data = AuditInput(plans={"dscr": SimpleNamespace(inputs=()), "icr": SimpleNamespace(inputs=())})
-    result = execute_rules([RATIO_MISMATCH, ICR_REFERENCE, SCULPTING_DEVIATION, PERIOD_GRAIN_MISMATCH], data)
+    data = AuditInput(
+        plans={"dscr": SimpleNamespace(inputs=()), "icr": SimpleNamespace(inputs=())}
+    )
+    result = execute_rules(
+        [RATIO_MISMATCH, ICR_REFERENCE, SCULPTING_DEVIATION, PERIOD_GRAIN_MISMATCH],
+        data,
+    )
     assert result.findings == ()
     assert result.calculation_evidence == ()
 
@@ -216,7 +240,12 @@ def _analyses(tmp_path):
         trace_pointer=pointer,
         trace_retainer=None,
         settings=Settings(_env_file=None),
-        model_types=SimpleNamespace(metric_expressions={}, interest_order={}, row_fallbacks={}, version="e5e47aa50edf3a3e"),
+        model_types=SimpleNamespace(
+            metric_expressions={},
+            interest_order={},
+            row_fallbacks={},
+            version="e5e47aa50edf3a3e",
+        ),
         financial_catalog=SimpleNamespace(version="e5e47aa50edf3a3e"),
         _cpu=anyio.CapacityLimiter(2),
     )
@@ -254,7 +283,15 @@ async def test_audit_writes_execution_source_and_not_a_plan(tmp_path, monkeypatc
     )
 
     async def _input(job_id, target, needed):
-        return AuditInput(bindings=[{"binding_key": "row", "source": "confirmed", "effective_concept": "cfads"}])
+        return AuditInput(
+            bindings=[
+                {
+                    "binding_key": "row",
+                    "source": "confirmed",
+                    "effective_concept": "cfads",
+                }
+            ]
+        )
 
     async def _quiet(envelope):
         return None
@@ -269,10 +306,21 @@ async def test_audit_writes_execution_source_and_not_a_plan(tmp_path, monkeypatc
     analyses._save = _save
     analyses._formula_origin = lambda data, findings: {}
     rule = _echo("formula_pattern_break")
-    await analyses.execute("job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FAV", [rule], {}, [], Actor(user_id="ada", client_id="desk"))
+    await analyses.execute(
+        "job",
+        _target(),
+        "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        [rule],
+        {},
+        [],
+        Actor(user_id="ada", client_id="desk"),
+    )
     assert pointer.list_all() == []
     assert "calculation_traces" not in saved["envelope"]["result_data"]
-    assert saved["envelope"]["result_data"]["findings"][0]["fingerprint"] == rule.check(AuditInput())[0].fingerprint
+    assert (
+        saved["envelope"]["result_data"]["findings"][0]["fingerprint"]
+        == rule.check(AuditInput())[0].fingerprint
+    )
 
     evidence = _evidence("dscr", "dscr@1", 4)
 
@@ -283,8 +331,18 @@ async def test_audit_writes_execution_source_and_not_a_plan(tmp_path, monkeypatc
         def run(self, data: AuditInput) -> RuleRunResult:
             return RuleRunResult(tuple(self.check(data)), (evidence,))
 
-    calc_rule = _Calc("ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset())
-    await analyses.execute("job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FAW", [calc_rule], {}, [], Actor(user_id="ada", client_id="desk"))
+    calc_rule = _Calc(
+        "ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset()
+    )
+    await analyses.execute(
+        "job",
+        _target(),
+        "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        [calc_rule],
+        {},
+        [],
+        Actor(user_id="ada", client_id="desk"),
+    )
     rows = pointer.list_analysis("01ARZ3NDEKTSV4RRFFQ69G5FAW")
     assert len(rows) == 1
     payload = json.loads(await analyses.store.get(rows[0]["object_key"]))
@@ -316,7 +374,9 @@ async def test_full_keeps_two_dscr_runs_apart(tmp_path, monkeypatch):
         def run(self, data: AuditInput) -> RuleRunResult:
             return RuleRunResult((), (ruled,))
 
-    calc_rule = _Calc("ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset())
+    calc_rule = _Calc(
+        "ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset()
+    )
 
     async def _input(job_id, target, needed):
         return AuditInput()
@@ -359,10 +419,15 @@ async def test_full_keeps_two_dscr_runs_apart(tmp_path, monkeypatch):
         Actor(user_id="system", client_id="fas"),
         "",
     )
-    rows = {row["execution_id"]: row for row in pointer.list_analysis("01ARZ3NDEKTSV4RRFFQ69G5FAX")}
+    rows = {
+        row["execution_id"]: row
+        for row in pointer.list_analysis("01ARZ3NDEKTSV4RRFFQ69G5FAX")
+    }
     assert set(rows) == {"dscr-0", "rule:ratio_mismatch:dscr-0"}
     full = json.loads(await analyses.store.get(rows["dscr-0"]["object_key"]))["trace"]
-    rule = json.loads(await analyses.store.get(rows["rule:ratio_mismatch:dscr-0"]["object_key"]))["trace"]
+    rule = json.loads(
+        await analyses.store.get(rows["rule:ratio_mismatch:dscr-0"]["object_key"])
+    )["trace"]
     assert full["execution_source"] == "full"
     assert rule["execution_source"] == "rule:ratio_mismatch"
     assert full["sums_additions"] == 7
@@ -386,7 +451,9 @@ async def test_compare_reads_findings_and_does_not_publish(tmp_path):
     analyses.input = _input
     compared = Comparisons(analyses)
     rule = _echo()
-    delta = await compared._finding_deltas("a" * 64, "b" * 64, _target(), _target(), [rule])
+    delta = await compared._finding_deltas(
+        "a" * 64, "b" * 64, _target(), _target(), [rule]
+    )
     assert delta["unchanged"] == 1
     assert delta["added"] == []
     assert delta["removed"] == []
@@ -455,15 +522,23 @@ async def test_ratios_publishes_the_period_grain_run(tmp_path):
 
 def test_service_actor_is_not_promoted_by_the_request():
     human = classify_actor(Actor(user_id="ada", client_id="desk"))
-    assert (human.actor_type, human.actor_id, human.claimed_diverged) == ("human", "ada", False)
+    assert (human.actor_type, human.actor_id, human.claimed_diverged) == (
+        "human",
+        "ada",
+        False,
+    )
     anonymous = classify_actor(Actor())
     assert anonymous.actor_type == "service"
     assert anonymous.actor_id == "anonymous"
-    system = classify_actor(Actor(user_id="system", client_id="fas"), claimed_type="human")
+    system = classify_actor(
+        Actor(user_id="system", client_id="fas"), claimed_type="human"
+    )
     assert system.actor_type == "service"
     assert system.actor_id == "fas"
     assert system.claimed_diverged is True
-    named = classify_actor(Actor(user_id="batch", client_id="fas"), service_subjects=frozenset({"batch"}))
+    named = classify_actor(
+        Actor(user_id="batch", client_id="fas"), service_subjects=frozenset({"batch"})
+    )
     assert named.actor_type == "service"
     assert named.actor_id == "fas"
 
@@ -500,7 +575,9 @@ def test_service_confirmation_does_not_override_a_human_or_clear_absent():
         "binding_key": "book",
         "value": "ebitda",
     }
-    human, _ignored, absent, _accepted, _marks, automatic = _decisions([human_event, service_event, absent_event])
+    human, _ignored, absent, _accepted, _marks, automatic = _decisions(
+        [human_event, service_event, absent_event]
+    )
     assert human["row"] == "ebitda"
     assert "row" not in automatic
     assert absent == frozenset({"ebitda"})
@@ -509,7 +586,13 @@ def test_service_confirmation_does_not_override_a_human_or_clear_absent():
         absent,
     )
     dropped = _visible(
-        [{"binding_key": "row", "source": "auto_confirmed", "effective_concept": "ebitda"}],
+        [
+            {
+                "binding_key": "row",
+                "source": "auto_confirmed",
+                "effective_concept": "ebitda",
+            }
+        ],
         absent,
     )
     assert len(kept) == 1
@@ -566,7 +649,9 @@ async def test_journal_records_actor_type_and_does_not_let_the_body_promote(tmp_
     assert human["actor"] == {"user_id": "ada", "client_id": "desk"}
     assert human["actor_claim"] == "diverged"
     assert "source" not in human
-    human_map, _ignored, _absent, _accepted, _marks, automatic = _decisions(await journal.read_all(job))
+    human_map, _ignored, _absent, _accepted, _marks, automatic = _decisions(
+        await journal.read_all(job)
+    )
     assert human_map["row"] == "ebitda"
     assert "row" not in automatic
 
@@ -622,11 +707,17 @@ def test_confirmation_uses_the_inputs_of_this_calculation():
 
     from finance_analysis.domain.calculation import trace_actor_fields
 
-    evidence = _evidence_of(_use("cfads", "row_2", "CFS!N"), _use("debt_service", "row_3", "Debt!A"))
+    evidence = _evidence_of(
+        _use("cfads", "row_2", "CFS!N"), _use("debt_service", "row_3", "Debt!A")
+    )
     bindings = [
         {"binding_key": "row_1", "source": "confirmed", "effective_concept": "revenue"},
         {"binding_key": "row_2", "source": "inferred", "effective_concept": "cfads"},
-        {"binding_key": "row_3", "source": "auto_confirmed", "effective_concept": "debt_service"},
+        {
+            "binding_key": "row_3",
+            "source": "auto_confirmed",
+            "effective_concept": "debt_service",
+        },
         {"binding_key": "row_4", "source": "inferred", "effective_concept": "dscr"},
     ]
     fields = trace_actor_fields(
@@ -639,7 +730,9 @@ def test_confirmation_uses_the_inputs_of_this_calculation():
     assert fields["actor_id"] == "ada"
     assert fields["confirmation_kind"] != "human_confirmed"
     assert fields["binding_key"] != "row_1"
-    sources = {item["binding_key"]: item["confirmation_kind"] for item in fields["inputs"]}
+    sources = {
+        item["binding_key"]: item["confirmation_kind"] for item in fields["inputs"]
+    }
     assert sources == {"row_2": "inferred", "row_3": "auto_confirmed"}
     assert "row_1" not in sources
     assert "row_4" not in sources
@@ -650,10 +743,22 @@ def test_a_fact_without_a_key_is_recovered_when_the_binding_is_unique():
 
     from finance_analysis.domain.calculation.evidence.actor import confirmation_of
 
-    evidence = _evidence_of(_use("cfads", "row_2", "CFS!N"), _use("debt_service", None, "Debt!A"))
+    evidence = _evidence_of(
+        _use("cfads", "row_2", "CFS!N"), _use("debt_service", None, "Debt!A")
+    )
     bindings = [
-        {"binding_key": "row_2", "source": "inferred", "effective_concept": "cfads", "is_primary": True},
-        {"binding_key": "row_3", "source": "auto_confirmed", "effective_concept": "debt_service", "is_primary": True},
+        {
+            "binding_key": "row_2",
+            "source": "inferred",
+            "effective_concept": "cfads",
+            "is_primary": True,
+        },
+        {
+            "binding_key": "row_3",
+            "source": "auto_confirmed",
+            "effective_concept": "debt_service",
+            "is_primary": True,
+        },
     ]
     kind, key, inputs = confirmation_of(evidence, bindings)
     by_binding = {item["binding_key"]: item["confirmation_kind"] for item in inputs}
@@ -673,15 +778,36 @@ def test_a_fact_without_a_unique_binding_stays_unresolved():
         _use("tax", None, "PL!T"),
     )
     bindings = [
-        {"binding_key": "row_e", "source": "confirmed", "effective_concept": "ebitda", "is_primary": True},
-        {"binding_key": "row_a", "source": "confirmed", "effective_concept": "interest", "is_primary": True},
-        {"binding_key": "row_b", "source": "auto_confirmed", "effective_concept": "interest", "is_primary": True},
+        {
+            "binding_key": "row_e",
+            "source": "confirmed",
+            "effective_concept": "ebitda",
+            "is_primary": True,
+        },
+        {
+            "binding_key": "row_a",
+            "source": "confirmed",
+            "effective_concept": "interest",
+            "is_primary": True,
+        },
+        {
+            "binding_key": "row_b",
+            "source": "auto_confirmed",
+            "effective_concept": "interest",
+            "is_primary": True,
+        },
     ]
     kind, key, inputs = confirmation_of(evidence, bindings)
     unresolved = [item for item in inputs if item["confirmation_kind"] == "unresolved"]
     assert {item["concept"] for item in unresolved} == {"interest", "tax"}
-    assert all(item["binding_key"] is None and item["source"] is None for item in unresolved)
-    assert {item["binding_key"] for item in inputs if item["confirmation_kind"] != "unresolved"} == {"row_e"}
+    assert all(
+        item["binding_key"] is None and item["source"] is None for item in unresolved
+    )
+    assert {
+        item["binding_key"]
+        for item in inputs
+        if item["confirmation_kind"] != "unresolved"
+    } == {"row_e"}
     assert "row_a" not in {item["binding_key"] for item in inputs}
     assert "row_b" not in {item["binding_key"] for item in inputs}
     assert kind == "unresolved"
@@ -726,9 +852,17 @@ async def test_two_evidences_of_one_rule_keep_distinct_execution_ids(tmp_path):
     analyses._annotate = _save
     analyses._save = _save
     analyses._formula_origin = lambda data, findings: {}
-    rule = _Calc("ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset())
+    rule = _Calc(
+        "ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset()
+    )
     await analyses.execute(
-        "job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FAZ", [rule], {}, [], Actor(user_id="ada", client_id="desk")
+        "job",
+        _target(),
+        "01ARZ3NDEKTSV4RRFFQ69G5FAZ",
+        [rule],
+        {},
+        [],
+        Actor(user_id="ada", client_id="desk"),
     )
     rows = pointer.list_analysis("01ARZ3NDEKTSV4RRFFQ69G5FAZ")
     assert sorted(row["execution_id"] for row in rows) == [
@@ -737,7 +871,11 @@ async def test_two_evidences_of_one_rule_keep_distinct_execution_ids(tmp_path):
     ]
     bodies = []
     for row in rows:
-        bodies.append(json.loads(await analyses.store.get(row["object_key"]))["trace"]["sums_additions"])
+        bodies.append(
+            json.loads(await analyses.store.get(row["object_key"]))["trace"][
+                "sums_additions"
+            ]
+        )
     assert sorted(bodies) == [3, 9]
 
 
@@ -768,22 +906,40 @@ async def _audit_when_publish_fails(tmp_path, monkeypatch, error):
 
     class _Calc(Rule):
         def check(self, data: AuditInput) -> list:
-            return [self.finding(data, subject="cache", params={"metric": "dscr", "fas": "3", "model": "9"})]
+            return [
+                self.finding(
+                    data,
+                    subject="cache",
+                    params={"metric": "dscr", "fas": "3", "model": "9"},
+                )
+            ]
 
         def run(self, data: AuditInput) -> RuleRunResult:
             return RuleRunResult(tuple(self.check(data)), (evidence,))
 
-    rule = _Calc("ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset())
+    rule = _Calc(
+        "ratio_mismatch", "1", "quantitative", "high", ("test",), "calc", frozenset()
+    )
     await analyses.execute(
-        "job", _target(), "01ARZ3NDEKTSV4RRFFQ69G5FBA", [rule], {}, [], Actor(user_id="ada", client_id="desk")
+        "job",
+        _target(),
+        "01ARZ3NDEKTSV4RRFFQ69G5FBA",
+        [rule],
+        {},
+        [],
+        Actor(user_id="ada", client_id="desk"),
     )
     return saved["envelope"]
 
 
-async def test_rule_evidence_publish_error_is_not_a_confirmed_finding(tmp_path, monkeypatch):
+async def test_rule_evidence_publish_error_is_not_a_confirmed_finding(
+    tmp_path, monkeypatch
+):
     from finance_analysis.application.trace_tail import TracePublishError
 
-    envelope = await _audit_when_publish_fails(tmp_path, monkeypatch, TracePublishError("put", "rule:ratio_mismatch:dscr-0"))
+    envelope = await _audit_when_publish_fails(
+        tmp_path, monkeypatch, TracePublishError("put", "rule:ratio_mismatch:dscr-0")
+    )
     assert envelope["status"] == "succeeded"
     finding = envelope["result_data"]["findings"][0]
     assert finding["params"] == {"metric": "dscr", "fas": "3", "model": "9"}
@@ -845,13 +1001,20 @@ def test_packt_and_rvi_quantitative_inputs_match_the_bindings_used():
             parse_context(json.loads((folder / "context.json").read_text())),
             parse_links(json.loads((folder / "graph.json").read_text())),
         )
-        summary = parse_summary(json.loads((folder / "summary.json").read_text()), etag='"summary-2:x"')
+        summary = parse_summary(
+            json.loads((folder / "summary.json").read_text()), etag='"summary-2:x"'
+        )
         tables, _warnings = project(snapshot, model_id=job, build="0123456789abcdef")
         rows = [
-            dict(item, formula_exceptions=json.loads(item["formula_exceptions_json"])) for item in tables["dim_row"]
+            dict(item, formula_exceptions=json.loads(item["formula_exceptions_json"]))
+            for item in tables["dim_row"]
         ]
         derived = derive_rows(
-            tables, state_seq=0, derive="d", versions={"glossary": "g"}, glossary=load_catalog()
+            tables,
+            state_seq=0,
+            derive="d",
+            versions={"glossary": "g"},
+            glossary=load_catalog(),
         )
         data = AuditInput(
             rows=rows,
@@ -865,11 +1028,18 @@ def test_packt_and_rvi_quantitative_inputs_match_the_bindings_used():
         by_code: dict[str, list] = {}
         seen_ids: dict[str, list] = {}
         by_key = {row["binding_key"]: row for row in data.bindings}
-        for evidence, source in zip(result.calculation_evidence, result.sources, strict=True):
+        for evidence, source in zip(
+            result.calculation_evidence, result.sources, strict=True
+        ):
             code = source.removeprefix("rule:")
             by_code.setdefault(code, []).append(evidence)
-            seen_ids.setdefault(source, []).append(f"{evidence.metric}-{len(by_code[code]) - 1}")
-            concepts = {item.concept for item in (*evidence.fact_uses, *evidence.fact_observations)}
+            seen_ids.setdefault(source, []).append(
+                f"{evidence.metric}-{len(by_code[code]) - 1}"
+            )
+            concepts = {
+                item.concept
+                for item in (*evidence.fact_uses, *evidence.fact_observations)
+            }
             keys = [
                 item.binding_key
                 for item in (*evidence.fact_uses, *evidence.fact_observations)
@@ -884,7 +1054,9 @@ def test_packt_and_rvi_quantitative_inputs_match_the_bindings_used():
                 row = by_key[item["binding_key"]]
                 assert (row.get("effective_concept") or row.get("concept")) in concepts
                 assert item["source"] == row.get("source")
-                assert item["confirmation_kind"] != "human_confirmed" or row.get("source") in {"confirmed", "profile"}
+                assert item["confirmation_kind"] != "human_confirmed" or row.get(
+                    "source"
+                ) in {"confirmed", "profile"}
         for finding in result.findings:
             if finding.error_class != "quantitative":
                 continue
@@ -894,10 +1066,15 @@ def test_packt_and_rvi_quantitative_inputs_match_the_bindings_used():
                 continue
             assert finding.code in calculating, (alias, finding.code)
             assert evidences, (alias, finding.code)
-            identities = [f"{item.metric}-{index}" for index, item in enumerate(evidences)]
+            identities = [
+                f"{item.metric}-{index}" for index, item in enumerate(evidences)
+            ]
             assert len(identities) == len(set(identities))
             for evidence in evidences:
-                concepts = {item.concept for item in (*evidence.fact_uses, *evidence.fact_observations)}
+                concepts = {
+                    item.concept
+                    for item in (*evidence.fact_uses, *evidence.fact_observations)
+                }
                 keys = [
                     item.binding_key
                     for item in (*evidence.fact_uses, *evidence.fact_observations)
@@ -906,4 +1083,6 @@ def test_packt_and_rvi_quantitative_inputs_match_the_bindings_used():
                 assert keys, (alias, finding.code)
                 for key in keys:
                     row = by_key[key]
-                    assert (row.get("effective_concept") or row.get("concept")) in concepts
+                    assert (
+                        row.get("effective_concept") or row.get("concept")
+                    ) in concepts

@@ -125,7 +125,9 @@ async def test_packt_rvi_and_denominator_cases_roundtrip_through_s3(tmp_path):
                 retention="analysis",
                 now=NOW,
             )
-        ytd = await read_trace_archive(store, pointer, analysis_id="01ARZ3NDEKTSV4RRFFQ69G5FAV", execution_id="ytd")
+        ytd = await read_trace_archive(
+            store, pointer, analysis_id="01ARZ3NDEKTSV4RRFFQ69G5FAV", execution_id="ytd"
+        )
         step = next(
             item
             for period in ytd["trace"]["periods"]
@@ -150,13 +152,25 @@ async def test_packt_rvi_and_denominator_cases_roundtrip_through_s3(tmp_path):
         )
         assert division["parameters"]["denominator"] == "150"
         eligibility = await read_trace_archive(
-            store, pointer, analysis_id="01ARZ3NDEKTSV4RRFFQ69G5FAV", execution_id="eligibility"
+            store,
+            pointer,
+            analysis_id="01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            execution_id="eligibility",
         )
         uses = eligibility["trace"]["fact_uses"]
         assert {item["cell_id"] for item in uses} == {"Debt!D"}
         assert {item["operand"] for item in uses} == {"eligibility"}
-        zero = await read_trace_archive(store, pointer, analysis_id="01ARZ3NDEKTSV4RRFFQ69G5FAV", execution_id="zero")
-        zero_uses = [item for item in zero["trace"]["fact_uses"] if item["result_period_id"] == "2026"]
+        zero = await read_trace_archive(
+            store,
+            pointer,
+            analysis_id="01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            execution_id="zero",
+        )
+        zero_uses = [
+            item
+            for item in zero["trace"]["fact_uses"]
+            if item["result_period_id"] == "2026"
+        ]
         assert {item["cell_id"] for item in zero_uses} == {"Debt!2026"}
         assert {item["operand"] for item in zero_uses} == {"denominator"}
         for name, additions in (
@@ -166,14 +180,20 @@ async def test_packt_rvi_and_denominator_cases_roundtrip_through_s3(tmp_path):
             ("rvi-debt", 39),
         ):
             archive = await read_trace_archive(
-                store, pointer, analysis_id="01ARZ3NDEKTSV4RRFFQ69G5FAV", execution_id=name
+                store,
+                pointer,
+                analysis_id="01ARZ3NDEKTSV4RRFFQ69G5FAV",
+                execution_id=name,
             )
             assert archive["trace"]["sums_additions"] == additions
             assert archive["trace"]["observation_count"] == additions
             assert archive["trace"]["observation_status"] == "complete"
             assert archive["trace"]["fact_observations"][0]["raw_value"]
             stored = json.loads(
-                client.get_object(Bucket="trace-e2e", Key=f"traces/01ARZ3NDEKTSV4RRFFQ69G5FAV/{name}.json")["Body"].read()
+                client.get_object(
+                    Bucket="trace-e2e",
+                    Key=f"traces/01ARZ3NDEKTSV4RRFFQ69G5FAV/{name}.json",
+                )["Body"].read()
             )
             assert stored["trace"]["observation_count"] == additions
 
@@ -192,11 +212,17 @@ def _ytd():
         ],
         bindings=[
             _binding("cfads", "c"),
-            _binding("debt_service", "d", evidence={"period_basis": "ytd", "period_basis_source": "header"}),
+            _binding(
+                "debt_service",
+                "d",
+                evidence={"period_basis": "ytd", "period_basis_source": "header"},
+            ),
         ],
         periods=periods,
     )
-    assert outcome.result["rows"][1]["value"] == quantize_ratio(Decimal(30) / Decimal(150))
+    assert outcome.result["rows"][1]["value"] == quantize_ratio(
+        Decimal(30) / Decimal(150)
+    )
     return outcome.evidence
 
 

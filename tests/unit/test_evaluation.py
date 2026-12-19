@@ -43,9 +43,21 @@ def test_summarize_includes_per_book_top1():
     summary = summarize([packt, rvi], focus=FOCUS)
     assert summary["top1"]["cfads"] == 1.0
     assert summary["top1"]["interest"] == 0.5
-    assert summary["top1_by_book"]["packt"]["cfads"] == {"rate": 1.0, "correct": 1, "total": 1}
-    assert summary["top1_by_book"]["packt"]["interest"] == {"rate": 1.0, "correct": 3, "total": 3}
-    assert summary["top1_by_book"]["rvi"]["interest"] == {"rate": 0.0, "correct": 0, "total": 3}
+    assert summary["top1_by_book"]["packt"]["cfads"] == {
+        "rate": 1.0,
+        "correct": 1,
+        "total": 1,
+    }
+    assert summary["top1_by_book"]["packt"]["interest"] == {
+        "rate": 1.0,
+        "correct": 3,
+        "total": 3,
+    }
+    assert summary["top1_by_book"]["rvi"]["interest"] == {
+        "rate": 0.0,
+        "correct": 0,
+        "total": 3,
+    }
 
 
 def test_nil_recall_counts_unknown_and_ambiguous_only():
@@ -63,7 +75,9 @@ def test_nil_recall_counts_unknown_and_ambiguous_only():
         _row("ig", status="ignored"),
         _row("bound_wrong", status="bound", concept="cfads"),
     ]
-    score = score_book("j", bindings, labels, metric_concepts=METRICS, critical=frozenset(labels))
+    score = score_book(
+        "j", bindings, labels, metric_concepts=METRICS, critical=frozenset(labels)
+    )
     assert score.nil_total == 5
     assert score.nil_hit == 2  # unknown + ambiguous
     assert score.nil_hit_critical == 2

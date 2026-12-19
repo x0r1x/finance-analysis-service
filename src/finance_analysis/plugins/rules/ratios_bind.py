@@ -27,7 +27,9 @@ def _legacy_bound_row(data: AuditInput, concept: str) -> dict | None:
     found = [
         row
         for row in data.bindings
-        if row.get("is_primary") and row.get("status") in _BOUND and declared_concept(row) == concept
+        if row.get("is_primary")
+        and row.get("status") in _BOUND
+        and declared_concept(row) == concept
     ]
     return found[0] if len(found) == 1 else None
 
@@ -84,7 +86,12 @@ def _scaled_facts(data: AuditInput) -> list[dict]:
 
 
 def _row_axes(data: AuditInput, row_key: str) -> set[str]:
-    return {fact.get("axis_id") for fact in data.facts if fact.get("row_key") == row_key and fact.get("axis_id")}
+    return {
+        axis_id
+        for fact in data.facts
+        if fact.get("row_key") == row_key
+        and isinstance(axis_id := fact.get("axis_id"), str)
+    }
 
 
 def _bound_rows(data: AuditInput, concept: str) -> list[str]:
@@ -99,10 +106,19 @@ def _bound_rows(data: AuditInput, concept: str) -> list[str]:
     return found
 
 
-def _same_period(values: dict[tuple[str, str], Decimal], key: tuple[str, str]) -> Decimal | None:
+def _same_period(
+    values: dict[tuple[str, str], Decimal], key: tuple[str, str]
+) -> Decimal | None:
     if key in values:
         return values[key]
-    return next((item for (axis, period), item in values.items() if period == key[1] and axis != key[0]), None)
+    return next(
+        (
+            item
+            for (axis, period), item in values.items()
+            if period == key[1] and axis != key[0]
+        ),
+        None,
+    )
 
 
 def _fact_number(fact: dict) -> Decimal | None:
@@ -115,7 +131,11 @@ def _fact_number(fact: dict) -> Decimal | None:
 
 
 def _named_cells(
-    data: AuditInput, ratio_row: str, ebitda_row: str, numerator_rows: list[str], period_id: str
+    data: AuditInput,
+    ratio_row: str,
+    ebitda_row: str,
+    numerator_rows: list[str],
+    period_id: str,
 ) -> list[str]:
     cells = []
     for fact in data.facts:

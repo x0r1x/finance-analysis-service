@@ -33,11 +33,13 @@ def test_src_imports_storage_through_the_facade():
 
 
 def test_trace_pointer_ddl_loads_from_package_sql():
-    sql = files("finance_analysis.adapters.storage").joinpath("sql", "trace_pointer.sql").read_text(
-        encoding="utf-8"
+    sql = (
+        files("finance_analysis.adapters.storage")
+        .joinpath("sql", "trace_pointer.sql")
+        .read_text(encoding="utf-8")
     )
     assert "CREATE TABLE IF NOT EXISTS trace_pointer" in sql
-    source = (_ROOT / "src/finance_analysis/adapters/storage/trace_pointer.py").read_text(
-        encoding="utf-8"
-    )
+    source = (
+        _ROOT / "src/finance_analysis/adapters/storage/trace_pointer.py"
+    ).read_text(encoding="utf-8")
     assert "CREATE TABLE IF NOT EXISTS trace_pointer" not in source

@@ -79,7 +79,9 @@ def _denominator(profile: dict | None) -> dict | None:
     return item if isinstance(item, dict) else None
 
 
-def _require_interest_expense(profile, primaries, periods, binding_name: str) -> dict | None:
+def _require_interest_expense(
+    profile, primaries, periods, binding_name: str
+) -> dict | None:
     """Режим in_interest без состава знаменателя число не выпускает.
 
     Процентный расход, капитализированные затраты и уплаченные проценты — три разных
@@ -124,7 +126,9 @@ def _unconfirmed_proxy() -> dict:
     }
 
 
-def _bank_formula(primaries: dict, mode: str, profile: dict | None) -> tuple[Composed | None, list[dict], dict | None]:
+def _bank_formula(
+    primaries: dict, mode: str, profile: dict | None
+) -> tuple[Composed | None, list[dict], dict | None]:
     """Знаменатель по режиму аренды. EBIT в формулу не входит. Подписи строки не вычитаются."""
 
     warnings: list[dict] = []
@@ -134,10 +138,17 @@ def _bank_formula(primaries: dict, mode: str, profile: dict | None) -> tuple[Com
         if not _finance_confirmed(profile):
             return None, [], _unconfirmed_proxy()
         plus = ["finance_costs"]
-        warnings.append({"code": "finance_cost_proxy", "params": {"concept": "finance_costs"}})
+        warnings.append(
+            {"code": "finance_cost_proxy", "params": {"concept": "finance_costs"}}
+        )
         minus: list[str] = []
         if mode == "in_interest" and "lease_interest" in primaries:
-            warnings.append({"code": "lease_interest_double_count", "params": {"concept": "lease_interest"}})
+            warnings.append(
+                {
+                    "code": "lease_interest_double_count",
+                    "params": {"concept": "lease_interest"},
+                }
+            )
         if mode == "add_interest":
             extra_plus, extra_minus, problem = _lease_terms(primaries)
             if problem:
@@ -153,14 +164,23 @@ def _bank_formula(primaries: dict, mode: str, profile: dict | None) -> tuple[Com
         return None, [], _ask("icr", "interest", "concept_unknown")
     minus = []
     if mode == "in_interest" and "lease_interest" in primaries:
-        warnings.append({"code": "lease_interest_double_count", "params": {"concept": "lease_interest"}})
+        warnings.append(
+            {
+                "code": "lease_interest_double_count",
+                "params": {"concept": "lease_interest"},
+            }
+        )
     if mode == "add_interest":
         extra_plus, extra_minus, problem = _lease_terms(primaries)
         if problem:
             return None, [], problem
         plus = [*plus, *extra_plus]
         minus = extra_minus
-    return Composed(Side(("ebitda",), ()), Side(tuple(plus), tuple(minus)), "LTM"), warnings, None
+    return (
+        Composed(Side(("ebitda",), ()), Side(tuple(plus), tuple(minus)), "LTM"),
+        warnings,
+        None,
+    )
 
 
 def _lease_terms(primaries: dict) -> tuple[list[str], list[str], dict | None]:
@@ -277,7 +297,9 @@ def _basis_conflict(kind: str, denominator: str, primaries: dict) -> bool:
     ras_line = _form_code(primaries[denominator]) in _RAS_INTEREST
     if kind == "ras":
         return denominator != "interest" or not ras_line
-    return not (denominator == "finance_costs" or (denominator == "interest" and not ras_line))
+    return not (
+        denominator == "finance_costs" or (denominator == "interest" and not ras_line)
+    )
 
 
 def _standard_token(profile: dict | None) -> str | None:
@@ -305,7 +327,8 @@ def _reported_grains(facts: list[dict], row: dict, periods: list[dict]) -> set[i
     present = {
         (fact.get("axis_id"), fact.get("period_id"))
         for fact in facts
-        if fact.get("row_key") == row_key and fact.get("normalized_value") not in (None, "")
+        if fact.get("row_key") == row_key
+        and fact.get("normalized_value") not in (None, "")
     }
     grains: set[int] = set()
     for item in periods:

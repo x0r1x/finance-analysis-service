@@ -21,7 +21,11 @@ def resolved_workbook(relative: str) -> tuple[frozenset[str], frozenset[str]]:
             for row in sheet.iter_rows():
                 for cell in row:
                     text = cell.value
-                    if not isinstance(text, str) or not text.strip() or text.startswith("="):
+                    if (
+                        not isinstance(text, str)
+                        or not text.strip()
+                        or text.startswith("=")
+                    ):
                         continue
                     found = package.resolve(text)
                     if found is not None:

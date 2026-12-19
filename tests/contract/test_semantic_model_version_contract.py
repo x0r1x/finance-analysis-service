@@ -29,7 +29,11 @@ async def test_book_and_run_expose_smv_beside_derive_key(local_service, task_wor
     assert body["versions"]["semantic_model"] == body["semantic_model_version"]
     assert body["semantic_model_source"] == "stored"
 
-    manifest = json.loads(await local_service.store.get(semantic_model_key(body["semantic_model_version"])))
+    manifest = json.loads(
+        await local_service.store.get(
+            semantic_model_key(body["semantic_model_version"])
+        )
+    )
     assert manifest["version"] == body["semantic_model_version"]
 
     # Анализ до ensure глоссария: pin книги не должен смениться от глобальной публикации.
@@ -41,7 +45,9 @@ async def test_book_and_run_expose_smv_beside_derive_key(local_service, task_wor
         assert operation["status"] == "succeeded", operation
         analysis_id = operation["result"]["analysis_id"]
         marker = json.loads(
-            await local_service.store.get(f"books/{JOB}/{head.build_key}/results/{analysis_id}/result.json")
+            await local_service.store.get(
+                f"books/{JOB}/{head.build_key}/results/{analysis_id}/result.json"
+            )
         )
         envelope = marker["result"]
     else:
@@ -50,7 +56,10 @@ async def test_book_and_run_expose_smv_beside_derive_key(local_service, task_wor
 
     assert envelope["versions"]["derive_key"]
     assert envelope["versions"]["semantic_model"]
-    assert envelope["versions"].get("book_semantic_model") == head.versions["semantic_model"]
+    assert (
+        envelope["versions"].get("book_semantic_model")
+        == head.versions["semantic_model"]
+    )
     run_key = f"books/{JOB}/{head.build_key}/results/{analysis_id}/run.parquet"
     table = pq.read_table(local_service.store.physical(run_key))
     names = table.column_names

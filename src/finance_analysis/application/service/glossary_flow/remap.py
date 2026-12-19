@@ -21,7 +21,10 @@ async def catch_glossary(self, version: str) -> bool:
     self.glossary_seen = version
     return True
 
-async def remap_glossary(self, *, limit: int | None = None, cursor: str | None = None) -> dict:
+
+async def remap_glossary(
+    self, *, limit: int | None = None, cursor: str | None = None
+) -> dict:
     """Без limit проходит все книги. С limit отдаёт хвост в remaining, курсор — последняя изменённая."""
 
     state = await self.glossary.ensure()
@@ -29,18 +32,23 @@ async def remap_glossary(self, *, limit: int | None = None, cursor: str | None =
     jobs = await self.glossary.jobs()
     if cursor:
         jobs = [job for job in jobs if job > cursor]
-    changed = []
+    changed: list[object] = []
     remaining = []
     for job_id in jobs:
         if limit is not None and len(changed) >= limit:
             remaining.append(job_id)
             continue
         target = glossary_for_job(state, job_id)
-        async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as held:
+        async with self.support.lock(
+            f"book:{job_id}", self.settings.lock_ttl_ms
+        ) as held:
             head, token = await self.books.read_head(job_id)
             if head is None or head.versions.get("glossary") == target:
                 continue
-            pinned = {**head.as_dict(), "versions": {**head.versions, "glossary": target}}
+            pinned = {
+                **head.as_dict(),
+                "versions": {**head.versions, "glossary": target},
+            }
             await self._publish_head(job_id, pinned, token, held.fence)
             head, token = await self.books.read_head(job_id)
             if head is None:
@@ -48,7 +56,13 @@ async def remap_glossary(self, *, limit: int | None = None, cursor: str | None =
             await self._fold_derived(job_id, head, token, held.fence)
         changed.append(job_id)
     self.glossary_seen = state["active"]
-    return {"jobs": changed, "remaining": remaining, "glossary": state["active"], "cursor": changed[-1] if changed else cursor}
+    return {
+        "jobs": changed,
+        "remaining": remaining,
+        "glossary": state["active"],
+        "cursor": changed[-1] if changed else cursor,
+    }
+
 
 async def begin_remap(self) -> dict:
     """Запускает пересчёт книг на новый глоссарий и возвращает первую пачку.
@@ -63,7 +77,9 @@ async def begin_remap(self) -> dict:
     Пока идёт пачка, обновляется метка живости `fas:op:{id}:hb`.
     """
 
-    running = await self.ops.list_ops(kind="glossary.remap", job_id=None, status="running")
+    running = await self.ops.list_ops(
+        kind="glossary.remap", job_id=None, status="running"
+    )
     if running:
         return {"operation": running[0], "jobs": [], "remaining": None, "busy": True}
     op = await self.ops.create_op(
@@ -83,10 +99,14 @@ async def begin_remap(self) -> dict:
             raise
         if not batch["remaining"]:
             await self.ops.finish_op(
-                op["id"], "succeeded", result={"jobs": batch["jobs"], "glossary": batch["glossary"]}
+                op["id"],
+                "succeeded",
+                result={"jobs": batch["jobs"], "glossary": batch["glossary"]},
             )
             return {**batch, "operation": op["id"], "busy": False}
-        await self._note_remap_cursor(op["id"], batch["cursor"], len(batch["remaining"]))
+        await self._note_remap_cursor(
+            op["id"], batch["cursor"], len(batch["remaining"])
+        )
         self.spawn(self._remap_rest(op["id"]))
         handed = True
         return {**batch, "operation": op["id"], "busy": False}
@@ -97,7 +117,10 @@ async def begin_remap(self) -> dict:
         if not handed:
             await self.support.cache_delete(f"fas:op:{op['id']}:hb")
 
-async def _note_remap_cursor(self, op_id: str, cursor: str | None, remaining: int) -> None:
+
+async def _note_remap_cursor(
+    self, op_id: str, cursor: str | None, remaining: int
+) -> None:
     """Записывает курсор пересчёта в результат и в полезную нагрузку.
 
     `op_id` — операция `glossary.remap`. `cursor` — последняя уже
@@ -119,6 +142,7 @@ async def _note_remap_cursor(self, op_id: str, cursor: str | None, remaining: in
         },
     )
 
+
 async def _remap_rest(self, op_id: str) -> None:
     """Доделывает хвост пересчёта и закрывает операцию только в конце.
 
@@ -133,12 +157,17 @@ async def _remap_rest(self, op_id: str) -> None:
         if result.get("skipped"):
             return
         await self.ops.finish_op(
-            op_id, "succeeded", result={"jobs": result.get("jobs"), "glossary": result.get("glossary")}
+            op_id,
+            "succeeded",
+            result={"jobs": result.get("jobs"), "glossary": result.get("glossary")},
         )
     except Exception as exc:  # noqa: BLE001 — хвост ремапа закрывает операцию
         await self.ops.finish_op(op_id, "failed", error={"detail": str(exc)})
 
-async def perform_glossary_remap(self, cursor: str | None = None, *, op_id: str | None = None) -> dict:
+
+async def perform_glossary_remap(
+    self, cursor: str | None = None, *, op_id: str | None = None
+) -> dict:
     """Доводит пересчёт книг до конца и возвращает итог.
 
     `cursor` — последняя уже обработанная книга. Если его нет, метод
@@ -154,7 +183,7 @@ async def perform_glossary_remap(self, cursor: str | None = None, *, op_id: str 
 
     if op_id and cursor is None:
         current = await self.ops.get_op(op_id)
-        args = ((current.get("payload") or {}).get("stage_args") or {})
+        args = (current.get("payload") or {}).get("stage_args") or {}
         cursor = args.get("cursor") or (current.get("result") or {}).get("cursor")
     stop = asyncio.Event()
     beater = asyncio.create_task(self.ops.beat(op_id, stop)) if op_id else None
@@ -164,10 +193,16 @@ async def perform_glossary_remap(self, cursor: str | None = None, *, op_id: str 
                 current = await self.ops.get_op(op_id)
                 if current["status"] != "running":
                     return {"skipped": True}
-            batch = await self.remap_glossary(limit=self.settings.remap_batch_books, cursor=cursor)
+            batch = await self.remap_glossary(
+                limit=self.settings.remap_batch_books, cursor=cursor
+            )
             if not batch["remaining"]:
                 await self.remap_glossary()
-                return {"jobs": batch["jobs"], "glossary": batch["glossary"], "remaining": []}
+                return {
+                    "jobs": batch["jobs"],
+                    "glossary": batch["glossary"],
+                    "remaining": [],
+                }
             cursor = batch["cursor"]
             if op_id:
                 await self._note_remap_cursor(op_id, cursor, len(batch["remaining"]))
@@ -181,6 +216,7 @@ async def perform_glossary_remap(self, cursor: str | None = None, *, op_id: str 
             await asyncio.gather(beater, return_exceptions=True)
             if op_id:
                 await self.support.cache_delete(f"fas:op:{op_id}:hb")
+
 
 note_remap_cursor = _note_remap_cursor
 remap_rest = _remap_rest

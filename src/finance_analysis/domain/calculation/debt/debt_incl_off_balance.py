@@ -64,21 +64,33 @@ def debt_incl_off_balance(
         return {
             "metric": _METRIC,
             "rows": [],
-            "needs_input": [{"kind": "concept", "reason": "concept_unknown", "subject": _METRIC}],
+            "needs_input": [
+                {"kind": "concept", "reason": "concept_unknown", "subject": _METRIC}
+            ],
             "warnings": [],
             "status": "missing_input",
         }
-    present = list(dict.fromkeys(concept for concept in components if concept in bound_rows))
+    present = list(
+        dict.fromkeys(concept for concept in components if concept in bound_rows)
+    )
     complete, warnings = _by_period(facts, bound_rows, present)
     rows = [_row(key, amounts, present) for key, amounts in complete]
     missing = [concept for concept in components if concept not in bound_rows]
     if missing:
         warnings.append({"code": "component_absent", "params": {"concepts": missing}})
     status = "not_computed" if not rows and warnings else "succeeded"
-    return {"metric": _METRIC, "rows": rows, "needs_input": [], "warnings": warnings, "status": status}
+    return {
+        "metric": _METRIC,
+        "rows": rows,
+        "needs_input": [],
+        "warnings": warnings,
+        "status": status,
+    }
 
 
-def _bound_rows(components: tuple[str, ...], bindings: list[dict], absent: frozenset[str]) -> dict[str, list[str]]:
+def _bound_rows(
+    components: tuple[str, ...], bindings: list[dict], absent: frozenset[str]
+) -> dict[str, list[str]]:
     wanted = set(components)
     found: dict[str, list[str]] = {}
     for binding in bindings:
@@ -108,19 +120,22 @@ def _by_period(
     totals: dict[tuple, dict[str, Decimal]] = {}
     gaps: dict[tuple, set[str]] = {}
     for fact in facts:
-        concepts = row_concepts.get(fact.get("row_key"))
-        if not concepts:
+        fact_row = fact.get("row_key")
+        bound_concepts = (
+            row_concepts.get(fact_row) if isinstance(fact_row, str) else None
+        )
+        if not bound_concepts:
             continue
         key = (fact.get("axis_id"), fact.get("period_id"))
         bucket = totals.setdefault(key, {})
         gapped = gaps.setdefault(key, set())
         number = _usable(fact)
         if number is None:
-            for concept in concepts:
+            for concept in bound_concepts:
                 gapped.add(concept)
                 bucket.pop(concept, None)
             continue
-        for concept in concepts:
+        for concept in bound_concepts:
             if concept in gapped:
                 continue
             bucket[concept] = bucket.get(concept, Decimal(0)) + number
@@ -133,7 +148,11 @@ def _by_period(
                 warnings.append(
                     {
                         "code": "component_gap",
-                        "params": {"concept": concept, "axis_id": key[0], "period_id": key[1]},
+                        "params": {
+                            "concept": concept,
+                            "axis_id": key[0],
+                            "period_id": key[1],
+                        },
                     }
                 )
             continue

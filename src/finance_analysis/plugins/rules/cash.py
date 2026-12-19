@@ -32,7 +32,9 @@ def _notes(rule: Rule, data: AuditInput, notes: list[CashNote]) -> list[Finding]
 @dataclass(frozen=True)
 class CashRollforwardBreak(Rule):
     def check(self, data: AuditInput) -> list[Finding]:
-        return _notes(self, data, [note for note in check_cash(data) if note.tag == "break"])
+        return _notes(
+            self, data, [note for note in check_cash(data) if note.tag == "break"]
+        )
 
 
 @dataclass(frozen=True)
@@ -41,7 +43,11 @@ class CashRollforwardUnchecked(Rule):
         return _notes(
             self,
             data,
-            [note for note in check_cash(data) if note.tag in {"insufficient_data", "not_checked"}],
+            [
+                note
+                for note in check_cash(data)
+                if note.tag in {"insufficient_data", "not_checked"}
+            ],
         )
 
 

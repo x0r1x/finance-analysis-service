@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import redis.asyncio as redis_async
 
 from finance_analysis.adapters.redis.cache import RedisCache
@@ -44,7 +46,8 @@ class RedisRuntime(RedisLocks, RedisPubSub, RedisLimits, RedisIdempotency, Redis
             info = await self.redis.info("server")
         except redis_async.RedisError:
             return None
-        version = info.get("redis_version") or info.get(b"redis_version")
+        decoded = cast(dict[Any, Any], info)
+        version = decoded.get("redis_version") or decoded.get(b"redis_version")
         if isinstance(version, bytes):
             return version.decode()
         return str(version) if version else None

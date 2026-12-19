@@ -84,7 +84,7 @@ AGGREGATION_INVENTORY = (
     (
         "turnover_bounds_last_without_map",
         "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
-        'fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)',
+        "if opening_end is not None and aggregations is None",
     ),
     (
         "gross_margin_only_sum_inputs",
@@ -104,20 +104,20 @@ AGGREGATION_INVENTORY = (
     (
         "substitute_ebitda_stock_metrics",
         "src/finance_analysis/domain/calculation/composed_ratio/composed_messages.py",
-        'EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
+        "EBITDA_STOCK = frozenset(",
     ),
 )
 
 # Правила подмены, которые AST не выражает одним вызовом. Молча не пропускаются.
 _EXPLICIT_RULES = (
     '_AGGREGATION = {"flow": "sum", "stock": "last", "rate": "none", "point_in_time": "last"}',
-        'num_default = "last" if aggregations is None and metric in EBITDA_STOCK else "sum"',
+    'num_default = "last" if aggregations is None and metric in EBITDA_STOCK else "sum"',
     'all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)',
     'folds.update({name: _term_fold(name, aggregations, "sum") for name in den_names})',
     'default="sum"',
     "if aggregations is None:",
     "fold = None if not aggregations else aggregations.get(name)",
-    'EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
+    "EBITDA_STOCK = frozenset(",
 )
 
 
@@ -138,7 +138,10 @@ def test_aggregation_inventory_names_default_and_ebitda_stock():
     assert set(_EXPLICIT_RULES) <= markers
     for path, lineno in _aggregation_sites():
         line = _source(path)[lineno - 1]
-        covered = any(item_path == path and marker.strip() in line.strip() for _, item_path, marker in rows)
+        covered = any(
+            item_path == path and marker.strip() in line.strip()
+            for _, item_path, marker in rows
+        )
         assert covered, f"{path}: {line!r} line {lineno}"
     assert default_aggregation("flow") == "sum"
     assert default_aggregation("stock") == "last"
@@ -151,7 +154,11 @@ def test_aggregation_inventory_names_default_and_ebitda_stock():
 
 def _hits(path: str, marker: str) -> list[tuple[int, str]]:
     needle = marker.strip()
-    return [(number, line) for number, line in enumerate(_source(path), 1) if needle in line.strip()]
+    return [
+        (number, line)
+        for number, line in enumerate(_source(path), 1)
+        if needle in line.strip()
+    ]
 
 
 def _source(path: str) -> list[str]:
@@ -175,7 +182,11 @@ def _is_aggregation_site(node: ast.AST) -> bool:
         func = node.func
         if isinstance(func, ast.Name) and func.id == "default_aggregation":
             return True
-        if isinstance(func, ast.Attribute) and func.attr == "get" and _name_is(func.value, "aggregations"):
+        if (
+            isinstance(func, ast.Attribute)
+            and func.attr == "get"
+            and _name_is(func.value, "aggregations")
+        ):
             return True
     if isinstance(node, ast.FunctionDef) and node.name == "effective_aggregation":
         return True
@@ -185,9 +196,14 @@ def _is_aggregation_site(node: ast.AST) -> bool:
         return True
     if isinstance(node, ast.Compare) and _name_is(node.left, "aggregations"):
         return any(isinstance(op, ast.Is) for op in node.ops) and any(
-            isinstance(item, ast.Constant) and item.value is None for item in node.comparators
+            isinstance(item, ast.Constant) and item.value is None
+            for item in node.comparators
         )
-    return isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not) and _name_is(node.operand, "aggregations")
+    return (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, ast.Not)
+        and _name_is(node.operand, "aggregations")
+    )
 
 
 def _name_is(node: ast.AST, name: str) -> bool:

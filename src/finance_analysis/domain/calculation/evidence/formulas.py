@@ -30,7 +30,22 @@ _TOKEN = re.compile(
 # Универсальные константы не считаются литералами (FAST 3.04-01, ICAEW).
 UNIVERSAL = frozenset(
     Decimal(value)
-    for value in ("0", "1", "2", "4", "7", "12", "24", "52", "100", "360", "365", "366", "1000", "1000000")
+    for value in (
+        "0",
+        "1",
+        "2",
+        "4",
+        "7",
+        "12",
+        "24",
+        "52",
+        "100",
+        "360",
+        "365",
+        "366",
+        "1000",
+        "1000000",
+    )
 )
 
 
@@ -99,4 +114,3 @@ def analyze(formula: str | None) -> FormulaFacts:
         if_depth=depth,
         chars=len(text),
     )
-

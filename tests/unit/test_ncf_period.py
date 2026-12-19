@@ -55,10 +55,18 @@ def _fact(row: str, value: str, *, period: str = "Y1") -> dict:
 
 
 def _period(period: str = "Y1", index: int = 1) -> dict:
-    return {"axis_id": "a", "period_id": period, "grain": "year", "timeline_id": "t", "period_index": index}
+    return {
+        "axis_id": "a",
+        "period_id": period,
+        "grain": "year",
+        "timeline_id": "t",
+        "period_index": index,
+    }
 
 
-def _run(bindings: list[dict], facts: list[dict], periods: list[dict] | None = None) -> dict:
+def _run(
+    bindings: list[dict], facts: list[dict], periods: list[dict] | None = None
+) -> dict:
     common = {
         "facts": facts,
         "bindings": bindings,
@@ -110,7 +118,12 @@ def test_missing_outflow_has_no_number():
 
 def test_three_section_totals_sum_and_a_company_row_replaces_them():
     sections = [
-        _bind("cash_inflow", row="op", label="Поступления — всего", path="Текущие › Поступления — всего"),
+        _bind(
+            "cash_inflow",
+            row="op",
+            label="Поступления — всего",
+            path="Текущие › Поступления — всего",
+        ),
         _bind(
             "cash_inflow",
             row="inv",
@@ -135,7 +148,9 @@ def test_three_section_totals_sum_and_a_company_row_replaces_them():
     ]
     summed = _run([*sections, *outflow], facts)
     assert _value(summed) == Decimal(20).quantize(_MONEY)
-    company = _bind("cash_inflow", row="all", label="Приток денежных средств", primary=False)
+    company = _bind(
+        "cash_inflow", row="all", label="Приток денежных средств", primary=False
+    )
     replaced = _run([*sections, company, *outflow], [*facts, _fact("all", "100")])
     assert _value(replaced) == Decimal(60).quantize(_MONEY)
 
@@ -143,8 +158,16 @@ def test_three_section_totals_sum_and_a_company_row_replaces_them():
 def test_two_rows_in_one_section_have_no_number():
     got = _run(
         [
-            _bind("cash_inflow", row="a", label="Поступления — всего", section="Текущие"),
-            _bind("cash_inflow", row="b", label="Поступления — всего", primary=False, section="Текущие"),
+            _bind(
+                "cash_inflow", row="a", label="Поступления — всего", section="Текущие"
+            ),
+            _bind(
+                "cash_inflow",
+                row="b",
+                label="Поступления — всего",
+                primary=False,
+                section="Текущие",
+            ),
             _bind("cash_outflow"),
         ],
         [_fact("a", "10"), _fact("b", "20"), _fact("cash_outflow", "5")],
@@ -162,7 +185,10 @@ def test_internal_transfer_is_not_an_input_and_labels_resolve():
     assert package.resolve("Приток денежных средств").concept == "cash_inflow"
     assert package.resolve("Поступления — всего").concept == "cash_inflow"
     assert package.resolve("Сальдо денежных потоков за период").concept == "ncf"
-    assert package.resolve("Сальдо денежных потоков за отчетный период").concept == "cash_net"
+    assert (
+        package.resolve("Сальдо денежных потоков за отчетный период").concept
+        == "cash_net"
+    )
     assert package.concepts["cash_balance"].temporal_nature == "stock"
     assert package.concepts["ncf"].expected_sign is None
     got = _run(
@@ -199,7 +225,11 @@ def test_ncf_is_money_and_does_not_replace_project_fcf_or_cash():
 
 def test_cited_line_warns_and_does_not_replace_the_number():
     got = _run(
-        [_bind("cash_inflow"), _bind("cash_outflow"), _bind("ncf", label="Чистый денежный поток")],
+        [
+            _bind("cash_inflow"),
+            _bind("cash_outflow"),
+            _bind("ncf", label="Чистый денежный поток"),
+        ],
         [_fact("cash_inflow", "100"), _fact("cash_outflow", "40"), _fact("ncf", "50")],
     )
     assert _value(got) == Decimal(60).quantize(_MONEY)
@@ -251,9 +281,9 @@ def test_three_exact_section_labels_stay_bound_with_one_primary():
 def test_direct_call_matches_select_ratio():
     bindings = [_bind("cash_inflow"), _bind("cash_outflow")]
     facts = [_fact("cash_inflow", "100"), _fact("cash_outflow", "40")]
-    assert net_cash_flow(facts=facts, bindings=bindings, periods=[_period()])["rows"][0]["value"] == _value(
-        _run(bindings, facts)
-    )
+    assert net_cash_flow(facts=facts, bindings=bindings, periods=[_period()])["rows"][
+        0
+    ]["value"] == _value(_run(bindings, facts))
 
 
 def _assignment(concept: str, label: str) -> Assignment:

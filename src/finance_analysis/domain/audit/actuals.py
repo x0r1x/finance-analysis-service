@@ -14,7 +14,12 @@ def actuals_end_from_journal(events: list[dict], state_seq: int) -> str | None:
         if event.get("type") != "actuals_end.set":
             continue
         number = event.get("seq")
-        if isinstance(number, bool) or not isinstance(number, int) or number > state_seq or number < seq:
+        if (
+            isinstance(number, bool)
+            or not isinstance(number, int)
+            or number > state_seq
+            or number < seq
+        ):
             continue
         value = event.get("value")
         if isinstance(value, str) and value.strip():

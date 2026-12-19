@@ -27,11 +27,13 @@ _FLOW_BASIS = (
     "Способ показа выбранной себестоимости не сходится с окном. "
     "Коэффициент не рассчитан."
 )
-_FLOW_DATES = (
-    "Годовой период не совпадает с датами окна. Коэффициент не рассчитан."
+_FLOW_DATES = "Годовой период не совпадает с датами окна. Коэффициент не рассчитан."
+_FLOW_CURRENCY = (
+    "Валюта себестоимости и остатка не совпадает. Коэффициент не рассчитан."
 )
-_FLOW_CURRENCY = "Валюта себестоимости и остатка не совпадает. Коэффициент не рассчитан."
-_FLOW_CURRENCY_UNKNOWN = "Валюта себестоимости или остатка не указана. Коэффициент не рассчитан."
+_FLOW_CURRENCY_UNKNOWN = (
+    "Валюта себестоимости или остатка не указана. Коэффициент не рассчитан."
+)
 _FLOW_REASONS = {
     "incomparable_inputs": _FLOW_DISAGREE,
     "unit_mismatch": _FLOW_CURRENCY,
@@ -43,11 +45,19 @@ _FLOW_REASONS = {
 
 _AVERAGE_STOCK_METRICS = AVERAGE_STOCK_METRICS
 
-_POSITIVE_DENOMINATOR_METRICS = frozenset({
-    "debt_to_equity", "gross_margin", "operating_margin", "net_margin", "cfo_margin", "working_capital_turnover",
-})
+_POSITIVE_DENOMINATOR_METRICS = frozenset(
+    {
+        "debt_to_equity",
+        "gross_margin",
+        "operating_margin",
+        "net_margin",
+        "cfo_margin",
+        "working_capital_turnover",
+    }
+)
 
 POSITIVE_DENOMINATOR_METRICS = _POSITIVE_DENOMINATOR_METRICS
+
 
 def _stock_message(names: tuple[str, ...]) -> str:
     if "off_balance_obligations" in names:
@@ -56,10 +66,12 @@ def _stock_message(names: tuple[str, ...]) -> str:
         return _NET_DEBT_ABSENT
     return _STOCK_ABSENT
 
+
 _AMBIGUOUS_STOCK = (
     "На одну дату конца периода приходится несколько остатков одной зернистости. "
     "Остаток не выбран, коэффициент не рассчитан."
 )
+
 
 def _same_end(periods: list[dict], period: dict) -> list[dict]:
     """Периоды с той же датой конца, включая период оси коэффициента.
@@ -74,16 +86,21 @@ def _same_end(periods: list[dict], period: dict) -> list[dict]:
         own = (item.get("axis_id"), item.get("period_id"))
         if own in seen:
             continue
-        if own == (period.get("axis_id"), period.get("period_id")) or (end is not None and item.get("period_end") == end):
+        if own == (period.get("axis_id"), period.get("period_id")) or (
+            end is not None and item.get("period_end") == end
+        ):
             seen.add(own)
             found.append(item)
     return found or [period]
+
 
 _NET_DEBT_ABSENT = (
     "Чистый долг не содержит значений на оси, по которой считается отношение к EBITDA. "
     "Коэффициент не рассчитан."
 )
-EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})
+EBITDA_STOCK = frozenset(
+    {"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"}
+)
 _OFF_BALANCE_ABSENT = (
     "Забалансовые обязательства не привязаны. "
     "Показатель долговой нагрузки с их учётом не рассчитан."

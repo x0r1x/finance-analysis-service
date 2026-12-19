@@ -33,11 +33,16 @@ class PeriodGap(Rule):
         for period in data.periods:
             if period.get("axis_kind") == "params":
                 continue
-            if period.get("period_start") is not None and period.get("period_end") is not None:
+            if (
+                period.get("period_start") is not None
+                and period.get("period_end") is not None
+            ):
                 by_axis.setdefault(period["axis_id"], []).append(period)
         findings = []
         for axis_id, periods in sorted(by_axis.items()):
-            ordered = sorted(periods, key=lambda item: int(item.get("period_index") or 0))
+            ordered = sorted(
+                periods, key=lambda item: int(item.get("period_index") or 0)
+            )
             for before, after in pairwise(ordered):
                 expected = before["period_end"] + timedelta(days=1)
                 if after["period_start"] == expected:
@@ -69,14 +74,25 @@ class RollforwardBreak(Rule):
     def check(self, data: AuditInput) -> list[Finding]:
         order = _period_order(data)
         aligned = aligned_keys(data.periods)
-        position = {(period["axis_id"], period["period_id"]): aligned.get((period["axis_id"], period["period_id"])) for period in data.periods}
+        position = {
+            (period["axis_id"], period["period_id"]): aligned.get(
+                (period["axis_id"], period["period_id"])
+            )
+            for period in data.periods
+        }
         findings = []
         for (row_key, axis_id), facts in sorted(_series(data).items()):
-            ordered = sorted(facts, key=lambda item: order.get((axis_id, item["period_id"]), 0))
+            ordered = sorted(
+                facts, key=lambda item: order.get((axis_id, item["period_id"]), 0)
+            )
             follows: dict[str, str] = {}
             for fact in ordered:
                 link = data.link_cells.get(fact["cell_id"])
-                if link is None or not _is_bare_ref(link.formula) or len(link.refs) != 1:
+                if (
+                    link is None
+                    or not _is_bare_ref(link.formula)
+                    or len(link.refs) != 1
+                ):
                     continue
                 source = data.facts_by_cell.get(link.refs[0])
                 if source is None or source["row_key"] == row_key:
@@ -96,13 +112,21 @@ class RollforwardBreak(Rule):
                     continue
                 source = data.facts_by_cell[data.link_cells[cell].refs[0]]
                 opening, closed = _number(fact), _number(source)
-                if opening is not None and closed is not None and abs(opening - closed) > TOLERANCE:
+                if (
+                    opening is not None
+                    and closed is not None
+                    and abs(opening - closed) > TOLERANCE
+                ):
                     broken.append((fact, "value_differs"))
             for fact, reason in broken:
                 findings.append(
                     self.finding(
                         data,
-                        locations=[Location(fact["cell_id"], row_key, axis_id, fact["period_id"])],
+                        locations=[
+                            Location(
+                                fact["cell_id"], row_key, axis_id, fact["period_id"]
+                            )
+                        ],
                         row_key=row_key,
                         axis_id=axis_id,
                         period_id=fact["period_id"],
@@ -128,7 +152,9 @@ def _step(position: dict, order: dict, fact: dict, source: dict) -> int | None:
         return mine[1] - theirs[1] if mine[0] == theirs[0] else None
     if fact["axis_id"] != source["axis_id"]:
         return None
-    return order.get((fact["axis_id"], fact["period_id"]), 0) - order.get((source["axis_id"], source["period_id"]), 0)
+    return order.get((fact["axis_id"], fact["period_id"]), 0) - order.get(
+        (source["axis_id"], source["period_id"]), 0
+    )
 
 
 def _signed(data: AuditInput) -> dict[str, tuple[str, set[int]]]:
@@ -137,7 +163,11 @@ def _signed(data: AuditInput) -> dict[str, tuple[str, set[int]]]:
     found = {}
     for item in data.semantics:
         sign = item.get("sign")
-        if sign not in {"inflow", "outflow"} or item.get("excluded") or not item.get("row_key"):
+        if (
+            sign not in {"inflow", "outflow"}
+            or item.get("excluded")
+            or not item.get("row_key")
+        ):
             continue
         signs = set()
         for fact in data.facts_by_row.get(item["row_key"], ()):
@@ -166,7 +196,8 @@ class SignConventionMixed(Rule):
     """Оттоки книги записаны и с минусом, и с плюсом (FAST 3.04-04). Места — меньшая группа."""
 
     def check(self, data: AuditInput) -> list[Finding]:
-        negative, positive = [], []
+        negative: list[object] = []
+        positive: list[object] = []
         for row_key, (sign, signs) in sorted(_signed(data).items()):
             if sign != "outflow" or len(signs) != 1:
                 continue
@@ -177,7 +208,9 @@ class SignConventionMixed(Rule):
         return [
             self.finding(
                 data,
-                locations=[Location(None, row_key, None, None) for row_key in minority],
+                locations=[
+                    Location(None, str(row_key), None, None) for row_key in minority
+                ],
                 subject="book",
                 params={"negative": len(negative), "positive": len(positive)},
             )
@@ -201,7 +234,9 @@ class CrossSheetInconsistency(Rule):
         for label, rows in sorted(by_label.items()):
             for index, left in enumerate(rows):
                 for right in rows[index + 1 :]:
-                    if left.get("sheet") == right.get("sheet") or str(left.get("unit") or "") != str(right.get("unit") or ""):
+                    if left.get("sheet") == right.get("sheet") or str(
+                        left.get("unit") or ""
+                    ) != str(right.get("unit") or ""):
                         continue
                     if frozenset({left["row_key"], right["row_key"]}) in linked:
                         continue
@@ -211,9 +246,16 @@ class CrossSheetInconsistency(Rule):
                     findings.append(
                         self.finding(
                             data,
-                            locations=[Location(None, left["row_key"], None, None), Location(None, right["row_key"], None, None)],
+                            locations=[
+                                Location(None, left["row_key"], None, None),
+                                Location(None, right["row_key"], None, None),
+                            ],
                             row_key=left["row_key"],
-                            params={"label": label, "other_row": right["row_key"], "periods": len(differs)},
+                            params={
+                                "label": label,
+                                "other_row": right["row_key"],
+                                "periods": len(differs),
+                            },
                         )
                     )
         return findings
@@ -266,14 +308,17 @@ class FormulaClassMismatch(CellRule):
             classes = {
                 fact["cell_id"]: data.link_cells[fact["cell_id"]].formula_class
                 for fact in facts
-                if fact["cell_id"] in data.link_cells and data.link_cells[fact["cell_id"]].formula_class
+                if fact["cell_id"] in data.link_cells
+                and data.link_cells[fact["cell_id"]].formula_class
             }
             if len(classes) < 3:
                 continue
             dominant, count = Counter(classes.values()).most_common(1)[0]
             if count * 2 <= len(classes):
                 continue
-            first = min(facts, key=lambda item: order.get((axis_id, item["period_id"]), 0))["cell_id"]
+            first = min(
+                facts, key=lambda item: order.get((axis_id, item["period_id"]), 0)
+            )["cell_id"]
             for cell, kind in classes.items():
                 if kind != dominant and cell != first and cell not in exceptions:
                     found[cell] = {"formula_class": kind, "expected": dominant}

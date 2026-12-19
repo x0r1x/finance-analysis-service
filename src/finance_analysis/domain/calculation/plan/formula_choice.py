@@ -47,6 +47,11 @@ def active(
 def interest_slot(metric: str, variant: str | None) -> str | None:
     if metric in {"icr", "icr_ebit"}:
         return metric
-    if metric == "dscr" and variant in {None, "pf", "corporate_covenant", "ocf_covenant"}:
+    if metric == "dscr" and variant in {
+        None,
+        "pf",
+        "corporate_covenant",
+        "ocf_covenant",
+    }:
         return "pf" if variant in {None, "pf"} else variant
     return None

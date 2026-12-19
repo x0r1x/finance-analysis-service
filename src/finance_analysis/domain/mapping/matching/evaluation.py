@@ -39,7 +39,9 @@ class BookScore:
     nil_hit_critical: int = 0
     nil_predicted: int = 0
     nil_predicted_true: int = 0
-    per_concept: dict[str, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
+    per_concept: dict[str, list[int]] = field(
+        default_factory=lambda: defaultdict(lambda: [0, 0])
+    )
     confidences: list[tuple[float, int]] = field(default_factory=list)
 
 
@@ -61,7 +63,9 @@ def score_book(
         status = row.get("status")
         concept = declared_concept(row)
         is_critical = key in critical
-        in_metric = truth in metric_concepts or (concept in metric_concepts if concept else False)
+        in_metric = truth in metric_concepts or (
+            concept in metric_concepts if concept else False
+        )
         if truth != NIL:
             hits = score.per_concept[truth]
             hits[1] += 1
@@ -123,12 +127,24 @@ def summarize(scores: list[BookScore], *, focus: frozenset[str]) -> dict:
         "books": len(scores),
         "accepted": accepted,
         "false_binding_rate": rate(false, accepted),
-        "false_binding_rate_metric": rate(sum(i.false_metric for i in scores), sum(i.accepted_metric for i in scores)),
-        "top1": {concept: rate(hit, total) for concept, (hit, total) in sorted(per_concept.items())},
-        "top1_focus": {concept: rate(*per_concept[concept]) for concept in sorted(focus) if per_concept[concept][1]},
+        "false_binding_rate_metric": rate(
+            sum(i.false_metric for i in scores), sum(i.accepted_metric for i in scores)
+        ),
+        "top1": {
+            concept: rate(hit, total)
+            for concept, (hit, total) in sorted(per_concept.items())
+        },
+        "top1_focus": {
+            concept: rate(*per_concept[concept])
+            for concept in sorted(focus)
+            if per_concept[concept][1]
+        },
         "top1_by_book": top1_by_book,
         "nil_recall": rate(sum(i.nil_hit for i in scores), nil_total),
-        "nil_recall_critical": rate(sum(i.nil_hit_critical for i in scores), sum(i.nil_total_critical for i in scores)),
+        "nil_recall_critical": rate(
+            sum(i.nil_hit_critical for i in scores),
+            sum(i.nil_total_critical for i in scores),
+        ),
         "nil_precision": rate(sum(i.nil_predicted_true for i in scores), nil_pred),
         "ece": None if not len(p) else round(expected_calibration_error(p, y), 6),
         "brier": None if not len(p) else round(brier(p, y), 6),
@@ -140,9 +156,12 @@ def targets_met(summary: dict, *, focus: frozenset[str]) -> dict:
 
     top1 = summary.get("top1_focus") or {}
     checks = {
-        "top1_ge_0_9": bool(top1) and all((top1.get(c) or 0) >= 0.9 for c in focus if c in top1),
+        "top1_ge_0_9": bool(top1)
+        and all((top1.get(c) or 0) >= 0.9 for c in focus if c in top1),
         "ece_lt_0_05": summary.get("ece") is not None and summary["ece"] < 0.05,
-        "false_le_0_02": summary.get("false_binding_rate_metric") is not None and summary["false_binding_rate_metric"] <= 0.02,
-        "nil_recall_critical_ge_0_9": summary.get("nil_recall_critical") is not None and summary["nil_recall_critical"] >= 0.9,
+        "false_le_0_02": summary.get("false_binding_rate_metric") is not None
+        and summary["false_binding_rate_metric"] <= 0.02,
+        "nil_recall_critical_ge_0_9": summary.get("nil_recall_critical") is not None
+        and summary["nil_recall_critical"] >= 0.9,
     }
     return {"checks": checks, "passed": all(checks.values())}

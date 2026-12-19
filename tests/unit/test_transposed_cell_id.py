@@ -46,7 +46,13 @@ def _row(
         "row": row,
         "kind": "fact",
         "label": label,
-        "series": [{"axis_id": axis_id, "values": values, "value_statuses": ["cached"] * len(values)}],
+        "series": [
+            {
+                "axis_id": axis_id,
+                "values": values,
+                "value_statuses": ["cached"] * len(values),
+            }
+        ],
     }
     if value_col is not None:
         item["value_col"] = value_col

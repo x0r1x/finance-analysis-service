@@ -15,18 +15,6 @@ from typing import Literal
 from finance_analysis.domain.model_types.model_type import MetricExpression
 
 # «unnamed» — у карты степеней нет имени. combine(...) is None — «incompatible», не «unnamed».
-UNKNOWN = "unknown"
-INCOMPATIBLE = "incompatible"
-UNNAMED = "unnamed"
-EMPTY = "empty"
-BASE = "base"
-ONE_OF = "one_of"
-RESULT = "result"
-RATE = "rate"
-ADD_BACK = "add_back"
-COMPARE_WITH = "compare_with"
-TERMINAL = "terminal"
-UNREAD_ONE_OF = "unread:one_of"
 DimensionReason = Literal[
     "unknown",
     "incompatible",
@@ -41,6 +29,18 @@ DimensionReason = Literal[
     "terminal",
     "unread:one_of",
 ]
+UNKNOWN: DimensionReason = "unknown"
+INCOMPATIBLE: DimensionReason = "incompatible"
+UNNAMED: DimensionReason = "unnamed"
+EMPTY: DimensionReason = "empty"
+BASE: DimensionReason = "base"
+ONE_OF: DimensionReason = "one_of"
+RESULT: DimensionReason = "result"
+RATE: DimensionReason = "rate"
+ADD_BACK: DimensionReason = "add_back"
+COMPARE_WITH: DimensionReason = "compare_with"
+TERMINAL: DimensionReason = "terminal"
+UNREAD_ONE_OF: DimensionReason = "unread:one_of"
 
 ROLES = frozenset({"measure", "assumption", "parameter"})
 TEMPORAL = frozenset({"stock", "flow", "rate", "point_in_time"})
@@ -58,8 +58,18 @@ _WEIGHT_DIMENSIONS = {
     "currency_per_power_time": frozenset({"power"}),
 }
 _AGGREGATION = {"flow": "sum", "stock": "last", "rate": "none", "point_in_time": "last"}
-_KIND_ROLE = {"measure": "measure", "parameter": "parameter", "assumption": "assumption", "ratio": "measure"}
-_UNIT_DIMENSION = {"money": "money", "ratio": "ratio", "percent": "ratio", "count": "count"}
+_KIND_ROLE = {
+    "measure": "measure",
+    "parameter": "parameter",
+    "assumption": "assumption",
+    "ratio": "measure",
+}
+_UNIT_DIMENSION = {
+    "money": "money",
+    "ratio": "ratio",
+    "percent": "ratio",
+    "count": "count",
+}
 _COARSE_UNIT = {"money": "money", "ratio": "ratio", "count": "count"}
 _NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
@@ -102,7 +112,7 @@ class DimensionCatalog:
 
     def same(self, left: str, right: str) -> bool:
         one, other = self.exponents.get(left), self.exponents.get(right)
-        return one is not None and dict(one) == dict(other)
+        return one is not None and other is not None and dict(one) == dict(other)
 
     def combine(self, op: str, left: str, right: str) -> Mapping[str, int] | None:
         """Сложение требует равные показатели. Частное и произведение их вычитают или складывают."""
@@ -123,6 +133,29 @@ class DimensionCatalog:
     def matches(self, name: str, exponents: Mapping[str, int]) -> bool:
         current = self.exponents.get(name)
         return current is not None and dict(current) == dict(exponents)
+
+
+def _group_dimension(
+    expression: MetricExpression,
+    concept_dimensions: Mapping[str, str],
+    catalog: DimensionCatalog,
+    group: tuple[str, ...],
+    num: tuple[str, Mapping[str, int]],
+    den: tuple[str, Mapping[str, int]] | None,
+) -> Mapping[str, int] | DimensionRefusal:
+    if den is None:
+        if not _known_result(expression, group):
+            checked = _operands(expression, concept_dimensions, catalog, None, num[1])
+            if isinstance(checked, DimensionRefusal):
+                return checked
+            return DimensionRefusal(RESULT)
+        return num[1]
+    found = catalog.combine("ratio", num[0], den[0])
+    if found is None:
+        return DimensionRefusal(INCOMPATIBLE)
+    if _named(catalog, found) is None:
+        return DimensionRefusal(UNNAMED)
+    return dict(found)
 
 
 def compile_dimension(
@@ -165,20 +198,12 @@ def compile_dimension(
             return num
         if numerator is None:
             numerator = num[1]
-        if den is None:
-            if not _known_result(expression, group):
-                checked = _operands(expression, concept_dimensions, catalog, None, num[1])
-                if isinstance(checked, DimensionRefusal):
-                    return checked
-                return DimensionRefusal(RESULT)
-            results.append(num[1])
-            continue
-        found = catalog.combine("ratio", num[0], den[0])
-        if found is None:
-            return DimensionRefusal(INCOMPATIBLE)
-        if _named(catalog, found) is None:
-            return DimensionRefusal(UNNAMED)
-        results.append(dict(found))
+        found = _group_dimension(
+            expression, concept_dimensions, catalog, group, num, den
+        )
+        if isinstance(found, DimensionRefusal):
+            return found
+        results.append(found)
     first = dict(results[0])
     if any(dict(item) != first for item in results[1:]):
         return DimensionRefusal(ONE_OF)
@@ -214,7 +239,13 @@ def _without_body(
     checked = _operands(expression, concept_dimensions, catalog, None, None)
     if isinstance(checked, DimensionRefusal):
         return checked
-    if expression.rate or expression.rates or expression.terminal or expression.add_back or expression.compare_with:
+    if (
+        expression.rate
+        or expression.rates
+        or expression.terminal
+        or expression.add_back
+        or expression.compare_with
+    ):
         return DimensionRefusal(RESULT)
     return DimensionRefusal(EMPTY)
 
@@ -247,15 +278,22 @@ def _operands(
             return DimensionRefusal(ADD_BACK)
     if result is None:
         for term in (expression.terminal, expression.compare_with):
-            if term is not None and _known_dimension(term, concept_dimensions, catalog) is None:
+            if (
+                term is not None
+                and _known_dimension(term, concept_dimensions, catalog) is None
+            ):
                 return DimensionRefusal(UNKNOWN)
         return None
     if expression.terminal is not None:
-        refused = _match(expression.terminal, result, concept_dimensions, catalog, TERMINAL)
+        refused = _match(
+            expression.terminal, result, concept_dimensions, catalog, TERMINAL
+        )
         if refused is not None:
             return refused
     if expression.compare_with is not None:
-        return _match(expression.compare_with, result, concept_dimensions, catalog, COMPARE_WITH)
+        return _match(
+            expression.compare_with, result, concept_dimensions, catalog, COMPARE_WITH
+        )
     return None
 
 
@@ -326,33 +364,66 @@ def parse_catalog(document: dict) -> DimensionCatalog:
     bases: dict[str, str] = {}
     calendars: set[str] = set()
     for key, body in raw.items():
-        name = str(key)
-        if not _NAME.fullmatch(name) or not isinstance(body, dict):
-            raise ValueError(f"неизвестная размерность: {name}")
-        basis = body.get("pricing_basis")
-        if basis is not None and (not isinstance(basis, str) or basis not in PRICING_BASES):
-            raise ValueError(name)
-        if isinstance(basis, str):
-            pricing[name] = basis
-        if body.get("calendar") is True:
-            calendars.add(name)
-        base_unit = body.get("base_unit")
-        if base_unit is not None:
-            if name in calendars or not isinstance(base_unit, str) or not base_unit:
-                raise ValueError(f"базовая единица размерности {name}")
-            bases[name] = base_unit
-        for unit, currency, period, scale in _unit_facts(body.get("units"), name):
-            if unit in units:
-                raise ValueError(unit)
-            units[unit] = name
-            pending.append((unit, name, currency, period, scale))
-        if body.get("dimensionless") is True or name == "ratio":
-            exponents[name] = {}
-            continue
-        if body.get("base") is True:
-            exponents[name] = {name: 1}
-            continue
-        compounds.append((name, body))
+        _ingest_dimension(
+            key,
+            body,
+            exponents,
+            units,
+            pricing,
+            pending,
+            compounds,
+            bases,
+            calendars,
+        )
+    _resolve_compounds(compounds, exponents)
+    specs = _unit_specs(pending, exponents, calendars, currencies, billing)
+    _check_base_units(bases, specs)
+    return DimensionCatalog(exponents, units, pricing, currencies, billing, specs)
+
+
+def _ingest_dimension(
+    key: object,
+    body: object,
+    exponents: dict[str, dict[str, int]],
+    units: dict[str, str],
+    pricing: dict[str, str],
+    pending: list[tuple[str, str, str | None, str | None, Decimal | None]],
+    compounds: list[tuple[str, dict]],
+    bases: dict[str, str],
+    calendars: set[str],
+) -> None:
+    name = str(key)
+    if not _NAME.fullmatch(name) or not isinstance(body, dict):
+        raise ValueError(f"неизвестная размерность: {name}")
+    basis = body.get("pricing_basis")
+    if basis is not None and (not isinstance(basis, str) or basis not in PRICING_BASES):
+        raise ValueError(name)
+    if isinstance(basis, str):
+        pricing[name] = basis
+    if body.get("calendar") is True:
+        calendars.add(name)
+    base_unit = body.get("base_unit")
+    if base_unit is not None:
+        if name in calendars or not isinstance(base_unit, str) or not base_unit:
+            raise ValueError(f"базовая единица размерности {name}")
+        bases[name] = base_unit
+    for unit, currency, period, scale in _unit_facts(body.get("units"), name):
+        if unit in units:
+            raise ValueError(unit)
+        units[unit] = name
+        pending.append((unit, name, currency, period, scale))
+    if body.get("dimensionless") is True or name == "ratio":
+        exponents[name] = {}
+        return
+    if body.get("base") is True:
+        exponents[name] = {name: 1}
+        return
+    compounds.append((name, body))
+
+
+def _resolve_compounds(
+    compounds: list[tuple[str, dict]], exponents: dict[str, dict[str, int]]
+) -> None:
     for name, body in compounds:
         powers = body.get("exponents")
         if not isinstance(powers, dict) or not powers:
@@ -365,6 +436,15 @@ def parse_catalog(document: dict) -> DimensionCatalog:
                 raise ValueError(name)
             cleaned[str(base)] = power
         exponents[name] = cleaned
+
+
+def _unit_specs(
+    pending: list[tuple[str, str, str | None, str | None, Decimal | None]],
+    exponents: dict[str, dict[str, int]],
+    calendars: set[str],
+    currencies: dict[str, str],
+    billing: dict[str, str],
+) -> dict[str, UnitSpec]:
     specs: dict[str, UnitSpec] = {}
     for unit, name, currency, period, scale in pending:
         if name in calendars and scale is not None:
@@ -382,11 +462,16 @@ def parse_catalog(document: dict) -> DimensionCatalog:
             currencies[unit] = currency
         if period is not None:
             billing[unit] = period
+    return specs
+
+
+def _check_base_units(bases: dict[str, str], specs: dict[str, UnitSpec]) -> None:
     for name, base_unit in bases.items():
         spec = specs.get(base_unit)
         if spec is None or spec.dimension != name or spec.scale != Decimal(1):
-            raise ValueError(f"базовая единица {base_unit} размерности {name} должна иметь масштаб 1")
-    return DimensionCatalog(exponents, units, pricing, currencies, billing, specs)
+            raise ValueError(
+                f"базовая единица {base_unit} размерности {name} должна иметь масштаб 1"
+            )
 
 
 def default_aggregation(temporal: str) -> str:
@@ -399,7 +484,9 @@ def _parse_scale(value: object, unit: str) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal, str)):
         raise TypeError(f"масштаб единицы {unit} должен быть больше нуля")
     try:
-        number = Decimal(value) if isinstance(value, int) else Decimal(str(value).strip())
+        number = (
+            Decimal(value) if isinstance(value, int) else Decimal(str(value).strip())
+        )
     except (InvalidOperation, ValueError):
         raise ValueError(f"масштаб единицы {unit} должен быть больше нуля") from None
     if not number.is_finite() or number <= 0:
@@ -407,7 +494,9 @@ def _parse_scale(value: object, unit: str) -> Decimal:
     return number
 
 
-def _unit_facts(raw: object, name: str) -> list[tuple[str, str | None, str | None, Decimal | None]]:
+def _unit_facts(
+    raw: object, name: str
+) -> list[tuple[str, str | None, str | None, Decimal | None]]:
     if raw is None:
         return []
     if not isinstance(raw, list):
@@ -428,8 +517,14 @@ def _unit_facts(raw: object, name: str) -> list[tuple[str, str | None, str | Non
             currency = currency.strip() or None
         elif currency is not None:
             raise ValueError(f"валюта единицы {unit} должна быть строкой")
-        scale = None if "scale" not in item or item.get("scale") is None else _parse_scale(item.get("scale"), unit)
-        if period is not None and (not isinstance(period, str) or period not in BILLING_PERIODS):
+        scale = (
+            None
+            if "scale" not in item or item.get("scale") is None
+            else _parse_scale(item.get("scale"), unit)
+        )
+        if period is not None and (
+            not isinstance(period, str) or period not in BILLING_PERIODS
+        ):
             raise ValueError(name)
         found.append((unit, currency, period, scale))
     return found
@@ -475,6 +570,30 @@ def resolve_axes(body: dict) -> dict[str, str | None]:
     aggregation = body.get("aggregation")
     kind = body.get("kind")
     unit = body.get("unit")
+    role, dimension = _legacy_role_dimension(role, dimension, kind, unit)
+    _check_kind_unit(kind, unit, role, dimension)
+    temporal, sign = _temporal_sign(role, dimension, temporal, sign)
+    if aggregation is not None and (
+        not isinstance(aggregation, str) or aggregation not in AGGREGATIONS
+    ):
+        raise ValueError("aggregation")
+    pricing, billing, across, weight = _pricing_axes(body)
+    return {
+        "semantic_role": role,
+        "dimension": dimension,
+        "temporal_nature": temporal,
+        "expected_sign": sign,
+        "aggregation": aggregation,
+        "pricing_basis": pricing if isinstance(pricing, str) else None,
+        "billing_period": billing if isinstance(billing, str) else None,
+        "object_aggregation": across if isinstance(across, str) else None,
+        "weight": weight if isinstance(weight, str) else None,
+    }
+
+
+def _legacy_role_dimension(
+    role: object, dimension: object, kind: object, unit: object
+) -> tuple[str, str]:
     if role is None and isinstance(kind, str):
         role = _KIND_ROLE.get(kind)
     if dimension is None and isinstance(unit, str):
@@ -483,9 +602,15 @@ def resolve_axes(body: dict) -> dict[str, str | None]:
         raise ValueError("semantic_role")
     if not isinstance(dimension, str) or not _NAME.fullmatch(dimension):
         raise ValueError("dimension")
+    return role, dimension
+
+
+def _check_kind_unit(kind: object, unit: object, role: str, dimension: str) -> None:
     if isinstance(kind, str):
         mapped = _KIND_ROLE.get(kind)
-        if mapped is None or (mapped != role and not (kind == "parameter" and role == "assumption")):
+        if mapped is None or (
+            mapped != role and not (kind == "parameter" and role == "assumption")
+        ):
             raise ValueError("kind")
         if kind == "ratio" and role != "measure":
             raise ValueError("kind")
@@ -493,6 +618,11 @@ def resolve_axes(body: dict) -> dict[str, str | None]:
         mapped_unit = _UNIT_DIMENSION.get(unit)
         if mapped_unit is None or mapped_unit != dimension:
             raise ValueError("unit")
+
+
+def _temporal_sign(
+    role: str, dimension: str, temporal: object, sign: object
+) -> tuple[str, str | None]:
     if sign == "stock":
         if temporal is None:
             temporal = "stock"
@@ -507,33 +637,33 @@ def resolve_axes(body: dict) -> dict[str, str | None]:
         raise ValueError("expected_sign")
     if temporal == "stock" and sign is not None:
         raise ValueError("expected_sign")
-    if aggregation is not None and (not isinstance(aggregation, str) or aggregation not in AGGREGATIONS):
-        raise ValueError("aggregation")
+    return temporal, sign
+
+
+def _pricing_axes(
+    body: Mapping[str, object],
+) -> tuple[object, object, object, object]:
     pricing = body.get("pricing_basis")
     billing = body.get("billing_period")
     across = body.get("object_aggregation")
     weight = body.get("weight")
-    if pricing is not None and (not isinstance(pricing, str) or pricing not in PRICING_BASES):
+    if pricing is not None and (
+        not isinstance(pricing, str) or pricing not in PRICING_BASES
+    ):
         raise ValueError("pricing_basis")
-    if pricing == "capacity" and (not isinstance(billing, str) or billing not in BILLING_PERIODS):
+    if pricing == "capacity" and (
+        not isinstance(billing, str) or billing not in BILLING_PERIODS
+    ):
         raise ValueError("billing_period")
     if billing is not None and pricing != "capacity":
         raise ValueError("billing_period")
-    if across is not None and (not isinstance(across, str) or across not in OBJECT_AGGREGATIONS):
+    if across is not None and (
+        not isinstance(across, str) or across not in OBJECT_AGGREGATIONS
+    ):
         raise ValueError("object_aggregation")
     if across == "weighted_average":
         if not isinstance(weight, str) or not _NAME.fullmatch(weight):
             raise ValueError("weight")
     elif weight is not None:
         raise ValueError("weight")
-    return {
-        "semantic_role": role,
-        "dimension": dimension,
-        "temporal_nature": temporal,
-        "expected_sign": sign,
-        "aggregation": aggregation,
-        "pricing_basis": pricing if isinstance(pricing, str) else None,
-        "billing_period": billing if isinstance(billing, str) else None,
-        "object_aggregation": across if isinstance(across, str) else None,
-        "weight": weight if isinstance(weight, str) else None,
-    }
+    return pricing, billing, across, weight

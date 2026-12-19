@@ -25,7 +25,9 @@ class NumpyIndex:
     async def size(self) -> int:
         return len(self._payloads)
 
-    async def search(self, vectors: list[list[float]], k: int) -> list[list[tuple[float, dict]]]:
+    async def search(
+        self, vectors: list[list[float]], k: int
+    ) -> list[list[tuple[float, dict]]]:
         if not vectors or not self._payloads:
             return [[] for _ in vectors]
         matrix = self._matrix
@@ -36,7 +38,9 @@ class NumpyIndex:
             if query.shape[1] != matrix.shape[1]:
                 return [[] for _ in vectors]
             norms = np.linalg.norm(query, axis=1, keepdims=True)
-            query = query / np.where(norms == 0, 1.0, norms)
+            query = (query / np.where(norms == 0, 1.0, norms)).astype(
+                matrix.dtype, copy=False
+            )
             scores = query @ matrix.T
             top = min(k, matrix.shape[0])
             idx = np.argpartition(-scores, top - 1, axis=1)[:, :top]

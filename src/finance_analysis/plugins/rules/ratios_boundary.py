@@ -37,7 +37,9 @@ _ACTUAL_UNKNOWN = "фактические периоды не определен
 _ACTUAL_AMBIGUOUS = "граница факта «{value}» неоднозначна, сверка с отчётностью не выполнена: {candidates}"
 
 
-_TRACED_AMBIGUOUS = "граница фактов неоднозначна, сверка с отчётностью не выполнена: {candidates}"
+_TRACED_AMBIGUOUS = (
+    "граница фактов неоднозначна, сверка с отчётностью не выполнена: {candidates}"
+)
 
 
 _FORECAST_ASSUMPTION = "допущения прогноза, не факт"
@@ -64,7 +66,9 @@ def _resolve_actuals(data: AuditInput) -> tuple | None:
     """
 
     decision = _text(data.actuals_end)
-    marked = [period for period in data.periods if period.get("marker_class") == "actual"]
+    marked = [
+        period for period in data.periods if period.get("marker_class") == "actual"
+    ]
     config = _text((data.profile or {}).get("actuals_end"))
     if decision:
         return _named_window(data, decision, "explicit")
@@ -87,7 +91,9 @@ def _resolve_actuals(data: AuditInput) -> tuple | None:
     return (*resolved, cells, rest[0] if rest else [])
 
 
-def _structural_boundary(data: AuditInput) -> tuple[str, str, list[str]] | None:
+def _structural_boundary(
+    data: AuditInput,
+) -> tuple[str, str, list[str]] | tuple[str, str, list[str], list[str]] | None:
     """Срез по своей строке или по прослеженному вводу, если строка целиком из формул.
 
     Ненулевое значение прогноза фактом не считается. Строка целиком из ввода даёт
@@ -97,7 +103,11 @@ def _structural_boundary(data: AuditInput) -> tuple[str, str, list[str]] | None:
 
     formula = _agreed(_formula_cuts(data))
     span = _agreed(_span_cuts(data))
-    if formula not in (None, _CONFLICT) and span not in (None, _CONFLICT) and formula == span:
+    if (
+        formula not in (None, _CONFLICT)
+        and span not in (None, _CONFLICT)
+        and formula == span
+    ):
         return "structural", formula, []
     if formula not in (None, _CONFLICT) or span == _CONFLICT:
         return None
@@ -141,6 +151,18 @@ def _reporting_traced(data: AuditInput, classes: dict[str, str]) -> tuple | None
     Более ранний ввод отчётности не спорит. Ввод допущений границу не двигает.
     """
 
+    reporting, assumptions, targets, saw = _reporting_inputs(data, classes)
+    if not saw:
+        return None
+    notes = _assumption_notes(data, assumptions)
+    if not reporting:
+        return ("ambiguous", [], notes)
+    return _reporting_cut(data, reporting, targets, notes)
+
+
+def _reporting_inputs(
+    data: AuditInput, classes: dict[str, str]
+) -> tuple[list[dict], list[dict], list[str], bool]:
     reporting: list[dict] = []
     assumptions: list[dict] = []
     seen: set[str] = set()
@@ -148,35 +170,55 @@ def _reporting_traced(data: AuditInput, classes: dict[str, str]) -> tuple | None
     saw = False
     for concept in _STATEMENT_CONCEPTS:
         primary = _primary(data, concept)
-        if primary is None or not _all_formula(data, primary.get("row_key")):
+        primary_row = None if primary is None else primary.get("row_key")
+        if (
+            primary is None
+            or not isinstance(primary_row, str)
+            or not _all_formula(data, primary_row)
+        ):
             continue
         saw = True
-        targets.extend(_row_axes(data, primary.get("row_key")))
+        targets.extend(_row_axes(data, primary_row))
         keys = [primary.get("row_key")]
         keys.extend(ref.get("row_key") for ref in _form_rows(data, concept, primary))
         for key in keys:
-            if not key:
+            if isinstance(key, str):
+                _collect_reporting_facts(
+                    data, key, classes, seen, reporting, assumptions
+                )
+    return reporting, assumptions, targets, saw
+
+
+def _collect_reporting_facts(
+    data: AuditInput,
+    key,
+    classes: dict[str, str],
+    seen: set[str],
+    reporting: list[dict],
+    assumptions: list[dict],
+) -> None:
+    if not key:
+        return
+    for refs in _precedent_refs(data, key).values():
+        for ref in refs:
+            if not ref or ref in seen:
                 continue
-            for refs in _precedent_refs(data, key).values():
-                for ref in refs:
-                    if not ref or ref in seen:
-                        continue
-                    fact = data.facts_by_cell.get(ref)
-                    if fact is None or not fact.get("cell_id"):
-                        continue
-                    if _fact_formula(data, fact) or _fact_number(fact) is None:
-                        continue
-                    seen.add(ref)
-                    kind = classes.get(sheet_name_key(_cell_sheet(ref)))
-                    if kind == "reporting":
-                        reporting.append(fact)
-                    elif kind == "assumptions":
-                        assumptions.append(fact)
-    if not saw:
-        return None
-    notes = _assumption_notes(data, assumptions)
-    if not reporting:
-        return ("ambiguous", [], notes)
+            fact = data.facts_by_cell.get(ref)
+            if fact is None or not fact.get("cell_id"):
+                continue
+            if _fact_formula(data, fact) or _fact_number(fact) is None:
+                continue
+            seen.add(ref)
+            kind = classes.get(sheet_name_key(_cell_sheet(ref)))
+            if kind == "reporting":
+                reporting.append(fact)
+            elif kind == "assumptions":
+                assumptions.append(fact)
+
+
+def _reporting_cut(
+    data: AuditInput, reporting: list[dict], targets: list[str], notes: list[dict]
+) -> tuple:
     latest = _tied_latest(data, reporting)
     mapped: list[str] = []
     cells: list[str] = []
@@ -210,12 +252,18 @@ def _one_boundary(data: AuditInput, fact: dict, targets: list[str]) -> str | Non
     periods = []
     seen: set[tuple] = set()
     for axis in dict.fromkeys(targets):
-        item = _map_cut(data, str(fact.get("row_key")), str(fact.get("period_id")), axis)
+        item = _map_cut(
+            data, str(fact.get("row_key")), str(fact.get("period_id")), axis
+        )
         if not item or (axis, item) in seen:
             continue
         seen.add((axis, item))
         period = next(
-            (row for row in data.periods if row.get("axis_id") == axis and str(row.get("period_id")) == str(item)),
+            (
+                row
+                for row in data.periods
+                if row.get("axis_id") == axis and str(row.get("period_id")) == str(item)
+            ),
             None,
         )
         if period is not None:
@@ -227,7 +275,8 @@ def _one_boundary(data: AuditInput, fact: dict, targets: list[str]) -> str | Non
         return ids[0]
     ends = [_period_end(period) for period in periods]
     if all(end is not None for end in ends) and len(set(ends)) == 1:
-        return ends[0].isoformat()
+        end = ends[0]
+        return None if end is None else end.isoformat()
     return None
 
 
@@ -245,7 +294,8 @@ def _agree_boundaries(data: AuditInput, values: list[str]) -> str | None:
         found = {
             end
             for period in data.periods
-            if str(period.get("period_id")) == value and (end := _period_end(period)) is not None
+            if str(period.get("period_id")) == value
+            and (end := _period_end(period)) is not None
         }
         if len(found) != 1:
             return None
@@ -258,12 +308,21 @@ def _agree_boundaries(data: AuditInput, values: list[str]) -> str | None:
 def _assumption_notes(data: AuditInput, facts: list[dict]) -> list[dict]:
     notes = []
     seen: set[str] = set()
-    for fact in sorted(facts, key=lambda item: (*_input_rank(data, item), str(item.get("cell_id") or ""))):
+    for fact in sorted(
+        facts,
+        key=lambda item: (*_input_rank(data, item), str(item.get("cell_id") or "")),
+    ):
         cell = str(fact.get("cell_id"))
         if cell in seen:
             continue
         seen.add(cell)
-        notes.append({"cell": cell, "period": str(fact.get("period_id")), "message": _FORECAST_ASSUMPTION})
+        notes.append(
+            {
+                "cell": cell,
+                "period": str(fact.get("period_id")),
+                "message": _FORECAST_ASSUMPTION,
+            }
+        )
     return notes
 
 

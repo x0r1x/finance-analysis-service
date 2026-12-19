@@ -44,7 +44,9 @@ def open_redis(url: str, settings: Settings) -> redis_async.Redis:
     return redis_async.Redis.from_pool(pool)
 
 
-def version_at_least(version: str | None, minimum: tuple[int, int, int] = (8, 6, 5)) -> bool:
+def version_at_least(
+    version: str | None, minimum: tuple[int, int, int] = (8, 6, 5)
+) -> bool:
     if not version:
         return False
     parts: list[int] = []

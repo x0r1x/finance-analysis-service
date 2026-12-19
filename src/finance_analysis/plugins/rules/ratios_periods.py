@@ -76,7 +76,10 @@ def _periods_through(periods: list[dict], value: str) -> tuple[list[dict], list[
     ambiguous: list[dict] = []
     by_axis: dict[str, list[dict]] = {}
     for period in periods:
-        by_axis.setdefault(period.get("axis_id"), []).append(period)
+        axis_id = period.get("axis_id")
+        if not isinstance(axis_id, str):
+            continue
+        by_axis.setdefault(axis_id, []).append(period)
     named = False
     for rows in by_axis.values():
         ordered = _order(rows)
@@ -96,7 +99,13 @@ def _periods_through(periods: list[dict], value: str) -> tuple[list[dict], list[
     if boundary is None:
         return [], []
     return (
-        _dedupe([period for period in periods if (end := _period_end(period)) is not None and end <= boundary]),
+        _dedupe(
+            [
+                period
+                for period in periods
+                if (end := _period_end(period)) is not None and end <= boundary
+            ]
+        ),
         [],
     )
 
@@ -111,7 +120,11 @@ def _boundary_cut(ordered: list[dict], value: str) -> tuple[int | None, list[dic
     keys = [row.get("period_id") for row in ordered]
     if value in keys:
         return keys.index(value), []
-    matches = [index for index, row in enumerate(ordered) if row.get("period_key_base") == value]
+    matches = [
+        index
+        for index, row in enumerate(ordered)
+        if row.get("period_key_base") == value
+    ]
     if not matches:
         return None, []
     if len(matches) == 1:
@@ -160,7 +173,8 @@ def _drop_plans(window: list[dict], keep_id: str | None) -> list[dict]:
     return [
         period
         for period in window
-        if not _clearly_plan(period) or (keep_id is not None and period.get("period_id") == keep_id)
+        if not _clearly_plan(period)
+        or (keep_id is not None and period.get("period_id") == keep_id)
     ]
 
 

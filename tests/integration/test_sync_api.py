@@ -28,7 +28,9 @@ pytestmark = pytest.mark.asyncio
 
 def _stable(body):
     if isinstance(body, dict):
-        return {key: _stable(value) for key, value in body.items() if key != "analysis_id"}
+        return {
+            key: _stable(value) for key, value in body.items() if key != "analysis_id"
+        }
     if isinstance(body, list):
         return [_stable(value) for value in body]
     return body
@@ -36,7 +38,9 @@ def _stable(body):
 
 async def _answers(app) -> dict:
     headers = {"X-User-Id": "alex", "X-Client-Id": "desk"}
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fas") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://fas"
+    ) as client:
         book = await client.get(f"/v1/books/{JOB}", headers=headers)
         series = await client.post(
             f"/v1/books/{JOB}/series",
@@ -57,10 +61,16 @@ async def _answers(app) -> dict:
     assert book.status_code == 200, book.text
     assert series.status_code == 200, series.text
     assert expression.status_code == 200, expression.text
-    return {"book": book.json(), "series": series.json(), "expression": expression.json()}
+    return {
+        "book": book.json(),
+        "series": series.json(),
+        "expression": expression.json(),
+    }
 
 
-async def test_sync_local_to_minio_matches_api(tmp_path, minio_endpoint, redis_runtime, builder, settings):
+async def test_sync_local_to_minio_matches_api(
+    tmp_path, minio_endpoint, redis_runtime, builder, settings
+):
     local_store = await open_storage(settings)
     local = FasService(
         settings,
@@ -70,7 +80,9 @@ async def test_sync_local_to_minio_matches_api(tmp_path, minio_endpoint, redis_r
         WrenQuery(settings),
         redis_runtime,
     )
-    await local.perform_load(JOB, actor=Actor(user_id="alex", client_id="desk"), fence=1)
+    await local.perform_load(
+        JOB, actor=Actor(user_id="alex", client_id="desk"), fence=1
+    )
     remote_settings = s3_settings(tmp_path, minio_endpoint)
     remote_settings = remote_settings.model_copy(
         update={"fas_s3_prefix": f"sync{tmp_path.name}"}
@@ -89,8 +101,12 @@ async def test_sync_local_to_minio_matches_api(tmp_path, minio_endpoint, redis_r
             WrenQuery(remote_settings),
             redis_runtime,
         )
-        left = await _answers(create_app(settings, service=local, support=redis_runtime))
-        right = await _answers(create_app(remote_settings, service=remote, support=redis_runtime))
+        left = await _answers(
+            create_app(settings, service=local, support=redis_runtime)
+        )
+        right = await _answers(
+            create_app(remote_settings, service=remote, support=redis_runtime)
+        )
         assert left["book"]["build_key"] == right["book"]["build_key"]
         assert left["book"]["state_seq"] == right["book"]["state_seq"]
         assert left["book"]["builder_ref"] == right["book"]["builder_ref"]
@@ -101,7 +117,10 @@ async def test_sync_local_to_minio_matches_api(tmp_path, minio_endpoint, redis_r
         rows = right["series"]["result_data"]["series"]
         assert rows[0]["value"] == PACKT_REVENUE_VALUE
         assert rows[0]["cell_id"] == PACKT_REVENUE_CELL
-        assert right["expression"]["result_data"]["expression"]["result"] == PACKT_TRAFFIC_DIFF
+        assert (
+            right["expression"]["result_data"]["expression"]["result"]
+            == PACKT_TRAFFIC_DIFF
+        )
         manifest = f"books/{JOB}/{left['book']['build_key']}/manifest.json"
         assert await local_store.get(manifest) == await destination.get(manifest)
     finally:

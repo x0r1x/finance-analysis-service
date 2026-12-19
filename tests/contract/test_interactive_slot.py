@@ -217,7 +217,9 @@ async def test_concurrent_reconcile_kicks_the_waiter_once(settings, redis_runtim
         assert int(await redis.get(count_key)) == 1
 
 
-async def test_two_recoverable_payloads_keep_the_second_in_wait(settings, redis_runtime):
+async def test_two_recoverable_payloads_keep_the_second_in_wait(
+    settings, redis_runtime
+):
     """Два восстанавливаемых payload одного пользователя: в потоке один, второй в wait."""
 
     async with _bound(settings, redis_runtime) as jobs:
@@ -247,7 +249,11 @@ async def test_submit_and_release_do_not_drop_the_new_slot(settings, redis_runti
         await redis.set(count_key, 2)
         admitted = asyncio.Event()
         released = asyncio.Event()
-        admit = files("finance_analysis.adapters.queue").joinpath("lua", "admit.lua").read_text(encoding="utf-8")
+        admit = (
+            files("finance_analysis.adapters.queue")
+            .joinpath("lua", "admit.lua")
+            .read_text(encoding="utf-8")
+        )
         admit_sha = hashlib.sha1(admit.encode()).hexdigest()
         real_evalsha = redis.evalsha
 
@@ -318,7 +324,9 @@ async def test_delivered_op_is_not_kicked_again(settings, redis_runtime):
         assert int(await redis.get(count_key)) == 1
 
 
-async def test_missing_consumer_group_does_not_pin_every_message(settings, redis_runtime):
+async def test_missing_consumer_group_does_not_pin_every_message(
+    settings, redis_runtime
+):
     """Нет группы потребителей: старые записи не держат слот, группа восстанавливается."""
 
     async with _bound(settings, redis_runtime) as jobs:
@@ -351,10 +359,14 @@ async def test_missing_consumer_group_does_not_pin_every_message(settings, redis
             else:
                 paired = dict(zip(row[0::2], row[1::2], strict=False))
                 names.append(paired.get("name", paired.get(b"name")))
-        assert CONSUMER_GROUP in {item.decode() if isinstance(item, bytes) else item for item in names}
+        assert CONSUMER_GROUP in {
+            item.decode() if isinstance(item, bytes) else item for item in names
+        }
 
 
-async def test_missing_consumer_group_errors_when_it_cannot_be_created(settings, redis_runtime):
+async def test_missing_consumer_group_errors_when_it_cannot_be_created(
+    settings, redis_runtime
+):
     """Группу не восстановить — это ошибка, а не курсор 0-0."""
 
     async with _bound(settings, redis_runtime) as jobs:
@@ -437,7 +449,10 @@ async def test_complete_claims_op_and_failed_kick_is_recovered(settings, redis_r
         await redis.rpush(wait_key, json.dumps(body))
         nxt = await complete(redis, INTERACTIVE, "anonymous")
         assert nxt["op_id"] == operation["id"]
-        assert _text(await redis.get(f"fas:fair:kick:{INTERACTIVE}:anonymous")) == operation["id"]
+        assert (
+            _text(await redis.get(f"fas:fair:kick:{INTERACTIVE}:anonymous"))
+            == operation["id"]
+        )
         real_kick = tasks_mod._kick
 
         async def boom(_broker, _payload):
@@ -525,7 +540,12 @@ async def test_two_recovers_share_one_lost_without_duplicates(settings, redis_ru
 
 
 def _stream_message(op_id: str) -> dict[bytes, bytes]:
-    body = {"op_id": op_id, "user_id": "anonymous", "queue": INTERACTIVE, "type": "ratios"}
+    body = {
+        "op_id": op_id,
+        "user_id": "anonymous",
+        "queue": INTERACTIVE,
+        "type": "ratios",
+    }
     return {b"data": json.dumps({"args": [body]}).encode()}
 
 
@@ -552,7 +572,9 @@ async def test_held_reservation_is_the_op_not_another_holder(settings, redis_run
         assert nxt["op_id"] == reserved["id"]
         held_key = f"fas:fair:held:{INTERACTIVE}:anonymous"
         assert _text(await redis.get(held_key)) == reserved["id"]
-        await release_if_holder_gone(redis, INTERACTIVE, "anonymous", covered={holder["id"]})
+        await release_if_holder_gone(
+            redis, INTERACTIVE, "anonymous", covered={holder["id"]}
+        )
         assert _text(await redis.get(held_key)) == reserved["id"]
         assert int(await redis.get(count_key) or 0) == 2
         assert _op_ids(await redis.xrange(INTERACTIVE)) == [holder["id"]]
@@ -597,7 +619,9 @@ async def test_finished_claim_does_not_block_the_next_op(settings, redis_runtime
         assert _op_ids(await redis.xrange(INTERACTIVE)) == [first["id"], second["id"]]
 
 
-async def test_crash_after_admit_before_create_op_is_recoverable(settings, redis_runtime):
+async def test_crash_after_admit_before_create_op_is_recoverable(
+    settings, redis_runtime
+):
     """Падение между admit и create_op оставляет op_id в допуске, и сверка снимает слот."""
 
     async with _bound(settings, redis_runtime) as jobs:
@@ -652,7 +676,9 @@ async def test_settle_keeps_the_other_open_reservation(settings, redis_runtime):
         await redis.set(count_key, 2)
         await redis.set(open_key, 2)
         await redis.sadd(ops_key, "op-a", "op-b")
-        await release_if_holder_gone(redis, INTERACTIVE, "anonymous", resolving={"op-a"})
+        await release_if_holder_gone(
+            redis, INTERACTIVE, "anonymous", resolving={"op-a"}
+        )
         await settle_open(redis, INTERACTIVE, "anonymous", "op-a")
         assert int(await redis.get(open_key) or 0) == 1
         assert await redis.sismember(ops_key, "op-b")

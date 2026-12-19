@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from finance_analysis.domain.kernel import configs_root
@@ -18,7 +19,11 @@ SEP = "›"
 def _dictionaries_stamp(path: Path | None = None) -> str:
     """Короткий хеш dictionaries.yaml: правка маркеров меняет build_key после рестарта."""
 
-    file = configs_root() / "configs" / "glossary" / "dictionaries.yaml" if path is None else path
+    file = (
+        configs_root() / "configs" / "glossary" / "dictionaries.yaml"
+        if path is None
+        else path
+    )
     body = file.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     return hashlib.sha256(body).hexdigest()[:12]
 
@@ -57,7 +62,9 @@ def build_key_for(
 
 
 def canonical_json(payload: dict) -> str:
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
 
 
 # поднять, если правка кода меняет производные таблицы
@@ -121,9 +128,7 @@ def cell_id(sheet: str, col: int, row: int) -> str:
     return f"{sheet}!{excel_col(col)}{row}"
 
 
-def parse_decimal_text(raw: str | None):
-    from decimal import Decimal, InvalidOperation
-
+def parse_decimal_text(raw: str | None) -> Decimal | None:
     if raw is None:
         return None
     text = str(raw).strip()

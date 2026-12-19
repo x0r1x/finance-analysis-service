@@ -82,13 +82,23 @@ def _report_rows(data: AuditInput) -> list[_ReportRow]:
         concept = declared_concept(binding)
         # Сальдо по строке 4400 тоже может быть опубликованным чистым потоком.
         role = _TOTAL if concept == "cash_net" else concept
-        row = data.rows_by_key.get(binding.get("row_key"))
+        row_key = binding.get("row_key")
+        row = data.rows_by_key.get(row_key) if isinstance(row_key, str) else None
         if row is None or row.get("check_row"):
             continue
-        if not role and binding.get("status") == "not_applicable" and data.glossary is not None:
+        if (
+            not role
+            and binding.get("status") == "not_applicable"
+            and data.glossary is not None
+        ):
             hit = data.glossary.resolve(str(row.get("label") or ""))
-            if hit is not None and hit.concept == _FX and all(
-                fact.get("value_status") in _EMPTY for fact in data.facts_by_row.get(row["row_key"], ())
+            if (
+                hit is not None
+                and hit.concept == _FX
+                and all(
+                    fact.get("value_status") in _EMPTY
+                    for fact in data.facts_by_row.get(row["row_key"], ())
+                )
             ):
                 role = _FX
         if role not in _ROLES:
@@ -99,24 +109,42 @@ def _report_rows(data: AuditInput) -> list[_ReportRow]:
             continue
         facts: dict[str, dict[str, list[dict]]] = {}
         for fact in data.facts_by_row.get(row["row_key"], ()):
-            if fact.get("axis_kind") == "params" or not fact.get("axis_id") or not fact.get("period_id"):
+            if (
+                fact.get("axis_kind") == "params"
+                or not fact.get("axis_id")
+                or not fact.get("period_id")
+            ):
                 continue
-            facts.setdefault(fact["axis_id"], {}).setdefault(fact["period_id"], []).append(fact)
+            facts.setdefault(fact["axis_id"], {}).setdefault(
+                fact["period_id"], []
+            ).append(fact)
         path = _path(row)
         if not path and "label_path_json" not in row:
             path = tuple(str(row.get("label_path_text") or "").split(" › ")[:-1])
         if not path and row.get("parent_label"):
             path = (row["parent_label"],)
-        rows.append(_ReportRow(
-            role, row, binding, tuple(normalize_label(part) for part in path),
-            str(evidence.get("scenario") or scenario_of(row)), basis_of(binding)[0], component, facts,
-        ))
+        rows.append(
+            _ReportRow(
+                role,
+                row,
+                binding,
+                tuple(normalize_label(part) for part in path),
+                str(evidence.get("scenario") or scenario_of(row)),
+                basis_of(binding)[0],
+                component,
+                facts,
+            )
+        )
     return rows
 
 
 def _same_block(left: _ReportRow, right: _ReportRow) -> bool:
     block = left.row.get("block_id")
-    return bool(block and block == right.row.get("block_id") and left.row.get("sheet") == right.row.get("sheet"))
+    return bool(
+        block
+        and block == right.row.get("block_id")
+        and left.row.get("sheet") == right.row.get("sheet")
+    )
 
 
 def _structural_scope(left: _ReportRow, right: _ReportRow) -> bool:
@@ -127,7 +155,9 @@ def _report_family(left: _ReportRow, right: _ReportRow) -> bool:
     return _same_block(left, right) and left.path[:1] == right.path[:1]
 
 
-def _section_refs(data: AuditInput, totals: list[dict], by_cell: dict[str, _ReportRow]) -> set[str]:
+def _section_refs(
+    data: AuditInput, totals: list[dict], by_cell: dict[str, _ReportRow]
+) -> set[str]:
     return {
         ref
         for total in totals
@@ -138,7 +168,9 @@ def _section_refs(data: AuditInput, totals: list[dict], by_cell: dict[str, _Repo
 
 
 def _reports(
-    data: AuditInput, rows: list[_ReportRow], axis: str,
+    data: AuditInput,
+    rows: list[_ReportRow],
+    axis: str,
 ) -> list[tuple[_ReportRow, list[_ReportRow]]]:
     local = [row for row in rows if axis in row.facts and row.role in _REQUIRED]
     sections = [row for row in local if row.role in _SECTIONS]
@@ -152,26 +184,41 @@ def _reports(
             if by_cell[ref].row.get("sheet") == total.row.get("sheet")
         }
         related = [
-            section for section in sections
-            if (not total.component and _report_family(total, section)) or (
-                section.scenario == total.scenario and section.key in linked and any(
-                    peer.key in linked and peer.scenario == total.scenario and peer.role != section.role
+            section
+            for section in sections
+            if (not total.component and _report_family(total, section))
+            or (
+                section.scenario == total.scenario
+                and section.key in linked
+                and any(
+                    peer.key in linked
+                    and peer.scenario == total.scenario
+                    and peer.role != section.role
                     and _report_family(section, peer)
                     for peer in sections
                 )
             )
         ]
         if (related or linked) and not any(
-            _structural_scope(total, prior) and total.scenario == prior.scenario for prior, _ in reports
+            _structural_scope(total, prior) and total.scenario == prior.scenario
+            for prior, _ in reports
         ):
             reports.append((total, related))
-    claimed = {section.key for total, related in reports for section in related if section.scenario == total.scenario}
+    claimed = {
+        section.key
+        for total, related in reports
+        for section in related
+        if section.scenario == total.scenario
+    }
     for section in sections:
         if section.key in claimed:
             continue
         related = [
-            other for other in sections
-            if other.key not in claimed and other.scenario == section.scenario and _report_family(section, other)
+            other
+            for other in sections
+            if other.key not in claimed
+            and other.scenario == section.scenario
+            and _report_family(section, other)
         ]
         if len({other.role for other in related}) >= 2:
             reports.append((section, related))
@@ -205,7 +252,11 @@ def _linked_sections(
     if link is None or link.truncated:
         return []
     refs = signed_refs(link.formula, source, _section_refs(data, totals, by_cell))
-    if refs is None or len(refs) != len(_SECTIONS) or any(sign != 1 for _, sign in refs):
+    if (
+        refs is None
+        or len(refs) != len(_SECTIONS)
+        or any(sign != 1 for _, sign in refs)
+    ):
         return []
     selected = [by_cell[cell] for cell, _ in refs]
     first = selected[0]
@@ -215,7 +266,9 @@ def _linked_sections(
         or any(not _report_family(first, row) for row in (*selected, *structural))
         or any(
             row.scenario != anchor.scenario
-            or not any(fact["cell_id"] == cell for fact in row.facts[axis].get(period, ()))
+            or not any(
+                fact["cell_id"] == cell for fact in row.facts[axis].get(period, ())
+            )
             for row, (cell, _) in zip(selected, refs, strict=True)
         )
     ):
@@ -227,7 +280,11 @@ def _linked_sections(
 
 
 def _check_report(
-    data: AuditInput, rows: list[_ReportRow], anchor: _ReportRow, related: list[_ReportRow], axis: str,
+    data: AuditInput,
+    rows: list[_ReportRow],
+    anchor: _ReportRow,
+    related: list[_ReportRow],
+    axis: str,
 ) -> list[SectionCheck]:
     candidates: dict[str, list[_ReportRow]] = defaultdict(list)
     compatible: dict[str, list[_ReportRow]] = defaultdict(list)
@@ -251,21 +308,43 @@ def _check_report(
         linked = _linked_sections(data, anchor, axis, period, by_cell, structural)
         selected: dict[str, tuple[_ReportRow, dict]] = {}
         for role in _REQUIRED:
-            local = compatible[role] + [row for row in linked if row.role == role and row not in compatible[role]]
+            local = compatible[role] + [
+                row
+                for row in linked
+                if row.role == role and row not in compatible[role]
+            ]
             matched, reason = _select(
-                data, check, role, anchor, local, candidates[role], role in declared,
+                data,
+                check,
+                role,
+                anchor,
+                local,
+                candidates[role],
+                role in declared,
             )
             if reason:
                 check.issues[role] = reason
             if matched is not None:
                 selected[role] = matched
         effects = [
-            row for row in rows
-            if row.role == _FX and (axis in row.facts or not row.facts) and row.scenario == anchor.scenario
+            row
+            for row in rows
+            if row.role == _FX
+            and (axis in row.facts or not row.facts)
+            and row.scenario == anchor.scenario
             and (
-                any(_structural_scope(section, row) for section in (anchor, *structural, *linked))
-                or (linked and _same_block(linked[0], row) and row.path
-                    and all(section.path[:len(row.path)] == row.path for section in linked))
+                any(
+                    _structural_scope(section, row)
+                    for section in (anchor, *structural, *linked)
+                )
+                or (
+                    linked
+                    and _same_block(linked[0], row)
+                    and row.path
+                    and all(
+                        section.path[: len(row.path)] == row.path for section in linked
+                    )
+                )
             )
         ]
         if effects:
@@ -302,10 +381,17 @@ def _select(
         return None, "ambiguous_row"
     row = aligned[0]
     binding = row.binding
-    named_empty = binding.get("status") == "not_applicable" and not declared_concept(binding)
-    if binding.get("stale") or (binding.get("status") not in _BOUND and not named_empty):
+    named_empty = binding.get("status") == "not_applicable" and not declared_concept(
+        binding
+    )
+    if binding.get("stale") or (
+        binding.get("status") not in _BOUND and not named_empty
+    ):
         return None, "unavailable_binding"
-    if declared_concept(binding) in data.absent and binding.get("source") != "confirmed":
+    if (
+        declared_concept(binding) in data.absent
+        and binding.get("source") != "confirmed"
+    ):
         return None, "declared_absent"
     facts = row.facts.get(check.axis_id, {}).get(check.period_id, ())
     if len(facts) != 1:
@@ -337,10 +423,15 @@ def _select_fx(
         for facts in periods.values()
         for fact in facts
     }
-    sections = {fact["cell_id"] for role, (_, fact) in selected.items() if role in _SECTIONS}
+    sections = {
+        fact["cell_id"] for role, (_, fact) in selected.items() if role in _SECTIONS
+    }
     section_graph = dict(targets)
-    published_graph = {**targets, **dict.fromkeys(sections, ())}
-    applications = []
+    published_graph: dict[str, tuple[int, ...] | None] = {
+        **targets,
+        **dict.fromkeys(sections, ()),
+    }
+    applications: list[tuple[str, str, int]] = []
     for role, (row, fact) in selected.items():
         source = fact["cell_id"]
         graph = published_graph if role == _TOTAL else section_graph
@@ -348,7 +439,9 @@ def _select_fx(
             signs = _fx_terms(data, check, source, graph, set())
         except RecursionError:
             signs = None
-        if signs is None or (signs and metadata_factor(row.row) != metadata_factor(effect.row)):
+        if signs is None or (
+            signs and metadata_factor(row.row) != metadata_factor(effect.row)
+        ):
             check.issues[_FX] = "fx_inclusion_unknown"
             return
         applications.extend((role, source, sign) for sign in signs)
@@ -359,7 +452,10 @@ def _select_fx(
     else:
         selected[_FX] = matched
         if applications and applications[0][0] != _TOTAL:
-            check.embedded_fx = {"cell_id": fx_cell, "section_cell_id": applications[0][1]}
+            check.embedded_fx = {
+                "cell_id": fx_cell,
+                "section_cell_id": applications[0][1],
+            }
 
 
 def _fx_terms(
@@ -390,11 +486,15 @@ def _fx_terms(
     signed = signed_refs(link.formula, source, set(refs))
     terms = None
     if signed is not None and all(refs[ref] is not None for ref, _ in signed):
-        terms = tuple(sign * item for ref, sign in signed for item in refs[ref])
+        terms = tuple(sign * item for ref, sign in signed for item in (refs[ref] or ()))
         fact = data.facts_by_cell.get(source)
         if terms and (
             link.period_id not in (None, check.period_id)
-            or (fact is not None and (fact["axis_id"], fact["period_id"]) != (check.axis_id, check.period_id))
+            or (
+                fact is not None
+                and (fact["axis_id"], fact["period_id"])
+                != (check.axis_id, check.period_id)
+            )
         ):
             terms = None
     known[source] = terms
@@ -418,7 +518,9 @@ def _measure_issue(data: AuditInput, row: dict, target: str | None) -> str | Non
     currency = _currency(row)
     unit = row.get("unit")
     if row.get("unit_per") or (
-        unit != "money" and (data.unit_currency.get(unit) or unit) != currency
+        unit != "money"
+        and ((data.unit_currency.get(unit) if isinstance(unit, str) else None) or unit)
+        != currency
     ):
         return "unit_mismatch"
     if not currency:
@@ -428,7 +530,9 @@ def _measure_issue(data: AuditInput, row: dict, target: str | None) -> str | Non
     return None
 
 
-def _calculate(data: AuditInput, check: SectionCheck, selected: dict[str, tuple[_ReportRow, dict]]) -> None:
+def _calculate(
+    data: AuditInput, check: SectionCheck, selected: dict[str, tuple[_ReportRow, dict]]
+) -> None:
     target = selected.get(_TOTAL)
     if target is not None:
         check.currency = _currency(target[0].row)
@@ -447,9 +551,26 @@ def _calculate(data: AuditInput, check: SectionCheck, selected: dict[str, tuple[
                 check.issues[role] = "missing_value"
             elif role == _FX and check.embedded_fx is not None:
                 continue
-            elif check.factor is not None and check.factor.is_finite() and check.factor > 0:
-                check.inputs.append(CashInput(
-                    role, declared_concept(candidate.binding), fact, raw, factor, raw * factor / check.factor,
-                ))
+            elif (
+                check.factor is not None
+                and check.factor.is_finite()
+                and check.factor > 0
+            ):
+                check.inputs.append(
+                    CashInput(
+                        role,
+                        declared_concept(candidate.binding),
+                        fact,
+                        raw,
+                        factor,
+                        raw * factor / check.factor,
+                    )
+                )
         if not check.issues:
-            check.residual = sum(item.value if item.role != _TOTAL else -item.value for item in check.inputs)
+            check.residual = sum(
+                (
+                    item.value if item.role != _TOTAL else -item.value
+                    for item in check.inputs
+                ),
+                Decimal(0),
+            )

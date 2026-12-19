@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from finance_analysis.application.analyses.definitions import (
     absent_params,
     composed_definitions,
@@ -22,6 +24,7 @@ from finance_analysis.application.analyses.evidence import (
 from finance_analysis.application.analyses.evidence import dim_rows as load_dim_rows
 from finance_analysis.application.analyses.target import Target, pinned
 from finance_analysis.application.sheet_roles import load_sheet_roles
+from finance_analysis.domain.audit import Rule
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.calculation import (
     AVERAGE_STOCK_METRICS,
@@ -72,9 +75,7 @@ def _metric_inputs(metric, common, bindings, dim_rows):
     if metric == "total_debt":
         # Bindings не хранят иерархию и меры строки проекции. Передаём
         # их отдельно: единицы расчёта уже учтены в фактах.
-        debt_rows = {
-            row["row_key"]: row for row in dim_rows if row.get("row_key")
-        }
+        debt_rows = {row["row_key"]: row for row in dim_rows if row.get("row_key")}
         return {
             **common,
             "bindings": [
@@ -145,9 +146,7 @@ def _accept_metric(
         "metric_mismatch",
         "variant_mismatch",
     }:
-        warnings.append(
-            {"code": result["reason"], "params": {"metric": metric}}
-        )
+        warnings.append({"code": result["reason"], "params": {"metric": metric}})
     if use == "optional" and result["status"] in {
         "needs_input",
         "missing_input",
@@ -197,15 +196,24 @@ def _accept_metric(
     uses.append(entry)
 
 
-def _metric_catalog(svc, metrics, body, verdict, named_dscr, variant_of, profile_ref, warnings, semantic_model_version):
+def _metric_catalog(
+    svc,
+    metrics,
+    body,
+    verdict,
+    named_dscr,
+    variant_of,
+    profile_ref,
+    warnings,
+    semantic_model_version,
+):
     """Каталог покрытия, определения и карты понятий для одного прогона."""
 
     money = frozenset(
         name for name, item in svc.catalog.concepts.items() if item.unit == "money"
     )
     aggregations = {
-        name: item.effective_aggregation
-        for name, item in svc.catalog.concepts.items()
+        name: item.effective_aggregation for name, item in svc.catalog.concepts.items()
     }
     outflows = frozenset(
         name
@@ -240,7 +248,15 @@ def _metric_catalog(svc, metrics, body, verdict, named_dscr, variant_of, profile
     return money, aggregations, outflows, cover_catalog, definitions, profile_expression
 
 
-class MetricsMixin:
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses._contracts import (
+        AnalysesSelf as _MetricsBase,
+    )
+else:
+    _MetricsBase = object
+
+
+class MetricsMixin(_MetricsBase):
     """Расчёт строк метрик."""
 
     async def compute_metrics(
@@ -278,6 +294,7 @@ class MetricsMixin:
                 "профиль: adscr_direction или llcr_basis вне списка",
                 extra={"directions": list(DIRECTIONS), "bases": list(BASES)},
             )
+        absent = await self._absent(job_id, target)
         common = {
             "facts": facts,
             "bindings": bindings,
@@ -286,22 +303,37 @@ class MetricsMixin:
             "explicit_phases": explicit,
             "sign_convention": body.get("sign_convention") or "outflow_negative",
             "marker_class": body.get("marker_class"),
-            "absent": await self._absent(job_id, target),
+            "absent": absent,
         }
         statement_sheets = frozenset(load_sheet_roles().statement)
         verdict = await svc.resolve_model_type(job_id, target.head)
         labels = decision_labels(verdict)
-        computed = []
-        needs = []
-        warnings = []
+        computed: list[object] = []
+        needs: list[object] = []
+        warnings: list[object] = []
         uses = []
         evidences: list = []
         branch_traces: list[dict] = []
         profile_ref = target.head.versions.get("profile")
         variant_of = execution_mod.confirmed_variants(svc.model_types, verdict)
         named_dscr = dscr_variant(svc.model_types, verdict, body)
-        money, aggregations, outflows, cover_catalog, definitions, profile_expression = _metric_catalog(
-            svc, metrics, body, verdict, named_dscr, variant_of, profile_ref, warnings, target.semantic_model
+        (
+            money,
+            aggregations,
+            outflows,
+            cover_catalog,
+            definitions,
+            profile_expression,
+        ) = _metric_catalog(
+            svc,
+            metrics,
+            body,
+            verdict,
+            named_dscr,
+            variant_of,
+            profile_ref,
+            warnings,
+            target.semantic_model,
         )
         plans = execution_mod.plans_for(
             metrics,
@@ -311,7 +343,7 @@ class MetricsMixin:
             dscr_variant=named_dscr,
             interest_order=svc.model_types.interest_order,
             row_fallbacks=svc.model_types.row_fallbacks,
-            absent=common["absent"],
+            absent=absent,
             facts=facts,
             links=links,
             statement_sheets=statement_sheets,
@@ -427,14 +459,14 @@ class MetricsMixin:
                 primary=verdict.primary,
                 bindings=bindings,
                 facts=facts,
-                absent=common["absent"],
+                absent=absent,
             )
             or cite_type_book_rows(
                 source=verdict.source,
                 primary=verdict.primary,
                 bindings=bindings,
                 facts=facts,
-                absent=common["absent"],
+                absent=absent,
             ),
         }
 
@@ -465,7 +497,7 @@ class MetricsMixin:
             self.host.model_types, decision_labels(verdict), RATIO_METRICS
         )
         wanted = set(metrics) & live
-        rules = []
+        rules: list[Rule] = []
         if wanted & set(METRIC_INPUTS["debt_service"]):
             rules.append(PERIOD_GRAIN_MISMATCH)
         absent_needed = {
@@ -514,4 +546,3 @@ class MetricsMixin:
             or item.params.get("concept") in absent_needed
         ]
         return _AttachedFindings(kept, publications)
-

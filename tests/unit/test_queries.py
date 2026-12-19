@@ -18,7 +18,12 @@ _JOB = "ab" * 32
 
 
 def _head() -> Head:
-    return Head(build_key="build", state_seq=1, derive_key="derive", versions={"glossary": "g-1"})
+    return Head(
+        build_key="build",
+        state_seq=1,
+        derive_key="derive",
+        versions={"glossary": "g-1"},
+    )
 
 
 class _Books:
@@ -73,7 +78,9 @@ def _queries(answer, table: _Table | None = None) -> tuple[Queries, _Books, _Que
 @pytest.mark.asyncio
 async def test_accepted_open_does_not_call_the_port():
     queries, _books, query = _queries(Accepted({"id": "op"}))
-    assert await queries.series(_JOB, {"row_keys": ["r"]}, Actor(), wait_sec=1) == Accepted({"id": "op"})
+    assert await queries.series(
+        _JOB, {"row_keys": ["r"]}, Actor(), wait_sec=1
+    ) == Accepted({"id": "op"})
     assert query.sqls == []
     assert query.cubes == []
 
@@ -108,7 +115,9 @@ async def test_series_rejects_a_non_string_filter():
 @pytest.mark.asyncio
 async def test_marker_uses_period_marker_not_marker_class():
     queries, _books, query = _queries((_head(), False))
-    await queries.series(_JOB, {"row_keys": ["r"], "marker": "факт"}, Actor(), wait_sec=1)
+    await queries.series(
+        _JOB, {"row_keys": ["r"], "marker": "факт"}, Actor(), wait_sec=1
+    )
     sql = query.sqls[0]
     assert "period_marker = 'факт'" in sql
     assert "marker_class" not in sql
@@ -118,7 +127,10 @@ async def test_marker_uses_period_marker_not_marker_class():
 async def test_concepts_keep_the_phase0_warning_and_the_filter():
     queries, _books, query = _queries((_head(), False))
     body = await queries.series(_JOB, {"concepts": ["revenue"]}, Actor(), wait_sec=1)
-    assert {"code": "concepts_unmapped_in_phase0", "params": {"concepts": ["revenue"]}} in body["warnings"]
+    assert {
+        "code": "concepts_unmapped_in_phase0",
+        "params": {"concepts": ["revenue"]},
+    } in body["warnings"]
     assert "effective_concept IN ('revenue')" in query.sqls[0]
 
 
@@ -136,8 +148,12 @@ async def test_slice_reads_dict_rows_once_and_puts_freshness_in_citations():
     assert body["citations"] == [{"code": "freshness_unknown", "params": {}}]
     assert body["warnings"] == []
     assert body["is_latest"] is None
-    assert body["result_data"]["tables"] == [{"id": "slice", "columns": ["row_key", "value_sum"], "rows": [["rk", "10"]]}]
-    assert query.cubes == [{"cube": "series_cube", "measures": ["value_sum"], "dimensions": ["row_key"]}]
+    assert body["result_data"]["tables"] == [
+        {"id": "slice", "columns": ["row_key", "value_sum"], "rows": [["rk", "10"]]}
+    ]
+    assert query.cubes == [
+        {"cube": "series_cube", "measures": ["value_sum"], "dimensions": ["row_key"]}
+    ]
 
 
 @pytest.mark.asyncio
@@ -146,7 +162,12 @@ async def test_slice_rejects_measures_and_dimensions_outside_the_sets():
     with pytest.raises(InvalidArgument, match="measures вне белого списка"):
         await queries.slice(_JOB, {"measures": ["nope"]}, Actor(), wait_sec=1)
     with pytest.raises(InvalidArgument, match="dimensions вне белого списка"):
-        await queries.slice(_JOB, {"measures": ["value_sum"], "dimensions": ["nope"]}, Actor(), wait_sec=1)
+        await queries.slice(
+            _JOB,
+            {"measures": ["value_sum"], "dimensions": ["nope"]},
+            Actor(),
+            wait_sec=1,
+        )
     assert query.cubes == []
 
 
@@ -156,4 +177,7 @@ def test_queries_module_does_not_import_the_facade():
         if isinstance(node, ast.ImportFrom):
             assert node.module != "finance_analysis.application.service"
         if isinstance(node, ast.Import):
-            assert all(alias.name != "finance_analysis.application.service" for alias in node.names)
+            assert all(
+                alias.name != "finance_analysis.application.service"
+                for alias in node.names
+            )
