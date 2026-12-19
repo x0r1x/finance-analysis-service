@@ -76,6 +76,21 @@ markers = [
   "eval: прогон точности типа модели; К3 в него не входит",
 ]
 
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+extend-select = [
+  "E4",
+  "E7",
+  "E9",
+  "F",
+  "W",
+  "ICN",
+  "SLOT",
+  "ERA",
+]
+
 [tool.importlinter]
 root_packages = ["finance_analysis"]
 include_external_packages = true
@@ -464,3 +479,69 @@ forbidden_modules = [
   "finance_analysis.application.service",
 ]
 allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "HTTP routes stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.adapters.api.route.analyses",
+  "finance_analysis.adapters.api.route.books",
+  "finance_analysis.adapters.api.route.book_views",
+  "finance_analysis.adapters.api.route.glossary",
+  "finance_analysis.adapters.api.route.metrics_catalog",
+  "finance_analysis.adapters.api.route.operations",
+  "finance_analysis.adapters.api.route.profiles",
+  "finance_analysis.adapters.api.route.registry",
+]
+allowed_importers = [
+  "finance_analysis.adapters.api.route",
+]
+
+[[tool.importlinter.contracts]]
+name = "Prompt loader stays behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.application.prompts.loader",
+]
+allowed_importers = [
+  "finance_analysis.application.prompts",
+]
+
+[[tool.importlinter.contracts]]
+name = "Audit rules stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.plugins.rules.cash",
+  "finance_analysis.plugins.rules.cash_section_identity",
+  "finance_analysis.plugins.rules.cfo_bridge",
+  "finance_analysis.plugins.rules.checks",
+  "finance_analysis.plugins.rules.coverage",
+  "finance_analysis.plugins.rules.cycles",
+  "finance_analysis.plugins.rules.debt_rollforward_identity",
+  "finance_analysis.plugins.rules.formulas",
+  "finance_analysis.plugins.rules.gross_profit_identity",
+  "finance_analysis.plugins.rules.noi",
+  "finance_analysis.plugins.rules.ratios",
+  "finance_analysis.plugins.rules.refs",
+  "finance_analysis.plugins.rules.registry",
+  "finance_analysis.plugins.rules.structure",
+]
+allowed_importers = [
+  "finance_analysis.plugins.rules",
+]
+
+[[tool.importlinter.contracts]]
+name = "Redis adapter internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.adapters.redis.cache",
+  "finance_analysis.adapters.redis.client",
+  "finance_analysis.adapters.redis.idempotency",
+  "finance_analysis.adapters.redis.limits",
+  "finance_analysis.adapters.redis.locks",
+  "finance_analysis.adapters.redis.pubsub",
+  "finance_analysis.adapters.redis.runtime",
+]
+allowed_importers = [
+  "finance_analysis.adapters.redis",
+]

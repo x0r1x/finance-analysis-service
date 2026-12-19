@@ -17,7 +17,7 @@ from taskiq.schedule_sources import LabelScheduleSource
 
 from finance_analysis.adapters.queue.jobs import build_broker, open_schedule
 from finance_analysis.adapters.queue.names import MAINTENANCE
-from finance_analysis.adapters.redis.runtime import RedisRuntime, version_at_least
+from finance_analysis.adapters.redis import RedisRuntime, version_at_least
 from finance_analysis.settings import Settings, load_settings
 
 

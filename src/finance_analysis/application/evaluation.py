@@ -300,7 +300,8 @@ class Evaluator:
             moved = sorted(concept for concept in set(before) & set(after) if before[concept] != after[concept])
             if moved:
                 reasons.append(f"primary_moved:{job_id}")
-            bound = lambda items: sum(1 for r in items if r.get("status") in {"bound", "bound_with_warning"})
+            def bound(items):
+                return sum(1 for r in items if r.get("status") in {"bound", "bound_with_warning"})
             books.append(
                 {
                     "job_id": job_id,

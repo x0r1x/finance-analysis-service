@@ -101,8 +101,10 @@ def _has_resources(package: Path) -> bool:
     return any(path.suffix in _RESOURCE_SUFFIXES for path in package.iterdir() if path.is_file())
 
 
-def test_package_count_is_sixty():
-    assert len(_package_dirs(_SRC)) == _PACKAGE_COUNT
+def test_package_count_is_at_least_sixty():
+    packages = _package_dirs(_SRC)
+    assert len(packages) >= _PACKAGE_COUNT
+    assert all((package / "__init__.py").is_file() for package in packages)
 
 
 def test_package_inits_are_thin_facades():

@@ -91,7 +91,7 @@ from finance_analysis.domain.model_types import (
     confirmed_variants,
     decision_labels,
 )
-from finance_analysis.plugins.rules.coverage import (
+from finance_analysis.plugins.rules import (
     MISSING_TOTAL_ROW,
     PERIOD_GRAIN_MISMATCH,
 )

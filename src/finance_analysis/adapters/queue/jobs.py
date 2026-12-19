@@ -31,7 +31,7 @@ from finance_analysis.adapters.queue.names import (
 )
 from finance_analysis.adapters.queue.reconcile.operations import reconcile_operations
 from finance_analysis.adapters.queue.retry import FasRetryMiddleware
-from finance_analysis.adapters.redis.client import open_redis
+from finance_analysis.adapters.redis import open_redis
 from finance_analysis.adapters.storage import open_storage
 from finance_analysis.application.operations import create_op
 from finance_analysis.domain.book import Actor

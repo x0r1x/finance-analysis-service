@@ -227,7 +227,7 @@ async def _service_stage(name: str, args: dict, op_id: str) -> dict:
     не считается успехом.
     """
 
-        
+
     service = await runtime_mod.current_worker_service()
     handler = service.stages[name]
     call = dict(args)
