@@ -265,7 +265,7 @@ def test_alt_without_pref_in_that_language_fails():
 
 def test_replace_upload_reads_and_profile_list(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
 
     async def run():
         gloss = GlossaryStore(LocalStore(tmp_path))
@@ -298,7 +298,7 @@ def test_null_clears_actuals_end_and_sheet_class_and_omission_keeps_them(tmp_pat
     """Явный null снимает границу и класс листа. Пропуск поля их не трогает. null у dscr отвергается."""
 
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
     from finance_analysis.domain.kernel import InvalidArgument
 
     async def run():
@@ -351,7 +351,7 @@ def test_null_clears_actuals_end_and_sheet_class_and_omission_keeps_them(tmp_pat
 
 def test_two_decision_kinds_stay_and_a_failed_proposal_stays_open(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
     from finance_analysis.application.journal import Journal
     from finance_analysis.domain.book import Actor
     from finance_analysis.domain.kernel import InvalidArgument, fold
@@ -608,7 +608,7 @@ def test_catch_glossary_remaps_a_newer_version_once():
 
 def test_ensure_does_not_publish_bootstrap_and_impact_is_501(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
     from finance_analysis.domain.kernel import NotFound, NotImplementedYet
 
     async def run():
@@ -645,9 +645,10 @@ def test_ensure_does_not_publish_bootstrap_and_impact_is_501(tmp_path):
 
 
 def test_bootstrap_recovers_orphan_release_and_converges(tmp_path):
-    from finance_analysis.adapters.queue.learning_tasks import _active
+    from finance_analysis.adapters.queue.maintenance.learning import _active
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import HEAD, GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
+    from finance_analysis.application.glossary.persistence import HEAD
     from finance_analysis.domain.kernel import NotFound
 
     async def run():

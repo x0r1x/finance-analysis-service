@@ -27,7 +27,7 @@ from finance_analysis.adapters.api.http import (
 )
 from finance_analysis.adapters.api.problems import problem_response
 from finance_analysis.adapters.api.route import register as register_routes
-from finance_analysis.adapters.queue.embedded import embedded_workers_ready
+from finance_analysis.adapters.queue.processes.embedded import embedded_workers_ready
 from finance_analysis.domain.book import FAS_VERSION, Actor
 from finance_analysis.domain.kernel import (
     Deadline,

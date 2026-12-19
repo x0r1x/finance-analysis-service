@@ -8,8 +8,9 @@ import time
 import pytest
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
+from finance_analysis.adapters.queue.execution.runner import _stage
+from finance_analysis.adapters.queue.reconcile.operations import reconcile_operations
 from finance_analysis.adapters.queue.runtime import WorkerRuntime
-from finance_analysis.adapters.queue.tasks import _stage, reconcile_operations
 from finance_analysis.application import keys
 from finance_analysis.application.operations import create_op
 from finance_analysis.domain.book import Actor
@@ -63,6 +64,7 @@ async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(local_se
         schedule=None,
         broker=broker,
         locks=redis_runtime,
+        service_factory=None,
     )
     try:
         left = await reconcile_operations()

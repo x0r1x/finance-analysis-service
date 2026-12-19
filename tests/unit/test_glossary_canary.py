@@ -8,7 +8,7 @@ from finance_analysis.adapters.storage.store import LocalStore
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
 from finance_analysis.application.catalog import load_catalog, load_git_document
 from finance_analysis.application.examples import ExampleStore
-from finance_analysis.application.glossary_store import GlossaryStore
+from finance_analysis.application.glossary import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.ports import Models
 from finance_analysis.domain.periods import canary_verdict, glossary_for_job
@@ -19,7 +19,8 @@ CATALOG = load_catalog()
 
 def _learning(tmp_path, **settings):
     store = LocalStore(tmp_path)
-    glossary = GlossaryStore(store)
+    configured = Settings(FAS_REDIS_URL="redis://unused", **settings)
+    glossary = GlossaryStore(store, model_type_max_labels=configured.model_type_max_labels)
     learning = Learning(
         store,
         PyarrowParquet(),
@@ -27,7 +28,7 @@ def _learning(tmp_path, **settings):
         ExampleStore(store, PyarrowParquet(), NumpyIndex(), model=""),
         Models(),
         HdbscanCluster(),
-        Settings(FAS_REDIS_URL="redis://unused", **settings),
+        configured,
     )
     return learning, glossary
 

@@ -152,7 +152,7 @@ def test_health_ready_does_not_block_before_ping():
 
     live = _named(ROOT / "adapters" / "api" / "app.py", "live")
     route = _named(ROOT / "adapters" / "api" / "app.py", "ready")
-    service = _named(ROOT / "application" / "service.py", "ready")
+    service = _named(ROOT / "application" / "service" / "book_views" / "health.py", "ready")
     assert isinstance(live, ast.AsyncFunctionDef)
     assert isinstance(route, ast.AsyncFunctionDef)
     assert isinstance(service, ast.AsyncFunctionDef)

@@ -8,10 +8,10 @@ import json
 import sys
 
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.requeue import requeue_dlq
+from finance_analysis.adapters.queue.processes.requeue import requeue_dlq
 from finance_analysis.adapters.storage.store import build_storage
 from finance_analysis.adapters.storage.sync import sync_stores
-from finance_analysis.application.glossary_store import GlossaryStore
+from finance_analysis.application.glossary import GlossaryStore
 from finance_analysis.settings import Settings
 
 
@@ -54,7 +54,10 @@ async def _sync(source: str, destination: str, *, dry_run: bool, verify: bool) -
 async def _export() -> None:
     settings = Settings()
     store = build_storage(settings)
-    print(await GlossaryStore(store).export_patch(), end="")
+    print(
+        await GlossaryStore(store, model_type_max_labels=settings.model_type_max_labels).export_patch(),
+        end="",
+    )
 
 
 async def _restore_findings(job_id: str, analysis_id: str, op_id: str) -> None:

@@ -81,7 +81,10 @@ RETIRED = (
 )
 
 CALLERS = (
-    "src/finance_analysis/application/service.py",
+    "src/finance_analysis/application/service/facade.py",
+    "src/finance_analysis/application/service/loads/ingestion.py",
+    "src/finance_analysis/application/service/analysis_flow/runner.py",
+    "src/finance_analysis/application/service/book_views/health.py",
     "src/finance_analysis/application/compare.py",
     "src/finance_analysis/application/tools.py",
     "src/finance_analysis/application/runtime_matrix.py",

@@ -141,7 +141,7 @@ async def test_lifespan_shutdown_continues_when_pubsub_fails(monkeypatch):
 
 
 async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path):
-    import finance_analysis.adapters.queue.worker as worker_mod
+    import finance_analysis.adapters.queue.processes.worker as worker_mod
 
     order: list[str] = []
     locks = SimpleNamespace(
@@ -205,7 +205,7 @@ async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path)
 
 @pytest.mark.parametrize("fails", ["startup", "ready"])
 async def test_worker_clears_runtime_when_startup_or_ready_file_fails(monkeypatch, tmp_path, fails):
-    import finance_analysis.adapters.queue.worker as worker_mod
+    import finance_analysis.adapters.queue.processes.worker as worker_mod
 
     order: list[str] = []
     locks = SimpleNamespace(
@@ -257,7 +257,7 @@ async def test_worker_clears_runtime_when_startup_or_ready_file_fails(monkeypatc
 
 
 async def test_shutdown_cached_stops_owner_models_and_builder():
-    from finance_analysis.adapters.queue import learning_tasks
+    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
 
     closed: list[str] = []
     service = SimpleNamespace(
@@ -298,7 +298,7 @@ async def test_shutdown_cached_stops_owner_models_and_builder():
 
 async def test_shutdown_cached_closes_learning_models_when_settle_fails():
     from finance_analysis.adapters import ml
-    from finance_analysis.adapters.queue import learning_tasks
+    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
 
     closed: list[str] = []
     service = SimpleNamespace(
@@ -341,7 +341,7 @@ async def test_shutdown_cached_closes_learning_models_when_settle_fails():
 
 async def test_shutdown_cached_closes_learning_models_without_a_service():
     from finance_analysis.adapters import ml
-    from finance_analysis.adapters.queue import learning_tasks
+    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
 
     closed: list[str] = []
     learning = SimpleNamespace(models="learning-models")

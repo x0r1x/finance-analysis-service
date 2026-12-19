@@ -712,7 +712,7 @@ def test_a_quarter_off_the_fiscal_grid_is_a_mismatch():
 
 def test_profile_stores_icr_definition_and_rejects_a_number(tmp_path):
     from finance_analysis.adapters.storage.store import LocalStore
-    from finance_analysis.application.glossary_store import GlossaryStore
+    from finance_analysis.application.glossary import GlossaryStore
     from finance_analysis.domain.kernel import InvalidArgument
 
     async def run():

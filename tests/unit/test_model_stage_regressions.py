@@ -9,17 +9,18 @@ from types import SimpleNamespace
 import pytest
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.learning_tasks import (
-    _mine_service,
-    shutdown_cached,
+from finance_analysis.adapters.queue.maintenance.learning import shutdown_cached
+from finance_analysis.adapters.queue.runtime import (
+    WorkerRuntime,
+    current_worker_service,
 )
-from finance_analysis.adapters.queue.runtime import WorkerRuntime
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.mapping_pipeline import (
     MappingPipeline,
     PipelineResult,
 )
 from finance_analysis.application.ports import Models
+from finance_analysis.bootstrap import compose_service
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.domain.mapping import Candidate, RowEvidence
 from finance_analysis.settings import Settings
@@ -150,7 +151,7 @@ async def test_embed_batches_are_64_and_shots_use_the_embed_timeout():
 
 async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monkeypatch):
     from finance_analysis.adapters.builder.http import HttpBuilder
-    from finance_analysis.adapters.queue import learning_tasks
+    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
     from finance_analysis.application.service import FasService
 
     built = {"n": 0}
@@ -171,7 +172,7 @@ async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monke
     async def close_builder(self) -> None:
         closed.append("builder")
 
-    monkeypatch.setattr(learning_tasks, "build_models", fake_build)
+    monkeypatch.setattr(runtime_mod, "build_models", fake_build)
     monkeypatch.setattr(HttpBuilder, "aclose", close_builder)
     runtime = WorkerRuntime(
         settings=_settings(tmp_path),
@@ -180,6 +181,7 @@ async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monke
         schedule=None,
         broker=None,
         locks=SimpleNamespace(cache_set=_unused),
+        service_factory=compose_service,
     )
     previous = runtime_mod.RUNTIME
     runtime_mod.RUNTIME = runtime
@@ -190,7 +192,7 @@ async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monke
 
         monkeypatch.setattr(FasService, "refresh_owner_lease", boom)
         with pytest.raises(RuntimeError, match="lease"):
-            await _mine_service()
+            await current_worker_service()
         assert door.closed is True
         assert closed == ["builder"]
         assert id(runtime) not in learning_tasks._SERVICE
@@ -208,16 +210,15 @@ async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monke
 
         monkeypatch.setattr(FasService, "refresh_owner_lease", refresh)
         compose_calls = {"n": 0}
-        real_compose = learning_tasks.compose_service
 
         def counting(*args, **kwargs):
             compose_calls["n"] += 1
-            return real_compose(*args, **kwargs)
+            return compose_service(*args, **kwargs)
 
-        monkeypatch.setattr(learning_tasks, "compose_service", counting)
-        first = asyncio.create_task(_mine_service())
+        runtime.service_factory = counting
+        first = asyncio.create_task(current_worker_service())
         await entered.wait()
-        second = asyncio.create_task(_mine_service())
+        second = asyncio.create_task(current_worker_service())
         await asyncio.sleep(0)
         assert compose_calls["n"] == 1
         release.set()

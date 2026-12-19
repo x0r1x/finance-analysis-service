@@ -15,7 +15,7 @@ from finance_analysis.application.catalog import (
     load_identities,
 )
 from finance_analysis.application.examples import ExampleStore
-from finance_analysis.application.glossary_store import GlossaryStore
+from finance_analysis.application.glossary import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.ports import Models
 from finance_analysis.domain.mapping import LabelingInput, lexical_relation, mine
@@ -497,7 +497,7 @@ def _learning(tmp_path, *, models=None):
     store = LocalStore(tmp_path)
     parquet = PyarrowParquet()
     settings = Settings(FAS_REDIS_URL="redis://unused", PROPOSE_MIN_BOOKS=2)
-    glossary = GlossaryStore(store)
+    glossary = GlossaryStore(store, model_type_max_labels=settings.model_type_max_labels)
     examples = ExampleStore(store, parquet, NumpyIndex(), model="fake-embed", refresh_sec=0)
     return Learning(store, parquet, glossary, examples, models or Models(), HdbscanCluster(), settings), glossary
 

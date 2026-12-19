@@ -38,7 +38,7 @@ def _chains(path: Path) -> set[tuple[str, ...]]:
 
 
 _JOURNAL = frozenset({"create_op", "finish_op", "get_op", "wait_op", "cancel_op", "list_ops"})
-_SERVICE = _ROOT / "src/finance_analysis/application/service.py"
+_SERVICE = _ROOT / "src/finance_analysis/application/service/facade.py"
 
 _BARE_SAMPLE = """
 class Facade:

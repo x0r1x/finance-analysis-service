@@ -121,7 +121,7 @@ source_modules = [
   "finance_analysis.application.examples",
   "finance_analysis.application.explain",
   "finance_analysis.application.financial_catalog",
-  "finance_analysis.application.glossary_store",
+  "finance_analysis.application.glossary",
   "finance_analysis.application.impact",
   "finance_analysis.application.keys",
   "finance_analysis.application.learning",
@@ -191,6 +191,82 @@ layers = [
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "Glossary internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.application.glossary.persistence",
+  "finance_analysis.application.glossary.profiles",
+  "finance_analysis.application.glossary.proposals",
+  "finance_analysis.application.glossary.reads",
+  "finance_analysis.application.glossary.releases",
+  "finance_analysis.application.glossary.store",
+]
+allowed_importers = [
+  "finance_analysis.application.glossary",
+]
+
+[[tool.importlinter.contracts]]
+name = "Glossary package layers"
+type = "layers"
+containers = ["finance_analysis.application.glossary"]
+layers = [
+  "store",
+  "releases | profiles | proposals | reads",
+  "persistence",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Glossary does not import the facade or settings"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.application.glossary",
+]
+forbidden_modules = [
+  "finance_analysis.application.service",
+  "finance_analysis.settings",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Service internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.application.service.context",
+  "finance_analysis.application.service.facade",
+  "finance_analysis.application.service.loads",
+  "finance_analysis.application.service.decisions",
+  "finance_analysis.application.service.book_views",
+  "finance_analysis.application.service.glossary_flow",
+  "finance_analysis.application.service.analysis_flow",
+]
+allowed_importers = [
+  "finance_analysis.application.service",
+]
+
+[[tool.importlinter.contracts]]
+name = "Service package layers"
+type = "layers"
+containers = ["finance_analysis.application.service"]
+layers = [
+  "facade",
+  "decisions | book_views | glossary_flow | analysis_flow",
+  "loads",
+  "context",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Service use-case subpackages are independent"
+type = "independence"
+modules = [
+  "finance_analysis.application.service.decisions",
+  "finance_analysis.application.service.book_views",
+  "finance_analysis.application.service.glossary_flow",
+  "finance_analysis.application.service.analysis_flow",
+]
+
+[[tool.importlinter.contracts]]
 name = "Operations do not import the facade"
 type = "forbidden"
 source_modules = [
@@ -258,6 +334,47 @@ layers = [
   "locks | pubsub | limits | idempotency | cache",
   "client",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Queue adapter layers"
+type = "layers"
+containers = ["finance_analysis.adapters.queue"]
+layers = [
+  "worker | scheduler",
+  "processes",
+  "jobs",
+  "execution | reconcile | maintenance",
+  "interactive",
+  "broker",
+  "runtime | retry | names",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Queue worker subpackages are independent"
+type = "independence"
+modules = [
+  "finance_analysis.adapters.queue.execution",
+  "finance_analysis.adapters.queue.reconcile",
+  "finance_analysis.adapters.queue.maintenance",
+]
+
+[[tool.importlinter.contracts]]
+name = "Queue internals do not import bootstrap"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.adapters.queue.broker",
+  "finance_analysis.adapters.queue.execution",
+  "finance_analysis.adapters.queue.interactive",
+  "finance_analysis.adapters.queue.reconcile",
+  "finance_analysis.adapters.queue.maintenance",
+  "finance_analysis.adapters.queue.runtime",
+  "finance_analysis.adapters.queue.retry",
+  "finance_analysis.adapters.queue.names",
+  "finance_analysis.adapters.queue.jobs",
+]
+forbidden_modules = ["finance_analysis.bootstrap"]
+allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
 name = "Mapping layers"

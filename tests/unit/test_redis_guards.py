@@ -5,7 +5,8 @@ import asyncio
 import pytest
 import redis.asyncio as redis_async
 
-from finance_analysis.adapters.queue import tasks
+from finance_analysis.adapters.queue.execution import runner as tasks
+from finance_analysis.adapters.queue.interactive import delivery as delivery_tasks
 from finance_analysis.adapters.redis import locks as redis_locks
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import DependencyUnavailable, RequestInProgress
@@ -94,7 +95,9 @@ async def test_run_locked_deletes_heartbeat_after_the_beater(redis_runtime, monk
 
     monkeypatch.setattr(tasks.asyncio, "create_task", create)
     monkeypatch.setattr(tasks, "read_op", missing)
+    monkeypatch.setattr(delivery_tasks, "read_op", missing)
     monkeypatch.setattr(tasks, "append_event", ok)
+    monkeypatch.setattr(delivery_tasks, "append_event", ok)
     monkeypatch.setattr(tasks, "_stage", ok)
     monkeypatch.setattr(tasks, "_release_fair", ok)
     monkeypatch.setattr(redis_runtime.redis, "delete", delete)

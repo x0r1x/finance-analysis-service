@@ -39,7 +39,7 @@ _ALLOWED_OUTSIDE = frozenset(
             ("_active",),
         ),
         (
-            "src/finance_analysis/application/service.py",
+            "src/finance_analysis/application/service/context.py",
             "finance_analysis.domain.calculation.coverage.engine.metrics",
             ("_primaries",),
         ),

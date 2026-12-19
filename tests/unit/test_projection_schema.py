@@ -10,7 +10,7 @@ import pytest
 from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.adapters.wren.query import build_mdl
 from finance_analysis.application.project import project
-from finance_analysis.application.service import _match_periods
+from finance_analysis.application.service.decisions.periods import _match_periods
 from finance_analysis.domain.kernel import UnsupportedBuilderShape
 from tests.conftest import JOB
 

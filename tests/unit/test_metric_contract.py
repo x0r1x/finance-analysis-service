@@ -1176,7 +1176,7 @@ def test_profile_field_comes_from_the_implementation():
 
 
 def test_profile_store_does_not_keep_an_unnamed_list():
-    import finance_analysis.application.glossary_store as store
+    import finance_analysis.application.glossary as store
 
     assert not hasattr(store, "_UNNAMED_COVENANT")
     assert not hasattr(store, "profile_covenant_definitions")

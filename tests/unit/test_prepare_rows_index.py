@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 import anyio
 
-from finance_analysis.application import service as service_module
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.project import (
     _sign_map,
@@ -14,6 +13,7 @@ from finance_analysis.application.project import (
     prepare_rows,
 )
 from finance_analysis.application.service import FasService
+from finance_analysis.application.service.loads import derivation as derivation_module
 from finance_analysis.domain.periods import empty_series, exclusion, infer_row
 
 CATALOG = load_catalog()
@@ -232,8 +232,8 @@ def test_prepare_rows_scans_facts_once():
 async def test_derive_runs_sync_binding_off_the_event_loop(monkeypatch):
     main = threading.get_ident()
     seen = {"prepare": [], "derive": []}
-    real_prepare = service_module.prepare_rows
-    real_derive = service_module.derive_rows
+    real_prepare = derivation_module.prepare_rows
+    real_derive = derivation_module.derive_rows
 
     def prepare(*args, **kwargs):
         seen["prepare"].append(threading.get_ident())
@@ -243,8 +243,8 @@ async def test_derive_runs_sync_binding_off_the_event_loop(monkeypatch):
         seen["derive"].append(threading.get_ident())
         return real_derive(*args, **kwargs)
 
-    monkeypatch.setattr(service_module, "prepare_rows", prepare)
-    monkeypatch.setattr(service_module, "derive_rows", derive)
+    monkeypatch.setattr(derivation_module, "prepare_rows", prepare)
+    monkeypatch.setattr(derivation_module, "derive_rows", derive)
 
     service = FasService.__new__(FasService)
     service._cpu = anyio.CapacityLimiter(2)

@@ -9,7 +9,7 @@ from finance_analysis.adapters.vector.numpy_index import NumpyIndex
 from finance_analysis.application.catalog import load_git_document
 from finance_analysis.application.evaluation import Evaluator
 from finance_analysis.application.examples import ExampleStore
-from finance_analysis.application.glossary_store import GlossaryStore
+from finance_analysis.application.glossary import GlossaryStore
 from finance_analysis.application.learning import Learning
 from finance_analysis.application.ports import Models
 from finance_analysis.domain.book import Head
@@ -19,7 +19,8 @@ from finance_analysis.settings import Settings
 
 def _learning(tmp_path, **settings):
     store = LocalStore(tmp_path)
-    glossary = GlossaryStore(store)
+    configured = Settings(FAS_REDIS_URL="redis://unused", **settings)
+    glossary = GlossaryStore(store, model_type_max_labels=configured.model_type_max_labels)
     learning = Learning(
         store,
         PyarrowParquet(),
@@ -27,7 +28,7 @@ def _learning(tmp_path, **settings):
         ExampleStore(store, PyarrowParquet(), NumpyIndex(), model=""),
         Models(),
         HdbscanCluster(),
-        Settings(FAS_REDIS_URL="redis://unused", **settings),
+        configured,
     )
     return learning, glossary
 
@@ -92,3 +93,41 @@ async def test_shadow_book_uses_the_profile_label():
     bindings, _rows = await Evaluator(Svc()).book("job", package, document=document, use_models=False)
     found = next(row for row in bindings if row["binding_key"] == "k")
     assert found["effective_concept"] == "debt_service"
+
+
+def _two_labels() -> dict:
+    from finance_analysis.application.model_types import load_model_types
+
+    labels = sorted(load_model_types().ids)
+    return {"labels": labels[:2], "primary": labels[0]}
+
+
+async def test_put_profile_accepts_two_labels_when_the_passed_limit_allows_them(tmp_path, monkeypatch):
+    from finance_analysis.application.glossary import GlossaryStore as Store
+
+    monkeypatch.setenv("FAS_MODEL_TYPE_MAX_LABELS", "1")
+    glossary = Store(LocalStore(tmp_path), model_type_max_labels=2)
+    saved = await glossary.put_profile(
+        "desk",
+        {"model_type_default": _two_labels()},
+        if_match=None,
+        if_none_match="*",
+    )
+    assert saved["body"]["model_type_default"]["labels"] == _two_labels()["labels"]
+
+
+async def test_put_profile_rejects_two_labels_when_the_passed_limit_is_one(tmp_path, monkeypatch):
+    import pytest
+
+    from finance_analysis.application.glossary import GlossaryStore as Store
+    from finance_analysis.domain.kernel import InvalidArgument
+
+    monkeypatch.setenv("FAS_MODEL_TYPE_MAX_LABELS", "5")
+    glossary = Store(LocalStore(tmp_path), model_type_max_labels=1)
+    with pytest.raises(InvalidArgument, match="слишком много меток"):
+        await glossary.put_profile(
+            "desk",
+            {"model_type_default": _two_labels()},
+            if_match=None,
+            if_none_match="*",
+        )

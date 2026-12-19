@@ -13,8 +13,8 @@ from collections.abc import Iterator
 import pytest
 from pydantic import ValidationError
 
-from finance_analysis.adapters.queue import embedded
-from finance_analysis.adapters.queue.embedded import (
+from finance_analysis.adapters.queue.processes import embedded
+from finance_analysis.adapters.queue.processes.embedded import (
     embedded_workers_ready,
     start_for_serve,
     stop_for_serve,
@@ -148,7 +148,7 @@ def test_arm_parent_death_exits_when_the_spawning_pid_is_gone() -> None:
         "import os\n"
         "os.environ['FAS_EMBEDDED_CHILD'] = '1'\n"
         "os.environ['FAS_PARENT_PID'] = '999999'\n"
-        "from finance_analysis.adapters.queue.embedded import arm_parent_death\n"
+        "from finance_analysis.adapters.queue.processes.embedded import arm_parent_death\n"
         "arm_parent_death()\n"
     )
     proc = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=30)
@@ -163,7 +163,7 @@ def test_arm_parent_death_stays_when_the_parent_pid_matches() -> None:
         "import os\n"
         "os.environ['FAS_EMBEDDED_CHILD'] = '1'\n"
         "os.environ['FAS_PARENT_PID'] = str(os.getppid())\n"
-        "from finance_analysis.adapters.queue.embedded import arm_parent_death\n"
+        "from finance_analysis.adapters.queue.processes.embedded import arm_parent_death\n"
         "arm_parent_death()\n"
     )
     proc = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=30)

@@ -16,8 +16,8 @@ import redis.asyncio as redis_async
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
 from finance_analysis.adapters.queue.names import CONSUMER_GROUP, GLOSSARY, INTERACTIVE
+from finance_analysis.adapters.queue.reconcile.operations import reconcile_operations
 from finance_analysis.adapters.queue.runtime import WorkerRuntime
-from finance_analysis.adapters.queue.tasks import reconcile_operations
 from finance_analysis.adapters.redis.runtime import version_at_least
 from finance_analysis.application.operations import read_op
 from finance_analysis.domain.kernel import RateLimited
@@ -499,6 +499,7 @@ async def test_redis_restart_keeps_operations(chaos):
             schedule=fresh.schedule,
             broker=fresh.brokers[INTERACTIVE],
             locks=None,
+            service_factory=None,
         )
         await asyncio.sleep(3.2)
         try:

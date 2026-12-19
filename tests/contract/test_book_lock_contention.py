@@ -9,10 +9,9 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from finance_analysis.application import service as service_module
 from finance_analysis.application.ports import Fence
-from finance_analysis.application.service import Head
-from finance_analysis.domain.book import Actor
+from finance_analysis.application.service.context import _LockTimeout
+from finance_analysis.domain.book import Actor, Head
 from tests.conftest import JOB
 from tests.contract.test_decisions_deadline import BOOK, http, operation  # noqa: F401
 
@@ -197,7 +196,7 @@ async def test_acquire_timeout_is_retried(local_service, monkeypatch, entry):
         return Busy()
 
     monkeypatch.setattr(local_service.support, "lock", lock)
-    with pytest.raises(service_module._LockTimeout):
+    with pytest.raises(_LockTimeout):
         if entry == "load":
             await local_service._load_under_lock(JOB, Actor(), object())
         else:
