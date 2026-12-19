@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from finance_analysis.application.analyses.execution import ExecutionMixin
+from finance_analysis.application.analyses.execution_input import InputMixin
+from finance_analysis.application.analyses.execution_metrics import MetricsMixin
+from finance_analysis.application.analyses.execution_runs import RunsMixin
 from finance_analysis.application.analyses.findings import FindingsMixin
 from finance_analysis.application.analyses.history import HistoryMixin
 from finance_analysis.application.analyses.publication import PublicationMixin
@@ -17,6 +20,9 @@ from finance_analysis.domain.kernel import NotAcceptable
 
 class Analyses(
     ExecutionMixin,
+    RunsMixin,
+    MetricsMixin,
+    InputMixin,
     PublicationMixin,
     FindingsMixin,
     TracesMixin,

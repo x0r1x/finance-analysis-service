@@ -153,6 +153,9 @@ protected_modules = [
   "finance_analysis.application.analyses.definitions",
   "finance_analysis.application.analyses.evidence",
   "finance_analysis.application.analyses.execution",
+  "finance_analysis.application.analyses.execution_input",
+  "finance_analysis.application.analyses.execution_metrics",
+  "finance_analysis.application.analyses.execution_runs",
   "finance_analysis.application.analyses.findings",
   "finance_analysis.application.analyses.history",
   "finance_analysis.application.analyses.publication",
@@ -170,6 +173,7 @@ type = "layers"
 containers = ["finance_analysis.application.analyses"]
 layers = [
   "service",
+  "execution_input | execution_metrics | execution_runs",
   "execution | publication | findings | traces | history",
   "target | citations | definitions | evidence",
   "_contracts",

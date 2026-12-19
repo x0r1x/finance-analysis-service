@@ -71,7 +71,7 @@ AGGREGATION_INVENTORY = (
     ),
     (
         "default_taken_into_calculator",
-        "src/finance_analysis/application/analyses/execution.py",
+        "src/finance_analysis/application/analyses/execution_metrics.py",
         "item.effective_aggregation",
     ),
     # last только при aggregations is None и metric в _EBITDA_STOCK.
