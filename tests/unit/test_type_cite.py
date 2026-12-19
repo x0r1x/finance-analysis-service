@@ -1041,8 +1041,10 @@ def test_two_primaries_are_ambiguous_and_human_type_skips_inferred_rows():
 
 
 def test_book_rows_are_attached_on_ratios_and_full():
-    text = Path(Analyses.execute_ratios.__code__.co_filename).read_text(encoding="utf-8")
-    assert text.count("attach_book_rows(envelope, got)") == 2
+    ratios = Path(Analyses.execute_ratios.__code__.co_filename).read_text(encoding="utf-8")
+    full = Path(Analyses.execute_full.__code__.co_filename).read_text(encoding="utf-8")
+    assert ratios.count("attach_book_rows(envelope, got)") == 1
+    assert full.count("attach_book_rows(envelope, got)") == 1
 
 
 def test_citation_stays_out_of_the_ratio_matrix_and_an_empty_list_adds_no_key():

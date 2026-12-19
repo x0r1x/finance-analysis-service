@@ -6,9 +6,10 @@
 
 from __future__ import annotations
 
-import itertools
-from datetime import timedelta
-from decimal import Decimal, localcontext
+from decimal import (
+    Decimal,
+    localcontext,
+)
 
 from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     WINDOW_MONTHS,
@@ -26,12 +27,6 @@ from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
     collect_interval,
     housing_dscr,
 )
-from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
-    amount as _amount,
-)
-from finance_analysis.domain.calculation.coverage.engine.housing_dscr import (
-    bound as _bound,
-)
 from finance_analysis.domain.calculation.coverage.engine.metrics import (
     aligned_keys,
     quantize_ratio,
@@ -43,11 +38,34 @@ from finance_analysis.domain.calculation.plan.metric_contract import (
     implements,
 )
 
-_FAMILY = frozenset({"adscr", "dscr_min", "dscr_avg"})
-_NOMINAL = frozenset({"cbr590", "domrf"})
-_CASH = ("cfo_statement", "cfi_statement", "financing_inflows", "interest_addback")
-# Белый список llcr совпадает с variants в configs/metrics/coverage.yaml. interest_addback в нём нет.
-_LLCR_FLOWS = ("cfo_statement", "cfi_statement", "financing_inflows")
+from .housing_names import LLCR_FLOWS as _LLCR_FLOWS
+from .housing_names import NOMINAL as _NOMINAL
+from .housing_names import SUMMARY as _SUMMARY
+from .housing_profile import decimal as _decimal
+from .housing_profile import (
+    llcr_definition_error,
+    profile_variant,
+    scale_error,
+    use_housing_cover,
+)
+from .housing_rows import at as _at
+from .housing_rows import axes as _axes
+from .housing_rows import calendar_problem as _calendar_problem
+from .housing_rows import cash_of as _cash_of
+from .housing_rows import definition_id
+from .housing_rows import divide as _divide
+from .housing_rows import envelope as _envelope
+from .housing_rows import horizon as _horizon
+from .housing_rows import metric_row as _metric_row
+from .housing_rows import none_confirmed as _none_confirmed
+from .housing_rows import ratio_row as _ratio_row
+from .housing_rows import series_problem as _series_problem
+from .housing_rows import service as _service
+from .housing_rows import shaped as _shaped
+from .housing_rows import status as _status
+from .housing_rows import stock as _stock
+from .housing_rows import sum as _sum
+
 _CBR = (
     "Вариант llcr.cbr590, не универсальный DSCR и не NPV LLCR. "
     "Номинальная сумма проектного потока (cfo_statement + cfi_statement + financing_inflows) "
@@ -57,6 +75,8 @@ _CBR = (
     "Запас читается на последнем периоде оси."
     + SERVICE_NOTE
 )
+
+
 _DOMRF = (
     "Вариант llcr.domrf, не универсальный DSCR и не NPV LLCR. "
     "Числитель — та же сумма проектного потока сервиса, не неопубликованная расшифровка ДОМ.РФ. "
@@ -65,6 +85,8 @@ _DOMRF = (
     "Лимит читается на последнем периоде оси."
     + SERVICE_NOTE
 )
+
+
 _RATE = (
     "Ставка escrow_blended_rate: покрытая часть выбранного долга умножается на специальную ставку "
     "или на ступень профиля, непокрытая — на базовую, частное делится на выбранный долг. "
@@ -72,70 +94,6 @@ _RATE = (
     "Ставки — доли от 0 до 1. Пороги ступеней строго по возрастанию, код их не сортирует."
     + SERVICE_NOTE
 )
-_SUMMARY = (
-    "Сводка варианта housing, не универсальный DSCR. "
-    "Считается по уже посчитанным интервалам housing. "
-    "Интервал без числа блокирует сводку. Интервал без обслуживания долга в минимум и среднее не входит."
-    + SERVICE_NOTE
-)
-
-
-def profile_variant(profile: dict | None, key: str):
-    raw = (profile or {}).get(key)
-    if isinstance(raw, dict):
-        return raw.get("variant")
-    return None
-
-
-def use_housing_cover(metric: str, metric_variant, dscr_variant, profile: dict | None) -> bool:
-    """pf и NPV LLCR остаются, пока вариант или профиль явно не просят другой состав."""
-
-    if metric in _FAMILY:
-        named = profile_variant(profile, "dscr_definition")
-        return metric_variant == "housing" or dscr_variant == "housing" or named == "housing"
-    if metric == "llcr":
-        named = profile_variant(profile, "llcr_definition")
-        if named:
-            return True
-        return metric_variant in _NOMINAL
-    return metric == "escrow_blended_rate"
-
-
-def llcr_definition_error(value) -> str | None:
-    if isinstance(value, dict) and value.get("variant") in _NOMINAL and set(value) <= {"variant"}:
-        return None
-    return "llcr_definition.variant: cbr590 или domrf"
-
-
-def scale_error(value) -> str | None:
-    if not isinstance(value, dict):
-        return "escrow_rate_scale: объект"
-    if set(value) - {"base_rate", "special_rate", "rungs"}:
-        return "escrow_rate_scale: лишнее поле"
-    for key in ("base_rate", "special_rate"):
-        if _fraction(value.get(key)) is None:
-            return f"escrow_rate_scale.{key}: доля от 0 до 1"
-    if "rungs" not in value:
-        return None
-    rungs = value["rungs"]
-    if not isinstance(rungs, list):
-        return "escrow_rate_scale.rungs: список"
-    seen: list[Decimal] = []
-    for rung in rungs:
-        if not isinstance(rung, dict) or set(rung) - {"coverage", "rate"}:
-            return "escrow_rate_scale.rungs: coverage и rate"
-        coverage = _decimal(rung.get("coverage"))
-        rate = _fraction(rung.get("rate"))
-        if coverage is None or coverage < 0:
-            return "escrow_rate_scale.rungs.coverage: неотрицательное число"
-        if rate is None:
-            return "escrow_rate_scale.rungs.rate: доля от 0 до 1"
-        seen.append(coverage)
-    if len(seen) != len(set(seen)):
-        return "escrow_rate_scale.rungs: пороги повторяются"
-    if seen != sorted(seen):
-        return "escrow_rate_scale.rungs: пороги не по возрастанию"
-    return None
 
 
 def dispatch_cover(
@@ -194,19 +152,27 @@ def housing_cover(
 
 
 _LLCR_CASH = ConceptGroup("проектный поток", _LLCR_FLOWS)
+
+
 # collect_interval читает тот же _DEBT, что и жилищный DSCR.
 _LLCR_DEBT = ConceptGroup(
     "старший долг",
     ("senior_principal", "senior_interest_paid", "principal", "interest", "debt_service"),
 )
+
+
 _CBR_DYNAMIC = DynamicInputs(
     groups=(_LLCR_CASH, _LLCR_DEBT),
     dependencies=(ConceptDependency("profile", "guaranteed_funds_none", ("guaranteed_funds",)),),
 )
+
+
 _DOMRF_DYNAMIC = DynamicInputs(
     groups=(_LLCR_CASH, _LLCR_DEBT),
     dependencies=(ConceptDependency("variant", "domrf", ("credit_limit",)),),
 )
+
+
 _FROM_HOUSING = DynamicInputs(components=(("dscr", "dscr.housing"),))
 
 
@@ -654,284 +620,13 @@ def _blend(facts, bindings, period, aligned, convention, absent, scale):
     )
 
 
-def _stock(facts, bindings, ordered, concept, convention, absent):
-    """Запас на последнем периоде оси. Разные числа на оси — stock_conflict, равные схлопываются."""
-
-    if not ordered:
-        return None, "missing"
-    found = []
-    for period in ordered:
-        amount, missing = _at(facts, bindings, period, aligned_keys(ordered), concept, convention, absent)
-        if not missing:
-            found.append(amount)
-    if len(set(found)) > 1:
-        return None, "stock_conflict"
-    amount, missing = _at(facts, bindings, ordered[-1], aligned_keys(ordered), concept, convention, absent)
-    if missing or amount is None:
-        return None, "missing"
-    return amount, None
-
-
-def _calendar_problem(ordered) -> bool:
-    if len(ordered) < 2:
-        return False
-    dated = [item for item in ordered if item.get("period_start") is not None and item.get("period_end") is not None]
-    if not dated:
-        return False
-    if len(dated) != len(ordered):
-        return True
-    for before, after in itertools.pairwise(ordered):
-        if before["period_end"] + timedelta(days=1) != after["period_start"]:
-            return True
-    return False
-
-
-def _series_problem(ordered) -> str | None:
-    if _calendar_problem(ordered):
-        return "calendar_gap"
-    grains = {item.get("grain") for item in ordered}
-    if len(grains) > 1:
-        return "mixed_grain"
-    return None
-
-
-def _shaped(metric, axis, reason):
-    reductions = ("mean_of_ratios", "ratio_of_sums") if metric == "dscr_avg" else (None,)
-    return [
-        _metric_row(
-            metric,
-            axis,
-            None,
-            "not_computed",
-            reason,
-            "housing",
-            _SUMMARY,
-            COMPOSITION,
-            reduction=reduction,
-        )
-        for reduction in reductions
-    ]
-
-
-def _at(facts, bindings, period, aligned, concept, convention, absent):
-    rows = _bound(bindings, concept, absent)
-    if not rows:
-        return None, True
-    own = (period.get("axis_id"), period.get("period_id"))
-    key = aligned.get(own, own)
-    amount, _cells, hole = _sum_plain(rows, facts, key, aligned)
-    if hole or amount is None:
-        return None, True
-    del convention
-    return amount, False
-
-
-def _sum_plain(rows, facts, key, aligned):
-    total = Decimal(0)
-    cells = []
-    for row in rows:
-        amount, found, hole = _amount(facts, row, key, aligned)
-        if hole or amount is None:
-            return None, cells, True
-        total += amount
-        cells.extend(found)
-    return total, cells, False
-
-
-def _cash_of(row) -> Decimal | None:
-    if row["status"] not in {"computed", "no_debt_service"}:
-        return None
-    total = Decimal(0)
-    seen = False
-    for name in _CASH:
-        if name in row["components"]:
-            total += Decimal(row["components"][name])
-            seen = True
-    return total if seen else None
-
-
-def _service(row) -> Decimal | None:
-    raw = row["components"].get("denominator")
-    if raw is None or row["status"] not in {"computed", "no_debt_service"}:
-        return None
-    return Decimal(raw)
-
-
-def _sum(reader, rows):
-    total = Decimal(0)
-    for row in rows:
-        amount = reader(row)
-        if amount is None:
-            return None
-        total += amount
-    return total
-
-
-def _none_confirmed(profile) -> bool | None:
-    if profile is None or "guaranteed_funds_none" not in profile or profile.get("guaranteed_funds_none") is None:
-        return False
-    raw = profile.get("guaranteed_funds_none")
-    if raw is True or raw is False:
-        return raw
-    return None
-
-
-def _divide(numerator, denominator):
-    if denominator == 0:
-        return None
-    with localcontext() as ctx:
-        ctx.prec = 38
-        ctx.rounding = "ROUND_HALF_EVEN"
-        return quantize_ratio(numerator / denominator)
-
-
-def _horizon(ordered) -> list[str]:
-    """Периоды, которые строка реально сложила. Не `over`: его забирает публичная строка."""
-
-    return [str(period["period_id"]) for period in ordered if period.get("period_id")]
-
-
-def _ratio_row(
-    metric, axis, numerator, denominator, variant, methodology, composition, components=None, period=None, horizon=None
-):
-    if numerator is None or denominator is None:
-        return _metric_row(
-            metric, axis, None, "not_computed", "missing_component", variant, methodology, composition, period=period, horizon=horizon
-        )
-    if denominator == 0:
-        return _metric_row(
-            metric,
-            axis,
-            None,
-            "no_debt_service",
-            "zero_denominator",
-            variant,
-            methodology,
-            composition,
-            period=period,
-            components=components,
-            horizon=horizon,
-        )
-    return _metric_row(
-        metric,
-        axis,
-        _divide(numerator, denominator),
-        "computed",
-        None,
-        variant,
-        methodology,
-        composition,
-        period=period,
-        components=components,
-        horizon=horizon,
-    )
-
-
-def _metric_row(
-    metric,
-    axis,
-    value,
-    status,
-    reason,
-    variant,
-    methodology,
-    composition,
-    *,
-    period=None,
-    missing=None,
-    excluded=None,
-    over=None,
-    reduction=None,
-    warnings=None,
-    components=None,
-    horizon=None,
-):
-    row = {
-        "metric": metric,
-        "variant": variant,
-        "axis_id": axis,
-        "period_id": None if period is None else period.get("period_id"),
-        "value": value,
-        "status": status,
-        "reason": reason,
-        "missing": list(missing or []),
-        "methodology": methodology,
-        "composition": composition,
-        "standard": "ОДДС",
-        "components": components or {},
-        "definition": definition_id(metric, variant),
-        "warnings": list(warnings or []),
-    }
-    if excluded is not None:
-        row["excluded_periods"] = excluded
-    if over is not None:
-        row["over"] = over
-    if horizon is not None:
-        row["_trace_periods"] = horizon
-    if reduction is not None:
-        row["reduction"] = reduction
-    return row
-
-
-def _envelope(metric, rows, status, *, variant=None, warnings=None, message=None):
-    body = {
-        "metric": metric,
-        "rows": rows,
-        "needs_input": [],
-        "warnings": list(warnings or []),
-        "status": status,
-        "definition_source": variant or metric,
-    }
-    if variant:
-        body["variant"] = variant
-        body["definition"] = definition_id(metric, variant)
-    if message:
-        body["message"] = message
-    return body
-
-
-def _status(rows) -> str:
-    if any(row["status"] == "computed" for row in rows):
-        return "succeeded"
-    if rows:
-        return "not_computed"
-    return "missing_input"
-
-
-def _axes(rows, periods):
-    found = []
-    for source in (rows, periods):
-        for item in source:
-            axis = item.get("axis_id")
-            if axis not in found:
-                found.append(axis)
-    return found
-
-
-def definition_id(metric: str, variant) -> str:
-    if metric == "llcr" and variant in _NOMINAL:
-        return f"llcr.{variant}@service-v1"
-    if metric == "escrow_blended_rate":
-        return "escrow_blended_rate@service-v1"
-    if variant == "housing":
-        return f"{metric}.housing@service-v1"
-    return f"{metric}@service-v1"
-
-
-def _fraction(value):
-    number = _decimal(value)
-    if number is None or number < 0 or number > 1:
-        return None
-    return number
-
-
-def _decimal(value):
-    if isinstance(value, bool) or value is None:
-        return None
-    try:
-        number = Decimal(str(value))
-    except (ArithmeticError, ValueError):
-        return None
-    if not number.is_finite():
-        return None
-    return number
+__all__ = [
+    "_LLCR_FLOWS",
+    "definition_id",
+    "dispatch_cover",
+    "housing_cover",
+    "llcr_definition_error",
+    "profile_variant",
+    "scale_error",
+    "use_housing_cover",
+]

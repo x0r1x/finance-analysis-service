@@ -36,17 +36,17 @@ AGGREGATION_INVENTORY = (
     ),
     (
         "effective_aggregation",
-        "src/finance_analysis/domain/periods/glossary.py",
+        "src/finance_analysis/domain/periods/glossary_model.py",
         "def effective_aggregation(self) -> str:",
     ),
     (
         "explicit_concept_aggregation",
-        "src/finance_analysis/domain/periods/glossary.py",
+        "src/finance_analysis/domain/periods/glossary_model.py",
         "self.aggregation or",
     ),
     (
         "default_taken_by_effective_aggregation",
-        "src/finance_analysis/domain/periods/glossary.py",
+        "src/finance_analysis/domain/periods/glossary_model.py",
         "or default_aggregation(self.temporal_nature)",
     ),
     (
@@ -71,15 +71,15 @@ AGGREGATION_INVENTORY = (
     ),
     (
         "default_taken_into_calculator",
-        "src/finance_analysis/application/analyses/execution.py",
+        "src/finance_analysis/application/analyses/execution_metrics.py",
         "item.effective_aggregation",
     ),
     # last только при aggregations is None и metric в _EBITDA_STOCK.
     # Обычный путь пакета analyses берёт effective_aggregation: stock → last оттуда.
     (
         "substitute_ebitda_stock_numerator",
-        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
-        'num_default = "last" if aggregations is None and metric in _EBITDA_STOCK else "sum"',
+        "src/finance_analysis/domain/calculation/composed_ratio/composed_prepare.py",
+        'num_default = "last" if aggregations is None and metric in EBITDA_STOCK else "sum"',
     ),
     (
         "turnover_bounds_last_without_map",
@@ -88,36 +88,36 @@ AGGREGATION_INVENTORY = (
     ),
     (
         "gross_margin_only_sum_inputs",
-        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/composed_admit.py",
         'all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)',
     ),
     (
         "substitute_denominator_sum",
-        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/composed_prepare.py",
         'folds.update({name: _term_fold(name, aggregations, "sum") for name in den_names})',
     ),
     (
         "substitute_denominator_fold",
-        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/composed_fold.py",
         'default="sum"',
     ),
     (
         "substitute_ebitda_stock_metrics",
-        "src/finance_analysis/domain/calculation/composed_ratio/core.py",
-        '_EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
+        "src/finance_analysis/domain/calculation/composed_ratio/composed_messages.py",
+        'EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
     ),
 )
 
 # Правила подмены, которые AST не выражает одним вызовом. Молча не пропускаются.
 _EXPLICIT_RULES = (
     '_AGGREGATION = {"flow": "sum", "stock": "last", "rate": "none", "point_in_time": "last"}',
-    'num_default = "last" if aggregations is None and metric in _EBITDA_STOCK else "sum"',
+        'num_default = "last" if aggregations is None and metric in EBITDA_STOCK else "sum"',
     'all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)',
     'folds.update({name: _term_fold(name, aggregations, "sum") for name in den_names})',
     'default="sum"',
     "if aggregations is None:",
     "fold = None if not aggregations else aggregations.get(name)",
-    '_EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
+    'EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
 )
 
 
@@ -181,7 +181,7 @@ def _is_aggregation_site(node: ast.AST) -> bool:
         return True
     if isinstance(node, ast.Attribute) and node.attr == "effective_aggregation":
         return True
-    if isinstance(node, ast.Name) and node.id == "_EBITDA_STOCK":
+    if isinstance(node, ast.Name) and node.id == "EBITDA_STOCK":
         return True
     if isinstance(node, ast.Compare) and _name_is(node.left, "aggregations"):
         return any(isinstance(op, ast.Is) for op in node.ops) and any(

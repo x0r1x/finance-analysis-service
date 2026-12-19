@@ -7,6 +7,13 @@ from pathlib import Path
 from finance_analysis.application import analyses
 from finance_analysis.application.analyses import Analyses
 from finance_analysis.application.analyses.execution import ExecutionMixin
+from finance_analysis.application.analyses.execution_audit import AuditMixin
+from finance_analysis.application.analyses.execution_full import FullMixin
+from finance_analysis.application.analyses.execution_impact import ImpactMixin
+from finance_analysis.application.analyses.execution_input import InputMixin
+from finance_analysis.application.analyses.execution_metrics import MetricsMixin
+from finance_analysis.application.analyses.execution_ratios import RatiosMixin
+from finance_analysis.application.analyses.execution_runs import RunsMixin
 from finance_analysis.application.analyses.findings import FindingsMixin
 from finance_analysis.application.analyses.history import HistoryMixin
 from finance_analysis.application.analyses.publication import PublicationMixin
@@ -31,6 +38,13 @@ PUBLIC = (
 
 MIXINS = (
     ExecutionMixin,
+    FullMixin,
+    RunsMixin,
+    RatiosMixin,
+    ImpactMixin,
+    AuditMixin,
+    MetricsMixin,
+    InputMixin,
     PublicationMixin,
     FindingsMixin,
     TracesMixin,

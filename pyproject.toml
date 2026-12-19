@@ -153,6 +153,13 @@ protected_modules = [
   "finance_analysis.application.analyses.definitions",
   "finance_analysis.application.analyses.evidence",
   "finance_analysis.application.analyses.execution",
+  "finance_analysis.application.analyses.execution_audit",
+  "finance_analysis.application.analyses.execution_full",
+  "finance_analysis.application.analyses.execution_impact",
+  "finance_analysis.application.analyses.execution_input",
+  "finance_analysis.application.analyses.execution_metrics",
+  "finance_analysis.application.analyses.execution_ratios",
+  "finance_analysis.application.analyses.execution_runs",
   "finance_analysis.application.analyses.findings",
   "finance_analysis.application.analyses.history",
   "finance_analysis.application.analyses.publication",
@@ -170,6 +177,7 @@ type = "layers"
 containers = ["finance_analysis.application.analyses"]
 layers = [
   "service",
+  "execution_audit | execution_full | execution_impact | execution_input | execution_metrics | execution_ratios | execution_runs",
   "execution | publication | findings | traces | history",
   "target | citations | definitions | evidence",
   "_contracts",
@@ -220,6 +228,7 @@ type = "protected"
 protected_modules = [
   "finance_analysis.application.service.context",
   "finance_analysis.application.service.facade",
+  "finance_analysis.application.service.facade_build",
   "finance_analysis.application.service.loads",
   "finance_analysis.application.service.decisions",
   "finance_analysis.application.service.book_views",
@@ -236,7 +245,7 @@ type = "layers"
 containers = ["finance_analysis.application.service"]
 layers = [
   "facade",
-  "decisions | book_views | glossary_flow | analysis_flow",
+  "facade_build | decisions | book_views | glossary_flow | analysis_flow",
   "loads",
   "context",
 ]
@@ -345,6 +354,9 @@ name = "Covenant layers"
 type = "layers"
 layers = [
   "finance_analysis.domain.calculation.coverage.covenant.selection",
+  "finance_analysis.domain.calculation.coverage.covenant.selection_cover | finance_analysis.domain.calculation.coverage.covenant.selection_flow",
+  "finance_analysis.domain.calculation.coverage.covenant.selection_named",
+  "finance_analysis.domain.calculation.coverage.covenant.selection_refuse",
   "finance_analysis.domain.calculation.coverage.covenant.reported | finance_analysis.domain.calculation.coverage.covenant.cash | finance_analysis.domain.calculation.coverage.covenant.bank",
   "finance_analysis.domain.calculation.coverage.covenant.profile",
 ]
@@ -522,9 +534,20 @@ protected_modules = [
   "finance_analysis.plugins.rules.gross_profit_identity",
   "finance_analysis.plugins.rules.noi",
   "finance_analysis.plugins.rules.ratios",
+  "finance_analysis.plugins.rules.ratios_bind",
+  "finance_analysis.plugins.rules.ratios_boundary",
+  "finance_analysis.plugins.rules.ratios_chain",
+  "finance_analysis.plugins.rules.ratios_cuts",
+  "finance_analysis.plugins.rules.ratios_form",
+  "finance_analysis.plugins.rules.ratios_periods",
+  "finance_analysis.plugins.rules.ratios_statement",
   "finance_analysis.plugins.rules.refs",
   "finance_analysis.plugins.rules.registry",
   "finance_analysis.plugins.rules.structure",
+  "finance_analysis.plugins.rules.structure_cells",
+  "finance_analysis.plugins.rules.structure_price",
+  "finance_analysis.plugins.rules.structure_time",
+  "finance_analysis.plugins.rules.structure_units",
 ]
 allowed_importers = [
   "finance_analysis.plugins.rules",

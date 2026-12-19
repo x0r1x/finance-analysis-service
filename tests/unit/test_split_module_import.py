@@ -15,9 +15,21 @@ _MODULES = frozenset(
     {
         "finance_analysis.domain.calculation.composed_ratio",
         "finance_analysis.domain.calculation.composed_ratio.core",
+        "finance_analysis.domain.calculation.composed_ratio.composed_axes",
+        "finance_analysis.domain.calculation.composed_ratio.composed_evaluate",
+        "finance_analysis.domain.calculation.composed_ratio.composed_fold",
+        "finance_analysis.domain.calculation.composed_ratio.composed_admit",
+        "finance_analysis.domain.calculation.composed_ratio.composed_guard",
+        "finance_analysis.domain.calculation.composed_ratio.composed_messages",
+        "finance_analysis.domain.calculation.composed_ratio.composed_prepare",
+        "finance_analysis.domain.calculation.composed_ratio.composed_trace",
+        "finance_analysis.domain.calculation.composed_ratio.composed_turnover",
         "finance_analysis.domain.calculation.composed_ratio.fold",
         "finance_analysis.domain.calculation.composed_ratio.calculation",
         "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
+        "finance_analysis.domain.calculation.composed_ratio.calculation.windows_flow",
+        "finance_analysis.domain.calculation.composed_ratio.calculation.windows_opening",
+        "finance_analysis.domain.calculation.composed_ratio.calculation.windows_stock",
         "finance_analysis.domain.calculation.composed_ratio.calculation.margin",
         "finance_analysis.domain.calculation.composed_ratio.calculation.escrow",
         "finance_analysis.domain.calculation.composed_ratio.gross_margin_pair",
@@ -50,26 +62,146 @@ _ALLOWED = frozenset(
         ),
         (
             "finance_analysis.domain.calculation.composed_ratio.core",
-            "finance_analysis.domain.calculation.composed_ratio.calculation.escrow",
+            "finance_analysis.domain.calculation.composed_ratio.composed_evaluate",
         ),
         (
             "finance_analysis.domain.calculation.composed_ratio.core",
-            "finance_analysis.domain.calculation.composed_ratio.calculation.margin",
+            "finance_analysis.domain.calculation.composed_ratio.composed_guard",
         ),
         (
             "finance_analysis.domain.calculation.composed_ratio.core",
+            "finance_analysis.domain.calculation.composed_ratio.composed_messages",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.core",
+            "finance_analysis.domain.calculation.composed_ratio.composed_prepare",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.core",
+            "finance_analysis.domain.calculation.composed_ratio.composed_trace",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_evaluate",
+            "finance_analysis.domain.calculation.composed_ratio.composed_axes",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_evaluate",
+            "finance_analysis.domain.calculation.composed_ratio.composed_fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_axes",
             "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
         ),
         (
-            "finance_analysis.domain.calculation.composed_ratio.core",
+            "finance_analysis.domain.calculation.composed_ratio.composed_axes",
+            "finance_analysis.domain.calculation.composed_ratio.composed_fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_axes",
+            "finance_analysis.domain.calculation.composed_ratio.composed_messages",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_axes",
+            "finance_analysis.domain.calculation.composed_ratio.composed_turnover",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_axes",
             "finance_analysis.domain.calculation.composed_ratio.fold",
         ),
         (
-            "finance_analysis.domain.calculation.composed_ratio.core",
+            "finance_analysis.domain.calculation.composed_ratio.composed_fold",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.escrow",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_fold",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_fold",
+            "finance_analysis.domain.calculation.composed_ratio.composed_messages",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_fold",
+            "finance_analysis.domain.calculation.composed_ratio.fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_turnover",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_turnover",
+            "finance_analysis.domain.calculation.composed_ratio.composed_messages",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_turnover",
+            "finance_analysis.domain.calculation.composed_ratio.fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_guard",
             "finance_analysis.domain.calculation.composed_ratio.window_names",
         ),
         (
+            "finance_analysis.domain.calculation.composed_ratio.composed_admit",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.margin",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_admit",
+            "finance_analysis.domain.calculation.composed_ratio.composed_guard",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_admit",
+            "finance_analysis.domain.calculation.composed_ratio.composed_messages",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_admit",
+            "finance_analysis.domain.calculation.composed_ratio.fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_prepare",
             "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_prepare",
+            "finance_analysis.domain.calculation.composed_ratio.composed_admit",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_prepare",
+            "finance_analysis.domain.calculation.composed_ratio.composed_messages",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_prepare",
+            "finance_analysis.domain.calculation.composed_ratio.fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.composed_trace",
+            "finance_analysis.domain.calculation.composed_ratio.fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows_flow",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows_opening",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows_stock",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows",
+            "finance_analysis.domain.calculation.composed_ratio.fold",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows_flow",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows_opening",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows_stock",
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows_opening",
+        ),
+        (
+            "finance_analysis.domain.calculation.composed_ratio.calculation.windows_stock",
             "finance_analysis.domain.calculation.composed_ratio.fold",
         ),
         (
