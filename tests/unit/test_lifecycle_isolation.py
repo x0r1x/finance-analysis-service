@@ -6,22 +6,21 @@ from types import SimpleNamespace
 import pytest
 import redis.asyncio as redis_async
 
+from finance_analysis.adapters.queue import INTERACTIVE, TaskiqJobs
 from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.names import INTERACTIVE
 from finance_analysis.cli import _requeue, _with_service
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import DependencyUnavailable
 from finance_analysis.settings import Settings
 
 
-def _settings() -> Settings:
+def _settings(tmp_path) -> Settings:
     return Settings(
-        FAS_REDIS_URL="redis://127.0.0.1:1/0", FAS_DATA_DIR="/tmp/fas-lifecycle"
+        FAS_REDIS_URL="redis://127.0.0.1:1/0", FAS_DATA_DIR=str(tmp_path / "data")
     )
 
 
-async def test_assemble_closes_opened_resources_when_jobs_fail(monkeypatch):
+async def test_assemble_closes_opened_resources_when_jobs_fail(monkeypatch, tmp_path):
     import finance_analysis.main as main_mod
 
     closed: list[str] = []
@@ -62,7 +61,7 @@ async def test_assemble_closes_opened_resources_when_jobs_fail(monkeypatch):
     monkeypatch.setattr(main_mod.TaskiqJobs, "open", open_jobs)
 
     with pytest.raises(RuntimeError, match="startup"):
-        await main_mod.assemble(_settings())
+        await main_mod.assemble(_settings(tmp_path))
     assert closed == ["jobs", "models", "builder", "support"]
 
 
@@ -102,7 +101,7 @@ async def test_watch_glossary_reconnects_after_redis_error():
         await asyncio.gather(task, return_exceptions=True)
 
 
-async def test_lifespan_shutdown_continues_when_pubsub_fails(monkeypatch):
+async def test_lifespan_shutdown_continues_when_pubsub_fails(monkeypatch, tmp_path):
     import finance_analysis.main as main_mod
 
     closed: list[str] = []
@@ -141,13 +140,13 @@ async def test_lifespan_shutdown_continues_when_pubsub_fails(monkeypatch):
     )
 
     app = SimpleNamespace(state=SimpleNamespace())
-    async with main_mod.app_lifespan(_settings(), object())(app):
+    async with main_mod.app_lifespan(_settings(tmp_path), object())(app):
         assert app.state.service is service
     assert closed == ["settle", "models", "jobs", "support", "builder", "children"]
 
 
 async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path):
-    import finance_analysis.adapters.queue.processes.worker as worker_mod
+    from finance_analysis.adapters.queue import worker as worker_mod
 
     order: list[str] = []
     locks = SimpleNamespace(
@@ -199,7 +198,7 @@ async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path)
     runtime_mod.RUNTIME = object()
     try:
         await worker_mod.serve(
-            _settings(),
+            _settings(tmp_path),
             queue=INTERACTIVE,
             max_async_tasks=1,
             ready_path=str(tmp_path / "ready"),
@@ -215,7 +214,7 @@ async def test_worker_clears_runtime_after_cached_service(monkeypatch, tmp_path)
 async def test_worker_clears_runtime_when_startup_or_ready_file_fails(
     monkeypatch, tmp_path, fails
 ):
-    import finance_analysis.adapters.queue.processes.worker as worker_mod
+    from finance_analysis.adapters.queue import worker as worker_mod
 
     order: list[str] = []
     locks = SimpleNamespace(
@@ -254,7 +253,7 @@ async def test_worker_clears_runtime_when_startup_or_ready_file_fails(
     try:
         with pytest.raises(RuntimeError if fails == "startup" else OSError):
             await worker_mod.serve(
-                _settings(),
+                _settings(tmp_path),
                 queue=INTERACTIVE,
                 max_async_tasks=1,
                 ready_path=str(ready),
@@ -267,7 +266,7 @@ async def test_worker_clears_runtime_when_startup_or_ready_file_fails(
 
 
 async def test_shutdown_cached_stops_owner_models_and_builder():
-    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
+    from finance_analysis.adapters.queue import learning as learning_tasks
 
     closed: list[str] = []
     service = SimpleNamespace(
@@ -308,7 +307,7 @@ async def test_shutdown_cached_stops_owner_models_and_builder():
 
 async def test_shutdown_cached_closes_learning_models_when_settle_fails():
     from finance_analysis.adapters import ml
-    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
+    from finance_analysis.adapters.queue import learning as learning_tasks
 
     closed: list[str] = []
     service = SimpleNamespace(
@@ -351,7 +350,7 @@ async def test_shutdown_cached_closes_learning_models_when_settle_fails():
 
 async def test_shutdown_cached_closes_learning_models_without_a_service():
     from finance_analysis.adapters import ml
-    from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
+    from finance_analysis.adapters.queue import learning as learning_tasks
 
     closed: list[str] = []
     learning = SimpleNamespace(models="learning-models")
@@ -377,7 +376,7 @@ async def test_shutdown_cached_closes_learning_models_without_a_service():
     assert closed == ["learning-models"]
 
 
-async def test_jobs_shutdown_continues_after_a_broker_error():
+async def test_jobs_shutdown_continues_after_a_broker_error(tmp_path):
     closed: list[str] = []
 
     class Broker:
@@ -390,7 +389,7 @@ async def test_jobs_shutdown_continues_after_a_broker_error():
                 raise RuntimeError("broker")
 
     jobs = TaskiqJobs(
-        _settings(),
+        _settings(tmp_path),
         object(),
         SimpleNamespace(aclose=_record(closed, "redis")),
         SimpleNamespace(shutdown=_record(closed, "schedule")),
@@ -401,8 +400,8 @@ async def test_jobs_shutdown_continues_after_a_broker_error():
     assert closed == ["a", "b", "redis", "schedule"]
 
 
-async def test_submit_settles_the_open_slot_when_publish_fails(monkeypatch):
-    import finance_analysis.adapters.queue.jobs as jobs_mod
+async def test_submit_settles_the_open_slot_when_publish_fails(monkeypatch, tmp_path):
+    from finance_analysis.adapters.queue import jobs as jobs_mod
 
     settled: list[str] = []
 
@@ -422,7 +421,7 @@ async def test_submit_settles_the_open_slot_when_publish_fails(monkeypatch):
     monkeypatch.setattr(jobs_mod.fairness, "settle_open", settle)
     monkeypatch.setattr(jobs_mod, "create_op", create_op)
     jobs = TaskiqJobs(
-        _settings(),
+        _settings(tmp_path),
         object(),
         SimpleNamespace(publish=publish),
         object(),

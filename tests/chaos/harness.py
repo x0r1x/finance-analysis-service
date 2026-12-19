@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from finance_analysis.adapters.queue.names import INTERACTIVE
+from finance_analysis.adapters.queue import INTERACTIVE
 from finance_analysis.application.operations import read_op
 from finance_analysis.domain.book import Actor
 from finance_analysis.settings import Settings

@@ -2,7 +2,7 @@
 
 import pytest
 
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
+from finance_analysis.adapters.queue import TaskiqJobs
 from finance_analysis.adapters.redis.runtime import RedisRuntime
 from tests.conftest import _teardown_redis
 

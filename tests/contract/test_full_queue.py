@@ -6,8 +6,7 @@ import json
 
 import pytest
 
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.names import INTERACTIVE
+from finance_analysis.adapters.queue import INTERACTIVE, TaskiqJobs
 from finance_analysis.application import keys
 from finance_analysis.domain.book import Actor
 from tests.books import job_id

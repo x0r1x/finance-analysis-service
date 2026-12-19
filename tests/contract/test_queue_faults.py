@@ -14,16 +14,16 @@ from decimal import Decimal
 import pytest
 import redis.asyncio as redis_async
 
-from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.execution.runner import run_operation
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.maintenance import learning as learning_tasks
-from finance_analysis.adapters.queue.names import INTERACTIVE
-from finance_analysis.adapters.queue.reconcile.operations import (
+from finance_analysis.adapters.queue import (
+    INTERACTIVE,
+    TaskiqJobs,
+    WorkerRuntime,
     _resumable,
     reconcile_operations,
+    run_operation,
 )
-from finance_analysis.adapters.queue.runtime import WorkerRuntime
+from finance_analysis.adapters.queue import learning as learning_tasks
+from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.application import keys
 from finance_analysis.application.acceptance import Accepted
 from finance_analysis.application.analyses import Analyses

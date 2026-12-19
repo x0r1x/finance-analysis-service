@@ -7,8 +7,7 @@ import asyncio
 import os
 from pathlib import Path
 
-from finance_analysis.adapters.queue.broker import FasStreamBroker
-from finance_analysis.adapters.queue.worker import serve
+from finance_analysis.adapters.queue import FasStreamBroker, serve
 from finance_analysis.settings import load_settings
 
 

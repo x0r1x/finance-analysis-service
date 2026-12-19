@@ -13,15 +13,18 @@ from pathlib import Path
 import pytest
 import redis.asyncio as redis_async
 
+from finance_analysis.adapters.queue import (
+    CONSUMER_GROUP,
+    GLOSSARY,
+    INTERACTIVE,
+    TaskiqJobs,
+    WorkerRuntime,
+    reconcile_operations,
+)
 from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.names import CONSUMER_GROUP, GLOSSARY, INTERACTIVE
-from finance_analysis.adapters.queue.reconcile.operations import reconcile_operations
-from finance_analysis.adapters.queue.runtime import WorkerRuntime
 from finance_analysis.adapters.redis.runtime import version_at_least
 from finance_analysis.application.operations import read_op
 from finance_analysis.domain.kernel import RateLimited
-from tests.chaos.conftest import _port_open
 from tests.chaos.harness import (
     HOLD_WORKER,
     chaos_settings,
@@ -32,6 +35,7 @@ from tests.chaos.harness import (
     wait_started,
     wait_status,
 )
+from tests.conftest import _port_open
 
 RESULTS: dict = {}
 OOM_CGROUP = Path(
@@ -45,9 +49,10 @@ def record(name: str, payload: dict) -> None:
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _dump_results():
+def _dump_results(tmp_path_factory):
     yield
-    Path("/tmp/fas-chaos-results.json").write_text(
+    path = tmp_path_factory.mktemp("chaos-results") / "results.json"
+    path.write_text(
         json.dumps(RESULTS, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )

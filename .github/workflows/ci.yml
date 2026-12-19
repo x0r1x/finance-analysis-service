@@ -59,7 +59,7 @@ jobs:
         run: lint-imports
 
       - name: pytest
-        run: python -m pytest tests/unit
+        run: python -m pytest tests/unit -n auto
 
   contract-and-chaos:
     runs-on: ubuntu-latest

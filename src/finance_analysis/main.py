@@ -14,8 +14,8 @@ import uvicorn
 
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.ml import close_models
-from finance_analysis.adapters.queue.jobs import TaskiqJobs
-from finance_analysis.adapters.queue.processes.embedded import (
+from finance_analysis.adapters.queue import (
+    TaskiqJobs,
     start_for_serve,
     stop_for_serve,
 )

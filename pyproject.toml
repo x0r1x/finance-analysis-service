@@ -32,6 +32,7 @@ dependencies = [
 dev = [
   "pytest>=8.3",
   "pytest-asyncio>=0.24",
+  "pytest-xdist>=3.6",
   "moto[server]>=5.0",
   "boto3>=1.35",
   "import-linter>=2.1",
@@ -640,4 +641,25 @@ protected_modules = [
 ]
 allowed_importers = [
   "finance_analysis.adapters.redis",
+]
+
+[[tool.importlinter.contracts]]
+name = "Queue adapter internals stay behind the facade"
+type = "protected"
+protected_modules = [
+  "finance_analysis.adapters.queue.broker",
+  "finance_analysis.adapters.queue.execution",
+  "finance_analysis.adapters.queue.interactive",
+  "finance_analysis.adapters.queue.jobs",
+  "finance_analysis.adapters.queue.maintenance",
+  "finance_analysis.adapters.queue.names",
+  "finance_analysis.adapters.queue.processes",
+  "finance_analysis.adapters.queue.reconcile",
+  "finance_analysis.adapters.queue.retry",
+  "finance_analysis.adapters.queue.runtime",
+  "finance_analysis.adapters.queue.scheduler",
+  "finance_analysis.adapters.queue.worker",
+]
+allowed_importers = [
+  "finance_analysis.adapters.queue",
 ]

@@ -627,12 +627,20 @@ async def test_deferred_if_match_is_checked_under_the_lock(
     assert advanced_seq > before.state_seq
     records = await journal(http)
     async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
+        # Замок держится до ответа, поэтому запись всё равно уходит в 202.
+        # 1500 мс оставляют меньше запаса, чем socket_timeout Redis 1 с плюс повтор.
         response = await http.post(
             URL,
-            headers={**SHORT, "If-Match": f'"s-{before.state_seq}"'},
+            headers={
+                **HEADERS,
+                "X-FAS-Deadline-Ms": "4000",
+                "If-Match": f'"s-{before.state_seq}"',
+            },
             json=decision(target, value="inflow"),
         )
-        assert response.status_code == 202, response.text
+        assert response.status_code == 202, (
+            f"{response.elapsed.total_seconds() * 1000:.0f}ms {response.text}"
+        )
         running = await operation(http, response)
         assert running["payload"] == {"stage": "decisions.write"}
 
@@ -733,7 +741,7 @@ async def test_analysis_never_enqueues_before_recorded_decision_is_published(
     settings,
     monkeypatch,
 ):
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue import TaskiqJobs
 
     before, target = loaded
     applied = asyncio.Event()
@@ -1023,7 +1031,7 @@ async def test_analysis_flights_do_not_share_a_snapshot_across_publication(
     settings,
     monkeypatch,
 ):
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue import TaskiqJobs
 
     before, target = loaded
     prior = asyncio.Event()
@@ -1359,7 +1367,7 @@ async def test_pending_builder_refresh_does_not_pin_analysis_to_old_build(
 ):
     import shutil
 
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
+    from finance_analysis.adapters.queue import TaskiqJobs
 
     before, target = loaded
     posted = await http.post(URL, headers=HEADERS, json=decision(target))
@@ -1734,10 +1742,8 @@ async def test_decision_terminal_result_survives_transient_storage_failure(
 
 @pytest.fixture
 async def reconciler(settings, local_service, redis_runtime, monkeypatch):
-    from finance_analysis.adapters.queue import runtime
-    from finance_analysis.adapters.queue.jobs import TaskiqJobs
-    from finance_analysis.adapters.queue.names import MAINTENANCE
-    from finance_analysis.adapters.queue.reconcile import operations as tasks
+    from finance_analysis.adapters.queue import MAINTENANCE, TaskiqJobs, runtime
+    from finance_analysis.adapters.queue import operations as tasks
 
     jobs = await TaskiqJobs.open(settings)
     await jobs.startup()

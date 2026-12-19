@@ -60,7 +60,7 @@ async def test_transition_refreshes_heartbeat_until_it_finishes(
 ):
     from types import SimpleNamespace
 
-    from finance_analysis.adapters.queue.execution.runner import _beat
+    from finance_analysis.adapters.queue import _beat
 
     local_service.settings.op_heartbeat_sec = 0.05
     started = asyncio.Event()
