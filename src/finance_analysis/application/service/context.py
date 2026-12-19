@@ -5,10 +5,15 @@ import contextvars
 import json
 import logging
 import math
+from collections.abc import Mapping
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
+from typing import TYPE_CHECKING, Protocol
+
+import anyio
 
 from finance_analysis.application import keys
 from finance_analysis.application.acceptance import (
@@ -26,6 +31,16 @@ from finance_analysis.application.operations import (
 )
 from finance_analysis.application.operations import (
     operation_problem as _operation_problem,
+)
+from finance_analysis.application.ports import (
+    BuilderPort,
+    Fence,
+    JobQueuePort,
+    Models,
+    ObjectStorePort,
+    OperationPort,
+    ParquetPort,
+    SemanticQueryPort,
 )
 from finance_analysis.domain.book import (
     FAS_PROJECTION_VERSION,
@@ -47,51 +62,117 @@ from finance_analysis.domain.model_types import (
     infer,
 )
 from finance_analysis.domain.periods import (
+    GlossaryPackage,
     glossary_for_job,
     package_of,
     with_profile,
 )
 
+if TYPE_CHECKING:
+    from finance_analysis.application.analyses import Analyses
+    from finance_analysis.application.book_reader import BookReader
+    from finance_analysis.application.calibrators import CalibratorStore
+    from finance_analysis.application.compare import Comparisons
+    from finance_analysis.application.evaluation import Evaluator
+    from finance_analysis.application.examples import ExampleStore
+    from finance_analysis.application.glossary import GlossaryStore
+    from finance_analysis.application.learning import Learning
+    from finance_analysis.application.mapping_pipeline import MappingPipeline
+    from finance_analysis.application.queries import Queries
+    from finance_analysis.application.semantic_guard import SemanticWriteGuard
+    from finance_analysis.application.stage_registry import StageHandler
+    from finance_analysis.domain.catalog import FinancialModelCatalog
+    from finance_analysis.domain.model_types import ModelTypeCatalog
+    from finance_analysis.settings import Settings
+
 LOG = logging.getLogger("fas.service")
+
+
+class SupportPort(Protocol):
+    def lock(self, name: str, ttl_ms: int) -> AbstractAsyncContextManager[Fence]: ...
+
+    async def held(self, name: str) -> bool: ...
+
+    async def cache_get(self, key: str) -> bytes | None: ...
+
+    async def cache_set(self, key: str, value: bytes, ttl: int) -> None: ...
+
+    async def cache_delete(self, key: str) -> None: ...
+
+    async def publish(self, channel: str, message: str) -> None: ...
+
+    async def ping(self) -> bool: ...
+
+
+class TracePointerPort(Protocol):
+    def reserve(
+        self,
+        analysis_id: str,
+        execution_id: str,
+        *,
+        object_key: str,
+        evidence_complete: bool,
+        dropped_cell_count: int,
+        retained_until: str | None,
+    ) -> str: ...
+
+    def set_state(self, analysis_id: str, execution_id: str, state: str) -> None: ...
+
+    def commit(self, row: dict) -> None: ...
+
+    def get(self, analysis_id: str, execution_id: str) -> dict | None: ...
+
+    def count(self, analysis_id: str) -> int: ...
+
+    def list_analysis(self, analysis_id: str) -> list[dict]: ...
+
+    def list_all(self) -> list[dict]: ...
+
+    def delete(self, analysis_id: str, execution_id: str) -> None: ...
+
+
+class TraceRetainerPort(Protocol):
+    async def hold(self, key: str, *, mode: str, until: datetime) -> None: ...
+
 
 @dataclass
 class ServiceContext:
-    settings: object = None
-    store: object = None
-    trace_pointer: object = None
-    trace_retainer: object = None
-    parquet: object = None
-    builder: object = None
-    query: object = None
-    support: object = None
-    catalog: object = None
-    model_types: object = None
-    financial_catalog: object = None
-    sheet_roles_version: object = None
-    guard: object = None
-    glossary: object = None
-    fold_runs: object = None
-    _fold_locks: object = None
-    _rules_versions: object = None
-    _tasks: object = None
-    _cpu: object = None
-    draining: object = None
-    ops: object = None
-    _owner_held: object = None
-    jobs: object = None
-    glossary_seen: object = None
-    books: object = None
-    queries: object = None
-    analyses: object = None
-    compare: object = None
-    models: object = None
-    examples: object = None
-    calibrators: object = None
-    pipeline: object = None
-    learning: object = None
-    identities: object = None
-    evaluator: object = None
-    stages: object = None
+    settings: Settings
+    store: ObjectStorePort
+    parquet: ParquetPort
+    builder: BuilderPort
+    query: SemanticQueryPort
+    support: SupportPort
+    catalog: GlossaryPackage
+    model_types: ModelTypeCatalog
+    financial_catalog: FinancialModelCatalog | None
+    sheet_roles_version: str
+    guard: SemanticWriteGuard
+    glossary: GlossaryStore
+    _cpu: anyio.CapacityLimiter
+    ops: OperationPort
+    books: BookReader
+    queries: Queries
+    analyses: Analyses
+    compare: Comparisons
+    models: Models
+    examples: ExampleStore
+    calibrators: CalibratorStore
+    pipeline: MappingPipeline
+    learning: Learning
+    identities: dict[str, list[str]]
+    evaluator: Evaluator
+    stages: Mapping[str, StageHandler]
+    trace_pointer: TracePointerPort | None = None
+    trace_retainer: TraceRetainerPort | None = None
+    fold_runs: int = 0
+    _fold_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
+    _rules_versions: dict[str, str] = field(default_factory=dict)
+    _tasks: set[asyncio.Task] = field(default_factory=set)
+    draining: bool = False
+    _owner_held: bool = False
+    jobs: JobQueuePort | None = None
+    glossary_seen: str = ""
 
 class _LockTimeout(Exception):
     """Замок книги не взят за отведённое время.

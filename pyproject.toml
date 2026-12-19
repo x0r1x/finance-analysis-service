@@ -368,6 +368,10 @@ source_modules = [
   "finance_analysis.adapters.queue.interactive",
   "finance_analysis.adapters.queue.reconcile",
   "finance_analysis.adapters.queue.maintenance",
+  "finance_analysis.adapters.queue.runtime",
+  "finance_analysis.adapters.queue.retry",
+  "finance_analysis.adapters.queue.names",
+  "finance_analysis.adapters.queue.jobs",
 ]
 forbidden_modules = ["finance_analysis.bootstrap"]
 allow_indirect_imports = false

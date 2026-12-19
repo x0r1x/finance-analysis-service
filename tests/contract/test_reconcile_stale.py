@@ -64,6 +64,7 @@ async def test_expired_lease_fails_a_stageless_load_and_a_stage_resumes(local_se
         schedule=None,
         broker=broker,
         locks=redis_runtime,
+        service_factory=None,
     )
     try:
         left = await reconcile_operations()

@@ -1,9 +1,11 @@
 """Публичный фасад application.service: только имена, которые импортирует src."""
 
 import inspect
+from dataclasses import fields
 from pathlib import Path
 
 from finance_analysis.application import service
+from finance_analysis.application.service.context import ServiceContext
 
 PUBLIC = (
     "Accepted",
@@ -68,6 +70,40 @@ PUBLIC_METHODS = (
     "ready",
 )
 
+PUBLIC_PROPERTIES = (
+    "settings",
+    "store",
+    "trace_pointer",
+    "trace_retainer",
+    "parquet",
+    "builder",
+    "query",
+    "support",
+    "catalog",
+    "model_types",
+    "financial_catalog",
+    "sheet_roles_version",
+    "guard",
+    "glossary",
+    "fold_runs",
+    "draining",
+    "ops",
+    "jobs",
+    "glossary_seen",
+    "books",
+    "queries",
+    "analyses",
+    "compare",
+    "models",
+    "examples",
+    "calibrators",
+    "pipeline",
+    "learning",
+    "identities",
+    "evaluator",
+    "stages",
+)
+
 
 def test_public_all_matches_the_facade():
     assert service.__all__ == PUBLIC
@@ -93,3 +129,33 @@ def test_public_methods_stay_on_the_facade():
         if inspect.isfunction(value) and not name.startswith("_")
     )
     assert found == PUBLIC_METHODS
+
+
+def test_public_methods_and_properties_match_the_contract():
+    methods = []
+    properties = []
+    undeclared = []
+    for name, value in service.FasService.__dict__.items():
+        if name.startswith("_"):
+            continue
+        if isinstance(value, property):
+            properties.append(name)
+        elif inspect.isfunction(value):
+            methods.append(name)
+        else:
+            undeclared.append(name)
+    assert undeclared == []
+    assert tuple(methods) == PUBLIC_METHODS
+    assert tuple(properties) == PUBLIC_PROPERTIES
+    assert set(methods) == set(PUBLIC_METHODS)
+    assert set(properties) == set(PUBLIC_PROPERTIES)
+
+
+def test_service_context_fields_are_typed():
+    declared = fields(ServiceContext)
+    assert declared
+    for item in declared:
+        annotation = item.type
+        assert isinstance(annotation, str) and annotation.strip(), item.name
+        assert annotation != "object", item.name
+        assert "object" not in {part.strip() for part in annotation.replace("|", " ").split()}, item.name

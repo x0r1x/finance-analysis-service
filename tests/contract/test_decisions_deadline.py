@@ -1403,6 +1403,7 @@ async def reconciler(settings, local_service, redis_runtime, monkeypatch):
     await jobs.startup()
     monkeypatch.setattr(runtime, "RUNTIME", runtime.WorkerRuntime(
         settings, redis_runtime.redis, local_service.store, jobs.schedule, jobs.brokers[MAINTENANCE], redis_runtime,
+        None,
     ))
     try:
         yield tasks.reconcile_operations

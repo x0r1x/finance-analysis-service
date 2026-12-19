@@ -499,6 +499,7 @@ async def test_redis_restart_keeps_operations(chaos):
             schedule=fresh.schedule,
             broker=fresh.brokers[INTERACTIVE],
             locks=None,
+            service_factory=None,
         )
         await asyncio.sleep(3.2)
         try:

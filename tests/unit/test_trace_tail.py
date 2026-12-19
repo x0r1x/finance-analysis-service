@@ -1488,6 +1488,7 @@ async def test_sweep_task_removes_an_expired_trace(tmp_path):
         schedule=None,
         broker=None,
         locks=_Locks(),
+        service_factory=None,
     )
     try:
         removed = await sweep_traces(now=NOW + timedelta(days=11))

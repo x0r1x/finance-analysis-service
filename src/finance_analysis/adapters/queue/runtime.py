@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 
@@ -10,6 +11,8 @@ import anyio
 
 from finance_analysis.adapters.ml import build_models
 from finance_analysis.application.service import FasService
+
+ServiceFactory = Callable[..., FasService]
 
 
 @dataclass
@@ -20,7 +23,7 @@ class WorkerRuntime:
     schedule: object
     broker: object
     locks: object
-    service_factory: object = None
+    service_factory: ServiceFactory | None
 
     async def worker_service(self) -> FasService:
         """Собирает сервис фасада на хранилище воркера и возвращает его.
@@ -34,18 +37,15 @@ class WorkerRuntime:
         """
 
         async with _lock():
-            rt = RUNTIME
-            if rt is None:
-                raise RuntimeError("worker runtime не привязан")
-            key = id(rt)
+            key = id(self)
             cached = _SERVICE.get(key)
             if cached:
                 await cached.refresh_owner_lease()
                 cached.hold_owner()
                 return cached
-            settings = rt.settings
-            cpu = _shared_cpu(settings)
-            models, created = _take_models(settings)
+            settings = self.settings
+            cpu = _shared_cpu(settings, key)
+            models, created = _take_models(settings, key)
             from finance_analysis.adapters.ml import close_models
 
             async with AsyncExitStack() as stack:
@@ -55,7 +55,7 @@ class WorkerRuntime:
                 factory = self.service_factory
                 if factory is None:
                     raise RuntimeError("worker service factory is not ready")
-                service = factory(settings, rt.store, rt.locks, cpu=cpu, models=models)
+                service = factory(settings, self.store, self.locks, cpu=cpu, models=models)
                 stack.push_async_callback(service.builder.aclose)
                 await service.refresh_owner_lease()
                 service.hold_owner()
@@ -91,11 +91,37 @@ def _lock() -> asyncio.Lock:
     return _LAZY
 
 
-def _shared_cpu(settings):
+def configure(
+    *,
+    settings: object,
+    redis: object,
+    store: object,
+    schedule: object,
+    broker: object,
+    locks: object,
+    service_factory: ServiceFactory,
+) -> WorkerRuntime:
+    """Собирает runtime воркера. Фабрика сервиса обязательна и не бывает None."""
+
+    if service_factory is None:
+        raise TypeError("service_factory is required")
+    return WorkerRuntime(
+        settings=settings,
+        redis=redis,
+        store=store,
+        schedule=schedule,
+        broker=broker,
+        locks=locks,
+        service_factory=service_factory,
+    )
+
+
+def _shared_cpu(settings, key: int | None = None):
     """Один ограничитель на процесс воркера. Второй с тем же числом — уже не потолок."""
 
-    rt = RUNTIME
-    key = id(rt) if rt is not None else id(settings)
+    if key is None:
+        rt = RUNTIME
+        key = id(rt) if rt is not None else id(settings)
     found = _CPU.get(key)
     if found is None:
         found = anyio.CapacityLimiter(settings.cpu_threads)
@@ -103,10 +129,11 @@ def _shared_cpu(settings):
     return found
 
 
-def _take_models(settings):
+def _take_models(settings, key: int | None = None):
     """Один Models на процесс. Вызывающий уже держит _lock()."""
 
-    key = id(RUNTIME)
+    if key is None:
+        key = id(RUNTIME)
     found = _MODELS.get(key)
     if found is not None:
         return found, False

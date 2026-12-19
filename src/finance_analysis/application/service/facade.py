@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import MISSING, fields
 from datetime import datetime
 
 import anyio
@@ -67,10 +68,20 @@ from finance_analysis.domain.identities import CashProfileQuery
 from finance_analysis.settings import Settings
 
 
+def _blank_context() -> ServiceContext:
+    ctx = ServiceContext.__new__(ServiceContext)
+    for item in fields(ServiceContext):
+        if item.default is not MISSING:
+            object.__setattr__(ctx, item.name, item.default)
+        elif item.default_factory is not MISSING:
+            object.__setattr__(ctx, item.name, item.default_factory())
+    return ctx
+
+
 def _service_state(service: FasService) -> ServiceContext:
     ctx = service.__dict__.get("ctx")
     if ctx is None:
-        ctx = ServiceContext()
+        ctx = _blank_context()
         service.__dict__["ctx"] = ctx
     return ctx
 
@@ -93,73 +104,91 @@ class FasService:
         cpu=None,
         operations: OperationPort | None = None,
     ) -> None:
-        self.ctx = ServiceContext()
-        self.settings = settings
-        self.store = store
-        self.trace_pointer = trace_pointer
-        self.trace_retainer = trace_retainer
-        self.parquet = parquet
-        self.builder = builder
-        self.query = query
-        self.support = support
-        self.catalog = load_catalog()
-        self.model_types = load_model_types(concepts=self.catalog.ids)
-        self.financial_catalog = load_financial_catalog(
-            concepts=self.catalog.ids,
-            model_types=self.model_types,
+        catalog = load_catalog()
+        model_types = load_model_types(concepts=catalog.ids)
+        financial_catalog = load_financial_catalog(
+            concepts=catalog.ids,
+            model_types=model_types,
         )
-        self.sheet_roles_version = sheet_roles_version()
-        self.guard = SemanticWriteGuard(
+        guard = SemanticWriteGuard(
             store,
-            catalog=self.catalog.ids,
-            model_types=self.model_types.ids,
+            catalog=catalog.ids,
+            model_types=model_types.ids,
             max_labels=settings.model_type_max_labels,
             service_subjects=settings.service_subjects,
         )
-        self.glossary = GlossaryStore(
+        glossary = GlossaryStore(
             store,
             support,
             lock_ttl_ms=settings.lock_ttl_ms,
             model_type_max_labels=settings.model_type_max_labels,
         )
-        self.fold_runs = 0
-        self._fold_locks: dict[str, asyncio.Lock] = {}
-        self._rules_versions = {code: rule.version for code, rule in load_rules().items()}
-        # Публикация указателя — только при публикации актуального набора (глоссарий).
-        self.glossary.on_publish = self.publish_semantic_model
-        self._tasks: set[asyncio.Task] = set()
-        self._cpu = cpu if cpu is not None else anyio.CapacityLimiter(settings.cpu_threads)
-        self.draining = False
-        self.ops = operations if operations is not None else Operations(settings, store, support)
-        self._owner_held = False
-        self.jobs = None
-        self.glossary_seen = ""
-        self.books = BookReader(
+        cpu_limiter = cpu if cpu is not None else anyio.CapacityLimiter(settings.cpu_threads)
+        ops = operations if operations is not None else Operations(settings, store, support)
+        books = BookReader(
             store,
             parquet,
-            self.glossary,
-            self.catalog,
+            glossary,
+            catalog,
             ensure=self.ensure,
             settings=settings,
         )
-        self.queries = Queries(self.books, query)
-        self.analyses = Analyses(self.books, self, self.ops)
-        self.compare = Comparisons(self.analyses)
-        self.models = models or Models()
-        self.examples = ExampleStore(
-            store, parquet, vector_index, model=settings.embed_model if self.models.embed else "", refresh_sec=settings.examples_refresh_sec
+        queries = Queries(books, query)
+        analyses = Analyses(books, self, ops)
+        compare = Comparisons(analyses)
+        models_obj = models or Models()
+        examples = ExampleStore(
+            store, parquet, vector_index, model=settings.embed_model if models_obj.embed else "", refresh_sec=settings.examples_refresh_sec
         )
-        self.calibrators = CalibratorStore(store)
-        self.pipeline = MappingPipeline(self.models, self.examples, settings=settings)
-        self.learning = Learning(store, parquet, self.glossary, self.examples, self.models, cluster, settings, cpu=self._cpu)
-        self.identities = load_identities()
-        self.evaluator = Evaluator(self)
+        calibrators = CalibratorStore(store)
+        pipeline = MappingPipeline(models_obj, examples, settings=settings)
+        learning = Learning(store, parquet, glossary, examples, models_obj, cluster, settings, cpu=cpu_limiter)
+        evaluator = Evaluator(self)
+        self.ctx = ServiceContext(
+            settings=settings,
+            store=store,
+            parquet=parquet,
+            builder=builder,
+            query=query,
+            support=support,
+            catalog=catalog,
+            model_types=model_types,
+            financial_catalog=financial_catalog,
+            sheet_roles_version=sheet_roles_version(),
+            guard=guard,
+            glossary=glossary,
+            _cpu=cpu_limiter,
+            ops=ops,
+            books=books,
+            queries=queries,
+            analyses=analyses,
+            compare=compare,
+            models=models_obj,
+            examples=examples,
+            calibrators=calibrators,
+            pipeline=pipeline,
+            learning=learning,
+            identities=load_identities(),
+            evaluator=evaluator,
+            stages=bind_stages(self),
+            trace_pointer=trace_pointer,
+            trace_retainer=trace_retainer,
+            fold_runs=0,
+            _fold_locks={},
+            _rules_versions={code: rule.version for code, rule in load_rules().items()},
+            _tasks=set(),
+            draining=False,
+            _owner_held=False,
+            jobs=None,
+            glossary_seen="",
+        )
+        # Публикация указателя — только при публикации актуального набора (глоссарий).
+        self.glossary.on_publish = self.publish_semantic_model
         self.glossary.gate = self.evaluator.shadow
         self.glossary.canary_share = settings.glossary_canary_share
         self.learning.calibrators = self.calibrators
         self.learning.recal_gate = self._calibrator_ok
         self.learning.on_release = self.begin_remap
-        self.stages = bind_stages(self)
 
     @property
     def settings(self):

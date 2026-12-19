@@ -438,6 +438,7 @@ async def test_reconcile_published_load_after_failures(
         monkeypatch.setattr(runtime_mod, "RUNTIME", WorkerRuntime(
             settings=local_service.settings, redis=redis_runtime.redis, store=local_service.store,
             schedule=None, broker=None, locks=redis_runtime,
+            service_factory=None,
         ))
         stream = asyncio.create_task(stream_events(http, op_id))
         try:
@@ -498,6 +499,7 @@ async def test_legacy_cancel_seal_without_event_recovers(http, local_service, re
     monkeypatch.setattr(runtime_mod, "RUNTIME", WorkerRuntime(
         settings=local_service.settings, redis=redis_runtime.redis, store=local_service.store,
         schedule=None, broker=None, locks=redis_runtime,
+        service_factory=None,
     ))
     if watch == "startup":
         assert await local_service.sweep_orphans() == 1
@@ -616,6 +618,7 @@ async def test_incomplete_load_record_is_not_terminal_evidence(
     monkeypatch.setattr(runtime_mod, "RUNTIME", WorkerRuntime(
         settings=local_service.settings, redis=redis_runtime.redis, store=local_service.store,
         schedule=None, broker=None, locks=redis_runtime,
+        service_factory=None,
     ))
     if watch == "startup":
         await local_service.sweep_orphans()

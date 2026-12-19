@@ -78,6 +78,7 @@ async def _bound(settings, redis_runtime):
         schedule=jobs.schedule,
         broker=jobs.brokers[INTERACTIVE],
         locks=redis_runtime,
+        service_factory=None,
     )
     try:
         yield jobs
@@ -126,6 +127,7 @@ async def test_dead_holder_releases_slot_and_kicks_wait_once(settings, redis_run
         schedule=jobs.schedule,
         broker=jobs.brokers[INTERACTIVE],
         locks=redis_runtime,
+        service_factory=None,
     )
     try:
         assert await redis.xlen(INTERACTIVE) == 0

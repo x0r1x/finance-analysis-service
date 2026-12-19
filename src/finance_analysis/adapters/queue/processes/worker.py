@@ -21,7 +21,7 @@ from finance_analysis.adapters.queue.jobs import (
 )
 from finance_analysis.adapters.queue.maintenance.learning import shutdown_cached
 from finance_analysis.adapters.queue.retry import FasRetryMiddleware
-from finance_analysis.adapters.queue.runtime import WorkerRuntime
+from finance_analysis.adapters.queue.runtime import configure
 from finance_analysis.adapters.redis.runtime import RedisRuntime, version_at_least
 from finance_analysis.adapters.storage.store import open_storage
 from finance_analysis.bootstrap import compose_service
@@ -63,7 +63,7 @@ async def serve(
             register_tasks(broker, schedules=False, cron=settings.gc_cron, settings=settings)
         stack.push_async_callback(broker.shutdown)
         store = await open_storage(settings)
-        runtime_mod.RUNTIME = WorkerRuntime(
+        runtime_mod.RUNTIME = configure(
             settings=settings,
             redis=locks.redis,
             store=store,
