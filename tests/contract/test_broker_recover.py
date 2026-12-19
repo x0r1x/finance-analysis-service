@@ -5,7 +5,7 @@ import asyncio
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-from finance_analysis.adapters.queue.broker import FasStreamBroker
+from finance_analysis.adapters.queue import FasStreamBroker
 
 
 async def test_recover_keeps_inuse_ack_and_claim(settings, redis_runtime):

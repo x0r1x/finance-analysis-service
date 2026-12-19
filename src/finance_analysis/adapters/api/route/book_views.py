@@ -6,7 +6,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from finance_analysis.adapters.api.deps import ServiceDep
-from finance_analysis.adapters.queue.names import INTERACTIVE
+from finance_analysis.adapters.queue import INTERACTIVE
 from finance_analysis.domain.identities import CashProfileQuery
 from finance_analysis.domain.kernel import job_id as check_job
 

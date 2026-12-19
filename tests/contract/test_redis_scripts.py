@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from finance_analysis.adapters.queue.broker.fairness import admit
+from finance_analysis.adapters.queue import admit
 from finance_analysis.domain.book import Actor
 
 _ADAPTERS = (

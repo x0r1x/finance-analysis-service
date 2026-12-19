@@ -4,7 +4,7 @@ import pytest
 
 
 async def test_interactive_fairness_limit(redis_runtime):
-    from finance_analysis.adapters.queue.broker.fairness import (
+    from finance_analysis.adapters.queue import (
         admit,
         complete,
         push_waiting,

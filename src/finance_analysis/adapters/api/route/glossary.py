@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse, Response
 
 from finance_analysis.adapters.api.deps import ServiceDep
 from finance_analysis.adapters.api.http import actor
-from finance_analysis.adapters.queue.names import GLOSSARY
+from finance_analysis.adapters.queue import GLOSSARY
 from finance_analysis.application.glossary import (
     check_transition_request,
     state_of,

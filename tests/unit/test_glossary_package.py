@@ -682,7 +682,7 @@ def test_ensure_does_not_publish_bootstrap_and_impact_is_501(tmp_path):
 
 
 def test_bootstrap_recovers_orphan_release_and_converges(tmp_path):
-    from finance_analysis.adapters.queue.maintenance.learning import _active
+    from finance_analysis.adapters.queue import _active
     from finance_analysis.adapters.storage.store import LocalStore
     from finance_analysis.application.glossary import GlossaryStore
     from finance_analysis.application.glossary.persistence import HEAD
