@@ -97,8 +97,10 @@ class EphemeralRedis:
     def start(self) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
         last_error = "redis 8.6 не открыл порт"
+        # После kill порт уже известен: chaos и settings держат тот же URL.
+        reserved = self.port
         for _ in range(32):
-            port = random.randint(_REDIS_PORT_MIN, _REDIS_PORT_MAX)
+            port = reserved or random.randint(_REDIS_PORT_MIN, _REDIS_PORT_MAX)
             self._log = open(self.log_path, "a", encoding="utf-8")  # noqa: SIM115
             command = [
                 self.server,
