@@ -18,8 +18,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tests.books import (
     ALIASES,
@@ -29,6 +28,7 @@ from tests.books import (
     PACKT_REVENUE_VALUE,
 )
 
+ROOT = Path(__file__).resolve().parents[2]
 PRIMARY = ALIASES["packt"]
 OUT = Path(__file__).resolve().parent / "baseline.json"
 DURATION = "60s"

@@ -12,8 +12,6 @@ import anyio
 import redis.asyncio as redis_async
 import uvicorn
 
-LOG = logging.getLogger("fas.main")
-
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.ml import close_models
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
@@ -21,11 +19,13 @@ from finance_analysis.adapters.queue.processes.embedded import (
     start_for_serve,
     stop_for_serve,
 )
-from finance_analysis.adapters.redis.runtime import RedisRuntime, version_at_least
+from finance_analysis.adapters.redis import RedisRuntime, version_at_least
 from finance_analysis.adapters.storage import open_storage
 from finance_analysis.application.service import FasService
 from finance_analysis.bootstrap import compose_service
 from finance_analysis.settings import Settings, load_settings
+
+LOG = logging.getLogger("fas.main")
 
 
 async def assemble(settings: Settings) -> tuple[FasService, RedisRuntime]:
