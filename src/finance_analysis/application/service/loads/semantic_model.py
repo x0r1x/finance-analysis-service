@@ -162,3 +162,6 @@ async def _publish_head(self, job_id: str, body: dict, token: str | None, fence:
     if not current_token:
         raise PreconditionFailed("токен не совпал")
     await self.store.put_if_match(keys.head_key(job_id), payload, current_token)
+
+publish_head = _publish_head
+versions_dict = _versions_dict

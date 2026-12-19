@@ -348,3 +348,7 @@ def filter_bindings(rows: list[dict], query: dict | None) -> list[dict]:
             continue
         found.append(row)
     return found
+
+coverage_public = _coverage_public
+profile_dscr_variant = _profile_dscr_variant
+rows_or_accepted = _rows_or_accepted

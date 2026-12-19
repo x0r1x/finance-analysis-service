@@ -25,6 +25,10 @@ class WorkerRuntime:
     locks: object
     service_factory: ServiceFactory
 
+    def __post_init__(self) -> None:
+        if self.service_factory is None:
+            raise TypeError("service_factory is required")
+
     async def worker_service(self) -> FasService:
         """Собирает сервис фасада на хранилище воркера и возвращает его.
 
@@ -52,10 +56,9 @@ class WorkerRuntime:
                 if created:
                     stack.push_async_callback(close_models, models)
                     stack.callback(_MODELS.pop, key, None)
-                factory = self.service_factory
-                if factory is None:
-                    raise RuntimeError("worker service factory is not ready")
-                service = factory(settings, self.store, self.locks, cpu=cpu, models=models)
+                service = self.service_factory(
+                    settings, self.store, self.locks, cpu=cpu, models=models
+                )
                 stack.push_async_callback(service.builder.aclose)
                 await service.refresh_owner_lease()
                 service.hold_owner()

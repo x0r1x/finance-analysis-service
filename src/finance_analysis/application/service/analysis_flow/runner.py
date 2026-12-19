@@ -320,3 +320,5 @@ async def _perform_analysis_once(
     if isinstance(value, dict) and value.get("skipped"):
         return {"skipped": True}
     return {"analysis_id": analysis_id, "resource": f"/v1/books/{job_id}/analyses/{analysis_id}"}
+
+perform_analysis_once = _perform_analysis_once

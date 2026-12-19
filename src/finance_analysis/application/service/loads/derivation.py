@@ -331,3 +331,11 @@ def _human_keys(events: list[dict]) -> frozenset[str]:
             if key and key != "book":
                 found.add(key)
     return frozenset(found)
+
+after_derive = _after_derive
+current_derive = _current_derive
+derive = _derive
+fold_coalesced = _fold_coalesced
+fold_derived = _fold_derived
+projected_from_store = _projected_from_store
+rederive_under_lock = _rederive_under_lock

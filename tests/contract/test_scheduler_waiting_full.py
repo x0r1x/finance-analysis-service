@@ -249,11 +249,11 @@ async def test_worker_progress_during_stale_check(settings, redis_runtime, monke
         if change == "heartbeat":
             await append_event(jobs.store, op_id, {"type": "run.started", "status": "running", "run_attempt": 1})
         await jobs.redis.set(key, f"1:{time.time() - 60}")
-        original = reconcile_tasks._stale
+        original = reconcile_tasks.stale
 
         async def progress(rt, target, **kwargs):
             stale = await original(rt, target, **kwargs)
-            monkeypatch.setattr(reconcile_tasks, "_stale", original)
+            monkeypatch.setattr(reconcile_tasks, "stale", original)
             assert stale and target == op_id
             if change == "attempt":
                 await append_event(jobs.store, op_id, {"type": "run.started", "status": "running", "run_attempt": 1})
@@ -261,7 +261,7 @@ async def test_worker_progress_during_stale_check(settings, redis_runtime, monke
                 await jobs.redis.set(key, f"1:{time.time()}")
             return stale
 
-        monkeypatch.setattr(reconcile_tasks, "_stale", progress)
+        monkeypatch.setattr(reconcile_tasks, "stale", progress)
         assert await reconcile_operations() == {"resent": 0, "closed": 0}
         assert (await read_op(jobs.store, op_id))["status"] == "running"
         await jobs.redis.set(key, f"1:{time.time() - 60}")

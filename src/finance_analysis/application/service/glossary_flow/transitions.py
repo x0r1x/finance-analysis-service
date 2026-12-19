@@ -233,3 +233,5 @@ async def reject_glossary_busy(self) -> None:
     for kind in ("glossary.validate", "glossary.remap"):
         if await self.ops.list_ops(kind=kind, job_id=None, status="running"):
             raise GlossaryBusy("уже идёт операция по глоссарию")
+
+transition_already_applied = _transition_already_applied

@@ -72,6 +72,19 @@ def test_configure_rejects_a_missing_service_factory():
         )
 
 
+def test_direct_runtime_rejects_a_missing_service_factory():
+    with pytest.raises(TypeError):
+        WorkerRuntime(
+            settings=SimpleNamespace(cpu_threads=1),
+            redis=object(),
+            store=object(),
+            schedule=None,
+            broker=None,
+            locks=object(),
+            service_factory=None,
+        )
+
+
 @pytest.mark.asyncio
 async def test_worker_service_uses_its_own_runtime(monkeypatch):
     seen = {}

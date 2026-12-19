@@ -500,3 +500,14 @@ async def ensure_for_read(
             )
         return Freshness(head) if fresh else head
     return ensured
+
+aligned_snapshot = _aligned_snapshot
+attach = _attach
+complete_load_op = _complete_load_op
+defer_load = _defer_load
+finish_preparation = _finish_preparation
+load_under_lock = _load_under_lock
+prepare_coalesced = _prepare_coalesced
+prepared_operation = _prepared_operation
+wait_preparation = _wait_preparation
+wake_operation = _wake_operation

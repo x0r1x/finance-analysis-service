@@ -277,3 +277,13 @@ async def list_decisions(self, job_id: str, *, page_size: int = 50, page_token: 
     page = events[start : start + page_size]
     nxt = str(start + page_size) if start + page_size < len(events) else None
     return {"items": page, "next_page_token": nxt}
+
+confirm_decisions_publication = _confirm_decisions_publication
+decisions_outcome = _decisions_outcome
+defer_decisions = _defer_decisions
+finish_decisions_op = _finish_decisions_op
+publish_decisions = _publish_decisions
+record_decisions = _record_decisions
+recover_decisions_op = _recover_decisions_op
+save_decisions_outcome = _save_decisions_outcome
+untracked_decisions = _untracked_decisions

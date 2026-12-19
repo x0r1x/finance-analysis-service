@@ -253,13 +253,13 @@ async def export_patch(self) -> str:
     return yaml.safe_dump({"changes": label_diff(git, current)}, allow_unicode=True, sort_keys=False)
 
 async def active_document(self) -> dict:
-    return await self._active_document()
-
-async def document(self, version: str) -> dict:
-    return await self._document(version)
-
-async def _active_document(self) -> dict:
     head, _etag = await self._read()
     if head is None:
         return load_git_document()
     return await self._document(head["active"])
+
+async def document(self, version: str) -> dict:
+    return await self._document(version)
+
+_active_document = active_document
+active_provenance = _active_provenance

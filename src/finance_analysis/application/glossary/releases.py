@@ -467,3 +467,16 @@ async def _notify(self, version: str) -> None:
         return
     await self.support.publish("fas:glossary:changed", version)
     await self.support.cache_set("fas:glossary:version", version.encode(), 86_400)
+
+activate = _activate
+bootstrap_locked = _bootstrap_locked
+commit = _commit
+match = _match
+notify = _notify
+publish_git = _publish_git
+publish_git_safe = _publish_git_safe
+publish_smv = _publish_smv
+reject = _reject
+shadow = _shadow
+status = _status
+to_canary = _to_canary

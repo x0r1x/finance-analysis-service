@@ -280,3 +280,6 @@ async def _apply_decisions(self, job_id: str, head: Head, body: dict, actor: Act
         if record is not None:
             records.append(record)
     return {"results": results, "records": records}
+
+apply_decisions = _apply_decisions
+write_decisions = _write_decisions
