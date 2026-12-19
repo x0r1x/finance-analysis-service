@@ -302,7 +302,7 @@ type = "protected"
 protected_modules = [
   "finance_analysis.domain.findings.kinds",
   "finance_analysis.domain.findings.model",
-  "finance_analysis.domain.findings.fingerprint",
+  "finance_analysis.domain.findings.fingerprints",
   "finance_analysis.domain.findings.graph",
 ]
 allowed_importers = [

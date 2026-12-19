@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.findings.fingerprint import axis_ordinals, fingerprint
+from finance_analysis.domain.findings.fingerprints import axis_ordinals, fingerprint
 from finance_analysis.domain.findings.kinds import (
     ERROR_CLASSES,
     FINDING_KINDS,

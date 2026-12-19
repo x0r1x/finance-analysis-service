@@ -7,7 +7,7 @@ from functools import cached_property
 
 from finance_analysis.domain.periods import GlossaryPackage, split_period_key
 
-from .fingerprint import axis_ordinals
+from .fingerprints import axis_ordinals
 from .graph import strongly_connected
 from .kinds import ERROR_CLASSES, check_finding_kind
 
