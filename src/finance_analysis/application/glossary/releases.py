@@ -12,13 +12,15 @@ from collections.abc import (
 
 from finance_analysis.application.catalog import load_git_document
 from finance_analysis.application.glossary.persistence import (
-    _dumps,
-    _now,
-    _shadow_summary,
-    _token,
-    _write_allowed,
+    dumps,
+    now,
     provenance_of,
+    shadow_summary,
     state_of,
+    write_allowed,
+)
+from finance_analysis.application.glossary.persistence import (
+    token as _token,
 )
 from finance_analysis.domain.book import (
     canonical_json,
@@ -173,7 +175,7 @@ async def transition(
         if status == "canary":
             return await self._to_canary(head, etag, version, force=force, reason=reason, may_commit=may_commit)
         if status == "rejected":
-            if not await _write_allowed(may_commit):
+            if not await write_allowed(may_commit):
                 return {"skipped": True}
             return await self._reject(head, etag, version, reason=reason)
         report = None
@@ -182,13 +184,13 @@ async def transition(
             if report is not None and not report.get("passed") and not force:
                 raise GlossaryRegression(
                     "доля ложных привязок выросла или покрытие упало",
-                    extra={"version": version, "shadow": _shadow_summary(report)},
+                    extra={"version": version, "shadow": shadow_summary(report)},
                 )
-        if not await _write_allowed(may_commit):
+        if not await write_allowed(may_commit):
             return {"skipped": True}
         result = await self._activate(head, etag, version, forced={"reason": reason} if force else None)
         if report is not None:
-            result["shadow"] = _shadow_summary(report)
+            result["shadow"] = shadow_summary(report)
         return result
 
 async def _shadow(self, version: str) -> dict | None:
@@ -218,7 +220,7 @@ async def releases(self) -> dict:
 async def release_view(self, version: str) -> dict:
     record = await self._release_record(version)
     try:
-        shadow = _shadow_summary(await self.shadow_report(version))
+        shadow = shadow_summary(await self.shadow_report(version))
     except NotFound:
         shadow = None
     return {"release": record, "shadow": shadow, "state": state_of(await self.ensure())}
@@ -336,9 +338,9 @@ async def _to_canary(
     if report is not None and not report.get("passed") and not force:
         raise GlossaryRegression(
             "доля ложных привязок выросла или покрытие упало",
-            extra={"version": version, "shadow": _shadow_summary(report)},
+            extra={"version": version, "shadow": shadow_summary(report)},
         )
-    if not await _write_allowed(may_commit):
+    if not await write_allowed(may_commit):
         return {"skipped": True}
     history = []
     for item in head.get("history") or []:
@@ -349,13 +351,13 @@ async def _to_canary(
     seq = int(head["seq"]) + 1
     history.append({"version": version, "status": "canary", "parent_version": parent, "source": record.get("source"), "seq": seq})
     record["status"] = "canary"
-    await self.store.put(self._release_key(version), _dumps(record))
+    await self.store.put(self._release_key(version), dumps(record))
     updated = {
         **head,
         "seq": seq,
         "canary": version,
         "canary_share": int(self.canary_share or 10),
-        "canary_since": _now(),
+        "canary_since": now(),
         "pending": None if head.get("pending") == version else head.get("pending"),
         "fence": int(head.get("fence") or 0) + 1,
         "history": history,
@@ -368,7 +370,7 @@ async def _to_canary(
     await self._write_head(updated, etag)
     result = {"version": version, "status": "canary", "state": state_of(updated), "etag": f"h-{seq}"}
     if report is not None:
-        result["shadow"] = _shadow_summary(report)
+        result["shadow"] = shadow_summary(report)
     return result
 
 async def _reject(self, head: dict, etag: str | None, version: str, *, reason: str | None) -> dict:
@@ -386,7 +388,7 @@ async def _reject(self, head: dict, etag: str | None, version: str, *, reason: s
         {"version": version, "status": "rejected", "parent_version": record.get("parent_version"), "source": record.get("source"), "seq": seq}
     )
     record["status"] = "rejected"
-    await self.store.put(self._release_key(version), _dumps(record))
+    await self.store.put(self._release_key(version), dumps(record))
     updated = {**head, "seq": seq, "fence": int(head.get("fence") or 0) + 1, "history": history}
     if head.get("canary") == version:
         updated["canary"] = None
@@ -417,7 +419,7 @@ async def _activate(
     seq = int(head["seq"]) + 1
     history.append({"version": version, "status": "active", "parent_version": parent, "source": source, "seq": seq})
     record["status"] = "active"
-    await self.store.put(self._release_key(version), _dumps(record))
+    await self.store.put(self._release_key(version), dumps(record))
     updated = {
         **head,
         "seq": seq,

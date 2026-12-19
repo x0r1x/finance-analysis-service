@@ -23,10 +23,8 @@ from finance_analysis.domain.calculation import (
     add_months,
     calculate_coverage,
     grain_months,
-)
-from finance_analysis.domain.calculation.coverage.engine.metrics import (
-    _groups,
-    _primaries,
+    groups,
+    primaries,
 )
 from finance_analysis.domain.findings import (
     AuditInput,
@@ -100,9 +98,9 @@ def _primary(data: AuditInput, concept: str, metric: str = "dscr") -> dict | Non
 
         found = recover_row(data.bindings, item)
         return found if isinstance(found, dict) else None
-    if len(_groups(data.bindings).get(concept, ())) > 1:
+    if len(groups(data.bindings).get(concept, ())) > 1:
         return None
-    return _primaries(data.bindings, data.absent).get(concept)
+    return primaries(data.bindings, data.absent).get(concept)
 
 
 def _scalar(data: AuditInput, row_key: str) -> Decimal | None:

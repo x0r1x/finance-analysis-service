@@ -242,3 +242,12 @@ def _age(raw: str | None) -> float | None:
     except ValueError:
         return None
     return (datetime.now(UTC) - stamp).total_seconds()
+
+created_age = _created_age
+finish = _finish
+kick = _kick
+recover_interactive = _recover_interactive
+release_fair = _release_fair
+stale = _stale
+wait_body = _wait_body
+waiting = _waiting

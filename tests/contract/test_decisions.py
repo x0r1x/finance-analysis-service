@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from finance_analysis.application.service import Accepted
+from finance_analysis.application.acceptance import Accepted
 from finance_analysis.domain.book import Actor
 from tests.conftest import JOB
 from tests.contract.conftest import _client

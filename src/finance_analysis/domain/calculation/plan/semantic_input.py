@@ -1202,3 +1202,5 @@ def _visible(
             continue
         kept.append(row)
     return kept
+
+active_semantic_input = _active

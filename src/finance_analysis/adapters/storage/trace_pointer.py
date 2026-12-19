@@ -11,9 +11,11 @@ DuckDB 2.0 пускает одного писателя на файл
 from __future__ import annotations
 
 import fcntl
+import functools
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from importlib.resources import files
 from pathlib import Path
 
 from finance_analysis.domain.calculation import TRACE_LIMIT, TraceLimitError
@@ -21,18 +23,16 @@ from finance_analysis.domain.calculation import TRACE_LIMIT, TraceLimitError
 _THREAD_LOCKS: dict[str, threading.Lock] = {}
 _THREAD_GUARD = threading.Lock()
 
-_TABLE = """
-CREATE TABLE IF NOT EXISTS trace_pointer (
-    analysis_id VARCHAR NOT NULL,
-    execution_id VARCHAR NOT NULL,
-    object_key VARCHAR NOT NULL,
-    evidence_complete BOOLEAN NOT NULL,
-    dropped_cell_count INTEGER NOT NULL,
-    retained_until VARCHAR,
-    state VARCHAR NOT NULL DEFAULT 'committed',
-    PRIMARY KEY (analysis_id, execution_id)
-)
-"""
+
+@functools.lru_cache(maxsize=1)
+def _table_sql() -> str:
+    return (
+        files("finance_analysis.adapters.storage")
+        .joinpath("sql", "trace_pointer.sql")
+        .read_text(encoding="utf-8")
+    )
+
+
 _COLUMNS = """
 analysis_id, execution_id, object_key, evidence_complete,
 dropped_cell_count, retained_until, state
@@ -161,7 +161,7 @@ class DuckDBTracePointer:
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
         conn = duckdb.connect(str(self.path))
-        conn.execute(_TABLE)
+        conn.execute(_table_sql())
         columns = {row[0] for row in conn.execute("DESCRIBE trace_pointer").fetchall()}
         if "state" not in columns:
             conn.execute("ALTER TABLE trace_pointer ADD COLUMN state VARCHAR DEFAULT 'committed'")

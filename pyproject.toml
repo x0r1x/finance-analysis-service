@@ -56,6 +56,9 @@ where = ["src"]
 [tool.setuptools.package-data]
 finance_analysis = [
   "adapters/storage/schemas/*.json",
+  "adapters/storage/sql/*.sql",
+  "adapters/wren/sql/*.sql",
+  "adapters/wren/mdl/*.json",
   "adapters/queue/lua/*.lua",
   "adapters/redis/lua/*.lua",
   "domain/catalog/contracts/*.json",
@@ -105,48 +108,14 @@ allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Semantic writes go through the guard"
-type = "forbidden"
-source_modules = [
-  "finance_analysis.application.service",
-  "finance_analysis.application.project",
-  "finance_analysis.application.gc",
-  "finance_analysis.application.acceptance",
-  "finance_analysis.application.analyses",
-  "finance_analysis.application.book_reader",
-  "finance_analysis.application.builds",
-  "finance_analysis.application.calibrators",
-  "finance_analysis.application.catalog",
-  "finance_analysis.application.compare",
-  "finance_analysis.application.evaluation",
-  "finance_analysis.application.examples",
-  "finance_analysis.application.explain",
-  "finance_analysis.application.financial_catalog",
-  "finance_analysis.application.glossary",
-  "finance_analysis.application.impact",
-  "finance_analysis.application.keys",
-  "finance_analysis.application.learning",
-  "finance_analysis.application.mapping_pipeline",
-  "finance_analysis.application.metrics",
-  "finance_analysis.application.model_types",
-  "finance_analysis.application.operations",
-  "finance_analysis.application.ports",
-  "finance_analysis.application.queries",
-  "finance_analysis.application.report",
-  "finance_analysis.application.rule_engine",
-  "finance_analysis.application.runtime_matrix",
-  "finance_analysis.application.sheet_roles",
-  "finance_analysis.application.tools",
-  "finance_analysis.application.trace_tail",
-  "finance_analysis.adapters",
-  "finance_analysis.domain",
-  "finance_analysis.main",
-  "finance_analysis.cli",
-]
-forbidden_modules = [
+type = "protected"
+protected_modules = [
   "finance_analysis.application.journal",
   "finance_analysis.application.derived_store",
 ]
-allow_indirect_imports = true
+allowed_importers = [
+  "finance_analysis.application.semantic_guard",
+]
 
 [[tool.importlinter.contracts]]
 name = "Analyses and comparisons do not import the facade"
@@ -408,19 +377,50 @@ modules = [
 
 [[tool.importlinter.contracts]]
 name = "External code imports ML adapter via facade"
-type = "forbidden"
-source_modules = [
-  "finance_analysis.main",
-  "finance_analysis.cli",
-  "finance_analysis.bootstrap",
-  "finance_analysis.adapters.queue",
-  "finance_analysis.adapters.api",
-]
-forbidden_modules = [
+type = "protected"
+protected_modules = [
   "finance_analysis.adapters.ml.transport",
   "finance_analysis.adapters.ml.embed",
   "finance_analysis.adapters.ml.reranker",
   "finance_analysis.adapters.ml.decision",
   "finance_analysis.adapters.ml.llm",
+]
+allowed_importers = [
+  "finance_analysis.adapters.ml",
+]
+
+[[tool.importlinter.contracts]]
+name = "Storage adapter internals are protected"
+type = "protected"
+protected_modules = [
+  "finance_analysis.adapters.storage.parquet_io",
+  "finance_analysis.adapters.storage.store",
+  "finance_analysis.adapters.storage.sync",
+  "finance_analysis.adapters.storage.trace_pointer",
+  "finance_analysis.adapters.storage.trace_retention",
+  "finance_analysis.adapters.storage.trace_wiring",
+]
+allowed_importers = [
+  "finance_analysis.adapters.storage",
+]
+
+[[tool.importlinter.contracts]]
+name = "Wren adapter internals are protected"
+type = "protected"
+protected_modules = [
+  "finance_analysis.adapters.wren.query",
+]
+allowed_importers = [
+  "finance_analysis.adapters.wren",
+]
+
+[[tool.importlinter.contracts]]
+name = "Redis adapter does not import application.service"
+type = "forbidden"
+source_modules = [
+  "finance_analysis.adapters.redis",
+]
+forbidden_modules = [
+  "finance_analysis.application.service",
 ]
 allow_indirect_imports = false

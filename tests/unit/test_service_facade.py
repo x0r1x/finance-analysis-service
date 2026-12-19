@@ -7,11 +7,7 @@ from pathlib import Path
 from finance_analysis.application import service
 from finance_analysis.application.service.context import ServiceContext
 
-PUBLIC = (
-    "Accepted",
-    "FasService",
-    "Freshness",
-)
+PUBLIC = ("FasService",)
 
 PUBLIC_METHODS = (
     "spawn",

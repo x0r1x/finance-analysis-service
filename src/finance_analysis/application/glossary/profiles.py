@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from finance_analysis.application.glossary.persistence import _token
+from finance_analysis.application.glossary.persistence import token as _token
 from finance_analysis.domain.kernel import (
     InvalidArgument,
     PreconditionFailed,

@@ -113,22 +113,23 @@ def _plan(metric, formula_id, expression, implementation, expressions, windows):
     from dataclasses import replace
     from types import SimpleNamespace
 
-    from finance_analysis.domain.calculation import branch_for, refuse_definition
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        _from_expression,
+    from finance_analysis.domain.calculation import (
+        active_semantic_input,
+        branch_for,
+        contract_from_expression,
+        refuse_definition,
     )
-    from finance_analysis.domain.calculation.plan.semantic_input import _active
 
     table = dict(expressions or {})
     table.setdefault(formula_id, expression)
     variant = _variant(metric, formula_id)
-    active = _active(metric, variant, table)
+    active = active_semantic_input(metric, variant, table)
     if active is None:
         expr, key = expression, formula_id
     else:
         expr, _source, key = active
     window = None if windows is None else windows.get(key)
-    norm = _from_expression(expr, window if isinstance(window, str) else None)
+    norm = contract_from_expression(expr, window if isinstance(window, str) else None)
     # shortcut: каталог пишет одну ставку и в rate, и в rates, а форма ветви
     # считает непустой rates другой формулой. Убрать, когда форма читает повтор
     # как ту же ставку.

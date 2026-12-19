@@ -23,7 +23,7 @@ class WorkerRuntime:
     schedule: object
     broker: object
     locks: object
-    service_factory: ServiceFactory | None
+    service_factory: ServiceFactory
 
     async def worker_service(self) -> FasService:
         """Собирает сервис фасада на хранилище воркера и возвращает его.
@@ -146,3 +146,12 @@ async def current_worker_service() -> FasService:
     """Сервис фасада, собранный на хранилище текущего процесса worker-а."""
 
     return await _rt().worker_service()
+
+CACHE = _CACHE
+CPU = _CPU
+MODELS = _MODELS
+SERVICE = _SERVICE
+lock = _lock
+rt = _rt
+shared_cpu = _shared_cpu
+take_models = _take_models

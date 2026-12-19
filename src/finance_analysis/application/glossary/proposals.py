@@ -13,9 +13,9 @@ from ulid import ULID
 from finance_analysis.application.glossary.persistence import (
     INDEX,
     PROPOSALS,
-    _now,
-    _shadow_summary,
-    _write_allowed,
+    now,
+    shadow_summary,
+    write_allowed,
 )
 from finance_analysis.domain.kernel import (
     InvalidArgument,
@@ -77,8 +77,8 @@ async def add_proposal(self, body: dict) -> dict:
             "text": text,
             "origin": str(body.get("origin") or "api"),
             "dedupe": dedupe,
-            "created_at_utc": current["created_at_utc"] if current else _now(),
-            "updated_at_utc": _now(),
+            "created_at_utc": current["created_at_utc"] if current else now(),
+            "updated_at_utc": now(),
         }
         for extra in ("cluster_id", "labels", "draft", "clm", "impact", "evidence", "books", "broader", "examples"):
             if extra in body:
@@ -130,7 +130,7 @@ async def decide_proposals(self, decisions: list, *, may_commit: Callable[[], Aw
         release = None
         shadow = None
         if accepted_ops:
-            if not await _write_allowed(may_commit):
+            if not await write_allowed(may_commit):
                 return {"skipped": True}
             head, head_etag = await self._ensure_locked()
             document = await self._document(head["active"])
@@ -143,9 +143,9 @@ async def decide_proposals(self, decisions: list, *, may_commit: Callable[[], Aw
             )
             report = await self._shadow(ready["version"])
             if report is not None:
-                shadow = _shadow_summary(report)
+                shadow = shadow_summary(report)
             if report is None or report.get("passed"):
-                if not await _write_allowed(may_commit):
+                if not await write_allowed(may_commit):
                     # Кандидат уже записан. Операцию закрыла проверка зависших операций: голову не активируем.
                     return {"skipped": True}
                 fresh, fresh_etag = await self._read()
@@ -161,7 +161,7 @@ async def decide_proposals(self, decisions: list, *, may_commit: Callable[[], Aw
                 continue
             found["text"] = text
             found["status"] = "accepted" if choice == "accept" else "rejected"
-            found["decided_at_utc"] = _now()
+            found["decided_at_utc"] = now()
             results.append({"index": index, "id": found["id"], "status": found["status"]})
         await self._write_json(PROPOSALS, {"items": items}, etag)
     return {

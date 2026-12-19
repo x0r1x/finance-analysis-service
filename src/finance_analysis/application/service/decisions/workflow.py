@@ -16,7 +16,7 @@ from finance_analysis.application.operations import (
 from finance_analysis.application.operations import (
     operation_problem as _operation_problem,
 )
-from finance_analysis.application.service.context import _profile_id
+from finance_analysis.application.service.context import profile_id
 from finance_analysis.domain.book import (
     Actor,
     Head,
@@ -262,7 +262,7 @@ async def _record_decisions(self, job_id: str, head: Head, records: list[dict]) 
             rows=rows,
             bindings=bindings,
             events=events,
-            profile=_profile_id(events),
+            profile=profile_id(events),
             glossary_version=version,
             package=await self._book_package(version, events),
         )

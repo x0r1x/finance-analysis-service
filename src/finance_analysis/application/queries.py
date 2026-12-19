@@ -8,7 +8,10 @@ from typing import Protocol
 
 from ulid import ULID
 
-from finance_analysis.application.acceptance import Accepted, _freshness_warning
+from finance_analysis.application.acceptance import (
+    Accepted,
+    freshness_warning,
+)
 from finance_analysis.application.book_reader import BookRead
 from finance_analysis.application.ports import SemanticQueryPort
 from finance_analysis.domain.book import FAS_VERSION, Actor, Head
@@ -58,7 +61,7 @@ class Queries:
             }
             for row in rows
         ]
-        notes = (_freshness_warning() if fresh else []) + params_note
+        notes = (freshness_warning() if fresh else []) + params_note
         return _result_envelope(
             job_id,
             head,
@@ -95,7 +98,7 @@ class Queries:
                 "impact": None,
                 "tables": [{"id": "slice", "columns": columns, "rows": data_rows}],
             },
-            _freshness_warning() if fresh else [],
+            freshness_warning() if fresh else [],
             is_latest=None if fresh else True,
         )
 
@@ -145,7 +148,7 @@ class Queries:
             if number is not None:
                 values[name] = Decimal(number)
         manifest = (await self.books.pin(job_id, head))["manifest"]
-        notes = _freshness_warning() if fresh else []
+        notes = freshness_warning() if fresh else []
         latest = None if fresh else True
         if empty:
             expr = {"result": None, "status": "empty_input", "inputs": inputs, "literals": literals}
@@ -239,7 +242,7 @@ def _unloaded_analysis() -> dict:
         "charts": [],
         "citations": [],
         "needs_input": [],
-        "warnings": _freshness_warning(),
+        "warnings": freshness_warning(),
     }
 
 
@@ -348,3 +351,7 @@ def _slice_query(body: dict) -> dict:
 
 def _expr_data(expr: dict) -> dict:
     return {"findings": [], "ratios": [], "series": [], "expression": expr, "impact": None}
+
+DIMS = _DIMS
+MEASURES = _MEASURES
+OPS = _OPS

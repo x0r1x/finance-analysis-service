@@ -13,7 +13,7 @@ from finance_analysis.application import keys
 from finance_analysis.application.acceptance import (
     Accepted,
     Freshness,
-    _serve,
+    serve,
 )
 from finance_analysis.application.analyses import (
     error_from_operation,
@@ -36,7 +36,10 @@ from finance_analysis.application.operations import (
 from finance_analysis.application.project import (
     project,
 )
-from finance_analysis.application.service.context import _dumps, _LockTimeout
+from finance_analysis.application.service.context import (
+    LockTimeout,
+    dumps,
+)
 from finance_analysis.domain.book import (
     FAS_PROJECTION_VERSION,
     FAS_SCHEMA_VERSION,
@@ -175,7 +178,7 @@ async def perform_load(
         "fence": fence,
     }
     try:
-        await self.store.put_if_absent(keys.manifest_key(job_id, build), _dumps(manifest))
+        await self.store.put_if_absent(keys.manifest_key(job_id, build), dumps(manifest))
     except AlreadyExists:
         manifest = await self.books.manifest(job_id, build)
     previous_manifest = None
@@ -197,7 +200,7 @@ async def perform_load(
     fresh_stats["periods"] = len(tables["dim_period"])
     fresh_stats["observations"] = len(tables["fact_observation"])
     try:
-        await self.store.put_if_absent(keys.build_index_key(job_id, build), _dumps(index))
+        await self.store.put_if_absent(keys.build_index_key(job_id, build), dumps(index))
     except AlreadyExists:
         pass
     versions_dict = await self._versions_dict(versions)
@@ -223,7 +226,7 @@ async def perform_load(
     )
     done = {"derive_key": derive, "state_seq": state_seq, "attempt": d_attempt, "files": d_files}
     try:
-        await self.store.put_if_absent(keys.derived_done(job_id, build, derive), _dumps(done))
+        await self.store.put_if_absent(keys.derived_done(job_id, build, derive), dumps(done))
     except AlreadyExists:
         pass
     await self.glossary.note_bindings(job_id, derived["bindings"])
@@ -346,7 +349,7 @@ async def _prepared_operation(self, key: str, job_id: str, actor: Actor) -> dict
 async def _finish_preparation(self, op_id: str, prepare) -> None:
     try:
         head = await prepare()
-    except _LockTimeout:
+    except LockTimeout:
         await self._complete_load_op(op_id, "failed", error=_book_busy_error())
     except Exception as exc:  # noqa: BLE001 — операция должна сохранить ошибку фоновой подготовки
         await self._complete_load_op(op_id, "failed", error=_operation_problem(exc))
@@ -358,7 +361,7 @@ async def _wait_preparation(
 ) -> Head | Accepted:
     try:
         return await asyncio.wait_for(asyncio.shield(task), timeout=sync_wait(wait_sec))
-    except _LockTimeout:
+    except LockTimeout:
         return await self._defer_load(job_id, actor)
     except TimeoutError:
         if not task.done():
@@ -381,7 +384,7 @@ async def _load_under_lock(self, job_id: str, actor: Actor, probe: Summary | Non
 async def _attach(self, task: asyncio.Task, op_id: str) -> None:
     try:
         head = await task
-    except _LockTimeout:
+    except LockTimeout:
         await self._complete_load_op(op_id, "failed", error=_book_busy_error())
         return
     except Exception as exc:  # noqa: BLE001 — ошибка загрузки не есть ошибка записи её статуса
@@ -395,7 +398,7 @@ async def _defer_load(self, job_id: str, actor: Actor) -> Accepted:
     async def _run() -> None:
         try:
             head = await self._load_under_lock(job_id, actor, None)
-        except _LockTimeout:
+        except LockTimeout:
             await self._complete_load_op(op["id"], "failed", error=_book_busy_error())
             return
         except Exception as exc:  # noqa: BLE001 — ошибка загрузки не есть ошибка записи её статуса
@@ -476,7 +479,7 @@ async def ensure_for_read(
             return ensured
         head, fresh = None, False
     else:
-        head, fresh = _serve(ensured)
+        head, fresh = serve(ensured)
     if fresh and head is not None and latest_if_builder_unavailable:
         # Builder freshness is independent of publication of local decisions.
         floor = max(floor or 0, await self.guard.last_seq(job_id))

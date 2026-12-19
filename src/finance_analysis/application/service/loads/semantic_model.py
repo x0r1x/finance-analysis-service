@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 
 from finance_analysis.application import keys
-from finance_analysis.application.service.context import _dumps
+from finance_analysis.application.service.context import dumps
 from finance_analysis.domain.book import (
     Versions,
 )
@@ -147,7 +147,7 @@ async def _publish_head(self, job_id: str, body: dict, token: str | None, fence:
     current, current_token = await self.books.read_head(job_id)
     if current and fence < current.fence:
         raise PreconditionFailed("устаревший fencing-токен", extra={"fence": current.fence})
-    payload = _dumps(body)
+    payload = dumps(body)
     if current is None:
         try:
             await self.store.put_if_absent(keys.head_key(job_id), payload)

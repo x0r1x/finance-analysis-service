@@ -34,7 +34,7 @@ def _flight_value(raw: bytes | str):
     if kind == "dict" and isinstance(parsed.get("body"), dict):
         return parsed["body"]
     if kind == "accepted" and isinstance(parsed.get("operation"), dict):
-        from finance_analysis.application.service import Accepted
+        from finance_analysis.application.acceptance import Accepted
 
         return Accepted(parsed["operation"], retry_after=int(parsed.get("retry_after") or 1))
     if kind is None:

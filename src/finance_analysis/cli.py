@@ -9,8 +9,7 @@ import sys
 
 from finance_analysis.adapters.queue.jobs import TaskiqJobs
 from finance_analysis.adapters.queue.processes.requeue import requeue_dlq
-from finance_analysis.adapters.storage.store import build_storage
-from finance_analysis.adapters.storage.sync import sync_stores
+from finance_analysis.adapters.storage import build_storage, sync_stores
 from finance_analysis.application.glossary import GlossaryStore
 from finance_analysis.settings import Settings
 

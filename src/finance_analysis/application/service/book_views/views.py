@@ -8,8 +8,10 @@ from finance_analysis.application.acceptance import (
 )
 from finance_analysis.application.service.context import (
     BookView,
-    _model_type_value,
-    _profile_id,
+    model_type_value,
+)
+from finance_analysis.application.service.context import (
+    profile_id as _profile_id,
 )
 from finance_analysis.domain.book import (
     Actor,
@@ -226,7 +228,7 @@ async def resolve_model_type(self, job_id: str, head: Head):
         default = None
     verdict = model_type_effective(
         guessed,
-        confirmed=_model_type_value(events),
+        confirmed=model_type_value(events),
         profile_default=default,
         profile_version=head.versions.get("profile"),
     )

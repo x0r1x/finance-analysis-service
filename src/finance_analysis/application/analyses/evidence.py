@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from finance_analysis.domain.calculation import STATEMENT_TRACE_METRICS
-from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
+from finance_analysis.domain.calculation import STATEMENT_TRACE_METRICS, primaries
 from finance_analysis.domain.findings import AuditInput
 from finance_analysis.domain.kernel import InvalidArgument, NotFound
 
@@ -314,7 +313,7 @@ def origins(data: AuditInput, spec: dict) -> list[str]:
             raise NotFound("ячейка не найдена", extra={"cell_id": cell})
         return [cell]
     if spec.get("concept"):
-        primary = _primaries(data.bindings).get(spec["concept"])
+        primary = primaries(data.bindings).get(spec["concept"])
         if primary is None:
             raise NotFound("понятие не привязано", extra={"concept": spec["concept"]})
         row_key = primary["row_key"]
@@ -364,3 +363,14 @@ def _trace_depth(raw, finding: dict) -> int:
     if depth < 1 or depth > TRACE_DEPTH_MAX:
         raise InvalidArgument(f"depth должен быть от 1 до {TRACE_DEPTH_MAX}")
     return depth
+
+apply_rule_evidence = _apply_rule_evidence
+apply_trace = _apply_trace
+bind_definition_hash = _bind_definition_hash
+check_metrics = _check_metrics
+dim_rows = _dim_rows
+has_published_evidence = _has_published_evidence
+llcr_ready = _llcr_ready
+trace_depth = _trace_depth
+unsupported = _unsupported
+with_row_scale = _with_row_scale

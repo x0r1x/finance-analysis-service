@@ -22,7 +22,7 @@ from finance_analysis.adapters.queue.processes.embedded import (
     stop_for_serve,
 )
 from finance_analysis.adapters.redis.runtime import RedisRuntime, version_at_least
-from finance_analysis.adapters.storage.store import open_storage
+from finance_analysis.adapters.storage import open_storage
 from finance_analysis.application.service import FasService
 from finance_analysis.bootstrap import compose_service
 from finance_analysis.settings import Settings, load_settings

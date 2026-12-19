@@ -16,15 +16,15 @@ from finance_analysis.adapters.queue.names import (
     RECALIBRATE_TASK,
 )
 from finance_analysis.adapters.queue.runtime import (
-    _CACHE,
-    _CPU,
-    _MODELS,
-    _SERVICE,
-    _lock,
-    _shared_cpu,
-    _take_models,
+    CACHE,
+    CPU,
+    MODELS,
+    SERVICE,
+    lock,
+    shared_cpu,
+    take_models,
 )
-from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
+from finance_analysis.adapters.storage import PyarrowParquet
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
 from finance_analysis.application.calibrators import CalibratorStore
 from finance_analysis.application.examples import ExampleStore
@@ -34,7 +34,7 @@ from finance_analysis.domain.periods import package_of
 
 
 async def _learning() -> tuple[Learning, GlossaryStore, CalibratorStore]:
-    async with _lock():
+    async with lock():
         return _learning_cached()
 
 
@@ -42,12 +42,12 @@ def _learning_cached() -> tuple[Learning, GlossaryStore, CalibratorStore]:
     rt = runtime_mod.RUNTIME
     if rt is None:
         raise RuntimeError("worker runtime не привязан")
-    cached = _CACHE.get(id(rt))
+    cached = CACHE.get(id(rt))
     if cached:
         return cached
     settings = rt.settings
     parquet = PyarrowParquet()
-    models, _created = _take_models(settings)
+    models, _created = take_models(settings)
     glossary = GlossaryStore(
         rt.store,
         rt.locks,
@@ -68,11 +68,11 @@ def _learning_cached() -> tuple[Learning, GlossaryStore, CalibratorStore]:
         models,
         HdbscanCluster(),
         settings,
-        cpu=_shared_cpu(settings),
+        cpu=shared_cpu(settings),
     )
     built = (learning, glossary, CalibratorStore(rt.store))
-    _CACHE.clear()
-    _CACHE[id(rt)] = built
+    CACHE.clear()
+    CACHE[id(rt)] = built
     return built
 
 
@@ -93,18 +93,18 @@ async def cluster_unmapped() -> dict:
 async def shutdown_cached() -> None:
     """Останавливает сервис воркера до закрытия замков Redis."""
 
-    async with _lock():
+    async with lock():
         await _shutdown_cached()
 
 
 async def _shutdown_cached() -> None:
     rt = runtime_mod.RUNTIME
     key = id(rt) if rt is not None else None
-    service = _SERVICE.pop(key, None) if key is not None else None
-    cached = _CACHE.pop(key, None) if key is not None else None
+    service = SERVICE.pop(key, None) if key is not None else None
+    cached = CACHE.pop(key, None) if key is not None else None
     if key is not None:
-        _CPU.pop(key, None)
-        _MODELS.pop(key, None)
+        CPU.pop(key, None)
+        MODELS.pop(key, None)
     from finance_analysis.adapters.ml import close_models
 
     learning = cached[0] if isinstance(cached, tuple) and cached else None

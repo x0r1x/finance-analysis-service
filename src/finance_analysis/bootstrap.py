@@ -8,9 +8,9 @@ from pathlib import Path
 from finance_analysis.adapters.builder.fixture import FixtureBuilder
 from finance_analysis.adapters.builder.http import HttpBuilder
 from finance_analysis.adapters.ml import HdbscanCluster, build_models
-from finance_analysis.adapters.storage.parquet_io import PyarrowParquet
+from finance_analysis.adapters.storage import PyarrowParquet, open_trace_tail
 from finance_analysis.adapters.vector.numpy_index import NumpyIndex
-from finance_analysis.adapters.wren.query import WrenQuery
+from finance_analysis.adapters.wren import WrenQuery
 from finance_analysis.application.operations import Operations
 from finance_analysis.application.service import FasService
 from finance_analysis.settings import Settings
@@ -22,8 +22,6 @@ def compose_service(settings: Settings, store, support, *, cpu, models=None) -> 
         builder = FixtureBuilder(Path(fixture))
     else:
         builder = HttpBuilder(settings, cpu=cpu)
-    from finance_analysis.adapters.storage.trace_wiring import open_trace_tail
-
     pointer, retainer = open_trace_tail(settings)
     operations = Operations(settings, store, support)
     return FasService(

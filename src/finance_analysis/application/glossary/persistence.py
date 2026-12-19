@@ -214,3 +214,9 @@ async def _write_json(self, key: str, payload: dict, etag: str | None) -> None:
             await self.store.put_if_match(key, data, meta.etag)
     else:
         await self.store.put_if_match(key, data, etag)
+
+dumps = _dumps
+now = _now
+shadow_summary = _shadow_summary
+token = _token
+write_allowed = _write_allowed

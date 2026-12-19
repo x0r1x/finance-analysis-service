@@ -11,9 +11,9 @@ from ulid import ULID
 from finance_analysis.application import keys
 from finance_analysis.application.analyses.target import (
     Target,
-    _clock,
-    _dumps,
-    _now,
+    clock,
+    dumps,
+    now,
     stamp,
 )
 from finance_analysis.domain.book import FAS_VERSION, Actor, sha256_bytes
@@ -77,7 +77,7 @@ class PublicationMixin(_PublicationBase):
         if not await self._claim_publish(op_id):
             return False
         head = target.head
-        finished = _now()
+        finished = now()
         run_row = {
             "analysis_id": analysis_id,
             "model_id": job_id,
@@ -198,8 +198,8 @@ class PublicationMixin(_PublicationBase):
                 "schema": await self.host.parquet.schema_tag(dataset),
             }
             if dataset == "run" and read_back:
-                created_at = _clock(read_back[0].get("created_at_utc"), started)
-                finished_at = _clock(read_back[0].get("finished_at_utc"), finished)
+                created_at = clock(read_back[0].get("created_at_utc"), started)
+                finished_at = clock(read_back[0].get("finished_at_utc"), finished)
         marker = {
             **marker,
             "created_at_utc": created_at,
@@ -217,11 +217,11 @@ class PublicationMixin(_PublicationBase):
             )
             return
         await self.store.put_if_absent(
-            keys.operation_stage_key(op_id, attempt, "result.json"), _dumps(marker)
+            keys.operation_stage_key(op_id, attempt, "result.json"), dumps(marker)
         )
         try:
             await self.store.put_if_absent(
-                keys.operation_stage_ready_key(op_id), _dumps({"attempt": attempt})
+                keys.operation_stage_ready_key(op_id), dumps({"attempt": attempt})
             )
         except AlreadyExists:
             pass
@@ -278,7 +278,7 @@ class PublicationMixin(_PublicationBase):
 
         key = keys.result_key(job_id, marker["build_key"], analysis_id, "result.json")
         try:
-            await self.store.put_if_absent(key, _dumps(marker))
+            await self.store.put_if_absent(key, dumps(marker))
         except AlreadyExists:
             marker = json.loads(await self.store.get(key))
             finding_count, rules = index_counts(marker)
@@ -299,7 +299,7 @@ class PublicationMixin(_PublicationBase):
         index = report_index(marker, actor, finding_count=finding_count, rules=rules)
         try:
             await self.store.put_if_absent(
-                keys.report_index_key(job_id, analysis_id), _dumps(index)
+                keys.report_index_key(job_id, analysis_id), dumps(index)
             )
         except AlreadyExists:
             pass

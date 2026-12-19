@@ -452,3 +452,12 @@ class TargetMixin(_TargetBase):
         return {
             row["binding_key"] for row in bindings if declared_concept(row) in concepts
         }
+
+clock = _clock
+codes = _codes
+dumps = _dumps
+now = _now
+page = _page
+page_size = _page_size
+same_build_state = _same_build_state
+saved_derive_key = _saved_derive_key

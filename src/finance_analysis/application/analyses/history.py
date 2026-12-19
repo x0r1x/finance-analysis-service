@@ -6,13 +6,15 @@ import json
 from typing import TYPE_CHECKING
 
 from finance_analysis.application import keys
-from finance_analysis.application.analyses.citations import _finding_row
+from finance_analysis.application.analyses.citations import finding_row
 from finance_analysis.application.analyses.target import (
     Target,
-    _now,
-    _page,
-    _same_build_state,
-    _saved_derive_key,
+    now,
+    same_build_state,
+    saved_derive_key,
+)
+from finance_analysis.application.analyses.target import (
+    page as _page,
 )
 from finance_analysis.domain.book import FAS_VERSION, Head
 from finance_analysis.domain.kernel import NotFound
@@ -42,10 +44,10 @@ class HistoryMixin(_HistoryBase):
         if not await self._claim_publish(op_id):
             return False
         head = target.head
-        finished = _now()
+        finished = now()
         tables = {
             "findings": [
-                _finding_row(job_id, target.build, head.state_seq, analysis_id, item)
+                finding_row(job_id, target.build, head.state_seq, analysis_id, item)
                 for item in findings
             ],
             "run": [
@@ -134,10 +136,10 @@ class HistoryMixin(_HistoryBase):
     async def _history_item(self, job_id: str, report: dict, head: Head | None) -> dict:
         """Поля старого индекса восстанавливаются из result.json на текущей странице."""
 
-        same_state = head is not None and _same_build_state(
+        same_state = head is not None and same_build_state(
             report, head.build_key, head.state_seq
         )
-        derive = _saved_derive_key(report)
+        derive = saved_derive_key(report)
         needs_count = report.get("analysis_type") in {"audit", "full"} and report.get(
             "finding_count"
         ) in (None, 0)
@@ -147,7 +149,7 @@ class HistoryMixin(_HistoryBase):
                 marker = await self._marker(job_id, report)
             except NotFound:
                 marker = {}
-            derive = derive or _saved_derive_key(marker)
+            derive = derive or saved_derive_key(marker)
             if needs_count:
                 data = (marker.get("result") or {}).get("result_data")
                 findings = data.get("findings") if isinstance(data, dict) else None
@@ -197,10 +199,10 @@ class HistoryMixin(_HistoryBase):
             raise NotFound("анализ не найден") from None
         head, _token = await self.books.read_head(job_id)
         result = dict(marker["result"])
-        derive = _saved_derive_key(marker) or _saved_derive_key(report)
+        derive = saved_derive_key(marker) or saved_derive_key(report)
         result["is_latest"] = bool(
             head
-            and _same_build_state(marker, head.build_key, head.state_seq)
+            and same_build_state(marker, head.build_key, head.state_seq)
             and derive == head.derive_key
         )
         return result

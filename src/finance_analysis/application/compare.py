@@ -20,8 +20,7 @@ from finance_analysis.application.rule_engine import (
     requirements,
     select_rules,
 )
-from finance_analysis.domain.calculation import RATIO, aligned_keys
-from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
+from finance_analysis.domain.calculation import RATIO, aligned_keys, primaries
 from finance_analysis.domain.findings import axis_ordinals
 from finance_analysis.domain.kernel import InvalidArgument
 from finance_analysis.domain.kernel import job_id as check_job
@@ -351,7 +350,7 @@ class Comparisons:
             by_row: dict[str, list[dict]] = {}
             for fact in side["facts"]:
                 by_row.setdefault(fact.get("row_key"), []).append(fact)
-            for concept, binding in _primaries(side["bindings"]).items():
+            for concept, binding in primaries(side["bindings"]).items():
                 for fact in by_row.get(binding["row_key"], ()):
                     raw = fact.get("normalized_value")
                     number = _number(raw if raw is not None else fact.get("value_dec"))
@@ -390,7 +389,7 @@ class Comparisons:
 
         def primary(side: dict, rows: dict) -> dict[str, str]:
             by_row = {row["row_key"]: key for key, row in rows.items()}
-            return {concept: by_row.get(binding["row_key"]) for concept, binding in _primaries(side["bindings"]).items()}
+            return {concept: by_row.get(binding["row_key"]) for concept, binding in primaries(side["bindings"]).items()}
 
         before_periods, after_periods = periods(left), periods(right)
         before_bound, after_bound = primary(left, rows_before), primary(right, rows_after)

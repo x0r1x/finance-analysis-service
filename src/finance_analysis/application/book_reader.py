@@ -10,7 +10,11 @@ import json
 from typing import Protocol
 
 from finance_analysis.application import keys
-from finance_analysis.application.acceptance import Accepted, Freshness, _serve
+from finance_analysis.application.acceptance import (
+    Accepted,
+    Freshness,
+    serve,
+)
 from finance_analysis.application.ports import ParquetPort
 from finance_analysis.domain.book import Actor, Head
 from finance_analysis.domain.kernel import NotFound
@@ -154,7 +158,7 @@ class BookReader:
         ensured = await self._ensure(job_id, actor, wait_sec=min(wait_sec, self._settings.load_sync_sec))
         if isinstance(ensured, Accepted):
             return ensured
-        return _serve(ensured)
+        return serve(ensured)
 
 
 def _rel(files: dict, suffix: str) -> str:

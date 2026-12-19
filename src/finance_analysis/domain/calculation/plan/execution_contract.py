@@ -635,3 +635,5 @@ def _definition_body(
         "variant": variant or "",
         "variant_source": variant_source,
     }
+
+contract_from_expression = _from_expression

@@ -13,9 +13,9 @@ from finance_analysis.application.project import (
     prepare_rows,
 )
 from finance_analysis.application.service.context import (
-    _dumps,
-    _model_type_seq,
-    _profile_id,
+    dumps,
+    model_type_seq,
+    profile_id,
 )
 from finance_analysis.domain.book import (
     Head,
@@ -39,7 +39,7 @@ async def materialize_derived(self, job_id: str, *, glossary_version: str, proje
     versions_dict["glossary"] = glossary_version
     events = await self.guard.read_all(job_id)
     versions_dict["model_types"] = versions_dict.get("model_types") or self.model_types.version
-    versions_dict["model_type_seq"] = _model_type_seq(events)
+    versions_dict["model_type_seq"] = model_type_seq(events)
     versions_dict["sheet_roles"] = versions_dict.get("sheet_roles") or self.sheet_roles_version
     versions_dict["semantic_model"] = await self.ensure_semantic_model(glossary_version)
     derive = Versions(
@@ -51,7 +51,7 @@ async def materialize_derived(self, job_id: str, *, glossary_version: str, proje
         rerank_model=(versions_dict.get("models") or {}).get("rerank", ""),
         clm_model=(versions_dict.get("models") or {}).get("clm", ""),
         model_types=versions_dict.get("model_types") or self.model_types.version,
-        model_type_seq=_model_type_seq(events),
+        model_type_seq=model_type_seq(events),
         sheet_roles=versions_dict["sheet_roles"],
     ).derive(head.state_seq)
     if projected is None:
@@ -84,7 +84,7 @@ async def materialize_derived(self, job_id: str, *, glossary_version: str, proje
         "inputs": versions_dict,
     }
     try:
-        await self.store.put_if_absent(keys.derived_done(job_id, head.build_key, derive), _dumps(done))
+        await self.store.put_if_absent(keys.derived_done(job_id, head.build_key, derive), dumps(done))
     except AlreadyExists:
         pass
     new_head = {
@@ -93,7 +93,7 @@ async def materialize_derived(self, job_id: str, *, glossary_version: str, proje
         "versions": versions_dict,
     }
     if token:
-        await self.store.put_if_match(keys.head_key(job_id), _dumps(new_head), token)
+        await self.store.put_if_match(keys.head_key(job_id), dumps(new_head), token)
     return derive
 
 async def derive_for_build(self, job_id: str, head: Head, build: str) -> str:
@@ -147,7 +147,7 @@ async def derive_for_build(self, job_id: str, head: Head, build: str) -> str:
     )
     done = {"derive_key": head.derive_key, "state_seq": head.state_seq, "attempt": attempt, "files": files}
     try:
-        await self.store.put_if_absent(keys.derived_done(job_id, build, head.derive_key), _dumps(done))
+        await self.store.put_if_absent(keys.derived_done(job_id, build, head.derive_key), dumps(done))
     except AlreadyExists:
         pass
     return head.derive_key
@@ -235,7 +235,7 @@ async def _after_derive(self, job_id: str, *, versions: dict, events: list[dict]
         await self.learning.after_derive(
             job_id,
             glossary_version=versions.get("glossary", "none"),
-            profile=_profile_id(events),
+            profile=profile_id(events),
             identities=self.identities,
             **kwargs,
         )
@@ -313,7 +313,7 @@ async def _fold_derived(self, job_id: str, head: Head, token: str | None, fence:
     )
     done = {"derive_key": derive, "state_seq": state_seq, "attempt": attempt, "files": files}
     try:
-        await self.store.put_if_absent(keys.derived_done(job_id, head.build_key, derive), _dumps(done))
+        await self.store.put_if_absent(keys.derived_done(job_id, head.build_key, derive), dumps(done))
     except AlreadyExists:
         pass
     body = {**head.as_dict(), "derive_key": derive, "state_seq": state_seq, "versions": versions_dict}

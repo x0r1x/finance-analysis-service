@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import json
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from importlib.resources import files
 
 import anyio
 import pyarrow as pa
@@ -19,105 +21,38 @@ from finance_analysis.domain.kernel import BookBusy, InvalidArgument
 from finance_analysis.domain.kernel import job_id as check_job
 from finance_analysis.settings import Settings
 
-_SERIES_COLUMNS = [
-    ("model_id", "varchar", True),
-    ("row_key", "varchar", False),
-    ("binding_key", "varchar", False),
-    ("axis_id", "varchar", False),
-    ("axis_kind", "varchar", False),
-    ("period_id", "varchar", False),
-    ("cell_id", "varchar", False),
-    ("value", "double", False),
-    ("value_dec", "decimal", False),
-    ("normalized_value", "decimal", False),
-    ("value_status", "varchar", False),
-    ("sheet", "varchar", False),
-    ("label", "varchar", False),
-    ("label_path_text", "varchar", False),
-    ("kind", "varchar", False),
-    ("unit", "varchar", False),
-    ("currency", "varchar", False),
-    ("scale", "varchar", False),
-    ("scale_factor", "bigint", False),
-    ("period_index", "integer", False),
-    ("period_key_base", "varchar", False),
-    ("period_marker", "varchar", False),
-    ("period_start", "date", False),
-    ("period_end", "date", False),
-    ("calendar_year", "integer", False),
-    ("concept", "varchar", False),
-    ("effective_concept", "varchar", False),
-    ("mapping_status", "varchar", False),
-    ("is_primary", "boolean", False),
-    ("concept_source", "varchar", False),
-    ("concept_confidence", "double", False),
-    ("phase", "varchar", False),
-    ("sign", "varchar", False),
-    ("aggregation", "varchar", False),
-]
-
 
 def _q(path: str) -> str:
     return path.replace("'", "''")
 
 
+@functools.lru_cache(maxsize=1)
+def _series_ref_template() -> str:
+    return (
+        files("finance_analysis.adapters.wren")
+        .joinpath("sql", "series_ref.sql")
+        .read_text(encoding="utf-8")
+    )
+
+
+@functools.lru_cache(maxsize=1)
+def _mdl_template() -> str:
+    return (
+        files("finance_analysis.adapters.wren")
+        .joinpath("mdl", "series_mdl.json")
+        .read_text(encoding="utf-8")
+    )
+
+
 def series_ref_sql(paths: dict[str, str]) -> str:
-    fact = _q(paths["fact_observation"])
-    dim_row = _q(paths["dim_row"])
-    dim_period = _q(paths["dim_period"])
-    bindings = _q(paths["bindings"])
-    row_sem = _q(paths["row_semantics"])
-    period_sem = _q(paths["period_semantics"])
-    return f"""
-    SELECT
-      f.model_id AS model_id,
-      f.row_key AS row_key,
-      r.binding_key AS binding_key,
-      f.axis_id AS axis_id,
-      p.axis_kind AS axis_kind,
-      f.period_id AS period_id,
-      f.cell_id AS cell_id,
-      CAST(f.value AS DOUBLE) AS value,
-      f.value_dec AS value_dec,
-      f.normalized_value AS normalized_value,
-      f.value_status AS value_status,
-      r.sheet AS sheet,
-      r.label AS label,
-      r.label_path_text AS label_path_text,
-      r.kind AS kind,
-      r.unit AS unit,
-      r.currency AS currency,
-      r.scale AS scale,
-      r.scale_factor AS scale_factor,
-      p.period_index AS period_index,
-      p.period_key_base AS period_key_base,
-      p.period_marker AS period_marker,
-      p.period_start AS period_start,
-      p.period_end AS period_end,
-      p.calendar_year AS calendar_year,
-      b.concept AS concept,
-      b.effective_concept AS effective_concept,
-      b.status AS mapping_status,
-      b.is_primary AS is_primary,
-      b.source AS concept_source,
-      CAST(b.confidence AS DOUBLE) AS concept_confidence,
-      ps.phase AS phase,
-      rs.sign AS sign,
-      rs.aggregation AS aggregation
-    FROM read_parquet('{fact}') f
-    JOIN read_parquet('{dim_row}') r
-      ON f.model_id = r.model_id AND f.build_key = r.build_key AND f.row_key = r.row_key
-    JOIN read_parquet('{dim_period}') p
-      ON f.model_id = p.model_id AND f.build_key = p.build_key
-     AND f.axis_id = p.axis_id AND f.period_id = p.period_id
-    LEFT JOIN read_parquet('{bindings}') b
-      ON f.model_id = b.model_id AND f.build_key = b.build_key AND f.row_key = b.row_key
-    LEFT JOIN read_parquet('{row_sem}') rs
-      ON f.model_id = rs.model_id AND f.build_key = rs.build_key AND f.row_key = rs.row_key
-    LEFT JOIN read_parquet('{period_sem}') ps
-      ON f.model_id = ps.model_id AND f.build_key = ps.build_key
-     AND f.axis_id = ps.axis_id AND f.period_id = ps.period_id
-    """
+    return _series_ref_template().removesuffix("\n").format(
+        fact=_q(paths["fact_observation"]),
+        dim_row=_q(paths["dim_row"]),
+        dim_period=_q(paths["dim_period"]),
+        bindings=_q(paths["bindings"]),
+        row_sem=_q(paths["row_semantics"]),
+        period_sem=_q(paths["period_semantics"]),
+    )
 
 
 def build_mdl(job_id: str, paths: dict[str, str]) -> dict:
@@ -125,61 +60,9 @@ def build_mdl(job_id: str, paths: dict[str, str]) -> dict:
     for name, path in paths.items():
         if checked not in path:
             raise InvalidArgument(f"путь {name} не принадлежит книге")
-    columns = [
-        {
-            "name": name,
-            "type": typ,
-            **({"isHidden": True} if hidden else {}),
-            **({"properties": {"owner": "fas"}} if name in {"phase", "sign", "aggregation"} else {}),
-        }
-        for name, typ, hidden in _SERIES_COLUMNS
-    ]
-    return {
-        "catalog": "fas",
-        "schema": "book",
-        "models": [
-            {
-                "name": "series",
-                "refSql": series_ref_sql(paths),
-                "columns": columns,
-                "primaryKey": "cell_id",
-                "rowLevelAccessControls": [
-                    {
-                        "name": "one_workbook",
-                        "requiredProperties": [{"name": "session_model_id", "required": True}],
-                        "condition": "model_id = @session_model_id",
-                    }
-                ],
-            },
-        ],
-        "cubes": [
-            {
-                "name": "series_cube",
-                "baseObject": "series",
-                "measures": [
-                    {
-                        "name": "value_sum",
-                        "expression": "sum(CASE WHEN is_primary THEN normalized_value END)",
-                        "type": "number",
-                    },
-                    {"name": "value_last", "expression": "max(value)", "type": "number"},
-                    {"name": "cells", "expression": "count(cell_id)", "type": "number"},
-                ],
-                "dimensions": [
-                    {"name": "row_key", "expression": "row_key", "type": "varchar"},
-                    {"name": "sheet", "expression": "sheet", "type": "varchar"},
-                    {"name": "label_path", "expression": "label_path_text", "type": "varchar"},
-                    {"name": "concept", "expression": "CASE WHEN is_primary THEN effective_concept END", "type": "varchar"},
-                    {"name": "period_id", "expression": "period_id", "type": "varchar"},
-                    {"name": "phase", "expression": "phase", "type": "varchar"},
-                    {"name": "period_marker", "expression": "period_marker", "type": "varchar"},
-                ],
-                "timeDimensions": [
-                    {"name": "period_start", "expression": "period_start", "type": "date"}
-                ],
-            }
-        ],
-    }
+    mdl = json.loads(_mdl_template())
+    mdl["models"][0]["refSql"] = series_ref_sql(paths)
+    return mdl
 
 
 def _source(settings: Settings):

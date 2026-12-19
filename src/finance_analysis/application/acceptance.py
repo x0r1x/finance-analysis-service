@@ -30,3 +30,14 @@ def _serve(ensured: Head | Freshness) -> tuple[Head | None, bool]:
 
 def _freshness_warning() -> list[dict]:
     return [{"code": "freshness_unknown", "params": {}}]
+
+
+freshness_warning = _freshness_warning
+serve = _serve
+
+__all__ = (
+    "Accepted",
+    "Freshness",
+    "freshness_warning",
+    "serve",
+)

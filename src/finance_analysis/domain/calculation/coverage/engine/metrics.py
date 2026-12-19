@@ -2309,4 +2309,5 @@ def _figure(fact: dict, *, sheet: bool = False) -> Decimal | None:
 
 figure = _figure
 
-
+groups = _groups
+primaries = _primaries
