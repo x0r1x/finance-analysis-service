@@ -525,6 +525,10 @@ protected_modules = [
   "finance_analysis.plugins.rules.refs",
   "finance_analysis.plugins.rules.registry",
   "finance_analysis.plugins.rules.structure",
+  "finance_analysis.plugins.rules.structure_cells",
+  "finance_analysis.plugins.rules.structure_price",
+  "finance_analysis.plugins.rules.structure_time",
+  "finance_analysis.plugins.rules.structure_units",
 ]
 allowed_importers = [
   "finance_analysis.plugins.rules",
