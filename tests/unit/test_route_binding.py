@@ -201,7 +201,7 @@ def test_attr_chain_accepts_service_name() -> None:
 
 
 def _nested_helper(name: str) -> ast.AsyncFunctionDef:
-    tree = ast.parse((_ROOT / "src/finance_analysis/adapters/api/route/__init__.py").read_text())
+    tree = ast.parse((_ROOT / "src/finance_analysis/adapters/api/route/registry.py").read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.AsyncFunctionDef) and node.name == name:
             return node

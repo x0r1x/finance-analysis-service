@@ -205,6 +205,7 @@ def test_moved_public_names_are_not_audit_attributes():
 
 
 def test_identity_checks_run_once_including_an_empty_result(monkeypatch):
+    import finance_analysis.domain.audit.checks as audit_checks
     from finance_analysis.domain import audit
 
     calls = {"sections": 0, "bridges": 0, "profit": 0, "debt": 0}
@@ -225,10 +226,10 @@ def test_identity_checks_run_once_including_an_empty_result(monkeypatch):
         calls["debt"] += 1
         return []
 
-    monkeypatch.setattr(audit, "check_sections", sections)
-    monkeypatch.setattr(audit, "check_bridges", bridges)
-    monkeypatch.setattr(audit, "check_gross_profit", profit)
-    monkeypatch.setattr(audit, "check_debt_rollforward", debt)
+    monkeypatch.setattr(audit_checks, "check_sections", sections)
+    monkeypatch.setattr(audit_checks, "check_bridges", bridges)
+    monkeypatch.setattr(audit_checks, "check_gross_profit", profit)
+    monkeypatch.setattr(audit_checks, "check_debt_rollforward", debt)
     first = AuditInput()
     second = AuditInput()
     for name, key in (

@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pyarrow.parquet as pq
 import pytest
 
+import finance_analysis.domain.book.keys as book_keys
 from finance_analysis.adapters.api.app import create_app
 from finance_analysis.adapters.builder.fixture import FixtureBuilder
 from finance_analysis.adapters.storage.parquet_io import PyarrowParquet, load_schema
@@ -20,7 +21,6 @@ from finance_analysis.application.analyses import RATIO_METRICS
 from finance_analysis.application.model_types import load_metric_inputs
 from finance_analysis.application.service import FasService
 from finance_analysis.application.service.loads import ingestion as ingestion_module
-from finance_analysis.domain import book as book_module
 from finance_analysis.domain.book import Actor
 from tests.books import BUILDER_ROOT, job_id
 from tests.conftest import JOB
@@ -640,7 +640,7 @@ async def test_saved_reports_follow_the_derive_key_without_losing_old_results(ap
         await strip_derive(audit)
         assert (await get(f"/analyses/{old_id}"))["is_latest"] is True
 
-        monkeypatch.setattr(book_module, "DERIVE_SCHEMA", "contract-test-changed-derive")
+        monkeypatch.setattr(book_keys, "DERIVE_SCHEMA", "contract-test-changed-derive")
         await local_service._rederive_under_lock(RVI)
         book = await get("")
         assert book["derive_key"] != old["versions"]["derive_key"]

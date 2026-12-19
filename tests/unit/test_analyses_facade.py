@@ -172,7 +172,7 @@ def test_mixin_methods_do_not_overlap():
         "TracesMixin": root / "traces.py",
         "HistoryMixin": root / "history.py",
         "TargetMixin": root / "target.py",
-        "Analyses": root / "__init__.py",
+        "Analyses": root / "service.py",
     }
     owners: dict[str, str] = {}
     for class_name, path in classes.items():
@@ -202,7 +202,7 @@ def test_mixin_self_attributes_exist_on_analyses():
         defined.update(cls.__dict__)
     init = next(
         node
-        for node in ast.parse((root / "__init__.py").read_text(encoding="utf-8")).body
+        for node in ast.parse((root / "service.py").read_text(encoding="utf-8")).body
         if isinstance(node, ast.ClassDef) and node.name == "Analyses"
     )
     init_body = next(

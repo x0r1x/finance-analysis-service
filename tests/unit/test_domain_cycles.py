@@ -195,25 +195,29 @@ def test_larger_components_are_only_the_six() -> None:
 
 
 def test_findings_does_not_import_audit_identities_or_calculation() -> None:
-    tree = ast.parse((_DOMAIN / "findings" / "__init__.py").read_text(encoding="utf-8"))
     banned = (
         "finance_analysis.domain.audit",
         "finance_analysis.domain.identities",
         "finance_analysis.domain.calculation",
     )
-    package = "finance_analysis.domain.findings"
     hits: list[str] = []
-    for node in ast.walk(tree):
-        modules: list[str] = []
-        if isinstance(node, ast.Import):
-            modules.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            base = _import_base(package, node)
-            modules.append(base)
-            modules.extend(
-                f"{base}.{alias.name}" for alias in node.names if alias.name != "*"
-            )
-        for module in modules:
-            if any(module == name or module.startswith(f"{name}.") for name in banned):
-                hits.append(module)
+    for path in sorted((_DOMAIN / "findings").rglob("*.py")):
+        rel = path.relative_to(_DOMAIN / "findings")
+        package = "finance_analysis.domain.findings"
+        if rel.name != "__init__.py":
+            package = ".".join([package, *rel.with_suffix("").parts])
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            modules: list[str] = []
+            if isinstance(node, ast.Import):
+                modules.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                base = _import_base(package, node)
+                modules.append(base)
+                modules.extend(
+                    f"{base}.{alias.name}" for alias in node.names if alias.name != "*"
+                )
+            for module in modules:
+                if any(module == name or module.startswith(f"{name}.") for name in banned):
+                    hits.append(module)
     assert hits == []
