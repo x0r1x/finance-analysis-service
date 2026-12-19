@@ -134,8 +134,10 @@ def confirmation_of(evidence, bindings) -> tuple[str, str | None, tuple[dict, ..
                 seen.add(key)
                 inputs.append(described(key))
             continue
-        concept = getattr(fact, "concept", None)
-        marker = concept if isinstance(concept, str) and concept else None
+        fact_concept = getattr(fact, "concept", None)
+        marker = (
+            fact_concept if isinstance(fact_concept, str) and fact_concept else None
+        )
         if marker in unresolved:
             continue
         unresolved.add(marker)

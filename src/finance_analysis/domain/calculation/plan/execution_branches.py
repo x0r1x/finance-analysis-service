@@ -234,7 +234,7 @@ def _housing(metric: str, fees: bool, swaps: bool) -> ExecutionBranchDefinition:
     if swaps:
         required.append("senior_swaps")
         suffix += ".swaps"
-    deps = _HOUSING_FLAGS
+    deps: tuple[str, ...] = _HOUSING_FLAGS
     if metric == "adscr":
         deps = (*_HOUSING_FLAGS, "adscr_direction")
     branch = ExecutionBranchDefinition(
@@ -253,15 +253,19 @@ def _bank(kind: str, mode: str) -> ExecutionBranchDefinition:
     suffix = ""
     if kind == "ras":
         suffix += ".ras"
-        required = ("profit_from_sales", "depreciation_notes", "interest")
-        optional = (
+        required: tuple[str, ...] = (
+            "profit_from_sales",
+            "depreciation_notes",
+            "interest",
+        )
+        optional: tuple[str, ...] = (
             "depreciation_rou",
             "finance_costs",
             "lease_interest",
             "lease_payments",
             "lease_principal",
         )
-        shapes = (
+        shapes: tuple[_Shape, ...] = (
             _Shape(
                 ("profit_from_sales", "depreciation_notes"),
                 ("interest",),
@@ -715,7 +719,10 @@ def _slots(result: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
     """Пары ось–период строк результата. Пустой набор не означает «все факты»."""
 
     found: list[tuple[str, str]] = []
-    for row in result.get("rows") or []:
+    rows = result.get("rows") or []
+    if not isinstance(rows, list):
+        return ()
+    for row in rows:
         if not isinstance(row, Mapping):
             continue
         axis = row.get("axis_id")

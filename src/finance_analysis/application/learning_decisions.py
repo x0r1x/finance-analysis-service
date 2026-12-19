@@ -226,7 +226,7 @@ async def record_decisions(
 async def proposals_rejected(self, rejected: list[dict]) -> None:
     """reject → сигнал proposal.rejected: метка уходит в обучающий набор NIL (§5.10.4 п. 6)."""
 
-    rows: list[object] = []
+    rows: list[dict] = []
     for item in rejected:
         text = str(item.get("text") or "")
         if not text:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal, localcontext
 from typing import Any
 
@@ -322,7 +323,9 @@ def lease_branch_mode(
     return mode if mode in {"direct", "pair"} else None
 
 
-def _lease_mode(primaries: dict, bindings: list[dict], absent: frozenset[str]) -> str:
+def _lease_mode(
+    primaries: Mapping[str, Any], bindings: list[dict], absent: frozenset[str]
+) -> str:
     direct = "lease_interest" in primaries
     pay = "lease_payment" in primaries
     principal = "lease_principal" in primaries
@@ -566,7 +569,7 @@ def _lease_annual_rows(
     for _year, items in sorted(
         grouped.items(), key=lambda item: (item[0] is None, item[0] or 0)
     ):
-        spans: list[object] = []
+        spans: list[int] = []
         for period, _key, _addend in items:
             span = GRAIN_MONTHS.get(str(period.get("grain") or ""))
             if span is None:

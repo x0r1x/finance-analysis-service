@@ -22,6 +22,7 @@ from finance_analysis.domain.calculation.plan.resolved_plan import ResolvedMetri
 from finance_analysis.domain.calculation.plan.semantic_input import (
     FormulaChain,
     FormulaOrigin,
+    SemanticInput,
     lineage_completeness,
     resolve_semantic_inputs,
 )
@@ -91,7 +92,21 @@ def origin_view(
             )
         if not resolved:
             continue
-        seeded = tuple(item for item in resolved if item.row_key)
+        seeded = tuple(
+            item
+            if isinstance(item, SemanticInput)
+            else SemanticInput(
+                item.concept,
+                item.source,
+                item.role,
+                item.row_key,
+                item.binding_key,
+                item.missing,
+                item.ambiguous,
+            )
+            for item in resolved
+            if item.row_key
+        )
         seeds = {item.row_key: item for item in seeded if item.row_key}
         depth, via = _closure(set(seeds), edges)
         counts: Counter = Counter()
@@ -155,9 +170,12 @@ def origin_view(
 def _root(via: dict[str, str | None], row_key: str) -> str:
     seen = set()
     current = row_key
-    while via.get(current) and current not in seen:
+    while current not in seen:
+        nxt = via.get(current)
+        if not nxt:
+            break
         seen.add(current)
-        current = via[current]
+        current = nxt
     return current
 
 

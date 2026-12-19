@@ -182,7 +182,7 @@ def _icr_inputs(data: AuditInput):
 
 def _icr_computed(data: AuditInput, interest):
     computed: dict[object, object] = {}
-    evidence = ()
+    evidence: tuple = ()
     if interest is None:
         return computed, evidence
     phases = {}

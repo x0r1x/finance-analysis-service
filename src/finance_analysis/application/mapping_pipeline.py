@@ -293,19 +293,23 @@ class MappingPipeline:
         return recall, nearest_concept, nearest_example
 
     async def _embed(self, texts: list[str], deadline: Deadline) -> list[list[float]]:
+        embed = self.models.embed
+        if embed is None:
+            raise ModelDegraded("embed", "unavailable")
         out: list[list[float]] = []
         for start in range(0, len(texts), EMBED_BATCH):
             out.extend(
-                await self.models.embed.embed(
-                    texts[start : start + EMBED_BATCH], deadline=deadline
-                )
+                await embed.embed(texts[start : start + EMBED_BATCH], deadline=deadline)
             )
         return out
 
     async def _concepts(
         self, package, version: str, names: list[str], deadline: Deadline
     ):
-        key = (version, self.models.embed.model)
+        embed = self.models.embed
+        if embed is None:
+            raise ModelDegraded("embed", "unavailable")
+        key = (version, embed.model)
         cached = self._concept_vectors.get(key)
         if cached and cached[0] == names:
             return cached
@@ -387,7 +391,10 @@ class MappingPipeline:
             if not items:
                 return []
             try:
-                ranked = await self.models.rerank.rerank(
+                rerank = self.models.rerank
+                if rerank is None:
+                    return []
+                ranked = await rerank.rerank(
                     texts[index], docs, deadline=deadline, top_n=top_n
                 )
             except ModelDegraded as exc:
@@ -498,7 +505,10 @@ class MappingPipeline:
             state = few_shot_state(
                 texts[index], shot_hits.get(key) or [], self.settings.knn_k
             )
-            answers = await self.models.clm.choose_for_mapping(
+            clm = self.models.clm
+            if clm is None:
+                return
+            answers = await clm.choose_for_mapping(
                 state, question, deadline=deadline, reserve=quota.reserve
             )
             answer = answers["concept"]

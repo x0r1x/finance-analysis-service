@@ -73,8 +73,8 @@ def condition_only_refs(
         return set()
     sheet = source.rsplit("!", 1)[0]
     addresses = {cell: _address(cell, sheet) for cell in targets}
-    condition: set[object] = set()
-    value: set[object] = set()
+    condition: set[str] = set()
+    value: set[str] = set()
     nesting = 0
     for token, delta in zip(tokens, boundaries[:-1], strict=True):
         nesting += delta
@@ -149,7 +149,7 @@ def _signed(
     if not parts or any(operator not in {"+", "-"} for operator, _ in parts):
         return None
     if len(parts) > 1:
-        result: list[object] = []
+        result: list[tuple[str, int]] = []
         for operator, part in parts:
             signed = _signed(tokens[part], hits[part], complete=complete, sheet=sheet)
             if signed is None:
@@ -193,17 +193,19 @@ def _function(
     sheet: str,
 ) -> tuple[tuple[str, int], ...] | None:
     if name == "SUM":
-        terms: list[object] = []
+        terms: list[tuple[str, int]] = []
         for tokens, hits in args:
             if len(tokens) == 1 and _REF.fullmatch(tokens[0]):
                 if complete and _range_size(tokens[0], sheet) != len(hits[0]):
                     return None
-                signed = tuple((cell, 1) for cell in sorted(hits[0]))
+                chosen: tuple[tuple[str, int], ...] | None = tuple(
+                    (cell, 1) for cell in sorted(hits[0])
+                )
             else:
-                signed = _signed(tokens, hits, complete=complete, sheet=sheet)
-            if signed is None:
+                chosen = _signed(tokens, hits, complete=complete, sheet=sheet)
+            if chosen is None:
                 return None
-            terms.extend(signed)
+            terms.extend(chosen)
         return tuple(terms)
     if name == "IF" and len(args) == 3:
         branches = [

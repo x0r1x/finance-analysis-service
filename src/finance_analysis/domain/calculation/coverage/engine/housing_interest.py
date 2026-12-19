@@ -99,7 +99,7 @@ def _resolve_interest(
         return False
 
     total = Decimal(0)
-    cells: list[str] = []
+    used_cells: list[str] = []
     unresolved = False
     specific_any = False
     shared = [row for row in interest_rows if _token(row) is None]
@@ -118,7 +118,7 @@ def _resolve_interest(
         unresolved = unresolved or unresolved_row
         if added is not None:
             total += added
-            cells.extend(row_cells)
+            used_cells.extend(row_cells)
 
     def is_dependent(principal) -> bool:
         token = _token(principal)
@@ -132,10 +132,10 @@ def _resolve_interest(
     unresolved = unresolved or shared_unresolved
     if shared_added is not None:
         total += shared_added
-        cells.extend(shared_cells)
+        used_cells.extend(shared_cells)
     if unresolved:
-        return None, cells, True
-    return total, cells, False
+        return None, used_cells, True
+    return total, used_cells, False
 
 
 def _principal_interest(

@@ -12,7 +12,7 @@ def _index(raw: object, size: int) -> int:
     if isinstance(raw, (bool, float)):
         raise ModelDegraded("embed", "schema")
     try:
-        index = raw if isinstance(raw, int) else int(raw)
+        index = raw if isinstance(raw, int) else int(str(raw))
     except (ValueError, TypeError):
         raise ModelDegraded("embed", "schema") from None
     if not 0 <= index < size:

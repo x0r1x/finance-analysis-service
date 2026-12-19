@@ -260,7 +260,7 @@ def _strip_observation(item: dict) -> dict:
 def _cap_observations(
     observations: list[dict], limit: int
 ) -> tuple[list[dict], list[dict]]:
-    kept: list[object] = []
+    kept: list[dict] = []
     stripped = []
     for item in observations:
         if item.get("observation_status") == "dropped" or len(kept) >= limit:

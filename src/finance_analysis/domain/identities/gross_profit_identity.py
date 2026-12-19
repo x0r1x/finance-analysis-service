@@ -85,7 +85,7 @@ class ProfitCheck:
 
 def check_gross_profit(data: AuditInput) -> list[ProfitCheck]:
     lines = _lines(data)
-    checks: list[object] = []
+    checks: list[ProfitCheck] = []
     for profit in lines:
         if profit.role != _PROFIT:
             continue
@@ -105,7 +105,8 @@ def _lines(data: AuditInput) -> list[_Line]:
     lines = []
     for role in _ROLES:
         for binding in _eligible(data.bindings, role, data.absent):
-            row = data.rows_by_key.get(binding.get("row_key"))
+            row_key = binding.get("row_key")
+            row = data.rows_by_key.get(row_key) if isinstance(row_key, str) else None
             if row is None or row.get("check_row"):
                 continue
             facts: dict[str, dict[str, list[dict]]] = {}
@@ -388,7 +389,9 @@ def _measure_issue(data: AuditInput, row: dict, target: str | None) -> str | Non
     currency = _currency(row)
     unit = row.get("unit")
     if row.get("unit_per") or (
-        unit != "money" and (data.unit_currency.get(unit) or unit) != currency
+        unit != "money"
+        and ((data.unit_currency.get(unit) if isinstance(unit, str) else None) or unit)
+        != currency
     ):
         return "unit_mismatch"
     if not currency:

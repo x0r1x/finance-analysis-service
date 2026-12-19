@@ -7,6 +7,9 @@ from decimal import localcontext
 from finance_analysis.domain.calculation.coverage.engine.coverage import (
     is_coverage_test_period,
 )
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    TransformationStep,
+)
 from finance_analysis.domain.mapping import component_cells as _component_cells
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.mapping.rows.fact_reading import row as _row
@@ -55,8 +58,8 @@ def coverage_period_rows(
         # shortcut: период без числителя или знаменателя пропускается, ноль вместо факта не подставляется
         if key not in denominator or key not in numerator:
             if excluded is not None:
-                steps: list[object] = []
-                _skipped_restatement(steps, book, excluded, aligned)
+                skipped_steps: list[TransformationStep] = []
+                _skipped_restatement(skipped_steps, book, excluded, aligned)
                 concept = excluded.get("concept")
                 operand = "numerator" if concept == numerator_name else "denominator"
                 cells = tuple(excluded.get("current_cells") or ()) + tuple(
@@ -69,7 +72,9 @@ def coverage_period_rows(
                     (),
                     {(concept, cell): operand for cell in cells},
                 )
-                _remember(book, period, "skipped", "previous_ytd_missing", steps)
+                _remember(
+                    book, period, "skipped", "previous_ytd_missing", skipped_steps
+                )
             else:
                 _remember(book, period, "skipped", "missing_side", ())
             continue
@@ -98,7 +103,7 @@ def coverage_period_rows(
             )
             _remember(book, period, "skipped", "not_coverage_test_period", ())
             continue
-        steps = []
+        steps: list[TransformationStep] = []
         if book is not None:
             steps = _period_steps(
                 book,

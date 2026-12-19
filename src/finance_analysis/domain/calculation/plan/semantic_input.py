@@ -564,7 +564,14 @@ def _with_shield(
     if ocf is None:
         basis = "unknown"
     else:
-        basis = _basis(dict(ocf), rows, absent, list(facts), list(links), statement)
+        basis = _basis(
+            dict(ocf),
+            rows,
+            absent,
+            [dict(item) for item in facts],
+            [dict(item) for item in links],
+            statement,
+        )
     if selection is not None:
         selection.shield = ShieldDecision(basis, _SHIELD_REASON[basis])
     if basis not in _PAID_BASES or any(

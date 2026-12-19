@@ -95,6 +95,8 @@ def _phase_order(
         if period.get("axis_id") != axis_id:
             continue
         key = period.get("period_key_base") or period.get("period_id")
+        if not isinstance(key, str):
+            continue
         index = int(period["period_index"])
         indexes[key] = min(indexes.get(key, index), index)
     if base not in indexes:
@@ -142,7 +144,7 @@ def _decision_fields(index, item, seen_concepts, events):
             False,
         )
     kind = item.get("kind")
-    event_type = DECISION_KINDS.get(kind)
+    event_type = DECISION_KINDS.get(kind) if isinstance(kind, str) else None
     if event_type is None:
         return (
             _rejected(index, "schema_invalid", "неизвестный вид решения"),

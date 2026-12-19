@@ -317,15 +317,16 @@ def _within(
             for fact in _valued(line, axis, period):
                 _locate(check, fact, line.key)
         for name in components:
-            fact = data.facts_by_cell.get(name)
-            if fact is not None:
-                _locate(check, fact, str(fact.get("row_key") or ""))
+            found_fact = data.facts_by_cell.get(name)
+            if found_fact is not None:
+                _locate(check, found_fact, str(found_fact.get("row_key") or ""))
             check.issues.append({"role": name, "reason": "movement_not_covered"})
         return check
     sign, reason = _repayment_sign(data, chosen)
     if reason:
         check.issues.append({"role": "repayment", "reason": reason})
         return check
+    assert sign is not None
     by_input = {item.role: item for item in check.inputs}
     with localcontext() as ctx:
         ctx.prec = 38
@@ -504,11 +505,13 @@ def _carry(
     currency = _currency(closing[0].row)
     factor = metadata_factor(closing[0].row)
     for role, (line, fact) in (("closing", closing), ("opening", opening)):
-        reason = _measure(line.row, currency, factor)
+        measure_reason = _measure(line.row, currency, factor)
         raw = _raw(fact)
         scale = metadata_factor(line.row)
-        if reason or raw is None or scale is None:
-            check.issues.append({"role": role, "reason": reason or "missing_value"})
+        if measure_reason or raw is None or scale is None:
+            check.issues.append(
+                {"role": role, "reason": measure_reason or "missing_value"}
+            )
             continue
         check.inputs.append(
             DebtInput(role, declared_concept(line.binding), fact, raw, scale, raw)

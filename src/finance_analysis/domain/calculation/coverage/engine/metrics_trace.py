@@ -119,7 +119,7 @@ def _seal(book: EvidenceBook, result: dict) -> CalculationOutcome:
     opened = () if book.opened_inputs is None else tuple(book.opened_inputs)
     # Использование — принятый факт. Наблюдение отказа (considered) в fact_uses не входит.
     # https://www.w3.org/TR/prov-dm/#term-Usage
-    used = ()
+    used: tuple[str, ...] = ()
     if book.opened_inputs is not None:
         used = tuple(
             dict.fromkeys(
@@ -229,7 +229,7 @@ def _direct_inputs(steps, start: int, uses, source: tuple[str, ...]) -> tuple[st
 
 
 def _scale_index(steps) -> dict[str, str]:
-    found: dict[object, object] = {}
+    found: dict[str, str] = {}
     for item in steps:
         if item.operation != "scale_normalization" or not item.input_refs:
             continue

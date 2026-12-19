@@ -276,10 +276,10 @@ def _one_link(link: dict, row: dict, cells: dict[tuple[str, int], str]) -> str |
     refs = [str(item) for item in (link.get("refs") or []) if item]
     if len(refs) != 1:
         return None
-    parsed = _cell_address(refs[0], default_sheet)
-    if parsed is None or not _columns_equal(parsed[2], origin_column):
+    address = _cell_address(refs[0], default_sheet)
+    if address is None or not _columns_equal(address[2], origin_column):
         return None
-    return cells.get((sheet_name_key(parsed[0]), parsed[1]))
+    return cells.get((sheet_name_key(address[0]), address[1]))
 
 
 def _cell_address(text: str, default_sheet: str) -> tuple[str, int, str] | None:

@@ -120,19 +120,22 @@ def _by_period(
     totals: dict[tuple, dict[str, Decimal]] = {}
     gaps: dict[tuple, set[str]] = {}
     for fact in facts:
-        concepts = row_concepts.get(fact.get("row_key"))
-        if not concepts:
+        fact_row = fact.get("row_key")
+        bound_concepts = (
+            row_concepts.get(fact_row) if isinstance(fact_row, str) else None
+        )
+        if not bound_concepts:
             continue
         key = (fact.get("axis_id"), fact.get("period_id"))
         bucket = totals.setdefault(key, {})
         gapped = gaps.setdefault(key, set())
         number = _usable(fact)
         if number is None:
-            for concept in concepts:
+            for concept in bound_concepts:
                 gapped.add(concept)
                 bucket.pop(concept, None)
             continue
-        for concept in concepts:
+        for concept in bound_concepts:
             if concept in gapped:
                 continue
             bucket[concept] = bucket.get(concept, Decimal(0)) + number

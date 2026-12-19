@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 
 class DuplicateImplementation(ValueError):
@@ -26,7 +26,7 @@ class UndeclaredInput(KeyError):
         return f"вход не объявлен: {self.name}"
 
 
-class BoundInputs:
+class BoundInputs(Mapping[str, Any]):
     """Чтение входов формулы. Имя вне обязательных и условных — ошибка."""
 
     __slots__ = ("_declared", "_values")
@@ -34,13 +34,13 @@ class BoundInputs:
     def __init__(
         self,
         declared: tuple[str, ...],
-        values: Mapping[str, object],
+        values: Mapping[str, Any],
         optional: tuple[str, ...] = (),
     ) -> None:
         self._declared = frozenset(declared) | frozenset(optional)
         self._values = values
 
-    def get(self, name: str, default: object = None) -> object:
+    def get(self, name: str, default: Any = None) -> Any:
         self._require(name)
         return self._values.get(name, default)
 
@@ -50,9 +50,15 @@ class BoundInputs:
         self._require(name)
         return name in self._values
 
-    def __getitem__(self, name: str) -> object:
+    def __getitem__(self, name: str) -> Any:
         self._require(name)
         return self._values[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
 
     def _require(self, name: str) -> None:
         if name not in self._declared:

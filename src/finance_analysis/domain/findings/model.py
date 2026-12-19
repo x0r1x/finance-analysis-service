@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from finance_analysis.domain.periods import GlossaryPackage, split_period_key
 
@@ -125,6 +126,11 @@ class AuditInput:
     plans: dict | None = None
     # Точные метки явно названных строк отчёта без числового ряда.
     glossary: GlossaryPackage | None = None
+
+    if TYPE_CHECKING:
+        # Ставятся после создания: rule_engine и formula_shape. Не поля dataclass.
+        selected_rule_codes: frozenset[str] = frozenset()
+        _formula_shapes: object = None
 
     @cached_property
     def rows_by_key(self) -> dict[str, dict]:

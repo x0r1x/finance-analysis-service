@@ -82,7 +82,8 @@ def _report_rows(data: AuditInput) -> list[_ReportRow]:
         concept = declared_concept(binding)
         # Сальдо по строке 4400 тоже может быть опубликованным чистым потоком.
         role = _TOTAL if concept == "cash_net" else concept
-        row = data.rows_by_key.get(binding.get("row_key"))
+        row_key = binding.get("row_key")
+        row = data.rows_by_key.get(row_key) if isinstance(row_key, str) else None
         if row is None or row.get("check_row"):
             continue
         if (
@@ -426,8 +427,11 @@ def _select_fx(
         fact["cell_id"] for role, (_, fact) in selected.items() if role in _SECTIONS
     }
     section_graph = dict(targets)
-    published_graph = {**targets, **dict.fromkeys(sections, ())}
-    applications: list[object] = []
+    published_graph: dict[str, tuple[int, ...] | None] = {
+        **targets,
+        **dict.fromkeys(sections, ()),
+    }
+    applications: list[tuple[str, str, int]] = []
     for role, (row, fact) in selected.items():
         source = fact["cell_id"]
         graph = published_graph if role == _TOTAL else section_graph
@@ -482,7 +486,7 @@ def _fx_terms(
     signed = signed_refs(link.formula, source, set(refs))
     terms = None
     if signed is not None and all(refs[ref] is not None for ref, _ in signed):
-        terms = tuple(sign * item for ref, sign in signed for item in refs[ref])
+        terms = tuple(sign * item for ref, sign in signed for item in (refs[ref] or ()))
         fact = data.facts_by_cell.get(source)
         if terms and (
             link.period_id not in (None, check.period_id)
@@ -514,7 +518,9 @@ def _measure_issue(data: AuditInput, row: dict, target: str | None) -> str | Non
     currency = _currency(row)
     unit = row.get("unit")
     if row.get("unit_per") or (
-        unit != "money" and (data.unit_currency.get(unit) or unit) != currency
+        unit != "money"
+        and ((data.unit_currency.get(unit) if isinstance(unit, str) else None) or unit)
+        != currency
     ):
         return "unit_mismatch"
     if not currency:
@@ -562,6 +568,9 @@ def _calculate(
                 )
         if not check.issues:
             check.residual = sum(
-                item.value if item.role != _TOTAL else -item.value
-                for item in check.inputs
+                (
+                    item.value if item.role != _TOTAL else -item.value
+                    for item in check.inputs
+                ),
+                Decimal(0),
             )

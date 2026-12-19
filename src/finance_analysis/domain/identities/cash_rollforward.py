@@ -96,13 +96,16 @@ def statement_tie(
         return []
     left = _by_period(_series(data, close))
     right = _by_period(_series(data, balance))
-    periods = [
-        period
-        for period in sorted(set(left) & set(right))
-        if left[period] is not None
-        and right[period] is not None
-        and abs(left[period] - right[period]) > spec.tolerance
-    ]
+    periods = []
+    for period in sorted(set(left) & set(right)):
+        left_value = left[period]
+        right_value = right[period]
+        if (
+            left_value is not None
+            and right_value is not None
+            and abs(left_value - right_value) > spec.tolerance
+        ):
+            periods.append(period)
     if not periods:
         return []
     return [CashNote("tie", close, "", periods[0], {"periods": periods})]
@@ -357,7 +360,8 @@ def _one(data: AuditInput, concept: str | None) -> str | None:
 def _precedents(data: AuditInput, row_key: str) -> set[str]:
     found: set[str] = set()
     for fact in data.facts_by_row.get(row_key, ()):
-        link = data.link_cells.get(fact.get("cell_id"))
+        cell_id = fact.get("cell_id")
+        link = data.link_cells.get(cell_id) if isinstance(cell_id, str) else None
         if link is None:
             continue
         for ref in link.refs:

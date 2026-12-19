@@ -38,7 +38,7 @@ def cite_lbo_book_rows(
 
     if source == "unresolved" or primary != "lbo_ma":
         return []
-    cited = []
+    cited: list[dict] = []
     for concept in CITED_CONCEPTS:
         chosen = _one_primary(bindings, concept, absent)
         if chosen is _AMBIGUOUS:
@@ -54,7 +54,7 @@ def cite_lbo_book_rows(
             {
                 "concept": concept,
                 "status": "cited" if observations else "absent",
-                "row_key": chosen.get("row_key"),
+                "row_key": str(chosen.get("row_key") or ""),
                 "observations": observations,
             }
         )

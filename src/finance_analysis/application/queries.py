@@ -133,7 +133,7 @@ class Queries:
         bindings = body.get("bindings") or {}
         if not isinstance(bindings, dict):
             raise InvalidArgument("bindings должен быть объектом")
-        node = parse_expression(text)
+        node = parse_expression(text if isinstance(text, str) else "")
         used = names_of(node)
         missing = [name for name in used if name not in bindings]
         if missing:

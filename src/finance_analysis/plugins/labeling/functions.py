@@ -199,21 +199,23 @@ def identity(data: LabelingInput) -> list[Vote]:
         rows = [data.bound(part, sources=HUMAN) for part in parts]
         if not all(rows):
             continue
+        bound = [row for row in rows if row is not None]
         for row_key in sorted(data.values):
-            if row_key in rows or row_key not in keys:
+            if row_key in bound or row_key not in keys:
                 continue
-            if not set(rows) <= data.precedents.get(row_key, set()):
+            if not set(bound) <= data.precedents.get(row_key, set()):
                 continue
-            watched = [row_key, *rows]
+            watched = [row_key, *bound]
             if not _compatible_units(data, watched):
                 continue
             series = data.values[row_key]
             pairs = []
             for period, value in series.items():
-                items = [data.values.get(part, {}).get(period) for part in rows]
+                items = [data.values.get(part, {}).get(period) for part in bound]
                 if any(item is None for item in items) or value == 0:
                     continue
-                pairs.append((abs(value), abs(sum(items, Decimal(0)))))
+                amounts = [item for item in items if item is not None]
+                pairs.append((abs(value), abs(sum(amounts, Decimal(0)))))
             if _agree(pairs):
                 votes.append(Vote(keys[row_key], left, "+", "lf.identity"))
     return votes

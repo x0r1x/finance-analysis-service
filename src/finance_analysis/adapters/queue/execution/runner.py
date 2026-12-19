@@ -120,7 +120,7 @@ async def _run_locked(rt, payload: dict) -> dict:
         if status == "skipped":
             terminal = True
             return result
-        if not is_terminal(status):
+        if not isinstance(status, str) or not is_terminal(status):
             status = "succeeded" if result.get("ok", True) else "failed"
         error = result.get("error")
         if status == "failed" and isinstance(error, dict):

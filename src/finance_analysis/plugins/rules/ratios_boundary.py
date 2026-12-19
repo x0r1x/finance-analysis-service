@@ -170,14 +170,22 @@ def _reporting_inputs(
     saw = False
     for concept in _STATEMENT_CONCEPTS:
         primary = _primary(data, concept)
-        if primary is None or not _all_formula(data, primary.get("row_key")):
+        primary_row = None if primary is None else primary.get("row_key")
+        if (
+            primary is None
+            or not isinstance(primary_row, str)
+            or not _all_formula(data, primary_row)
+        ):
             continue
         saw = True
-        targets.extend(_row_axes(data, primary.get("row_key")))
+        targets.extend(_row_axes(data, primary_row))
         keys = [primary.get("row_key")]
         keys.extend(ref.get("row_key") for ref in _form_rows(data, concept, primary))
         for key in keys:
-            _collect_reporting_facts(data, key, classes, seen, reporting, assumptions)
+            if isinstance(key, str):
+                _collect_reporting_facts(
+                    data, key, classes, seen, reporting, assumptions
+                )
     return reporting, assumptions, targets, saw
 
 
@@ -267,7 +275,8 @@ def _one_boundary(data: AuditInput, fact: dict, targets: list[str]) -> str | Non
         return ids[0]
     ends = [_period_end(period) for period in periods]
     if all(end is not None for end in ends) and len(set(ends)) == 1:
-        return ends[0].isoformat()
+        end = ends[0]
+        return None if end is None else end.isoformat()
     return None
 
 

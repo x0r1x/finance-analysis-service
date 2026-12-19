@@ -50,7 +50,7 @@ class Bridge:
 
 
 def _point(fact: dict) -> tuple[str, str]:
-    return fact.get("axis_id"), fact.get("period_id")
+    return str(fact.get("axis_id") or ""), str(fact.get("period_id") or "")
 
 
 def _location(fact: dict) -> Location:
@@ -118,7 +118,9 @@ def _input(
     factor = metadata_factor(row)
     value = _read(fact)
     if row.get("unit_per") or (
-        unit != "money" and (data.unit_currency.get(unit) or unit) != currency
+        unit != "money"
+        and ((data.unit_currency.get(unit) if isinstance(unit, str) else None) or unit)
+        != currency
     ):
         check.issues[role] = "unit_mismatch"
     elif not currency:

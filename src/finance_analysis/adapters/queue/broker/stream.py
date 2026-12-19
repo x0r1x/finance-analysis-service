@@ -123,8 +123,21 @@ class FasStreamBroker(RedisStreamBroker):
                             block=self.block,
                             count=self.count,
                         )
-                        for _stream, messages in fetched or []:
-                            for msg_id, fields in messages:
+                        for item in fetched or []:
+                            if not isinstance(item, (list, tuple)) or len(item) != 2:
+                                continue
+                            _stream, messages = item
+                            if not isinstance(messages, list):
+                                continue
+                            for entry in messages:
+                                if (
+                                    not isinstance(entry, (list, tuple))
+                                    or len(entry) != 2
+                                ):
+                                    continue
+                                msg_id, fields = entry
+                                if not isinstance(fields, dict):
+                                    continue
                                 self._enqueue(_text(msg_id), fields)
                         self.stream_depth = int(await redis.xlen(self.queue_name))
             except asyncio.CancelledError:

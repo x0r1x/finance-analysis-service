@@ -113,10 +113,10 @@ def _term_names(value: object, owner: str, field: str) -> tuple[set[str], set[st
     if isinstance(value, list):
         if not value or any(not isinstance(item, str) or not item for item in value):
             raise ModelTypeInvalid(f"{owner}: {field} — непустой список строк")
-        names = [str(item) for item in value]
-        if len(names) > 1 and field == "numerator":
-            return set(), set(names)
-        return set(names), set()
+        listed = [str(item) for item in value]
+        if len(listed) > 1 and field == "numerator":
+            return set(), set(listed)
+        return set(listed), set()
     raise ModelTypeInvalid(
         f"{owner}: {field} — строка, список строк или объект plus/minus"
     )
@@ -306,10 +306,10 @@ def _expression_side(
     if isinstance(value, list):
         if not value or any(not isinstance(item, str) or not item for item in value):
             raise ModelTypeInvalid(f"{owner}: {field} — непустой список строк")
-        names = tuple(str(item) for item in value)
-        if len(names) > 1 and field == "numerator":
-            return (), (), names
-        return names, (), ()
+        listed = tuple(str(item) for item in value)
+        if len(listed) > 1 and field == "numerator":
+            return (), (), listed
+        return listed, (), ()
     raise ModelTypeInvalid(
         f"{owner}: {field} — строка, список строк или объект plus/minus"
     )

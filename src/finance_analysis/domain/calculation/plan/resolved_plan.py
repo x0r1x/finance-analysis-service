@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from finance_analysis.domain.book import canonical_json
 
@@ -180,7 +180,7 @@ def recover_row(
 def bindings_for_plan(
     bindings: Sequence[Mapping[str, Any]],
     plan: Any | None,
-) -> Sequence[Mapping[str, Any]]:
+) -> list[dict[str, Any]]:
     """Строки калькулятора, у которого план уже есть.
 
     Понятие, о котором план говорит, берётся только из подтверждённого входа
@@ -190,7 +190,7 @@ def bindings_for_plan(
     """
 
     if plan is None:
-        return bindings
+        return cast(list[dict[str, Any]], bindings)
     from finance_analysis.domain.mapping import declared_concept
 
     controls = tuple(
@@ -202,15 +202,15 @@ def bindings_for_plan(
         item.concept
         for item in (*plan.inputs, *plan.diagnostic, *plan.rejected, *controls)
     }
-    kept: list[Mapping[str, Any]] = []
+    kept: list[dict[str, Any]] = []
     for row in bindings:
         if declared_concept(row) not in owned:
-            kept.append(row)
+            kept.append(cast(dict[str, Any], row))
             continue
         if any(
             recover_row((row,), item) is not None for item in (*plan.inputs, *controls)
         ):
-            kept.append(row)
+            kept.append(cast(dict[str, Any], row))
     return kept
 
 

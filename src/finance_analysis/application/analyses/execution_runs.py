@@ -93,7 +93,7 @@ class RunsMixin(_RunsBase):
                 return await self.host.begin_analysis_full(
                     job_id,
                     analysis_id,
-                    list(metrics),
+                    list(metrics or []),
                     body,
                     actor=actor,
                     queue=queue,

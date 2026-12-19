@@ -64,7 +64,8 @@ class MarkerMix(Rule):
         owners: dict[tuple[str, str], str] = {}
         for link in data.links:
             row_key = link.get("row_key")
-            marker = markers_of.get(link.get("ref_cell"))
+            ref_cell = link.get("ref_cell")
+            marker = markers_of.get(ref_cell) if isinstance(ref_cell, str) else None
             if not row_key or not marker:
                 continue
             key = (row_key, str(link.get("cell") or ""))

@@ -200,7 +200,7 @@ class EnginePool:
                     async with self._guard:
                         self._slots.setdefault(key, []).append(slot)
                         self._inflight.pop(key, None)
-                        if not future.done():
+                        if future is not None and not future.done():
                             future.set_result(slot)
                     self.cold_starts.append(time.perf_counter() - started)
                     chosen = slot
@@ -228,6 +228,7 @@ class EnginePool:
                                 task.cancel()
                     raise
             else:
+                assert future is not None
                 chosen = await asyncio.shield(future)
         chosen.waiters += 1
         acquired = False

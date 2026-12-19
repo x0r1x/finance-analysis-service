@@ -226,7 +226,9 @@ async def decide_proposals(
         for index, found, choice, text in chosen:
             if choice == "accept" and blocked:
                 # Гейт не пустил релиз: предложение остаётся открытым, решение можно повторить.
-                found["blocked_release"] = release["version"]
+                found["blocked_release"] = (
+                    None if release is None else release["version"]
+                )
                 results.append(
                     {
                         "index": index,

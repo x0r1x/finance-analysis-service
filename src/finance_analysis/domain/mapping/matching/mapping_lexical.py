@@ -165,7 +165,10 @@ def _ambiguous_label(
         )
     if len(candidates) < 2:
         return None
-    evidence = {"candidates": candidates, "match_strength": "ambiguous"}
+    packed: dict[str, object] = {
+        "candidates": candidates,
+        "match_strength": "ambiguous",
+    }
     if not any(item["structure_pass"] for item in candidates):
         return Assignment(
             None,
@@ -175,10 +178,10 @@ def _ambiguous_label(
             None,
             "peripheral",
             None,
-            {**evidence, "nil": "structure_filtered"},
+            {**packed, "nil": "structure_filtered"},
         )
     return Assignment(
-        None, "ambiguous", "inferred", False, None, "normal", None, evidence
+        None, "ambiguous", "inferred", False, None, "normal", None, packed
     )
 
 
@@ -228,14 +231,16 @@ def lexical_hit(
     if digits and digits != label:
         owners = glossary.concepts_for_code(digits)
         if len(owners) == 1:
-            hit = glossary.resolve(digits) or glossary.resolve(f"стр. {digits}")
+            resolved = glossary.resolve(digits) or glossary.resolve(f"стр. {digits}")
             if (
-                hit is not None
-                and hit.kind == "hidden"
-                and structure_pass(row, glossary.concepts[hit.concept], label=label)
-                and not _detail_under_inclusion_total(row, glossary, hit.concept)
+                resolved is not None
+                and resolved.kind == "hidden"
+                and structure_pass(
+                    row, glossary.concepts[resolved.concept], label=label
+                )
+                and not _detail_under_inclusion_total(row, glossary, resolved.concept)
             ):
-                return hit, "exact", "line_code"
+                return resolved, "exact", "line_code"
     if code and code != label:
         coded = glossary.resolve_match(code)
         if coded is not None:
@@ -245,7 +250,10 @@ def lexical_hit(
             ) and not _detail_under_inclusion_total(row, glossary, hit.concept):
                 return hit, strength, "line_code"
     heading = _heading_hit(row, glossary, label)
-    return (*heading, "section_heading") if heading else None
+    if heading is None:
+        return None
+    hit, strength = heading
+    return hit, strength, "section_heading"
 
 
 def _heading_hit(row: dict, glossary: GlossaryPackage, label: str):

@@ -118,9 +118,10 @@ class Journal:
                 return found
         body = value if evidence is None else {"value": value, "evidence": evidence}
         canon = json.dumps(body, ensure_ascii=False, sort_keys=True, default=str)
-        found = self._values.get(job_id, {}).get((target, event_type, canon))
-        if found is None:
+        cached = self._values.get(job_id, {}).get((target, event_type, canon))
+        if cached is None:
             return None
+        found = cached
         if (
             found.get("source") == "auto_confirmed"
             and incoming_source != "auto_confirmed"

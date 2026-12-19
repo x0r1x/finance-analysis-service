@@ -35,7 +35,7 @@ def select_ratio(
     *,
     profile: dict | None,
     profile_ref: str | None,
-    composed: dict[str, Composed],
+    composed: dict[str, Composed] | None,
     concepts: frozenset[str],
     money: frozenset[str],
     interest_order: dict | None = None,

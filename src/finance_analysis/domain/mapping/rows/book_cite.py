@@ -52,7 +52,7 @@ def cite_type_book_rows(
     concepts = CITED_BY_TYPE.get(primary or "")
     if source == "unresolved" or concepts is None:
         return []
-    cited = []
+    cited: list[dict] = []
     for concept in concepts:
         status, row = _unique_row(concept, bindings, source, absent, primary)
         if row is None:
@@ -62,7 +62,7 @@ def cite_type_book_rows(
             {
                 "concept": concept,
                 "status": "cited",
-                "row_key": row.get("row_key"),
+                "row_key": str(row.get("row_key") or ""),
                 "observations": _observations(facts, str(row.get("row_key") or "")),
             }
         )

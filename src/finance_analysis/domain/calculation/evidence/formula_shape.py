@@ -542,7 +542,11 @@ def _host_year(
         return int(match.group(0))
     if fact is None:
         return None
-    return period_year.get((fact.get("axis_id"), fact.get("period_id")))
+    axis_id = fact.get("axis_id")
+    host_period = fact.get("period_id")
+    if not isinstance(axis_id, str) or not isinstance(host_period, str):
+        return None
+    return period_year.get((axis_id, host_period))
 
 
 def _caches(

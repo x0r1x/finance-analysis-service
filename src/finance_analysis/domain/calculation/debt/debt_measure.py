@@ -104,7 +104,10 @@ def _compatible_units(
         known, _, valid = _row_measure(row)
         currencies.update(known)
         if disclosed is not None:
-            currencies.update(disclosed.get(row.get("row_key"), ()))
+            row_key = row.get("row_key")
+            currencies.update(
+                disclosed.get(row_key, ()) if isinstance(row_key, str) else ()
+            )
         if not valid or len(currencies) > 1:
             return False
     return True

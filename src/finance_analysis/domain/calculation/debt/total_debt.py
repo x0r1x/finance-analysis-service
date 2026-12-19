@@ -213,7 +213,7 @@ def _debt_on_period(
     blocking = False
     for marker in sorted(markers):
         stamped = {**period, "marker_class": marker}
-        counts: list[object] = []
+        counts: list[int] = []
         result = _debt_for_period(
             stamped,
             periods,

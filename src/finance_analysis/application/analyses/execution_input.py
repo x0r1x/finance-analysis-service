@@ -115,8 +115,11 @@ class InputMixin(_InputBase):
             statement_sheets=frozenset(load_sheet_roles().statement),
             actuals_end=await self._actuals_end(job_id, target),
             glossary=(
-                await self.books.package_for(target.head.versions.get("glossary"))
+                await self.books.package_for(glossary_version)
                 if "glossary" in needed
+                and isinstance(
+                    glossary_version := target.head.versions.get("glossary"), str
+                )
                 else None
             ),
         )

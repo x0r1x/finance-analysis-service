@@ -87,9 +87,10 @@ def _scaled_facts(data: AuditInput) -> list[dict]:
 
 def _row_axes(data: AuditInput, row_key: str) -> set[str]:
     return {
-        fact.get("axis_id")
+        axis_id
         for fact in data.facts
-        if fact.get("row_key") == row_key and fact.get("axis_id")
+        if fact.get("row_key") == row_key
+        and isinstance(axis_id := fact.get("axis_id"), str)
     }
 
 

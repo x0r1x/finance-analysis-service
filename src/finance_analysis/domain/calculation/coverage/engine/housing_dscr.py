@@ -183,7 +183,7 @@ def housing_dscr(
             aligned,
             sign_convention,
             absent,
-            flag,
+            flag is True,
             fees is True,
             swaps is True,
         )
@@ -381,7 +381,7 @@ def _period_row(
     key = aligned.get(own, own)
     collected = collect_interval(period, facts, bindings, aligned, convention, absent)
     missing = list(collected["missing"])
-    components = {
+    components: dict[str, object] = {
         name: format(amount, "f") for name, amount in collected["flows"].items()
     }
     cells = list(collected["cells"])

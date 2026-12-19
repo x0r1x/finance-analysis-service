@@ -78,7 +78,7 @@ def _isolated_entry(stage: str, args: dict, conn) -> None:
         conn.close()
 
 
-async def _wait_dead(proc: multiprocessing.Process, timeout: float) -> None:
+async def _wait_dead(proc: multiprocessing.process.BaseProcess, timeout: float) -> None:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     while proc.is_alive() and loop.time() < deadline:
@@ -87,7 +87,7 @@ async def _wait_dead(proc: multiprocessing.Process, timeout: float) -> None:
 
 
 async def _kill(
-    proc: multiprocessing.Process, parent, *, grace: float, status: str
+    proc: multiprocessing.process.BaseProcess, parent, *, grace: float, status: str
 ) -> dict:
     started = time.monotonic()
     with contextlib.suppress(OSError, BrokenPipeError):

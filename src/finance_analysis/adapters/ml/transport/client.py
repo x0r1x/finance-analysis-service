@@ -39,7 +39,7 @@ def _retry_after(header: str | None) -> float | None:
         seconds = float(text)
     except ValueError:
         seconds = None
-    else:
+    if seconds is not None:
         if seconds < 0 or not math.isfinite(seconds):
             return None
         return seconds
@@ -213,6 +213,7 @@ class Endpoint:
             finally:
                 MODEL_SECONDS.labels(self.stage).observe(time.monotonic() - started)
             if reason is None:
+                assert response is not None
                 if response.status_code in {408, 429} or response.status_code >= 500:
                     reason = f"http_{response.status_code}"
                 elif response.status_code >= 400:
@@ -230,9 +231,9 @@ class Endpoint:
                     MODEL_CALLS.labels(self.stage, "ok").inc()
                     return body
             self.breaker.failure()
-            MODEL_CALLS.labels(self.stage, reason).inc()
+            MODEL_CALLS.labels(self.stage, reason or "error").inc()
             if attempt >= self._retries or self.breaker.state() != "closed":
-                raise ModelDegraded(self.stage, reason)
+                raise ModelDegraded(self.stage, reason or "error")
             if self._budget is None or not self._budget.take():
                 raise ModelDegraded(self.stage, f"{reason}_no_retry_budget")
             header = (

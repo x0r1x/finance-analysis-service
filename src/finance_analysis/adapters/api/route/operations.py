@@ -22,7 +22,7 @@ def _resume_after(header: str | None) -> int:
 
 def _sse(event: dict) -> str:
     status = event.get("status")
-    if is_terminal(status):
+    if isinstance(status, str) and is_terminal(status):
         name = "done"
     elif event.get("type") == "progress" or event.get("stage"):
         name = "progress"
@@ -96,6 +96,7 @@ async def _operation_stream(op_id, request, service, op, settings, support):
                 yield "retry: 1000\n\n"
                 return
             woke = True
+            assert pending is not None
             try:
                 await asyncio.wait_for(
                     asyncio.shield(pending),

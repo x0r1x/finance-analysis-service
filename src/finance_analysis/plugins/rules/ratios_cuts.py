@@ -310,17 +310,21 @@ def _form_starts_after(data: AuditInput, period_id: str) -> bool:
         primary = _primary(data, concept)
         if primary is None:
             continue
+        primary_row = primary.get("row_key")
+        if not isinstance(primary_row, str):
+            continue
         boundary = next(
             (
                 period
                 for period in data.periods
                 if period.get("period_id") == period_id
-                and period.get("axis_id") in _row_axes(data, primary.get("row_key"))
+                and period.get("axis_id") in _row_axes(data, primary_row)
             ),
             None,
         )
         for ref in _form_rows(data, concept, primary):
-            first = _first_filled(data, ref.get("row_key"))
+            row_key = ref.get("row_key")
+            first = _first_filled(data, row_key if isinstance(row_key, str) else None)
             if first is None or boundary is None:
                 continue
             saw = True

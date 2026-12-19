@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from functools import cached_property
+from typing import Any
 
 from finance_analysis.domain.book import parse_decimal_text
 from finance_analysis.domain.periods.glossary import normalize_label
@@ -229,7 +231,7 @@ def _confirms_quarter_difference(source: dict, quarterly: dict) -> bool:
 
 def restate_series(
     totals: dict[tuple, Decimal],
-    binding: dict,
+    binding: Mapping[str, Any],
     periods: list[dict],
     aligned: dict,
     *,

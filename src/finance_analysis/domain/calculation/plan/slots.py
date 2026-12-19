@@ -144,20 +144,20 @@ def slots_for(
             raise ExecutionContractError("inconsistent_fallback")
     covered = {concept for slot in found for concept, _key, _row in slot.term_rows}
     named = _expression_names(expression)
-    for item in plan.inputs:
+    for resolved in plan.inputs:
         if (
-            not _is_confirmed(item)
-            or item.concept in covered
-            or item.concept not in named
+            not _is_confirmed(resolved)
+            or resolved.concept in covered
+            or resolved.concept not in named
         ):
             continue
         found.append(
             ResolvedFormulaSlot(
-                f"input:{item.concept}",
-                (item.concept,),
-                (item.concept,),
+                f"input:{resolved.concept}",
+                (resolved.concept,),
+                (resolved.concept,),
                 "confirmed",
-                (_term_row(item),),
+                (_term_row(resolved),),
             )
         )
     _place_ready_warnings(found, plan)

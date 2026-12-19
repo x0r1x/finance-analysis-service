@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
 from finance_analysis.domain.model_types import sheet_name_key
@@ -34,7 +36,7 @@ def _output_sheet(row: dict) -> bool:
     return bool(sheet) and sheet_name_key(str(sheet)) in _OUTPUT_SHEETS
 
 
-def _binding_evidence(binding: dict) -> dict:
+def _binding_evidence(binding: Mapping[str, Any]) -> dict:
     evidence = binding.get("evidence")
     if isinstance(evidence, dict):
         return evidence
@@ -84,7 +86,7 @@ def _bound_name(binding: dict, default: str) -> str:
     return declared_concept(binding) or default
 
 
-def _flow_basis(binding: dict) -> str:
+def _flow_basis(binding: Mapping[str, Any]) -> str:
     basis, source = basis_of(binding)
     if basis == "ytd" and source in {"header", "formula"}:
         return "period"
@@ -149,7 +151,7 @@ def aligned_keys(periods: list[dict]) -> dict[tuple[str, str], tuple]:
     return found
 
 
-def _axes_of(facts: list[dict], binding: dict) -> set[str]:
+def _axes_of(facts: list[dict], binding: Mapping[str, Any]) -> set[str]:
     return {
         fact["axis_id"] for fact in facts if fact.get("row_key") == binding["row_key"]
     }
@@ -173,7 +175,7 @@ def _component_cells(
     return found
 
 
-def unconfirmed_scale(facts: list[dict], bindings: list[dict]) -> bool:
+def unconfirmed_scale(facts: list[dict], bindings: Sequence[Mapping[str, Any]]) -> bool:
     """Число строки спорит с её масштабом.
 
     Отсутствие масштаба у одной стороны отказом не является: тогда обе стороны
@@ -184,7 +186,7 @@ def unconfirmed_scale(facts: list[dict], bindings: list[dict]) -> bool:
 
 
 def _assume_sheet_units(
-    facts: list[dict], bindings: list[dict], warnings: list[dict]
+    facts: list[dict], bindings: Sequence[Mapping[str, Any]], warnings: list[dict]
 ) -> bool:
     """Масштаб умножает коэффициент, только если он есть у каждой стороны.
 
@@ -197,7 +199,7 @@ def _assume_sheet_units(
     return True
 
 
-def _scale_policy(facts: list[dict], bindings: list[dict]) -> str:
+def _scale_policy(facts: list[dict], bindings: Sequence[Mapping[str, Any]]) -> str:
     known = sum(_stored_scale(facts, binding) is not None for binding in bindings)
     if known == 0 or known == len(bindings):
         return "plain" if known == 0 else "apply"
@@ -234,7 +236,7 @@ def _scale_bundle(facts: list[dict], named: dict[str, dict]) -> tuple[dict, dict
     return components, scales
 
 
-def _stored_scale(facts: list[dict], binding: dict):
+def _stored_scale(facts: list[dict], binding: Mapping[str, Any]):
     for fact in facts:
         if fact.get("row_key") != binding.get("row_key"):
             continue
@@ -244,7 +246,7 @@ def _stored_scale(facts: list[dict], binding: dict):
     return None
 
 
-def _scale_kind(facts: list[dict], binding: dict) -> str:
+def _scale_kind(facts: list[dict], binding: Mapping[str, Any]) -> str:
     kinds = {
         _one_scale(fact)
         for fact in facts

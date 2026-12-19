@@ -38,9 +38,24 @@ def refused_covenant(
     reason = reasons[0] if len(reasons) == 1 else None
     status = str(plan.status)
     recorded = []
-    for period in list(periods) or [None]:
-        period_id = None if period is None else period.get("period_id")
-        axis_id = None if period is None else period.get("axis_id")
+    rows = list(periods)
+    if not rows:
+        recorded.append(
+            PeriodResult(
+                axis_id=None,
+                period_id=None,
+                status=status,
+                reason=reason,
+                value=None,
+                numerator=None,
+                denominator=None,
+                steps=(),
+                missing_concepts=(("", subjects),) if subjects else (),
+            )
+        )
+    for period in rows:
+        period_id = period.get("period_id")
+        axis_id = period.get("axis_id")
         label = "" if period_id is None else str(period_id)
         recorded.append(
             PeriodResult(

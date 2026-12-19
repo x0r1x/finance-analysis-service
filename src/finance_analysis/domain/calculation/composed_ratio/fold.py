@@ -375,7 +375,7 @@ def _assembly_refs(
         )
         return _operand_refs(book, period, operand)
 
-    refs: list[object] = []
+    refs: list[str] = []
     sources = list(used)
     for concept, key in used:
         current_refs = _origin_refs(book, concept, key)

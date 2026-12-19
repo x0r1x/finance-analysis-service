@@ -208,7 +208,9 @@ class SignConventionMixed(Rule):
         return [
             self.finding(
                 data,
-                locations=[Location(None, row_key, None, None) for row_key in minority],
+                locations=[
+                    Location(None, str(row_key), None, None) for row_key in minority
+                ],
                 subject="book",
                 params={"negative": len(negative), "positive": len(positive)},
             )

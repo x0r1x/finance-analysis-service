@@ -434,7 +434,9 @@ class Comparisons:
             set(mine) | set(theirs), key=lambda item: tuple(str(part) for part in item)
         ):
             before, after = mine.get(key), theirs.get(key)
-            shown = after or before
+            shown = after if after is not None else before
+            if shown is None:
+                continue
             found.append(
                 {
                     "metric": shown["metric"],
@@ -528,10 +530,13 @@ class Comparisons:
 
         def primary(side: dict, rows: dict) -> dict[str, str]:
             by_row = {row["row_key"]: key for key, row in rows.items()}
-            return {
-                concept: by_row.get(binding["row_key"])
-                for concept, binding in primaries(side["bindings"]).items()
-            }
+            found: dict[str, str] = {}
+            for concept, binding in primaries(side["bindings"]).items():
+                row_key = binding["row_key"]
+                mapped = by_row.get(row_key)
+                if mapped is not None:
+                    found[concept] = mapped
+            return found
 
         before_periods, after_periods = periods(left), periods(right)
         before_bound, after_bound = (
@@ -566,9 +571,11 @@ class Comparisons:
         jobs = {"base": left_job, "other": right_job}
         for name, target in (("base", base), ("other", other)):
             data = await self.analyses.input(jobs[name], target, needed)
-            ruled = await anyio.to_thread.run_sync(
-                lambda data=data: execute_rules(rules, data), limiter=self.host._cpu
-            )
+
+            def _ruled(data=data):
+                return execute_rules(rules, data)
+
+            ruled = await anyio.to_thread.run_sync(_ruled, limiter=self.host._cpu)
             found[name] = {item.fingerprint: item for item in ruled.findings}
 
         def brief(item) -> dict:

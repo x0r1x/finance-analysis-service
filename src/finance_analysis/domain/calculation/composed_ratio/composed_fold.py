@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 
 from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
     ratio as _ratio,
@@ -71,8 +72,12 @@ def fold_period_row(
     first_forecast,
     selected_facts,
 ) -> dict:
-    num_terms: list[object] | None = [] if book is not None else None
-    den_terms: list[object] | None = [] if book is not None else None
+    num_terms: list[dict[str, str | int | Decimal]] | None = (
+        [] if book is not None else None
+    )
+    den_terms: list[dict[str, str | int | Decimal]] | None = (
+        [] if book is not None else None
+    )
     numerator, num_fold, num_used = _fold_side(
         keys,
         numerator_series,
@@ -143,8 +148,8 @@ def fold_period_row(
         )
     if numerator is None or denominator is None:
         if book is not None and metric in STATEMENT_TRACE_METRICS:
-            steps = _missing_ytd_steps(book, keys, inputs, basis, aggregations)
-            if steps:
+            missing_steps = _missing_ytd_steps(book, keys, inputs, basis, aggregations)
+            if missing_steps:
                 _record_period(
                     book,
                     period,
@@ -153,7 +158,7 @@ def fold_period_row(
                     None,
                     None,
                     None,
-                    steps,
+                    missing_steps,
                     window,
                 )
         return _line(

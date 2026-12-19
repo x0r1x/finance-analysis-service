@@ -82,8 +82,10 @@ class StatementReference(Rule):
         early = _statement_early(self, data, resolved)
         if early is not None:
             return early
+        if resolved is None:
+            return []
         _kind, actual, source, end, *extra = resolved
-        traced = extra[0] if extra else []
+        traced = extra[0] if extra and extra[0] is not None else []
         notes = extra[1] if len(extra) > 1 else []
         noted = {"forecast_assumptions": notes} if notes else {}
         findings = []
@@ -447,7 +449,11 @@ def _aligned_values(
 ) -> tuple[Decimal | None, Decimal | None, list[str]]:
     """Пара для сверки. Нарастающий итог сравнивается с суммой модели с начала календарного года."""
 
-    key = (period.get("axis_id"), period.get("period_id"))
+    axis_id = period.get("axis_id")
+    period_id = period.get("period_id")
+    if not isinstance(axis_id, str) or not isinstance(period_id, str):
+        return None, None, []
+    key = (axis_id, period_id)
     right = _same_period(reported, key)
     if basis_of(ref)[0] == "ytd" and basis_of(primary)[0] == "period":
         total, missing = _year_to_date(

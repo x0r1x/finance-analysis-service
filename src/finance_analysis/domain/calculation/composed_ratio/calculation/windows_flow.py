@@ -37,7 +37,7 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
         (period.get("axis_id"), period.get("period_id")): period for period in periods
     }
     seen: dict[tuple, set[Decimal]] = {}
-    rank: dict[tuple, tuple] = {}
+    rank: dict[object, tuple[str, str, str]] = {}
     for fact in facts:
         if fact.get("row_key") != row.get("row_key"):
             continue
@@ -48,6 +48,7 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
         token = None if period is None else _calendar_token(period)
         if token is None or token not in window_tokens:
             continue
+        assert period is not None
         seen.setdefault((fact.get("axis_id"), token), set()).add(Decimal(number))
         identity = (
             "" if fact.get("cell_id") is None else str(fact.get("cell_id")),
@@ -66,7 +67,7 @@ def _rekey_flow(row, facts, periods, aligned, window_periods, keys, sheet):
         for fact in facts
         if fact.get("row_key") == row.get("row_key")
     }
-    by_token: dict[object, object] = {}
+    by_token: dict[object, tuple[object, object]] = {}
     missing = ("\uffff", "\uffff", "\uffff")
     for period in periods:
         own = (period.get("axis_id"), period.get("period_id"))

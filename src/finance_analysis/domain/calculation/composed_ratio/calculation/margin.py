@@ -211,11 +211,11 @@ def _period_margin(
         "status": "succeeded",
     }
     if not any(row["status"] == "computed" for row in rows):
-        refused = next((row for row in rows if row["status"] == "not_computed"), None)
-        if refused is not None:
+        stopped = next((row for row in rows if row["status"] == "not_computed"), None)
+        if stopped is not None:
             result["status"] = "not_computed"
-            if "message" in refused:
-                result["message"] = refused["message"]
+            if "message" in stopped:
+                result["message"] = stopped["message"]
     return result
 
 

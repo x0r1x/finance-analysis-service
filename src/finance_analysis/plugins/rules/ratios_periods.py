@@ -76,7 +76,10 @@ def _periods_through(periods: list[dict], value: str) -> tuple[list[dict], list[
     ambiguous: list[dict] = []
     by_axis: dict[str, list[dict]] = {}
     for period in periods:
-        by_axis.setdefault(period.get("axis_id"), []).append(period)
+        axis_id = period.get("axis_id")
+        if not isinstance(axis_id, str):
+            continue
+        by_axis.setdefault(axis_id, []).append(period)
     named = False
     for rows in by_axis.values():
         ordered = _order(rows)

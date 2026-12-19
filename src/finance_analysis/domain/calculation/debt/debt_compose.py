@@ -352,7 +352,7 @@ def _compatible_lanes(
             if declared_concept(row) not in active
             or (_scenario(row), _basis(row)) == (scenario, basis)
         ]
-        counts: list[object] = []
+        counts: list[int] = []
         result = _evaluate_compositions(
             period,
             periods,
@@ -862,15 +862,18 @@ def _historical_lease_rows(present, currencies, *, require_maturities=False):
         )
     )
     if any(all(measured.get(key) for key in keys) for keys in disclosure_keys):
-        grouped = {key: rows for key, rows in measured.items() if rows}
+        grouped = defaultdict(
+            list, {key: rows for key, rows in measured.items() if rows}
+        )
 
-    complete = [
+    complete: list[tuple[str, ...]] = [
         keys
         for keys in (("total",), _LEASE_MATURITIES, _REQUIRED_SUBACCOUNTS)
         if all(key in grouped for key in keys)
     ]
     if require_maturities and _LEASE_MATURITIES not in complete:
         return None
+    selected: tuple[str, ...]
     if complete:
         selected = _LEASE_MATURITIES if require_maturities else complete[0]
     elif any(key in grouped for key in _REQUIRED_SUBACCOUNTS):

@@ -153,7 +153,8 @@ def _one(data: AuditInput, concept: str) -> str | None:
 def _precedents(data: AuditInput, row_key: str) -> set[str]:
     found: set[str] = set()
     for fact in data.facts_by_row.get(row_key, ()):
-        link = data.link_cells.get(fact.get("cell_id"))
+        cell_id = fact.get("cell_id")
+        link = data.link_cells.get(cell_id) if isinstance(cell_id, str) else None
         if link is None:
             continue
         for ref in link.refs:

@@ -27,7 +27,7 @@ class CircuitBreaker:
         self._clock = clock
         self._errors: deque[float] = deque()
         self._open_until: float | None = None
-        self._probe = None
+        self._probe: bool | None = None
 
     def state(self) -> str:
         if self._open_until is None:

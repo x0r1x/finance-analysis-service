@@ -181,11 +181,11 @@ class PartialRangeReference(Rule):
                 continue
             series: dict[tuple[str, str], set[str]] = {}
             for ref in link.refs:
-                fact = data.facts_by_cell.get(ref)
-                if fact is not None:
-                    series.setdefault((fact["row_key"], fact["axis_id"]), set()).add(
-                        ref
-                    )
+                found_fact = data.facts_by_cell.get(ref)
+                if found_fact is not None:
+                    series.setdefault(
+                        (found_fact["row_key"], found_fact["axis_id"]), set()
+                    ).add(ref)
             for (row_key, axis_id), cells in sorted(series.items()):
                 full = valued.get((row_key, axis_id), set())
                 missed = full - cells
@@ -230,12 +230,12 @@ class RowTotalInLogic(CellRule):
                     continue
                 if "SUM" not in analyze(target.formula).functions:
                     continue
-                own = {
+                same_row = {
                     item
                     for item in target.refs
                     if data.facts_by_cell.get(item, {}).get("row_key") == target.row_key
                 }
-                if len(own) >= 2:
+                if len(same_row) >= 2:
                     found[cell] = {"total_cell": ref}
                     break
         return found

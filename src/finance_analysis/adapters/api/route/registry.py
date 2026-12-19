@@ -215,7 +215,7 @@ async def _calc_respond(
             route,
             request,
             raw,
-            json.loads(response.body),
+            json.loads(bytes(response.body)),
             exc.status,
             owner=owner,
         )

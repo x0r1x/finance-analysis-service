@@ -47,7 +47,7 @@ class GrossProfitIdentity(Rule):
 
 
 def _finding(rule: Rule, data: AuditInput, item: ProfitCheck) -> Finding:
-    params = {"periods": [item.period_id]}
+    params: dict[str, object] = {"periods": [item.period_id]}
     if item.issues:
         params.update(
             message="Сверка валовой прибыли с выручкой и себестоимостью не выполнена",

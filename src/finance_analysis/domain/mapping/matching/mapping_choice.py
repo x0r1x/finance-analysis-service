@@ -127,7 +127,9 @@ def _one(
     notes: tuple[str, ...] = ()
     if strength == "section_heading":
         evidence["match_provenance"] = "section_heading"
-        evidence["section_heading"] = _nearest_heading(row)
+        heading = _nearest_heading(row)
+        if heading is not None:
+            evidence["section_heading"] = heading
         notes = ("section",)
     terms, source = _price_terms(row, strength)
     if terms and source:

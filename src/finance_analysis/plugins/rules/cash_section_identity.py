@@ -47,7 +47,7 @@ class CashSectionIdentity(Rule):
 
 
 def _finding(rule: Rule, data: AuditInput, check: SectionCheck) -> Finding:
-    params = {"periods": [check.period_id]}
+    params: dict[str, object] = {"periods": [check.period_id]}
     if check.issues:
         params.update(
             message="Сверка итогов разделов денежных потоков не выполнена",
@@ -107,7 +107,7 @@ def _evidence(rule: Rule, data: AuditInput, checks: list[SectionCheck]):
                 )
             )
             refs.append(f"cell:{fact['cell_id']}")
-        params = {
+        params: dict[str, object] = {
             "currency": check.currency,
             "scale_factor": str(check.factor),
             "tolerance": str(TOLERANCE),

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import (
     Decimal,
     localcontext,
@@ -31,6 +32,9 @@ from finance_analysis.domain.calculation.coverage.engine.window import (
 )
 from finance_analysis.domain.calculation.coverage.engine.window import dated as _dated
 from finance_analysis.domain.calculation.coverage.engine.window import window as _window
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    TransformationStep,
+)
 from finance_analysis.domain.calculation.plan.metric_contract import (
     BoundInputs,
     implements,
@@ -142,7 +146,9 @@ def _missing(
 missing = _missing
 
 
-def _core_rows(bindings: list[dict], absent: frozenset[str], plan: Any | None) -> dict:
+def _core_rows(
+    bindings: list[dict], absent: frozenset[str], plan: Any | None
+) -> BoundInputs:
     from finance_analysis.domain.calculation.plan.execution_branches import claim
 
     claim("cfads")
@@ -160,7 +166,7 @@ def adscr(
     facts: list[dict],
     bindings: list[dict],
     periods: list[dict],
-    period_phase: dict,
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str = "outflow_negative",
     marker_class: str | None = None,
@@ -371,7 +377,7 @@ def dscr_reductions(
     facts: list[dict],
     bindings: list[dict],
     periods: list[dict],
-    period_phase: dict,
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str = "outflow_negative",
     marker_class: str | None = None,
@@ -699,7 +705,7 @@ def _loan_life_period(
                 "params": {"axis_id": axis, "period_id": period["period_id"]},
             }
         )
-    steps = ()
+    steps: tuple[TransformationStep, ...] = ()
     if book is not None:
         window_keys = {item_key for _item, item_key in window}
         _adopt(
@@ -790,7 +796,7 @@ def loan_life_ratio(
     facts: list[dict],
     bindings: list[dict],
     periods: list[dict],
-    period_phase: dict,
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str = "outflow_negative",
     marker_class: str | None = None,

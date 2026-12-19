@@ -143,10 +143,12 @@ class Rule:
         binding = row["binding_key"] if row else None
         base, marker = ("", "")
         if axis_id is not None and period_id is not None:
-            base, marker = data.period_keys.get(
-                (axis_id, period_id), split_period_key(period_id)
-            )
-            marker = marker or ""
+            found_key = data.period_keys.get((axis_id, period_id))
+            if found_key is None:
+                base, split_marker = split_period_key(period_id)
+                marker = split_marker or ""
+            else:
+                base, marker = found_key
         ordinal = "" if axis_id is None else str(data.ordinals.get(axis_id, ""))
         print_ = _fingerprint(
             self.code, binding or subject or "", base, marker, ordinal

@@ -129,11 +129,11 @@ class PricingBasisMismatch(Rule):
             self.finding(
                 data,
                 locations=[data.placed(cell)],
-                row_key=_row_of_cell(data, cell)["row_key"],
+                row_key=row["row_key"],
                 params=params,
             )
             for cell, params in sorted(found.items())
-            if _row_of_cell(data, cell) is not None
+            if (row := _row_of_cell(data, cell)) is not None
         ]
 
 

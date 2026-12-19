@@ -347,18 +347,20 @@ class Evaluator:
         ]
         for job_id in recent:
             try:
-                old, rows = await self.book(
+                previous, book_rows = await self.book(
                     job_id, active, calibrator=calibrator, document=active_doc
                 )
-                new, _rows = await self.book(
+                current, _rows = await self.book(
                     job_id, candidate, calibrator=calibrator, document=candidate_doc
                 )
             except (NotFound, StopIteration):
                 continue
-            label = {row["binding_key"]: row.get("label_path_text") for row in rows}
-            old_by = {row["binding_key"]: row for row in old}
+            label_of = {
+                row["binding_key"]: row.get("label_path_text") for row in book_rows
+            }
+            old_by = {row["binding_key"]: row for row in previous}
             changes = []
-            for row in new:
+            for row in current:
                 prev = old_by.get(row["binding_key"]) or {}
                 if (prev.get("status"), prev.get("effective_concept")) != (
                     row.get("status"),
@@ -367,7 +369,7 @@ class Evaluator:
                     changes.append(
                         {
                             "binding_key": row["binding_key"],
-                            "path": label.get(row["binding_key"]),
+                            "path": label_of.get(row["binding_key"]),
                             "from": {
                                 "status": prev.get("status"),
                                 "concept": prev.get("effective_concept"),
@@ -378,15 +380,15 @@ class Evaluator:
                             },
                         }
                     )
-            before, after = primaries(old), primaries(new)
-            lost = sorted(set(before) - set(after))
+            prior_primary, next_primary = primaries(previous), primaries(current)
+            lost = sorted(set(prior_primary) - set(next_primary))
             if lost:
                 reasons.append(f"coverage_down:{job_id}")
             # Понятие метрики на другой строке меняет входы DSCR/ICR так же, как потеря понятия.
             moved = sorted(
                 concept
-                for concept in set(before) & set(after)
-                if before[concept] != after[concept]
+                for concept in set(prior_primary) & set(next_primary)
+                if prior_primary[concept] != next_primary[concept]
             )
             if moved:
                 reasons.append(f"primary_moved:{job_id}")
@@ -403,7 +405,7 @@ class Evaluator:
                     "job_id": job_id,
                     "changes": changes[:200],
                     "changed_rows": len(changes),
-                    "delta_bound": bound(new) - bound(old),
+                    "delta_bound": bound(current) - bound(previous),
                     "new_ambiguous": sum(
                         1 for c in changes if c["to"]["status"] == "ambiguous"
                     ),
@@ -411,9 +413,9 @@ class Evaluator:
                     "metric_concepts_moved": [
                         {
                             "concept": c,
-                            "from": before[c],
-                            "to": after[c],
-                            "path": label.get(after[c]),
+                            "from": prior_primary[c],
+                            "to": next_primary[c],
+                            "path": label_of.get(next_primary[c]),
                         }
                         for c in moved
                     ],

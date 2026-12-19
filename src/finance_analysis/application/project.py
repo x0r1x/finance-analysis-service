@@ -163,9 +163,10 @@ def project(
                 )
             ]
         for series in series_list:
-            axis = snapshot.axes.get(series.axis_id)
-            if axis is None:
+            series_axis = snapshot.axes.get(series.axis_id)
+            if series_axis is None:
                 continue
+            axis = series_axis
             periods = sorted(axis.periods, key=lambda item: item.index)
             for index, period in enumerate(periods):
                 raw = series.values[index] if index < len(series.values) else None
@@ -210,9 +211,12 @@ def project(
     resolved = resolve_currencies(
         [(row["kind"], row.get("currency"), row.get("unit")) for row in dim_rows]
     )
-    for row, (currency, source) in zip(dim_rows, resolved, strict=True):
-        row["currency"] = currency
-        row["currency_source"] = source
+    for dim, pair in zip(dim_rows, resolved, strict=True):
+        currency, currency_source = pair
+        if currency is not None:
+            dim["currency"] = currency
+        if currency_source is not None:
+            dim["currency_source"] = currency_source
 
     return {
         "dim_row": dim_rows,

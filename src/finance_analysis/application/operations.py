@@ -467,11 +467,14 @@ class Operations:
         if current["kind"] == "book.decisions" or is_terminal(current["status"]):
             return current
         result = {"actor": actor.user_id}
-        terminal = {"status": "cancelled", "result": result}
+        terminal: dict = {"status": "cancelled", "result": result}
         if api_book_load(current):
-            terminal = await claim_load_terminal(self.store, op_id, **terminal)
-            if terminal is None or terminal["status"] != "cancelled":
+            claimed = await claim_load_terminal(
+                self.store, op_id, "cancelled", result=result
+            )
+            if claimed is None or claimed["status"] != "cancelled":
                 return await self.get_op(op_id)
+            terminal = claimed
         elif await claim_outcome(self.store, op_id, "cancel") != "cancel":
             return await self.get_op(op_id)
         await self.support.cache_set(f"fas:op:{op_id}:cancel", b"1", 86_400)

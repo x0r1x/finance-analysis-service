@@ -61,7 +61,7 @@ def _escrow_coverage_book(
         if fas is None:
             extra.append(_coverage_warning(row, None, number))
             continue
-        if abs(Decimal(fas) - number) <= _MISMATCH:
+        if number is None or abs(Decimal(str(fas)) - number) <= _MISMATCH:
             continue
         extra.append(_coverage_warning(row, fas, number))
     return extra

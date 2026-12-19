@@ -62,10 +62,11 @@ async def labeling(self, prepared, bindings, facts, links, package, identities):
     for start in range(0, len(batch), FACT_SLICE):
         chunk = batch[start : start + FACT_SLICE]
         await breathe()
-        await anyio.to_thread.run_sync(
-            lambda chunk=chunk: absorb_facts(chunk, order, cell_row, values),
-            limiter=self._cpu,
-        )
+
+        def _absorb(chunk=chunk):
+            return absorb_facts(chunk, order, cell_row, values)
+
+        await anyio.to_thread.run_sync(_absorb, limiter=self._cpu)
     return labeling_from(
         prepared, bindings, links, package, identities, values, cell_row, order
     )
@@ -95,7 +96,7 @@ async def after_derive(
 
     votes = await anyio.to_thread.run_sync(_votes, limiter=self._cpu)
     rows = {row["binding_key"]: row for row in prepared}
-    signals: list[object] = []
+    signals: list[dict] = []
     for vote in votes:
         source = rows.get(vote.binding_key)
         if source is None:
@@ -234,7 +235,11 @@ async def propose_cluster(self, members: list[dict], package) -> dict:
         "broader": choice.get("broader"),
         "evidence": {
             "unit": units[0][0] if units else None,
-            "importance": sorted({row.get("importance") for row in members}),
+            "importance": sorted(
+                item
+                for item in {row.get("importance") for row in members}
+                if item is not None
+            ),
         },
     }
     if kind_of == "synonym_of" and not target:

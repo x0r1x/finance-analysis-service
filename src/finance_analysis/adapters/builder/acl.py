@@ -366,9 +366,9 @@ def context_steps(payload: dict):
         for rindex, row in enumerate(parsed.rows):
             if rindex and rindex % _ROW_SLICE == 0:
                 yield PAUSE
-            built = _read_row(row, parsed, bindex, rindex, missing, max_row)
-            if built is not None:
-                rows.append(built)
+            parsed_row = _read_row(row, parsed, bindex, rindex, missing, max_row)
+            if parsed_row is not None:
+                rows.append(parsed_row)
         if not known_kind and len(missing) == before:
             block_rows = rows[row_start:]
             if (

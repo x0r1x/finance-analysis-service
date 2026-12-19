@@ -43,10 +43,20 @@ class _Operand:
 
     def amount(self, *, sheet: bool) -> Decimal:
         current = sum(
-            (_figure_taken(fact, sheet=sheet)[0] for fact in self.current), Decimal(0)
+            (
+                amount
+                for fact in self.current
+                if (amount := _figure_taken(fact, sheet=sheet)[0]) is not None
+            ),
+            Decimal(0),
         )
         previous = sum(
-            (_figure_taken(fact, sheet=sheet)[0] for fact in self.previous), Decimal(0)
+            (
+                amount
+                for fact in self.previous
+                if (amount := _figure_taken(fact, sheet=sheet)[0]) is not None
+            ),
+            Decimal(0),
         )
         return current - previous
 
@@ -158,7 +168,14 @@ period_key = _period_key
 
 def _operands(row: dict, periods: list[dict], observations: dict) -> tuple[dict, dict]:
     values = {
-        key: sum((_figure_taken(fact)[0] for fact in items), Decimal(0))
+        key: sum(
+            (
+                amount
+                for fact in items
+                if (amount := _figure_taken(fact)[0]) is not None
+            ),
+            Decimal(0),
+        )
         for key, items in observations.items()
     }
     notes: list[dict] = []
@@ -183,7 +200,7 @@ def _ytd_gap(
     def ready(value: _Operand | None, note: dict | None) -> bool:
         if value is not None:
             return True
-        return bool(note) and note.get("reason") == "previous_ytd_missing"
+        return note is not None and note.get("reason") == "previous_ytd_missing"
 
     if numerator is not None and denominator is not None:
         return False
@@ -231,13 +248,26 @@ def _preferred(
     complete: list[GrossMarginPeriod], *, pinned: bool
 ) -> list[GrossMarginPeriod]:
     if not pinned:
-        primary = [item for item in complete if item.pair.primary]
+        primary = [
+            item for item in complete if item.pair is not None and item.pair.primary
+        ]
         if primary:
             return primary
-    if any(item.pair.scenario == "base" for item in complete):
-        complete = [item for item in complete if item.pair.scenario == "base"]
-    if any(item.pair.basis in {"period", "unknown"} for item in complete):
-        complete = [item for item in complete if item.pair.basis != "ytd"]
+    if any(item.pair is not None and item.pair.scenario == "base" for item in complete):
+        complete = [
+            item
+            for item in complete
+            if item.pair is not None and item.pair.scenario == "base"
+        ]
+    if any(
+        item.pair is not None and item.pair.basis in {"period", "unknown"}
+        for item in complete
+    ):
+        complete = [
+            item
+            for item in complete
+            if item.pair is not None and item.pair.basis != "ytd"
+        ]
     return complete
 
 

@@ -10,6 +10,7 @@ import signal
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
+from typing import Any, cast
 
 from taskiq import TaskiqScheduler
 from taskiq.cli.scheduler.run import SchedulerLoop
@@ -107,7 +108,7 @@ async def serve(
 
         tasks = _SchedulerTasks()
         stack.push_async_callback(tasks.close)
-        loop = SchedulerLoop(scheduler, event_loop=tasks)
+        loop = SchedulerLoop(scheduler, event_loop=cast(Any, tasks))
         stop = asyncio.Event()
         current = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):

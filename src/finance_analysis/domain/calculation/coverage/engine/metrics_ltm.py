@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import (
     Decimal,
     localcontext,
 )
+from typing import Any
 
 from finance_analysis.domain.calculation.coverage.engine.window import window as _window
 from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     EvidenceBook,
+    TransformationStep,
 )
 from finance_analysis.domain.mapping import aligned_keys
 from finance_analysis.domain.mapping import axes_of as _axes_of
@@ -108,7 +111,7 @@ def _definition_ltm(
     sign_convention: str,
     warnings: list[dict],
     book: EvidenceBook | None,
-    period_phase: dict,
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     marker_class: str | None,
     numerator_name: str,
@@ -273,7 +276,7 @@ def _ltm_numerator(
     warnings: list[dict],
     sign_convention: str,
     *,
-    period_phase: dict,
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     marker_class: str | None,
     sheet: bool = False,
@@ -487,7 +490,7 @@ def _ltm_period(
     aligned: dict,
     ordered: list[dict],
     sign_convention: str,
-    period_phase: dict,
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     marker_class: str | None,
     book: EvidenceBook | None,
@@ -546,7 +549,7 @@ def _ltm_period(
         ctx.rounding = "ROUND_HALF_EVEN"
         raw_ratio = numerator[key] / total
         value = quantize_ratio(raw_ratio)
-    steps: list[object] = []
+    steps: list[TransformationStep] = []
     if book is not None:
         terminals: list[str] = []
         for binding, dkey, raw, signed in signed_parts:
@@ -675,10 +678,12 @@ def _explained(
     else:
         row = _row(metric, period, None, status, status)
         row["message"] = message
+    body: dict[str, Any] = dict(row)
     if components is not None:
-        row["components"] = components
+        body["components"] = components
     if scales is not None:
-        row["scale_factor"] = scales
+        body["scale_factor"] = scales
+    row = body
     return {
         "metric": metric,
         "rows": [row],

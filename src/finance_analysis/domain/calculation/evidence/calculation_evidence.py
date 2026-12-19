@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
@@ -332,13 +332,13 @@ class EvidenceBook:
     plan_content_sha256: str | None
     semantic_model_version: str | None = None
     sheet: bool = False
-    observations: list[FactObservation] | None = None
-    fact_uses: list[FactUse] | None = None
-    notes: list[dict] | None = None
-    origins: dict | None = None
-    periods: list[PeriodResult] | None = None
-    fallback: dict | None = None
-    basis_sides: list[BasisSide] | None = None
+    observations: list[FactObservation] = field(default_factory=list)
+    fact_uses: list[FactUse] = field(default_factory=list)
+    notes: list[dict] = field(default_factory=list)
+    origins: dict = field(default_factory=dict)
+    periods: list[PeriodResult] = field(default_factory=list)
+    fallback: dict = field(default_factory=dict)
+    basis_sides: list[BasisSide] = field(default_factory=list)
     sums_additions: int = 0
     bound_definition: Any = None
     opened_inputs: list[str] | None = None

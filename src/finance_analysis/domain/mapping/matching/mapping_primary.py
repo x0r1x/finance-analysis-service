@@ -339,7 +339,8 @@ def _without_financing_copies(
     for index in indexes:
         row, item = draft[index]
         evidence = item.evidence
-        target = sources.get(evidence.get("reference_of"))
+        ref = evidence.get("reference_of")
+        target = sources.get(ref) if isinstance(ref, str) else None
         if (
             item.source != "confirmed"
             and target is not None

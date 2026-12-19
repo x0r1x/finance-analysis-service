@@ -129,7 +129,8 @@ def _lines(data: AuditInput) -> list[_Line]:
                 or _schedule_component(data, binding, concept)
             ):
                 continue
-            row = data.rows_by_key.get(binding.get("row_key"))
+            row_key = binding.get("row_key")
+            row = data.rows_by_key.get(row_key) if isinstance(row_key, str) else None
             if row is None or row.get("check_row"):
                 continue
             facts: dict[str, dict[str, list[dict]]] = {}
@@ -167,7 +168,8 @@ def _schedule_component(data: AuditInput, binding: dict, concept: str) -> bool:
     evidence = _binding_evidence(binding)
     if evidence.get("schedule_role") == _ROLE[concept]:
         return True
-    row = data.rows_by_key.get(binding.get("row_key")) or {}
+    row_key = binding.get("row_key")
+    row = (data.rows_by_key.get(row_key) if isinstance(row_key, str) else None) or {}
     return evidence.get("role") == "component" and debt_instrument(
         str(row.get("parent_label") or "")
     )
@@ -332,7 +334,7 @@ def _groups(lines: list[_Line]) -> list[list[_Line]]:
     grouped: dict[tuple[tuple[str, str, str], str], list[_Line]] = {}
     for line in lines:
         grouped.setdefault((_schedule_key(line.row), _scenario(line)), []).append(line)
-    found: list[object] = []
+    found: list[list[_Line]] = []
     for bundle in grouped.values():
         found.extend(run for run in _runs(bundle) if _active(run))
     return found

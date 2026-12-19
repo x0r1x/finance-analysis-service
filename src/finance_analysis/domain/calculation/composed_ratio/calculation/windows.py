@@ -138,7 +138,9 @@ def _bounds_cover(row, facts, periods, aligned, fresh, row_keys):
             continue
         own = (fact.get("axis_id"), fact.get("period_id"))
         period = located.get(own)
-        token = None if period is None else _calendar_token(period)
+        if period is None:
+            continue
+        token = _calendar_token(period)
         if token is None:
             continue
         owned.add(own)

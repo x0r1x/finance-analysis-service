@@ -108,9 +108,11 @@ class Learning:
         for start in range(0, len(batch), _FACT_SLICE):
             chunk = batch[start : start + _FACT_SLICE]
             await breathe()
-            part = await anyio.to_thread.run_sync(
-                lambda chunk=chunk: _abs_by_row(chunk), limiter=self._cpu
-            )
+
+            def _part(chunk=chunk):
+                return _abs_by_row(chunk)
+
+            part = await anyio.to_thread.run_sync(_part, limiter=self._cpu)
             for key, amount in part.items():
                 totals[key] = totals.get(key, Decimal(0)) + amount
         return totals

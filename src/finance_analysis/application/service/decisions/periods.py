@@ -111,7 +111,7 @@ def _match_periods(text: str, rows: list[dict]) -> list[dict]:
         return [
             _period_ref(row)
             for row in rows
-            if _year_of(row) is not None and start <= _year_of(row) <= end
+            if (year := _year_of(row)) is not None and start <= year <= end
         ]
     matched = _MARKED_YEAR.fullmatch(query)
     if matched:
@@ -143,11 +143,13 @@ def _year_of(row: dict) -> int | None:
 def _period_ref(row: dict) -> dict:
     start = row.get("period_start")
     end = row.get("period_end")
+    start_iso = getattr(start, "isoformat", None)
+    end_iso = getattr(end, "isoformat", None)
     return {
         "axis_id": row["axis_id"],
         "period_id": row["period_id"],
         "period_key_base": row.get("period_key_base"),
         "period_marker": row.get("period_marker"),
-        "period_start": start.isoformat() if hasattr(start, "isoformat") else start,
-        "period_end": end.isoformat() if hasattr(end, "isoformat") else end,
+        "period_start": start_iso() if callable(start_iso) else start,
+        "period_end": end_iso() if callable(end_iso) else end,
     }

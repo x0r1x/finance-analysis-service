@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
+from finance_analysis.domain.calculation.evidence.calculation_evidence import (
+    CalculationOutcome,
+)
 from finance_analysis.domain.mapping import aligned_keys, unconfirmed_scale
 from finance_analysis.domain.mapping import assume_sheet_units as _assume_sheet_units
 from finance_analysis.domain.mapping import axes_of as _axes_of
@@ -142,9 +146,9 @@ def assemble_coverage(
     *,
     metric: str,
     facts: list[dict],
-    primaries: dict,
+    primaries: Mapping[str, Any],
     periods: list[dict],
-    period_phase: dict[tuple[str, str], str | None],
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str,
     marker_class: str | None,
@@ -155,7 +159,7 @@ def assemble_coverage(
     definition: Any | None,
     book,
     sums,
-) -> dict:
+) -> CalculationOutcome:
     """Базис, масштаб, LTM и ряд периодов. Выбор строк сюда уже не входит."""
 
     numerator_basis = _flow_basis(primaries[numerator_name])

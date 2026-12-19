@@ -274,7 +274,7 @@ class MissingTotalRow(Rule):
             if not concept or _binding_evidence(row).get("role") != "component":
                 continue
             components.setdefault(str(concept), []).append(row)
-        for concept, parts in sorted(components.items()):
+        for concept, rows in sorted(components.items()):
             if concept in seen or concept not in METRIC_INPUTS:
                 continue
             if _bound_total_remains(data.bindings, concept):
@@ -291,7 +291,7 @@ class MissingTotalRow(Rule):
                     data,
                     locations=[
                         Location(None, row.get("row_key"), None, None)
-                        for row in parts
+                        for row in rows
                         if row.get("row_key")
                     ],
                     subject=f"concept:{concept}",
@@ -299,7 +299,7 @@ class MissingTotalRow(Rule):
                         "concept": concept,
                         "needed_by": needed,
                         "components": [
-                            row.get("row_key") for row in parts if row.get("row_key")
+                            row.get("row_key") for row in rows if row.get("row_key")
                         ],
                     },
                 )

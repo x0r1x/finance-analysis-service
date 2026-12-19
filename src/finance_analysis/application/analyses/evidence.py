@@ -222,8 +222,10 @@ def _bind_definition_hash(
         if not digest:
             continue
         nxt = seal(replace(item, definition_hash=digest))
-        if item.evidence_id:
-            changed[item.evidence_id] = nxt.evidence_id
+        evidence_id = item.evidence_id
+        next_id = nxt.evidence_id
+        if evidence_id and next_id:
+            changed[evidence_id] = next_id
         evidences[index] = nxt
     if not changed:
         return
@@ -277,7 +279,8 @@ def _llcr_ready(branch_traces) -> object | None:
             continue
         evidence = item.get("evidence")
         if (
-            getattr(evidence, "metric", None) == "llcr"
+            evidence is not None
+            and getattr(evidence, "metric", None) == "llcr"
             and evidence.evidence_status == "evidence_available"
         ):
             return evidence
@@ -346,9 +349,14 @@ def origins(data: AuditInput, spec: dict) -> list[str]:
         row_key = primary["row_key"]
     cells: list[str] = []
     for fact in data.facts:
-        cell = fact.get("cell_id")
-        if fact.get("row_key") == row_key and cell and cell not in cells:
-            cells.append(cell)
+        fact_cell = fact.get("cell_id")
+        if (
+            fact.get("row_key") == row_key
+            and isinstance(fact_cell, str)
+            and fact_cell
+            and fact_cell not in cells
+        ):
+            cells.append(fact_cell)
     if not cells:
         for cell, link in data.link_cells.items():
             if link.row_key == row_key and cell not in cells:

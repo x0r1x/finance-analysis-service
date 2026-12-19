@@ -224,7 +224,7 @@ def trace_metric(
             if link.get("truncated")
         ),
     )
-    base = {
+    base: dict[str, Any] = {
         "metric_id": metric_id,
         "variant": variant,
         "build_key": resolved_build,
@@ -307,8 +307,8 @@ def trace_metric(
         source_findings.extend(findings)
     if metric_id == "ncf":
         for dashed in dashed_lines(
-            list(scoped_bindings),
-            list(scoped_facts),
+            [dict(row) for row in scoped_bindings],
+            [dict(row) for row in scoped_facts],
             statement_sheets,
             absent,
             plan=plan,

@@ -248,7 +248,10 @@ def _financing_part(evidence: dict) -> str | None:
     digits = _stated_digits(
         marked_line_code(evidence.get("line_code") or evidence.get("flow_part_code"))
     )
-    if _STATEMENT_CODE.get(digits) == ("financing_inflows", "part"):
+    if digits is not None and _STATEMENT_CODE.get(digits) == (
+        "financing_inflows",
+        "part",
+    ):
         return digits
     return None
 

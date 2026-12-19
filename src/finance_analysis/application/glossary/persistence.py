@@ -81,9 +81,7 @@ def provenance_of(
         out[ident] = {
             "origin": origin,
             "event_seq": seq,
-            "proposal_id": (proposals or [None])[0]
-            if proposals and len(proposals) == 1
-            else None,
+            "proposal_id": proposals[0] if proposals and len(proposals) == 1 else None,
             "proposals": list(proposals or []),
             "promoted_in": version,
         }

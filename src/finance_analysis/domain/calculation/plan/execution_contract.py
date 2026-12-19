@@ -157,23 +157,20 @@ def compile_definition(
     )
     ref = (
         _profile_ref(profile.profile_ref, profile.basis_ref)
-        if source == "profile"
+        if source == "profile" and profile is not None
         else None
     )
     if covenant is not None:
+        profile_raw = covenant.get("profile")
+        profile_ref_raw = covenant.get("profile_ref")
+        composed_raw = covenant.get("composed")
         composed, covenant_source, covenant_ref, _notes = resolve_covenant(
-            covenant.get("profile")
-            if isinstance(covenant.get("profile"), dict)
-            else None,
-            covenant.get("profile_ref")
-            if isinstance(covenant.get("profile_ref"), str)
-            else None,
+            profile_raw if isinstance(profile_raw, dict) else None,
+            profile_ref_raw if isinstance(profile_ref_raw, str) else None,
             _default_composed(covenant),
             concepts=_frozen(covenant.get("concepts")),
             money=_frozen(covenant.get("money")),
-            composed=covenant.get("composed")
-            if isinstance(covenant.get("composed"), dict)
-            else None,
+            composed=composed_raw if isinstance(composed_raw, dict) else None,
         )
         normalized = _overlay(normalized, composed)
         source = covenant_source

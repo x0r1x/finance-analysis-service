@@ -215,7 +215,11 @@ def resolve_covenant(
     }
     named = named_variant(profile)
     if named:
+        if composed is None:
+            return default, "default", None, [note]
         return composed[f"dscr.{named}"], "profile", ref, []
+    if expression is None:
+        return default, "default", None, [note]
     return (
         Composed(
             Side(expression.numerator_plus, expression.numerator_minus),

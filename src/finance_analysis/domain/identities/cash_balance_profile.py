@@ -165,7 +165,7 @@ def _requested_keys(
     if pairs and query.before_row_key == query.after_row_key:
         return pairs, [], _unavailable("distinct_financing_rows_required")
     selected_keys = (
-        [query.before_row_key, query.after_row_key]
+        [str(query.before_row_key), str(query.after_row_key)]
         if pairs
         else ([query.row_key] if query.row_key else [])
     )
@@ -205,7 +205,10 @@ def _cash_series(
             fact.get("period_id"),
         )
         if (
-            key in by_key
+            isinstance(key, str)
+            and isinstance(axis, str)
+            and isinstance(period, str)
+            and key in by_key
             and fact.get("axis_kind") != "params"
             and period in windows_keys.get(axis, ())
         ):

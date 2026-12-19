@@ -130,7 +130,7 @@ def run_calculation(
     definition = context.definition
     if _uses_todays_calculator(request, plan, definition):
         return executor.execute(context)
-    if not _plan_matches(plan, definition):
+    if plan is None or definition is None or not _plan_matches(plan, definition):
         return CalculationOutcome(
             _refusal(request.metric, _integrity_reason(plan, definition)), None
         )

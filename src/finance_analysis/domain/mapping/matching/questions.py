@@ -117,7 +117,7 @@ def _candidates(
     rejected: frozenset[tuple[str, str]],
     limit: int,
 ) -> tuple[list[dict], bool]:
-    found: list[tuple[float, str, dict]] = []
+    found: list[tuple[int, float, str, dict]] = []
     for row in bindings:
         if (
             row.get("status") not in {"unknown", "ambiguous"}

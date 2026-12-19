@@ -217,6 +217,7 @@ class PublicationMixin(_PublicationBase):
                 rules=rules,
             )
             return
+        assert op_id is not None
         await self.store.put_if_absent(
             keys.operation_stage_key(op_id, attempt, "result.json"), dumps(marker)
         )

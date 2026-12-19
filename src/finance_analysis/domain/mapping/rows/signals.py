@@ -63,7 +63,7 @@ class LabelingInput:
         for period in series:
             if period in self.order:
                 by_axis[period[0]].append((self.order[period], period))
-        pairs: list[object] = []
+        pairs: list[tuple[tuple[str, str], tuple[str, str]]] = []
         for items in by_axis.values():
             items.sort()
             pairs.extend((items[i - 1][1], items[i][1]) for i in range(1, len(items)))
@@ -320,7 +320,7 @@ def dedupe(signals: list[dict]) -> list[dict]:
 
     seen: dict[tuple, dict] = {}
     for row in sorted(signals, key=lambda item: str(item.get("signal_id") or "")):
-        key = (
+        parts: tuple[object, ...] = (
             row.get("job_id"),
             row.get("binding_key"),
             row.get("kind"),
@@ -329,7 +329,8 @@ def dedupe(signals: list[dict]) -> list[dict]:
             row.get("actor"),
         )
         if row.get("binding_key") is None:
-            key = (*key, row.get("signal_id"))
+            parts = (*parts, row.get("signal_id"))
+        key = parts
         seen[key] = row
     return list(seen.values())
 

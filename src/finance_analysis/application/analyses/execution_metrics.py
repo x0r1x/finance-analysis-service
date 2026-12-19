@@ -24,6 +24,7 @@ from finance_analysis.application.analyses.evidence import (
 from finance_analysis.application.analyses.evidence import dim_rows as load_dim_rows
 from finance_analysis.application.analyses.target import Target, pinned
 from finance_analysis.application.sheet_roles import load_sheet_roles
+from finance_analysis.domain.audit import Rule
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.calculation import (
     AVERAGE_STOCK_METRICS,
@@ -293,6 +294,7 @@ class MetricsMixin(_MetricsBase):
                 "профиль: adscr_direction или llcr_basis вне списка",
                 extra={"directions": list(DIRECTIONS), "bases": list(BASES)},
             )
+        absent = await self._absent(job_id, target)
         common = {
             "facts": facts,
             "bindings": bindings,
@@ -301,7 +303,7 @@ class MetricsMixin(_MetricsBase):
             "explicit_phases": explicit,
             "sign_convention": body.get("sign_convention") or "outflow_negative",
             "marker_class": body.get("marker_class"),
-            "absent": await self._absent(job_id, target),
+            "absent": absent,
         }
         statement_sheets = frozenset(load_sheet_roles().statement)
         verdict = await svc.resolve_model_type(job_id, target.head)
@@ -341,7 +343,7 @@ class MetricsMixin(_MetricsBase):
             dscr_variant=named_dscr,
             interest_order=svc.model_types.interest_order,
             row_fallbacks=svc.model_types.row_fallbacks,
-            absent=common["absent"],
+            absent=absent,
             facts=facts,
             links=links,
             statement_sheets=statement_sheets,
@@ -457,14 +459,14 @@ class MetricsMixin(_MetricsBase):
                 primary=verdict.primary,
                 bindings=bindings,
                 facts=facts,
-                absent=common["absent"],
+                absent=absent,
             )
             or cite_type_book_rows(
                 source=verdict.source,
                 primary=verdict.primary,
                 bindings=bindings,
                 facts=facts,
-                absent=common["absent"],
+                absent=absent,
             ),
         }
 
@@ -495,7 +497,7 @@ class MetricsMixin(_MetricsBase):
             self.host.model_types, decision_labels(verdict), RATIO_METRICS
         )
         wanted = set(metrics) & live
-        rules = []
+        rules: list[Rule] = []
         if wanted & set(METRIC_INPUTS["debt_service"]):
             rules.append(PERIOD_GRAIN_MISMATCH)
         absent_needed = {

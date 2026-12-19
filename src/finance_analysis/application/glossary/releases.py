@@ -560,7 +560,7 @@ async def _activate(
         "fence": int(head.get("fence") or 0) + 1,
         "history": history,
     }
-    event = {"type": source, "version": version}
+    event: dict[str, object] = {"type": source, "version": version}
     if source == "rollback":
         event["reason"] = "rolled_back"
     if forced:

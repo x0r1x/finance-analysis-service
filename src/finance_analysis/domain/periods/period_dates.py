@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import (
     date,
     datetime,
 )
+from typing import Any
 
 # Длина периода по `grain` оси builder. Неизвестный grain — длина неизвестна.
 GRAIN_MONTHS = {
@@ -22,7 +24,7 @@ GRAIN_MONTHS = {
 _GRAIN_MONTHS = GRAIN_MONTHS
 
 
-def basis_of(binding: dict) -> tuple[str, str]:
+def basis_of(binding: Mapping[str, Any]) -> tuple[str, str]:
     """Читает способ показа из `evidence` или из `evidence_json` привязки."""
 
     evidence = binding.get("evidence")

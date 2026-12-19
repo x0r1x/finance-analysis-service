@@ -192,6 +192,8 @@ class TaskiqJobs:
         queue = payload.get("queue") or INTERACTIVE
         broker = self.brokers[queue]
         task = broker.find_task(RUN_TASK)
+        if task is None:
+            raise RuntimeError("задача очереди не зарегистрирована")
         await task.kicker().with_labels(queue_name=queue).kiq(payload)
 
 

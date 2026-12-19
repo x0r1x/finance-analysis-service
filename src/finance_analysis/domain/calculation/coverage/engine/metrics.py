@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from finance_analysis.domain.calculation.evidence.calculation_evidence import (
@@ -82,10 +83,10 @@ from .metrics_trace import registered_version as _registered_version
 
 
 def interest_choice(
-    primaries: dict,
-    order: tuple[str, ...] | list[str],
+    primaries: Mapping[str, object],
+    order: Sequence[str],
     *,
-    row_fallbacks: dict | None = None,
+    row_fallbacks: Mapping[str, Any] | None = None,
 ) -> tuple[str | None, dict | None]:
     """Первое имя `interest_order`, у которого есть основная строка в primaries.
 
@@ -141,9 +142,9 @@ def choose_one_of(members: tuple[str, ...] | list[str], present: set[str]) -> st
 
 
 def dscr_denominator_plan(
-    primaries: dict,
-    interest_order: dict | None,
-    row_fallbacks: dict | None = None,
+    primaries: Mapping[str, object],
+    interest_order: Mapping[str, Sequence[str]] | None,
+    row_fallbacks: Mapping[str, Any] | None = None,
 ) -> tuple[tuple[str, ...], str, tuple[str, str] | None, tuple[dict, ...]]:
     """Входы DSCR: понятия, имя знаменателя, части запаса, предупреждения.
 
@@ -196,7 +197,7 @@ def coverage_ratio(
     facts: list[dict],
     bindings: list[dict],
     periods: list[dict],
-    period_phase: dict[tuple[str, str], str | None],
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str = "outflow_negative",
     marker_class: str | None = None,
@@ -371,11 +372,10 @@ def _coverage_open_numerator(metric, primaries, needed, missing, warnings):
 def _coverage_open_choice(
     metric, bindings, absent, declared, interest_order, row_fallbacks, book
 ):
-    primaries = _primaries(bindings, absent)
-    confirm_paid_interest(primaries, bindings, absent)
+    chosen = _primaries(bindings, absent)
+    confirm_paid_interest(chosen, bindings, absent)
     guarded = declared if declared is not None else _COVERAGE_INPUTS.get(metric)
-    if guarded:
-        primaries = BoundInputs(guarded, primaries)
+    primaries: Mapping[str, Any] = BoundInputs(guarded, chosen) if guarded else chosen
     order = interest_order or {}
     warnings: list[object] = []
     needed, denominator_name, fallback_parts, stopped = _coverage_open_denominator(
@@ -418,7 +418,7 @@ def calculate_coverage(
     facts: list[dict],
     bindings: list[dict],
     periods: list[dict],
-    period_phase: dict[tuple[str, str], str | None],
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str = "outflow_negative",
     marker_class: str | None = None,
@@ -546,7 +546,7 @@ def dscr_pf(
     facts: list[dict],
     bindings: list[dict],
     periods: list[dict],
-    period_phase: dict[tuple[str, str], str | None],
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str = "outflow_negative",
     marker_class: str | None = None,
@@ -592,7 +592,7 @@ def calculate_dscr_pf(
     facts: list[dict],
     bindings: list[dict],
     periods: list[dict],
-    period_phase: dict[tuple[str, str], str | None],
+    period_phase: Mapping[tuple[str, str], str | None],
     explicit_phases: bool,
     sign_convention: str = "outflow_negative",
     marker_class: str | None = None,

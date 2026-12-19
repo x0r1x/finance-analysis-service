@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, localcontext
+from typing import Literal
 
 from finance_analysis.domain.calculation.coverage.engine.metrics import (
     MONEY,
@@ -342,7 +343,7 @@ def _at(facts: list[dict], row: str, period: dict) -> Decimal | None:
     return None
 
 
-def _unique(facts: list[dict], binding: dict) -> Decimal | None | str:
+def _unique(facts: list[dict], binding: dict) -> Decimal | None | Literal["not_unique"]:
     found = [
         Decimal(str(fact["normalized_value"]))
         for fact in facts

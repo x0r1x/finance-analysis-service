@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal
+from typing import Any
 
 from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     EvidenceBook,
@@ -103,7 +105,7 @@ def _duplicate_sum_facts(facts, row_key, aligned, located, sheet):
 
 def _sums(
     facts: list[dict],
-    binding: dict,
+    binding: Mapping[str, Any],
     aligned: dict | None = None,
     periods: list[dict] | None = None,
     *,
