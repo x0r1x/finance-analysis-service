@@ -58,6 +58,7 @@ _PUBLIC = (
     "release_claim",
     "release_if_holder_gone",
     "requeue_dlq",
+    "run_operation",
     "runner",
     "runtime",
     "scheduler",

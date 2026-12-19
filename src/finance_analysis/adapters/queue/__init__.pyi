@@ -28,6 +28,9 @@ from finance_analysis.adapters.queue.execution.runner import (
     _service_stage as _service_stage,
 )
 from finance_analysis.adapters.queue.execution.runner import _stage as _stage
+from finance_analysis.adapters.queue.execution.runner import (
+    run_operation as run_operation,
+)
 from finance_analysis.adapters.queue.interactive import delivery as delivery
 from finance_analysis.adapters.queue.jobs import TaskiqJobs as TaskiqJobs
 from finance_analysis.adapters.queue.jobs import register_tasks as register_tasks
@@ -140,6 +143,7 @@ __all__ = (
     "release_claim",
     "release_if_holder_gone",
     "requeue_dlq",
+    "run_operation",
     "runner",
     "runtime",
     "scheduler",

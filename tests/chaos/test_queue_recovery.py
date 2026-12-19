@@ -25,7 +25,6 @@ from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.redis.runtime import version_at_least
 from finance_analysis.application.operations import read_op
 from finance_analysis.domain.kernel import RateLimited
-from tests.chaos.conftest import _port_open
 from tests.chaos.harness import (
     HOLD_WORKER,
     chaos_settings,
@@ -36,6 +35,7 @@ from tests.chaos.harness import (
     wait_started,
     wait_status,
 )
+from tests.conftest import _port_open
 
 RESULTS: dict = {}
 OOM_CGROUP = Path(
