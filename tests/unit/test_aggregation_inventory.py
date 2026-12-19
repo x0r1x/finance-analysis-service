@@ -88,7 +88,7 @@ AGGREGATION_INVENTORY = (
     ),
     (
         "gross_margin_only_sum_inputs",
-        "src/finance_analysis/domain/calculation/composed_ratio/composed_prepare.py",
+        "src/finance_analysis/domain/calculation/composed_ratio/composed_admit.py",
         'all(_term_fold(name, aggregations, "sum") == "sum" for name in inputs)',
     ),
     (

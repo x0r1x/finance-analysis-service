@@ -260,171 +260,27 @@ def _ltm_numerator(
     rows = []
     computed = False
     for period in _dated_periods([period for period in periods if period["axis_id"] in numerator_axes]):
-        marker = period.get("marker_class")
-        if marker_class and marker and marker != marker_class:
-            _remember(book, period, "skipped", "marker_mismatch", ())
-            continue
-        key = aligned.get((period["axis_id"], period["period_id"]), (period["axis_id"], period["period_id"]))
-        if key not in numerator:
-            _remember(book, period, "skipped", "missing_side", ())
-            continue
-        window = _window(ordered, period, "lookback")
-        denominator_names = tuple(concepts[id(binding)] for binding, _series in denominators)
-        if window is None:
-            rows.append(_noted(metric, period, "partial_window", PARTIAL_DENOMINATOR))
-            found, missing = _window_gap(ordered, period)
-            _remember(
-                book,
-                period,
-                "partial_window",
-                "partial_window",
-                (),
-                window_periods=found,
-                window_missing=missing,
-                missing_concepts=tuple((item, denominator_names) for item in missing),
-            )
-            continue
-        total = Decimal(0)
-        complete = True
-        signed_parts = []
-        for item in window:
-            dkey = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
-            for binding, series in denominators:
-                if dkey not in series:
-                    complete = False
-                    break
-                raw = series[dkey]
-                signed = _payment(raw, sign_convention)
-                total += signed
-                signed_parts.append((binding, dkey, raw, signed))
-            if not complete:
-                break
-        if not complete:
-            rows.append(_noted(metric, period, "partial_window", PARTIAL_DENOMINATOR))
-            found_ids = tuple(item["period_id"] for item in window)
-            missing_ids = []
-            named_gaps = []
-            for item in window:
-                dkey = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
-                absent = tuple(concepts[id(binding)] for binding, series in denominators if dkey not in series)
-                if absent:
-                    missing_ids.append(item["period_id"])
-                    named_gaps.append((item["period_id"], absent))
-            _remember(
-                book,
-                period,
-                "partial_window",
-                "partial_window",
-                (),
-                window_periods=found_ids,
-                window_missing=tuple(missing_ids),
-                missing_concepts=tuple(named_gaps),
-            )
-            continue
-        phase = period_phase.get((period["axis_id"], period["period_id"]))
-        den_keys = {aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"])) for item in window}
-        if metric == "dscr" and not is_coverage_test_period(
-            debt_service_nonzero=total != 0,
-            phase=phase,
-            explicit_phases=explicit_phases,
-        ):
-            _adopt_side(
-                book,
-                period,
-                aligned,
-                denominator_names,
-                den_keys,
-                "denominator" if total == 0 else "eligibility",
-            )
-            _remember(book, period, "skipped", "not_coverage_test_period", ())
-            continue
-        if total == 0:
-            _adopt_side(book, period, aligned, denominator_names, den_keys, "denominator")
-            status = "no_debt_service" if metric == "dscr" else "missing_input"
-            rows.append(_row(metric, period, None, status, "zero_denominator"))
-            _remember(book, period, status, "zero_denominator", (), denominator=total)
-            continue
-        with localcontext() as ctx:
-            ctx.prec = 38
-            ctx.rounding = "ROUND_HALF_EVEN"
-            raw_ratio = numerator[key] / total
-            value = quantize_ratio(raw_ratio)
-        steps = []
-        if book is not None:
-            terminals: list[str] = []
-            for binding, dkey, raw, signed in signed_parts:
-                terminals.extend(
-                    _part_terminal(
-                        steps,
-                        book,
-                        concepts[id(binding)],
-                        dkey,
-                        aligned,
-                        before=raw,
-                        after=signed,
-                        rule=sign_convention,
-                    )
-                )
-            unique = tuple(dict.fromkeys(terminals))
-            if len(unique) != 1:
-                _step(steps, "aggregation", unique, total, side="denominator")
-                den_terminal = (f"step:{steps[-1].step_id}",)
-            else:
-                den_terminal = unique
-            start = len(steps)
-            _numerator_steps(steps, book, numerator_concept, key, aligned, numerator[key])
-            num_terminal = (
-                (f"step:{steps[-1].step_id}",)
-                if len(steps) > start
-                else _origin_refs(book, numerator_concept, key)
-            )
-            _step(
-                steps,
-                "division",
-                tuple(dict.fromkeys((*num_terminal, *den_terminal))),
-                raw_ratio,
-                numerator=numerator[key],
-                denominator=total,
-            )
-            if value != raw_ratio:
-                _step(
-                    steps,
-                    "quantization",
-                    (f"step:{steps[-1].step_id}",),
-                    value,
-                    precision=38,
-                    quantum=RATIO,
-                    rounding="ROUND_HALF_EVEN",
-                )
-            slots = [("numerator", numerator_concept, {key})]
-            roles = {numerator_concept: "numerator"}
-            for binding, _series in denominators:
-                name = concepts[id(binding)]
-                slots.append(("denominator", name, den_keys))
-                roles[name] = "denominator"
-            _adopt(book, period, aligned, tuple(slots), _cell_roles(book, roles, den_keys | {key}))
-        _remember(
-            book,
+        row, did = _ltm_period(
+            metric,
             period,
-            "computed",
-            None,
-            steps,
-            value=value,
-            numerator=numerator[key],
-            denominator=total,
-            window_periods=tuple(item["period_id"] for item in window),
+            facts=facts,
+            numerator=numerator,
+            numerator_binding=numerator_binding,
+            numerator_concept=numerator_concept,
+            denominators=denominators,
+            concepts=concepts,
+            aligned=aligned,
+            ordered=ordered,
+            sign_convention=sign_convention,
+            period_phase=period_phase,
+            explicit_phases=explicit_phases,
+            marker_class=marker_class,
+            book=book,
+            is_coverage_test_period=is_coverage_test_period,
         )
-        row = _row(metric, period, value, "computed", None)
-        row["window"] = [item["period_id"] for item in window]
-        numerator_name = _bound_name(numerator_binding, "cfads" if metric == "dscr" else "ebitda")
-        row["components"] = {numerator_name: _component_cells(facts, numerator_binding, [period])}
-        row["scale_factor"] = {numerator_name: _stored_scale(facts, numerator_binding)}
-        for binding, _series in denominators:
-            name = _bound_name(binding, "debt_service" if metric == "dscr" else "interest")
-            row["components"][name] = _component_cells(facts, binding, window)
-            row["scale_factor"][name] = _stored_scale(facts, binding)
-        rows.append(row)
-        computed = True
+        if row is not None:
+            rows.append(row)
+        computed = computed or did
     if not rows:
         return _explained(metric, periods, "partial_window", PARTIAL_DENOMINATOR, warnings)
     status = "succeeded" if computed else "partial_window"
@@ -434,6 +290,190 @@ def _ltm_numerator(
     return result
 
 ltm_numerator = _ltm_numerator
+
+
+def _ltm_period(
+    metric: str,
+    period: dict,
+    *,
+    facts: list[dict],
+    numerator: dict,
+    numerator_binding: dict,
+    numerator_concept: str,
+    denominators: list,
+    concepts: dict,
+    aligned: dict,
+    ordered: list[dict],
+    sign_convention: str,
+    period_phase: dict,
+    explicit_phases: bool,
+    marker_class: str | None,
+    book: EvidenceBook | None,
+    is_coverage_test_period,
+) -> tuple[dict | None, bool]:
+    """Одна строка LTM. None — период в ряд не входит."""
+
+    marker = period.get("marker_class")
+    if marker_class and marker and marker != marker_class:
+        _remember(book, period, "skipped", "marker_mismatch", ())
+        return None, False
+    key = aligned.get((period["axis_id"], period["period_id"]), (period["axis_id"], period["period_id"]))
+    if key not in numerator:
+        _remember(book, period, "skipped", "missing_side", ())
+        return None, False
+    window = _window(ordered, period, "lookback")
+    denominator_names = tuple(concepts[id(binding)] for binding, _series in denominators)
+    if window is None:
+        found, missing = _window_gap(ordered, period)
+        _remember(
+            book,
+            period,
+            "partial_window",
+            "partial_window",
+            (),
+            window_periods=found,
+            window_missing=missing,
+            missing_concepts=tuple((item, denominator_names) for item in missing),
+        )
+        return _noted(metric, period, "partial_window", PARTIAL_DENOMINATOR), False
+    total = Decimal(0)
+    complete = True
+    signed_parts = []
+    for item in window:
+        dkey = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
+        for binding, series in denominators:
+            if dkey not in series:
+                complete = False
+                break
+            raw = series[dkey]
+            signed = _payment(raw, sign_convention)
+            total += signed
+            signed_parts.append((binding, dkey, raw, signed))
+        if not complete:
+            break
+    if not complete:
+        found_ids = tuple(item["period_id"] for item in window)
+        missing_ids = []
+        named_gaps = []
+        for item in window:
+            dkey = aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"]))
+            absent = tuple(concepts[id(binding)] for binding, series in denominators if dkey not in series)
+            if absent:
+                missing_ids.append(item["period_id"])
+                named_gaps.append((item["period_id"], absent))
+        _remember(
+            book,
+            period,
+            "partial_window",
+            "partial_window",
+            (),
+            window_periods=found_ids,
+            window_missing=tuple(missing_ids),
+            missing_concepts=tuple(named_gaps),
+        )
+        return _noted(metric, period, "partial_window", PARTIAL_DENOMINATOR), False
+    phase = period_phase.get((period["axis_id"], period["period_id"]))
+    den_keys = {aligned.get((item["axis_id"], item["period_id"]), (item["axis_id"], item["period_id"])) for item in window}
+    if metric == "dscr" and not is_coverage_test_period(
+        debt_service_nonzero=total != 0,
+        phase=phase,
+        explicit_phases=explicit_phases,
+    ):
+        _adopt_side(
+            book,
+            period,
+            aligned,
+            denominator_names,
+            den_keys,
+            "denominator" if total == 0 else "eligibility",
+        )
+        _remember(book, period, "skipped", "not_coverage_test_period", ())
+        return None, False
+    if total == 0:
+        _adopt_side(book, period, aligned, denominator_names, den_keys, "denominator")
+        status = "no_debt_service" if metric == "dscr" else "missing_input"
+        _remember(book, period, status, "zero_denominator", (), denominator=total)
+        return _row(metric, period, None, status, "zero_denominator"), False
+    with localcontext() as ctx:
+        ctx.prec = 38
+        ctx.rounding = "ROUND_HALF_EVEN"
+        raw_ratio = numerator[key] / total
+        value = quantize_ratio(raw_ratio)
+    steps = []
+    if book is not None:
+        terminals: list[str] = []
+        for binding, dkey, raw, signed in signed_parts:
+            terminals.extend(
+                _part_terminal(
+                    steps,
+                    book,
+                    concepts[id(binding)],
+                    dkey,
+                    aligned,
+                    before=raw,
+                    after=signed,
+                    rule=sign_convention,
+                )
+            )
+        unique = tuple(dict.fromkeys(terminals))
+        if len(unique) != 1:
+            _step(steps, "aggregation", unique, total, side="denominator")
+            den_terminal = (f"step:{steps[-1].step_id}",)
+        else:
+            den_terminal = unique
+        start = len(steps)
+        _numerator_steps(steps, book, numerator_concept, key, aligned, numerator[key])
+        num_terminal = (
+            (f"step:{steps[-1].step_id}",)
+            if len(steps) > start
+            else _origin_refs(book, numerator_concept, key)
+        )
+        _step(
+            steps,
+            "division",
+            tuple(dict.fromkeys((*num_terminal, *den_terminal))),
+            raw_ratio,
+            numerator=numerator[key],
+            denominator=total,
+        )
+        if value != raw_ratio:
+            _step(
+                steps,
+                "quantization",
+                (f"step:{steps[-1].step_id}",),
+                value,
+                precision=38,
+                quantum=RATIO,
+                rounding="ROUND_HALF_EVEN",
+            )
+        slots = [("numerator", numerator_concept, {key})]
+        roles = {numerator_concept: "numerator"}
+        for binding, _series in denominators:
+            name = concepts[id(binding)]
+            slots.append(("denominator", name, den_keys))
+            roles[name] = "denominator"
+        _adopt(book, period, aligned, tuple(slots), _cell_roles(book, roles, den_keys | {key}))
+    _remember(
+        book,
+        period,
+        "computed",
+        None,
+        steps,
+        value=value,
+        numerator=numerator[key],
+        denominator=total,
+        window_periods=tuple(item["period_id"] for item in window),
+    )
+    row = _row(metric, period, value, "computed", None)
+    row["window"] = [item["period_id"] for item in window]
+    numerator_name = _bound_name(numerator_binding, "cfads" if metric == "dscr" else "ebitda")
+    row["components"] = {numerator_name: _component_cells(facts, numerator_binding, [period])}
+    row["scale_factor"] = {numerator_name: _stored_scale(facts, numerator_binding)}
+    for binding, _series in denominators:
+        name = _bound_name(binding, "debt_service" if metric == "dscr" else "interest")
+        row["components"][name] = _component_cells(facts, binding, window)
+        row["scale_factor"][name] = _stored_scale(facts, binding)
+    return row, True
 
 def _noted(metric: str, period: dict, status: str, message: str) -> dict:
     row = _row(metric, period, None, status, status)
@@ -512,17 +552,5 @@ def _numerator_misses_axis(numerator: dict, denominator: dict, periods: list[dic
         if key in numerator:
             return False
     return seen_denominator
-
-numerator_misses_axis = _numerator_misses_axis
-
-basis_message = _basis_message
-
-definition_ltm = _definition_ltm
-
-explained = _explained
-
-ltm_numerator = _ltm_numerator
-
-noted = _noted
 
 numerator_misses_axis = _numerator_misses_axis
