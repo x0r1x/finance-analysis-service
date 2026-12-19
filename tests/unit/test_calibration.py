@@ -9,14 +9,16 @@ from finance_analysis.domain.mapping import (
     TrainingPair,
     apply_temperature,
     bootstrap_delta,
+    heuristic_probability,
+    train,
+)
+from finance_analysis.domain.mapping.matching.calibration import (
     expected_calibration_error,
     fit_isotonic,
     fit_platt,
     fit_temperature,
     group_folds,
-    heuristic_probability,
     risk_coverage_threshold,
-    train,
 )
 
 

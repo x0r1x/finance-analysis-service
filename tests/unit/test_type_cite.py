@@ -13,10 +13,12 @@ from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.model_types import load_model_types
 from finance_analysis.domain.book import FAS_SCHEMA_VERSION
 from finance_analysis.domain.mapping import (
-    CITED_BY_TYPE,
-    PREFERRED_LABEL,
     cite_type_book_rows,
     concept_questions,
+)
+from finance_analysis.domain.mapping.rows.book_cite import (
+    CITED_BY_TYPE,
+    PREFERRED_LABEL,
 )
 from finance_analysis.domain.model_types import applicability, open_concepts
 from finance_analysis.domain.periods import normalize_label

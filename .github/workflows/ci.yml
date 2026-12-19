@@ -59,7 +59,34 @@ jobs:
         run: lint-imports
 
       - name: pytest
-        run: python -m pytest tests/unit -n auto
+        run: python -m pytest tests/unit -n auto --cov=src/finance_analysis --cov-report=term-missing:skip-covered
+
+      - name: coverage summary
+        if: always()
+        run: |
+          {
+            echo "## Unit coverage"
+            echo
+            python -m coverage report | tail -n 3
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: pip-audit
+        run: |
+          uv export --frozen --no-emit-project --no-hashes --all-extras -o /tmp/requirements-audit.txt
+          uvx --from "pip-audit==2.10.1" pip-audit -r /tmp/requirements-audit.txt --no-deps --strict
 
   contract-and-chaos:
     runs-on: ubuntu-latest

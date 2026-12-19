@@ -19,8 +19,8 @@ from finance_analysis.application.model_types import (
 from finance_analysis.domain.mapping import (
     ModelTypeInvalid,
     build_applicability_matrix,
-    validate_model_types,
 )
+from finance_analysis.domain.mapping.validation.model_types import validate_model_types
 from finance_analysis.domain.model_types import applicability
 
 # Типы без показателей покрытия: cover/NPV неприменимы.

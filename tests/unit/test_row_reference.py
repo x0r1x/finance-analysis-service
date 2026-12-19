@@ -6,7 +6,11 @@ from decimal import Decimal
 
 from finance_analysis.application.catalog import load_catalog
 from finance_analysis.application.sheet_roles import load_sheet_roles
-from finance_analysis.domain.mapping import assign_rows, formula_reference, values_match
+from finance_analysis.domain.mapping import assign_rows
+from finance_analysis.domain.mapping.rows.references import (
+    formula_reference,
+    values_match,
+)
 from tests.unit.test_row_selection import _calendar, _row
 
 _ROLES = load_sheet_roles()

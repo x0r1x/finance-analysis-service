@@ -19,7 +19,6 @@ dependencies = [
   "duckdb==2.0.0",
   "duckdb-extension-httpfs==2.0.0",
   "wrenai==0.18.0",
-  "orjson>=3.10",
   "pyyaml>=6.0",
   "jsonschema>=4.23",
   "taskiq>=0.13,<0.14",
@@ -32,6 +31,7 @@ dependencies = [
 dev = [
   "pytest>=8.3",
   "pytest-asyncio>=0.24",
+  "pytest-cov>=6.0",
   "pytest-xdist>=3.6",
   "moto[server]>=5.0",
   "boto3>=1.35",
@@ -663,3 +663,14 @@ protected_modules = [
 allowed_importers = [
   "finance_analysis.adapters.queue",
 ]
+
+[tool.coverage.run]
+source = ["src/finance_analysis"]
+branch = true
+parallel = true
+relative_files = true
+
+[tool.coverage.report]
+skip_empty = true
+show_missing = true
+fail_under = 78

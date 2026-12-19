@@ -86,6 +86,42 @@ def _stub_packages() -> list[Path]:
     return sorted(path.parent for path in _SRC.rglob("__init__.pyi"))
 
 
+def _lazy_facades() -> list[Path]:
+    found: list[Path] = []
+    for init in sorted(_SRC.rglob("__init__.py")):
+        tree = ast.parse(init.read_text(encoding="utf-8"))
+        if any(
+            isinstance(node, ast.FunctionDef) and node.name == "__getattr__"
+            for node in tree.body
+        ):
+            found.append(init.parent)
+    return found
+
+
+def _has_type_checking(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If):
+            test = node.test
+            if isinstance(test, ast.Name) and test.id == "TYPE_CHECKING":
+                return True
+            if isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING":
+                return True
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "typing"
+            and any(alias.name == "TYPE_CHECKING" for alias in node.names)
+        ):
+            return True
+    return False
+
+
+def _stub_defines_getattr(tree: ast.AST) -> bool:
+    return any(
+        isinstance(node, ast.FunctionDef) and node.name == "__getattr__"
+        for node in tree.body
+    )
+
+
 def test_pyi_stubs_match_package_all_and_exports():
     packages = _stub_packages()
     assert packages, "ожидался хотя бы один __init__.pyi"
@@ -110,4 +146,35 @@ def test_pyi_stubs_match_package_all_and_exports():
             )
         if runtime is not None and exported != runtime:
             hits.append(f"{rel}: pyi {sorted(exported)} != _EXPORTS {sorted(runtime)}")
+    assert hits == []
+
+
+def test_lazy_facades_use_pep562_stubs():
+    facades = _lazy_facades()
+    assert facades, "ожидался хотя бы один ленивый фасад"
+    hits: list[str] = []
+    for package in facades:
+        init = package / "__init__.py"
+        stub = package / "__init__.pyi"
+        rel = package.relative_to(_ROOT).as_posix()
+        init_tree = ast.parse(init.read_text(encoding="utf-8"))
+        if not stub.is_file():
+            hits.append(f"{rel}: нет __init__.pyi")
+            continue
+        stub_tree = ast.parse(stub.read_text(encoding="utf-8"))
+        if _has_type_checking(init_tree):
+            hits.append(f"{rel}: TYPE_CHECKING в ленивом __init__.py")
+        if _stub_defines_getattr(stub_tree):
+            hits.append(f"{rel}: def __getattr__ в __init__.pyi")
+        declared = _string_seq(_assign_value(init_tree, "__all__"))
+        exported = _stub_exports(stub_tree)
+        if declared is None:
+            hits.append(f"{rel}: нет __all__")
+        elif exported != declared:
+            hits.append(f"{rel}: pyi {sorted(exported)} != __all__ {sorted(declared)}")
+        runtime = _exports_keys(_assign_value(init_tree, "_EXPORTS"))
+        if runtime is not None and declared is not None and runtime != declared:
+            hits.append(
+                f"{rel}: _EXPORTS {sorted(runtime)} != __all__ {sorted(declared)}"
+            )
     assert hits == []

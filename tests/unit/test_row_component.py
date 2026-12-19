@@ -17,8 +17,10 @@ from finance_analysis.domain.mapping import (
     assign_rows,
     concept_questions,
     debt_instrument,
-    referenced_row,
     scenario_of,
+)
+from finance_analysis.domain.mapping.rows.references import (
+    referenced_row,
     summed_row_refs,
 )
 from tests.unit.rule_inputs import check
