@@ -61,7 +61,7 @@ def _period_margin(
     from finance_analysis.domain.calculation.coverage.engine.metrics import (
         warnings_from_slots as _warnings_from_slots,
     )
-    from finance_analysis.domain.calculation.plan.execution_branches import note_fact
+    from finance_analysis.domain.calculation.plan.fact_note import note_fact
 
     inputs = [numerator_name, "revenue"]
     messages = _margin_messages(numerator_name)

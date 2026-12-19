@@ -274,9 +274,7 @@ def _at(facts: list[dict], row: str, period: dict) -> Decimal | None:
         number = fact.get("normalized_value")
         if number is None:
             return None
-        from finance_analysis.domain.calculation.plan.execution_branches import (
-            note_fact,
-        )
+        from finance_analysis.domain.calculation.plan.fact_note import note_fact
 
         note_fact(fact)
         return Decimal(str(number))

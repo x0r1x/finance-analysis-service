@@ -26,7 +26,14 @@ from finance_analysis.domain.calculation.plan.execution_contract import (
 from finance_analysis.domain.calculation.plan.execution_contract import (
     from_expression as _from_expression,
 )
+from finance_analysis.domain.calculation.plan.fact_note import (
+    bind_run,
+    cell_of,
+    current_run,
+    reset_run,
+)
 from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
+from finance_analysis.domain.mapping import aligned_keys
 
 _FLOWS = ("cfo_statement", "cfi_statement", "financing_inflows")
 _SENIOR = ("senior_principal", "senior_interest_paid")
@@ -62,7 +69,6 @@ class _Run:
         self.cells: list[str] = []
 
 
-_active: ContextVar[_Run | None] = ContextVar("execution_branch_run", default=None)
 _last: ContextVar[ExecutionTrace | None] = ContextVar("execution_branch_trace", default=None)
 _SHAPES: dict[str, tuple[_Shape, ...]] = {}
 
@@ -403,16 +409,16 @@ def run_branch(
 ):
     """Прогон внутри ветви. Уже открытая внешняя ветвь остаётся той, что пишет след."""
 
-    if _active.get() is not None:
+    if current_run() is not None:
         return function()
     run = _Run(branch, trace_for(branch, profile_values))
-    active_token = _active.set(run)
+    active_token = bind_run(run)
     branch_token = bind_branch(branch.branch_id)
     try:
         result = function()
     finally:
         reset_branch(branch_token)
-        _active.reset(active_token)
+        reset_run(active_token)
     if isinstance(result, dict):
         run.trace = _complete(run.trace, result, facts, bindings, _alignment(periods), run.cells)
         _hide_horizon(result)
@@ -423,7 +429,7 @@ def run_branch(
 def use_branch(branch: ExecutionBranchDefinition, profile_values: Mapping[str, object]):
     trace = trace_for(branch, profile_values)
     run = _Run(branch, trace)
-    active_token = _active.set(run)
+    active_token = bind_run(run)
     branch_token = bind_branch(branch.branch_id)
 
     class _Scope:
@@ -432,32 +438,16 @@ def use_branch(branch: ExecutionBranchDefinition, profile_values: Mapping[str, o
 
         def __exit__(self, *_args):
             reset_branch(branch_token)
-            _active.reset(active_token)
+            reset_run(active_token)
             return False
 
     return _Scope()
 
 
-def note_fact(fact) -> None:
-    """Ячейка, чьё число читатель принял. Привязка, которую формула не открыла, сюда не попадает."""
-
-    run = _active.get()
-    if run is None or not isinstance(fact, Mapping):
-        return
-    run.cells.append(_cell_of(fact))
-
-
-def _cell_of(fact: Mapping) -> str:
-    cell = fact.get("cell_id")
-    if cell:
-        return str(cell)
-    return f"{fact.get('row_key')}:{fact.get('axis_id')}:{fact.get('period_id')}"
-
-
 def claim(name: str) -> None:
     """Чтение понятия выбранной ветвью. Вне ветви чтение не перехватывается."""
 
-    run = _active.get()
+    run = current_run()
     if run is None:
         return
     try:
@@ -584,7 +574,7 @@ def _complete(
         for fact in facts or []:
             if not isinstance(fact, Mapping):
                 continue
-            cell = _cell_of(fact)
+            cell = cell_of(fact)
             if cell not in noted_ids:
                 continue
             pair = (str(fact.get("axis_id")), str(fact.get("period_id") or ""))
@@ -605,8 +595,6 @@ def _alignment(periods) -> dict[tuple[str, str], tuple]:
 
     if not periods:
         return {}
-    from finance_analysis.domain.calculation.coverage.engine.metrics import aligned_keys
-
     found: dict[tuple[str, str], tuple] = {}
     for (axis, period_id), key in aligned_keys(list(periods)).items():
         if axis is None or not period_id:

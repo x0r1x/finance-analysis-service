@@ -10,9 +10,8 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal, localcontext
-from itertools import pairwise
 from typing import Any
 
 from finance_analysis.domain.calculation.coverage.engine.coverage import (
@@ -26,6 +25,16 @@ from finance_analysis.domain.calculation.coverage.engine.metrics import (
 )
 from finance_analysis.domain.calculation.coverage.engine.metrics import adopt as _adopt
 from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
+from finance_analysis.domain.calculation.coverage.engine.window import (
+    WINDOW_MONTHS,
+    add_months,
+)
+from finance_analysis.domain.calculation.coverage.engine.window import (
+    dated as _dated,
+)
+from finance_analysis.domain.calculation.coverage.engine.window import (
+    window as _window,
+)
 from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     EvidenceBook,
     PeriodResult,
@@ -52,7 +61,6 @@ from finance_analysis.domain.mapping.rows.fact_reading import groups as _groups
 from finance_analysis.domain.mapping.rows.fact_reading import payment as _payment
 from finance_analysis.domain.periods import GRAIN_MONTHS, keys_for_basis
 
-WINDOW_MONTHS = 12
 DAYS_IN_YEAR = Decimal(365)
 LOAN_LIFE = ("llcr", "plcr")
 # Черновик улики LLCR между внутренним расчётом и печатью следа.
@@ -75,20 +83,8 @@ DIRECTIONS = ("lookback", "lookforward")
 RATE_RANGE = (Decimal(0), Decimal("0.30"))
 
 
-def add_months(day: date, months: int) -> date:
-    """Тот же день через `months` месяцев; конец месяца остаётся концом."""
-
-    month0 = day.month - 1 + months
-    year, month = day.year + month0 // 12, month0 % 12 + 1
-    last = _month_last(year, month)
-    return date(year, month, min(day.day, last))
-
-
-def _month_last(year: int, month: int) -> int:
-    following = date(year + month // 12, month % 12 + 1, 1)
-    return (following - timedelta(days=1)).day
-
-month_last = _month_last
+dated = _dated
+window = _window
 
 
 def grain_months(grain: str | None) -> int | None:
@@ -100,12 +96,6 @@ def _ctx(ctx) -> None:
     ctx.rounding = "ROUND_HALF_EVEN"
 
 ctx = _ctx
-
-
-def _dated(period: dict) -> bool:
-    return period.get("period_start") is not None and period.get("period_end") is not None
-
-dated = _dated
 
 
 def _as_date(value) -> date | None:
@@ -348,24 +338,6 @@ def adscr(
             direction=direction,
         )
     return _result("adscr", rows, warnings=warnings)
-
-
-def _window(ordered: list[dict], period: dict, direction: str) -> list[dict] | None:
-    if direction == "lookforward":
-        start = period["period_start"]
-        stop = add_months(start, WINDOW_MONTHS) - timedelta(days=1)
-    else:
-        stop = period["period_end"]
-        start = add_months(stop + timedelta(days=1), -WINDOW_MONTHS)
-    window = [item for item in ordered if _dated(item) and item["period_start"] >= start and item["period_end"] <= stop]
-    if not window or window[0]["period_start"] != start or window[-1]["period_end"] != stop:
-        return None
-    for before, after in pairwise(window):
-        if before["period_end"] + timedelta(days=1) != after["period_start"]:
-            return None
-    return window
-
-window = _window
 
 
 @implements("dscr_min", "dscr_min", implementation_version="dscr_min@1", inputs=_DSCR_CORE)

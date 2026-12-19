@@ -22,16 +22,6 @@ _ROOT = Path(__file__).resolve().parents[2]
 _SRC = _ROOT / "src"
 _DOMAIN = _SRC / "finance_analysis" / "domain"
 
-_SIX = frozenset(
-    {
-        "finance_analysis.domain.calculation.coverage.engine.cover_metrics",
-        "finance_analysis.domain.calculation.plan.execution_branches",
-        "finance_analysis.domain.calculation.plan.execution_contract",
-        "finance_analysis.domain.calculation.cashflow.free_cash_flow",
-        "finance_analysis.domain.calculation.coverage.engine.metrics",
-        "finance_analysis.domain.calculation.plan.semantic_input",
-    }
-)
 def _module_name(path: Path) -> str:
     parts = list(path.relative_to(_SRC).with_suffix("").parts)
     if parts[-1] == "__init__":
@@ -140,10 +130,10 @@ def _component(graph: grimp.ImportGraph, module: str) -> frozenset[str]:
     return frozenset(upstream & downstream)
 
 
-def test_metrics_cycle_is_the_six() -> None:
+def test_domain_has_no_import_cycles() -> None:
     graph = _domain_graph()
     module = "finance_analysis.domain.calculation.coverage.engine.metrics"
-    assert _component(graph, module) == _SIX
+    assert _component(graph, module) == frozenset({module})
 
 
 def _package(path: Path) -> str:
@@ -182,7 +172,7 @@ def test_calculation_modules_do_not_import_their_barrel() -> None:
     assert offenders == []
 
 
-def test_larger_components_are_only_the_six() -> None:
+def test_domain_components_are_singletons() -> None:
     graph = _domain_graph()
     seen: set[frozenset[str]] = set()
     for module in graph.modules:
@@ -190,8 +180,8 @@ def test_larger_components_are_only_the_six() -> None:
         if len(component) == 1 or component in seen:
             continue
         seen.add(component)
-        assert component == _SIX, sorted(component)
-    assert seen == {_SIX}
+        raise AssertionError(sorted(component))
+    assert seen == set()
 
 
 def test_findings_does_not_import_audit_identities_or_calculation() -> None:

@@ -476,10 +476,10 @@ def test_a_shared_period_id_does_not_pull_the_other_axis():
     from finance_analysis.domain.calculation.plan.execution_branches import (
         DSCR_MIN,
         claim,
-        note_fact,
         run_branch,
         take_trace,
     )
+    from finance_analysis.domain.calculation.plan.fact_note import note_fact
 
     def body():
         claim("cfads")
@@ -506,10 +506,10 @@ def test_no_result_rows_do_not_mark_every_fact_used():
     from finance_analysis.domain.calculation.plan.execution_branches import (
         DSCR_MIN,
         claim,
-        note_fact,
         run_branch,
         take_trace,
     )
+    from finance_analysis.domain.calculation.plan.fact_note import note_fact
 
     def body():
         claim("cfads")
@@ -601,10 +601,10 @@ def test_an_aligned_axis_keeps_the_fact_the_result_used():
     from finance_analysis.domain.calculation.plan.execution_branches import (
         DSCR_MIN,
         claim,
-        note_fact,
         run_branch,
         take_trace,
     )
+    from finance_analysis.domain.calculation.plan.fact_note import note_fact
 
     periods = [
         {"axis_id": "a", "period_id": "A1", "timeline_id": "t", "period_index": 0},

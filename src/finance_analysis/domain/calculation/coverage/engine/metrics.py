@@ -14,6 +14,13 @@ from decimal import Decimal, localcontext
 from types import MappingProxyType
 from typing import Any
 
+from finance_analysis.domain.calculation.coverage.engine.window import (
+    WINDOW_MONTHS,
+    add_months,
+)
+from finance_analysis.domain.calculation.coverage.engine.window import (
+    window as _window,
+)
 from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     BasisSide,
     CalculationOutcome,
@@ -24,9 +31,14 @@ from finance_analysis.domain.calculation.evidence.calculation_evidence import (
     TransformationStep,
     definition_fields,
 )
+from finance_analysis.domain.calculation.plan.fact_note import note_fact
 from finance_analysis.domain.calculation.plan.metric_contract import (
     BoundInputs,
     implements,
+)
+from finance_analysis.domain.calculation.plan.slots import (
+    ExecutionContractError,
+    slots_for,
 )
 from finance_analysis.domain.mapping import BOUND as _BOUND
 from finance_analysis.domain.mapping import (
@@ -324,9 +336,6 @@ def _rows_from_slots(slots, bindings) -> dict:
 
     from types import SimpleNamespace
 
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ExecutionContractError,
-    )
     from finance_analysis.domain.calculation.plan.resolved_plan import recover_row
 
     found: dict[str, dict] = {}
@@ -812,10 +821,6 @@ def _roles_from_definition(definition, plan, slots=None):
     https://www.w3.org/TR/prov-dm/#term-Plan
     """
 
-    from finance_analysis.domain.calculation.plan.execution_contract import (
-        ExecutionContractError,
-        slots_for,
-    )
     from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
 
     if definition is None:
@@ -1525,11 +1530,6 @@ def _scale_mark(fact: dict, *, sheet: bool, policy: str) -> tuple[Decimal | None
 
 
 def _window_gap(ordered, period) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-        WINDOW_MONTHS,
-        add_months,
-    )
-
     end = period.get("period_end")
     if not isinstance(end, date):
         return (), ()
@@ -1681,9 +1681,6 @@ def _definition_ltm(
     остаются на прежнем проходе по периодам. Фаза и маркер те же, что у частного за период.
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-        window as _window,
-    )
     from finance_analysis.domain.calculation.coverage.engine.coverage import (
         is_coverage_test_period,
     )
@@ -1853,9 +1850,6 @@ def _ltm_numerator(
     чистого долга к EBITDA.
     """
 
-    from finance_analysis.domain.calculation.coverage.engine.cover_metrics import (
-        window as _window,
-    )
     from finance_analysis.domain.calculation.coverage.engine.coverage import (
         is_coverage_test_period,
     )
@@ -2169,8 +2163,6 @@ def _sums(
     и не выбрасывается: окно само берёт её конец.
     """
 
-    from finance_analysis.domain.calculation.plan.execution_branches import note_fact
-
     totals: dict[tuple, Decimal] = {}
     grouped: dict[tuple, list[dict]] = {}
     row_key = binding["row_key"]
@@ -2300,10 +2292,6 @@ def _figure(fact: dict, *, sheet: bool = False) -> Decimal | None:
 
     value, _field, _raw = _figure_taken(fact, sheet=sheet)
     if value is not None:
-        from finance_analysis.domain.calculation.plan.execution_branches import (
-            note_fact,
-        )
-
         note_fact(fact)
     return value
 
