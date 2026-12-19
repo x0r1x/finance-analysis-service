@@ -309,6 +309,39 @@ async def read_op(store, op_id: str) -> dict:
     return body
 
 
+def _apply_op_event(body, event, *, closed, reconciled, reopened, new_attempt):
+    if "status" in event:
+        body["status"] = event["status"]
+        closed = event["status"] in _TERMINAL
+        reconciled = event.get("_reconciled") is True
+    if event.get("status") == "succeeded":
+        body["progress"] = 1
+    elif reopened or new_attempt:
+        body["progress"] = 0
+        body.pop("stage", None)
+    elif event.get("type") == "progress" and not closed:
+        stage = event.get("stage")
+        if isinstance(stage, str):
+            body["stage"] = stage
+            if stage in _STAGE_AT:
+                body["progress"] = _STAGE_AT[stage]
+    if "result" in event:
+        body["result"] = event["result"]
+    if "error" in event:
+        body["error"] = event["error"]
+    if isinstance(event.get("payload"), dict):
+        # Поздний курсор пересчёта дописывается в нагрузку, чтобы повтор
+        # задачи увидел шаг и место, с которого продолжать.
+        merged = dict(body.get("payload") or {})
+        for key, value in event["payload"].items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = {**merged[key], **value}
+            else:
+                merged[key] = value
+        body["payload"] = merged
+    return closed, reconciled
+
+
 async def read_op_with_reconcile_flag(store, op_id: str) -> tuple[dict, bool]:
     """Возвращает операцию и признак того, что текущий отказ записала сверка."""
     body = json.loads(await store.get(keys.operation_key(op_id)))
@@ -335,35 +368,14 @@ async def read_op_with_reconcile_flag(store, op_id: str) -> tuple[dict, bool]:
             and isinstance(current_attempt, int)
             and attempt > current_attempt
         )
-        if "status" in event:
-            body["status"] = event["status"]
-            closed = event["status"] in _TERMINAL
-            reconciled = event.get("_reconciled") is True
-        if event.get("status") == "succeeded":
-            body["progress"] = 1
-        elif reopened or new_attempt:
-            body["progress"] = 0
-            body.pop("stage", None)
-        elif event.get("type") == "progress" and not closed:
-            stage = event.get("stage")
-            if isinstance(stage, str):
-                body["stage"] = stage
-                if stage in _STAGE_AT:
-                    body["progress"] = _STAGE_AT[stage]
-        if "result" in event:
-            body["result"] = event["result"]
-        if "error" in event:
-            body["error"] = event["error"]
-        if isinstance(event.get("payload"), dict):
-            # Поздний курсор пересчёта дописывается в нагрузку, чтобы повтор
-            # задачи увидел шаг и место, с которого продолжать.
-            merged = dict(body.get("payload") or {})
-            for key, value in event["payload"].items():
-                if isinstance(value, dict) and isinstance(merged.get(key), dict):
-                    merged[key] = {**merged[key], **value}
-                else:
-                    merged[key] = value
-            body["payload"] = merged
+        closed, reconciled = _apply_op_event(
+            body,
+            event,
+            closed=closed,
+            reconciled=reconciled,
+            reopened=reopened,
+            new_attempt=new_attempt,
+        )
         if "run_attempt" in event:
             body["run_attempt"] = event["run_attempt"]
         body["updated_at"] = event.get("at", body["updated_at"])

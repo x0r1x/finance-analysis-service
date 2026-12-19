@@ -6,7 +6,7 @@ import asyncio
 import logging
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -69,7 +69,7 @@ def _internal_error(request: Request, exc: Exception) -> JSONResponse:
     return problem_response(InternalError("внутренняя ошибка"), request_id)
 
 
-def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
+def _lifespan_for(settings: Settings, service, support):
     @asynccontextmanager
     async def _lifespan(app: FastAPI):
         app.state.settings = settings
@@ -84,121 +84,87 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
                 started = loop.time()
                 await asyncio.sleep(0)
                 LOOP_LAG.set(max(0.0, loop.time() - started))
-                try:
+                with suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=0.5)
-                except TimeoutError:
-                    pass
 
         task = asyncio.create_task(_lag())
         yield
         stop.set()
         task.cancel()
 
-    app = FastAPI(
-        title="finance-analysis-service",
-        version=FAS_VERSION,
-        lifespan=_lifespan,
-        responses={
-            500: {
-                "description": "internal_error — внутренняя ошибка, retryable: false",
-                "content": {"application/problem+json": {}},
-            },
-        },
-    )
-    app.state.settings = settings
-    app.state.service = service
-    app.state.support = support
-    app.state.inflight = 0
+    return _lifespan
 
-    @app.middleware("http")
-    async def _guard(request: Request, call_next):
-        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
-        request.state.request_id = request_id
-        path = request.url.path
-        started = time.perf_counter()
-        accept = request.headers.get("accept") or "*/*"
-        if not accept_ok(path, accept):
-            return note_trace_vary(
-                path,
-                problem_response(
-                    NotAcceptable(
-                        "допустим application/json", extra={"formats": ["json"]}
-                    ),
-                    request_id,
-                ),
-            )
-        synchronous = (
-            not any(path.startswith(prefix) for prefix in _SYNC_SKIP)
-            and ":load" not in path
-        )
-        limit_ms = settings.sync_deadline_ms
-        raw_deadline = request.headers.get("x-fas-deadline-ms")
-        explicit = bool(raw_deadline and raw_deadline.strip().isdigit())
-        if explicit:
-            limit_ms = max(1, min(int(raw_deadline.strip()), limit_ms))
-        # Дедлайн передаётся стадиям моделей (§4.13.4); у асинхронных маршрутов — только явный.
-        bound = bind_request_deadline(
-            Deadline.after_ms(limit_ms) if synchronous or explicit else None
-        )
-        try:
-            handler = asyncio.create_task(call_next(request))
-        finally:
-            reset_request_deadline(bound)
-        try:
-            if synchronous:
-                response = await asyncio.wait_for(handler, timeout=limit_ms / 1000)
-            else:
-                response = await handler
-        except TimeoutError:
-            handler.cancel()
-            response = problem_response(
-                DeadlineExceeded("синхронный дедлайн истёк", extra={"retry_after": 1}),
+
+async def _guard(request: Request, call_next):
+    settings = request.app.state.settings
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+    request.state.request_id = request_id
+    path = request.url.path
+    started = time.perf_counter()
+    accept = request.headers.get("accept") or "*/*"
+    if not accept_ok(path, accept):
+        return note_trace_vary(
+            path,
+            problem_response(
+                NotAcceptable("допустим application/json", extra={"formats": ["json"]}),
                 request_id,
-            )
-        except FasError as exc:
-            response = problem_response(exc, request_id)
-        except asyncio.CancelledError:
-            handler.cancel()
-            raise
-        except Exception as exc:  # noqa: BLE001 — граница HTTP
-            response = _internal_error(request, exc)
-        response.headers["X-Request-Id"] = request_id
-        template = route_template(request)
-        REQUESTS.labels(request.method, template, str(response.status_code)).inc()
-        LATENCY.labels(template).observe(time.perf_counter() - started)
-        return note_trace_vary(path, response)
-
-    @app.exception_handler(FasError)
-    async def _fas_error(request: Request, exc: FasError):
-        return problem_response(exc, getattr(request.state, "request_id", "unknown"))
-
-    @app.exception_handler(Exception)
-    async def _unexpected(request: Request, exc: Exception):
-        if isinstance(exc, FasError):
-            return problem_response(
-                exc, getattr(request.state, "request_id", "unknown")
-            )
+            ),
+        )
+    synchronous = (
+        not any(path.startswith(prefix) for prefix in _SYNC_SKIP)
+        and ":load" not in path
+    )
+    limit_ms = settings.sync_deadline_ms
+    raw_deadline = request.headers.get("x-fas-deadline-ms")
+    explicit = bool(raw_deadline and raw_deadline.strip().isdigit())
+    if explicit:
+        limit_ms = max(1, min(int(raw_deadline.strip()), limit_ms))
+    # Дедлайн передаётся стадиям моделей (§4.13.4); у асинхронных маршрутов — только явный.
+    bound = bind_request_deadline(
+        Deadline.after_ms(limit_ms) if synchronous or explicit else None
+    )
+    try:
+        handler = asyncio.create_task(call_next(request))
+    finally:
+        reset_request_deadline(bound)
+    try:
+        if synchronous:
+            response = await asyncio.wait_for(handler, timeout=limit_ms / 1000)
+        else:
+            response = await handler
+    except TimeoutError:
+        handler.cancel()
+        response = problem_response(
+            DeadlineExceeded("синхронный дедлайн истёк", extra={"retry_after": 1}),
+            request_id,
+        )
+    except FasError as exc:
+        response = problem_response(exc, request_id)
+    except asyncio.CancelledError:
+        handler.cancel()
+        raise
+    except Exception as exc:  # noqa: BLE001 — граница HTTP
         response = _internal_error(request, exc)
-        request.scope["fas.fallback_error"] = exc
-        return response
+    response.headers["X-Request-Id"] = request_id
+    template = route_template(request)
+    REQUESTS.labels(request.method, template, str(response.status_code)).inc()
+    LATENCY.labels(template).observe(time.perf_counter() - started)
+    return note_trace_vary(path, response)
 
-    def _support():
-        current = app.state.support
-        if current is None:
-            raise DependencyUnavailable("Redis не подключён")
-        return current
 
-    async def _limited(request: Request, who: Actor):
-        runtime = _support()
-        await runtime.rate_limit(who)
-        app.state.inflight += 1
-        if app.state.inflight > settings.api_max_inflight:
-            app.state.inflight -= 1
-            from finance_analysis.domain.kernel import Overloaded
+async def _fas_error(request: Request, exc: FasError):
+    return problem_response(exc, getattr(request.state, "request_id", "unknown"))
 
-            raise Overloaded("реплика перегружена", extra={"retry_after": 1})
-        return runtime
 
+async def _unexpected(request: Request, exc: Exception):
+    if isinstance(exc, FasError):
+        return problem_response(exc, getattr(request.state, "request_id", "unknown"))
+    response = _internal_error(request, exc)
+    request.scope["fas.fallback_error"] = exc
+    return response
+
+
+def _register_health(app: FastAPI) -> None:
     @app.get("/health/live")
     async def live():
         return {"status": "live"}
@@ -217,6 +183,48 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
     async def metrics():
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
+
+def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
+    _lifespan = _lifespan_for(settings, service, support)
+
+    app = FastAPI(
+        title="finance-analysis-service",
+        version=FAS_VERSION,
+        lifespan=_lifespan,
+        responses={
+            500: {
+                "description": "internal_error — внутренняя ошибка, retryable: false",
+                "content": {"application/problem+json": {}},
+            },
+        },
+    )
+    app.state.settings = settings
+    app.state.service = service
+    app.state.support = support
+    app.state.inflight = 0
+
+    app.middleware("http")(_guard)
+    app.exception_handler(FasError)(_fas_error)
+    app.exception_handler(Exception)(_unexpected)
+    _register_health(app)
+
+    def _support():
+        current = app.state.support
+        if current is None:
+            raise DependencyUnavailable("Redis не подключён")
+        return current
+
+    async def _limited(request: Request, who: Actor):
+        runtime = _support()
+        await runtime.rate_limit(who)
+        app.state.inflight += 1
+        if app.state.inflight > settings.api_max_inflight:
+            app.state.inflight -= 1
+            from finance_analysis.domain.kernel import Overloaded
+
+            raise Overloaded("реплика перегружена", extra={"retry_after": 1})
+        return runtime
+
     @app.get("/v1/capabilities")
     async def capabilities(request: Request, service: ServiceDep):
         who = actor(request)
@@ -233,6 +241,24 @@ def create_app(settings: Settings, *, service=None, support=None) -> FastAPI:
     return wrapped
 
 
+async def _feed_disconnect(receive, queue: asyncio.Queue, disconnected: asyncio.Event):
+    while True:
+        message = await receive()
+        if message["type"] == "http.disconnect":
+            disconnected.set()
+        await queue.put(message)
+        if message["type"] == "http.disconnect":
+            return
+
+
+async def _watch_disconnect(handler: asyncio.Task, disconnected: asyncio.Event) -> None:
+    while not handler.done():
+        if disconnected.is_set():
+            handler.cancel()
+            return
+        await asyncio.sleep(0.01)
+
+
 class CancelOnDisconnect:
     """Отменяет обработчик, когда ASGI присылает http.disconnect."""
 
@@ -245,15 +271,6 @@ class CancelOnDisconnect:
             return
         queue: asyncio.Queue = asyncio.Queue()
         disconnected = asyncio.Event()
-
-        async def feed() -> None:
-            while True:
-                message = await receive()
-                if message["type"] == "http.disconnect":
-                    disconnected.set()
-                await queue.put(message)
-                if message["type"] == "http.disconnect":
-                    return
 
         async def inner_receive():
             return await queue.get()
@@ -271,17 +288,9 @@ class CancelOnDisconnect:
             ):
                 response_complete = True
 
-        feeder = asyncio.create_task(feed())
+        feeder = asyncio.create_task(_feed_disconnect(receive, queue, disconnected))
         handler = asyncio.create_task(self.app(scope, inner_receive, forward))
-
-        async def watch() -> None:
-            while not handler.done():
-                if disconnected.is_set():
-                    handler.cancel()
-                    return
-                await asyncio.sleep(0.01)
-
-        watcher = asyncio.create_task(watch())
+        watcher = asyncio.create_task(_watch_disconnect(handler, disconnected))
         try:
             await handler
         except asyncio.CancelledError:

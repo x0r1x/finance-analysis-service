@@ -129,68 +129,16 @@ def _bank_icr(
     При пометке ifrs к операционной прибыли добавляется и амортизация права пользования.
     """
 
-    kind = ebitda_definition(profile)
-    stated = kind in _STATEMENT
-    if not stated:
-        blocked = methodology_block(profile, bindings, metric="icr", names=("ebitda",))
-        if blocked:
-            return blocked
-    mode = _icr_mode(profile)
-    if mode == "nominal":
-        return _ask("icr", "lease_mode", "nominal")
-    if mode not in LEASE_MODES:
-        return _ask("icr", "lease_mode", "missing")
-    if _denominator(profile) is not None and _standard_token(profile) is None:
-        return _ask("icr", "lease_standard", "unknown")
-    primaries = _primaries(bindings, absent)
-    terms = None
-    if stated:
-        terms, blocked = _statement_terms(kind, primaries, profile)
-        if blocked:
-            return blocked
-    elif "ebitda" not in primaries:
-        return _ask("icr", "ebitda", "concept_unknown")
-    formula, warnings, problem = _bank_formula(primaries, mode, profile)
-    if problem:
-        return problem
-    assert formula is not None
-    dep_grains: list[set[int]] | None = None
-    if terms:
-        plus, minus = terms
-        formula = Composed(Side(plus, minus), formula.denominator, formula.window)
-        if _basis_conflict(kind, formula.denominator.plus[0], primaries):
-            return _held("statement_basis_mismatch", _BASIS_MISMATCH)
-        if _lease_double_counts(mode, profile):
-            return _held("lease_ebitda_double_count", _LEASE_DOUBLE)
-        dep_names = [
-            name for name in (*plus, *minus) if name.startswith("depreciation_")
-        ]
-        dep_grains = []
-        for name in dep_names:
-            basis = _value_basis(primaries[name])
-            if basis is None:
-                return _held("depreciation_basis_unknown", _DEP_BASIS)
-            if basis == "annual":
-                dep_grains.append({12})
-                continue
-            grains = _reported_grains(facts, primaries[name], periods)
-            if not grains:
-                if name == "depreciation_rou":
-                    return _held("depreciation_rou_unseparated", _ROU_MIXED)
-                return _held("depreciation_missing", _DEPRECIATION_MISSING)
-            dep_grains.append(grains)
-    if mode == "in_interest":
-        blocked_mode = _require_interest_expense(
-            profile, primaries, periods, formula.denominator.plus[0]
-        )
-        if blocked_mode:
-            return blocked_mode
-    names = [
-        *formula.numerator.plus,
-        *formula.numerator.minus,
-        *formula.denominator.plus,
-        *formula.denominator.minus,
-    ]
+    prepared = _bank_icr_ready(
+        facts=facts,
+        bindings=bindings,
+        periods=periods,
+        profile=profile,
+        absent=absent,
+    )
+    if isinstance(prepared, dict):
+        return prepared
+    kind, mode, formula, warnings, dep_grains, primaries, names = prepared
 
     def _tail():
         from finance_analysis.domain.calculation.plan.execution_branches import claim
@@ -228,6 +176,86 @@ def _bank_icr(
         _tail,
         periods=periods,
     )
+
+
+def _bank_icr_mode(profile):
+    mode = _icr_mode(profile)
+    if mode == "nominal":
+        return None, _ask("icr", "lease_mode", "nominal")
+    if mode not in LEASE_MODES:
+        return None, _ask("icr", "lease_mode", "missing")
+    if _denominator(profile) is not None and _standard_token(profile) is None:
+        return None, _ask("icr", "lease_standard", "unknown")
+    return mode, None
+
+
+def _bank_dep_grains(kind, mode, profile, formula, terms, primaries, facts, periods):
+    plus, minus = terms
+    formula = Composed(Side(plus, minus), formula.denominator, formula.window)
+    if _basis_conflict(kind, formula.denominator.plus[0], primaries):
+        return None, None, _held("statement_basis_mismatch", _BASIS_MISMATCH)
+    if _lease_double_counts(mode, profile):
+        return None, None, _held("lease_ebitda_double_count", _LEASE_DOUBLE)
+    dep_names = [name for name in (*plus, *minus) if name.startswith("depreciation_")]
+    dep_grains = []
+    for name in dep_names:
+        basis = _value_basis(primaries[name])
+        if basis is None:
+            return None, None, _held("depreciation_basis_unknown", _DEP_BASIS)
+        if basis == "annual":
+            dep_grains.append({12})
+            continue
+        grains = _reported_grains(facts, primaries[name], periods)
+        if not grains:
+            if name == "depreciation_rou":
+                return None, None, _held("depreciation_rou_unseparated", _ROU_MIXED)
+            return None, None, _held("depreciation_missing", _DEPRECIATION_MISSING)
+        dep_grains.append(grains)
+    return formula, dep_grains, None
+
+
+def _bank_icr_ready(*, facts, bindings, periods, profile, absent):
+    kind = ebitda_definition(profile)
+    stated = kind in _STATEMENT
+    if not stated:
+        blocked = methodology_block(profile, bindings, metric="icr", names=("ebitda",))
+        if blocked:
+            return blocked
+    mode, blocked = _bank_icr_mode(profile)
+    if blocked:
+        return blocked
+    primaries = _primaries(bindings, absent)
+    terms = None
+    if stated:
+        terms, blocked = _statement_terms(kind, primaries, profile)
+        if blocked:
+            return blocked
+    elif "ebitda" not in primaries:
+        return _ask("icr", "ebitda", "concept_unknown")
+    formula, warnings, problem = _bank_formula(primaries, mode, profile)
+    if problem:
+        return problem
+    assert formula is not None
+    dep_grains: list[set[int]] | None = None
+    if terms:
+        formula, dep_grains, blocked = _bank_dep_grains(
+            kind, mode, profile, formula, terms, primaries, facts, periods
+        )
+        if blocked:
+            return blocked
+    if mode == "in_interest":
+        blocked_mode = _require_interest_expense(
+            profile, primaries, periods, formula.denominator.plus[0]
+        )
+        if blocked_mode:
+            return blocked_mode
+    names = [
+        *formula.numerator.plus,
+        *formula.numerator.minus,
+        *formula.denominator.plus,
+        *formula.denominator.minus,
+    ]
+    return kind, mode, formula, warnings, dep_grains, primaries, names
 
 
 __all__ = [

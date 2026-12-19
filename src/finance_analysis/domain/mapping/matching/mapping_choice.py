@@ -18,18 +18,7 @@ from .mapping_types import Assignment
 from .mapping_types import stamp_compatibility as _stamp_compatibility
 
 
-def _one(
-    row,
-    human,
-    ignored,
-    absent,
-    glossary: GlossaryPackage,
-    accepted: dict[str, str],
-    sheet_codes: set[str] | None = None,
-    marks: dict[str, dict] | None = None,
-    automatic: dict[str, str] | None = None,
-) -> Assignment:
-    key = row["binding_key"]
+def _held_assignment(key, human, ignored, absent, accepted, marks, automatic):
     if key in ignored:
         return Assignment(None, "ignored", "confirmed", False, None, "normal")
     if key in human:
@@ -56,6 +45,47 @@ def _one(
                 concept, "unknown", "auto_confirmed", False, None, "normal"
             )
         return Assignment(concept, "bound", "auto_confirmed", True, None, "normal")
+    return None
+
+
+def _unmatched_assignment(row, glossary):
+    scheduled = _schedule_assignment(row, glossary, home=False)
+    if scheduled is not None:
+        return scheduled
+    digits = (
+        None
+        if _needs_page_mark(row.get("line_code"))
+        else _registry_digits(row.get("line_code"))
+    )
+    if digits and len(glossary.concepts_for_code(digits)) > 1:
+        return Assignment(
+            None,
+            "ambiguous",
+            "inferred",
+            False,
+            None,
+            "normal",
+            None,
+            {"match_strength": "ambiguous", "line_code": digits},
+        )
+    return Assignment(None, "unknown", "inferred", False, None, "peripheral")
+
+
+def _one(
+    row,
+    human,
+    ignored,
+    absent,
+    glossary: GlossaryPackage,
+    accepted: dict[str, str],
+    sheet_codes: set[str] | None = None,
+    marks: dict[str, dict] | None = None,
+    automatic: dict[str, str] | None = None,
+) -> Assignment:
+    key = row["binding_key"]
+    chosen = _held_assignment(key, human, ignored, absent, accepted, marks, automatic)
+    if chosen is not None:
+        return chosen
     if row.get("excluded"):
         return Assignment(None, "not_applicable", "inferred", False, None, "normal")
     coded = _line_code_assignment(row, glossary)
@@ -66,26 +96,7 @@ def _one(
         return shared
     found = lexical_hit(row, glossary)
     if found is None:
-        scheduled = _schedule_assignment(row, glossary, home=False)
-        if scheduled is not None:
-            return scheduled
-        digits = (
-            None
-            if _needs_page_mark(row.get("line_code"))
-            else _registry_digits(row.get("line_code"))
-        )
-        if digits and len(glossary.concepts_for_code(digits)) > 1:
-            return Assignment(
-                None,
-                "ambiguous",
-                "inferred",
-                False,
-                None,
-                "normal",
-                None,
-                {"match_strength": "ambiguous", "line_code": digits},
-            )
-        return Assignment(None, "unknown", "inferred", False, None, "peripheral")
+        return _unmatched_assignment(row, glossary)
     hit, strength, origin = found
     concept = glossary.concepts[hit.concept]
     warning = concept.sign_conflict(row.get("sign"))

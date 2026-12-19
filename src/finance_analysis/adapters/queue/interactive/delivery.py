@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from datetime import UTC, datetime
@@ -73,10 +74,8 @@ async def _finish(
             return False
     else:
         await append_event(rt.store, op_id, event)
-    try:
+    with contextlib.suppress(redis_async.RedisError):
         await rt.redis.publish(f"fas:op:{op_id}", event["status"])
-    except redis_async.RedisError:
-        pass
     return True
 
 

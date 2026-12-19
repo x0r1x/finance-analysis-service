@@ -87,7 +87,7 @@ def test_ltm_comes_from_the_label_a_header_or_a_four_quarter_sum():
     links = []
     for index, period in enumerate(quarters):
         links.append(_formula_link(f"S!C{index}", "src", period, None, None))
-    for index, period in enumerate(quarters):
+    for index, _period in enumerate(quarters):
         links.append(
             _formula_link("S!Y1", "flow", "2024", "=SUM(C1:C4)", f"S!C{index}")
         )

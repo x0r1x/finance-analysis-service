@@ -41,10 +41,8 @@ class RedisLocks:
             try:
                 fence = int(await runtime.redis.incr(fence_key))
             except redis_async.RedisError as exc:
-                try:
+                with suppress(redis_async.RedisError):
                     await runtime._script("release")(keys=[key], args=[token])
-                except redis_async.RedisError:
-                    pass
                 raise DependencyUnavailable("Redis недоступен") from exc
             stop = asyncio.Event()
 
@@ -71,10 +69,8 @@ class RedisLocks:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
-                try:
+                with suppress(redis_async.RedisError):
                     await runtime._script("release")(keys=[key], args=[token])
-                except redis_async.RedisError:
-                    pass
 
         return _ctx()
 
@@ -97,10 +93,8 @@ class RedisLocks:
             try:
                 fence = int(await runtime.redis.incr(fence_key))
             except redis_async.RedisError as exc:
-                try:
+                with suppress(redis_async.RedisError):
                     await runtime._script("release")(keys=[key], args=[token])
-                except redis_async.RedisError:
-                    pass
                 raise DependencyUnavailable("Redis недоступен") from exc
             stop = asyncio.Event()
 
@@ -127,10 +121,8 @@ class RedisLocks:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
-                try:
+                with suppress(redis_async.RedisError):
                     await runtime._script("release")(keys=[key], args=[token])
-                except redis_async.RedisError:
-                    pass
 
         return _ctx()
 

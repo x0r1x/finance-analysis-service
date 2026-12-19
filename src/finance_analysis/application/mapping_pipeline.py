@@ -29,6 +29,31 @@ from finance_analysis.domain.periods import GlossaryPackage
 EMBED_BATCH = 64
 
 
+async def _score_targets(rows, package, skip):
+    targets = []
+    for index, row in enumerate(rows):
+        if index % 100 == 0:
+            await _breathe()
+        if (
+            row.get("kind") == "fact"
+            and not row.get("excluded")
+            and row["binding_key"] not in skip
+            and lexical_hit(row, package) is None
+            and len(package.ambiguous_hits(str(row.get("label") or ""))) < 2
+        ):
+            targets.append(row)
+    return targets
+
+
+async def _score_texts(targets, package):
+    texts = []
+    for index, row in enumerate(targets):
+        if index % 1000 == 0:
+            await _breathe()
+        texts.append(expand(row_text(row), package))
+    return texts
+
+
 async def _breathe() -> None:
     """Отдать цикл таймеру. sleep(0) ставит задачу впереди него, и заходы слипаются."""
 
@@ -165,59 +190,29 @@ class MappingPipeline:
             return result
 
         # shortcut: 100 строк за заход, уменьшить если один заход на CI снова длиннее 0,1 с
-        targets = []
-        for index, row in enumerate(rows):
-            if index % 100 == 0:
-                await _breathe()
-            if (
-                row.get("kind") == "fact"
-                and not row.get("excluded")
-                and row["binding_key"] not in skip
-                and lexical_hit(row, package) is None
-                and len(package.ambiguous_hits(str(row.get("label") or ""))) < 2
-            ):
-                targets.append(row)
+        targets = await _score_targets(rows, package, skip)
         if not targets:
             return result
-        texts = []
-        for index, row in enumerate(targets):
-            if index % 1000 == 0:
-                await _breathe()
-            texts.append(expand(row_text(row), package))
+        texts = await _score_texts(targets, package)
         concept_ids = sorted(package.concepts)
         recall: list[list[Candidate]] = [[] for _ in targets]
         nearest_concept: list[float | None] = [None for _ in targets]
         nearest_example: list[float | None] = [None for _ in targets]
         if self.models.embed is not None:
-            try:
-                vectors = await self._embed(texts, deadline)
-                names, matrix = await self._concepts(
-                    package, glossary_version, concept_ids, deadline
-                )
-                cos = _cosines(np.asarray(vectors, dtype=float), matrix)
-                top_k = min(self.settings.recall_top_k, len(names))
-                for index, row in enumerate(targets):
-                    result.embeddings[row["binding_key"]] = vectors[index]
-                    order = np.argsort(-cos[index])[:top_k]
-                    nearest_concept[index] = (
-                        float(cos[index][order[0]]) if len(order) else None
-                    )
-                    recall[index] = [
-                        Candidate(names[j], recall_cos=float(cos[index][j]))
-                        for j in order
-                    ]
-                await self._knn(
-                    targets, vectors, recall, nearest_example, job_id, shot_hits
-                )
-            except ModelDegraded as exc:
-                result.degraded.append(exc.as_dict())
-            except ValueError:
-                # Векторы разной длины или не той размерности, что у понятий: ответ не по схеме.
-                result.degraded.append({"stage": "embed", "reason": "schema"})
-                result.embeddings.clear()
-                recall = [[] for _ in targets]
-                nearest_concept = [None for _ in targets]
-                nearest_example = [None for _ in targets]
+            recall, nearest_concept, nearest_example = await self._score_embed(
+                result,
+                targets,
+                texts,
+                package,
+                glossary_version,
+                concept_ids,
+                deadline,
+                job_id,
+                shot_hits,
+                recall,
+                nearest_concept,
+                nearest_example,
+            )
         # Только потеря общей матрицы затрагивает все строки. Дальше ошибки адресные.
         degraded = [tuple(result.degraded)] * len(targets)
         reranked = await self._rerank(texts, recall, package, deadline, degraded)
@@ -251,6 +246,51 @@ class MappingPipeline:
                     result.degraded.append(error)
         result.evidence = evidence
         return result
+
+    async def _score_embed(
+        self,
+        result,
+        targets,
+        texts,
+        package,
+        glossary_version,
+        concept_ids,
+        deadline,
+        job_id,
+        shot_hits,
+        recall,
+        nearest_concept,
+        nearest_example,
+    ):
+        try:
+            vectors = await self._embed(texts, deadline)
+            names, matrix = await self._concepts(
+                package, glossary_version, concept_ids, deadline
+            )
+            cos = _cosines(np.asarray(vectors, dtype=float), matrix)
+            top_k = min(self.settings.recall_top_k, len(names))
+            for index, row in enumerate(targets):
+                result.embeddings[row["binding_key"]] = vectors[index]
+                order = np.argsort(-cos[index])[:top_k]
+                nearest_concept[index] = (
+                    float(cos[index][order[0]]) if len(order) else None
+                )
+                recall[index] = [
+                    Candidate(names[j], recall_cos=float(cos[index][j])) for j in order
+                ]
+            await self._knn(
+                targets, vectors, recall, nearest_example, job_id, shot_hits
+            )
+        except ModelDegraded as exc:
+            result.degraded.append(exc.as_dict())
+        except ValueError:
+            # Векторы разной длины или не той размерности, что у понятий: ответ не по схеме.
+            result.degraded.append({"stage": "embed", "reason": "schema"})
+            result.embeddings.clear()
+            recall = [[] for _ in targets]
+            nearest_concept = [None for _ in targets]
+            nearest_example = [None for _ in targets]
+        return recall, nearest_concept, nearest_example
 
     async def _embed(self, texts: list[str], deadline: Deadline) -> list[list[float]]:
         out: list[list[float]] = []

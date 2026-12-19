@@ -217,6 +217,84 @@ def _shifted_year(row, facts, periods, aligned, fresh) -> bool:
 shifted_year = _shifted_year
 
 
+def _cogs_wanted_basis(row, window_name):
+    raw_basis, raw_source = basis_of(row)
+    if raw_basis == "ltm":
+        return "period", "ltm", None
+    if raw_basis == "period" or (
+        raw_basis == "ytd" and raw_source in {"header", "formula"}
+    ):
+        return window_name, raw_basis, None
+    return None, None, "basis_mismatch"
+
+
+def _cogs_row_window(
+    row,
+    facts,
+    periods,
+    aligned,
+    stock,
+    located,
+    *,
+    convention,
+    pay,
+    opening_end,
+    ordered,
+    period,
+    axis,
+    window_name,
+):
+    wanted, fold_basis, problem = _cogs_wanted_basis(row, window_name)
+    if problem:
+        return None, problem
+    row_keys, row_window, span_problem = _span(wanted, ordered, period, aligned, axis)
+    fresh = [located[item] for item in row_window or [] if item in located]
+    if (
+        span_problem == "partial_window"
+        or row_keys is None
+        or len(fresh) != len(row_keys or ())
+    ):
+        return None, None
+    if span_problem:
+        return None, "basis_mismatch"
+    covered = _rekey_flow(row, facts, periods, aligned, fresh, row_keys, False)
+    if covered is _PERIOD_CONFLICT:
+        return None, "incomparable_inputs"
+    spanned = False
+    if covered is None:
+        covered = _bounds_cover(row, facts, periods, aligned, fresh, row_keys)
+        spanned = covered is not None
+    if covered is None:
+        if _shifted_year(row, facts, periods, aligned, fresh):
+            return None, "window_dates"
+        return None, None
+    rekeyed, alias = covered[:2]
+    if spanned:
+        row_keys, row_window = covered[2], covered[3]
+    problem = _flow_conflict(
+        row, alias, facts, stock, periods, aligned, row_keys, opening_end
+    )
+    if problem:
+        return None, problem
+    folded = row_keys[-1:] if fold_basis == "ltm" else row_keys
+    total = Decimal(0)
+    for key in folded:
+        amount = rekeyed[key]
+        total += _payment(amount, convention) if pay else amount
+    return (row, rekeyed, alias, total, row_keys, row_window, fold_basis, spanned), None
+
+
+def _cogs_rank(primary):
+    def rank(item):
+        row, _rekeyed, alias, _total, row_keys, _window, _basis, spanned = item
+        same_axis = 0 if all(alias.get(key) == key for key in row_keys) else 1
+        own = 0 if row.get("row_key") == primary.get("row_key") else 1
+        # Кварталы того же окна ближе годового итога той же суммы.
+        return own, same_axis, 1 if spanned else 0, str(row.get("row_key") or "")
+
+    return rank
+
+
 def _select_cogs_window(
     facts,
     bindings,
@@ -253,72 +331,31 @@ def _select_cogs_window(
     covers = []
     problems = []
     for row in _cogs_rows(bindings, primary, stock):
-        raw_basis, raw_source = basis_of(row)
-        if raw_basis == "ltm":
-            wanted, fold_basis = "period", "ltm"
-        elif raw_basis == "period" or (
-            raw_basis == "ytd" and raw_source in {"header", "formula"}
-        ):
-            wanted, fold_basis = window_name, raw_basis
-        else:
-            problems.append("basis_mismatch")
-            continue
-        row_keys, row_window, span_problem = _span(
-            wanted, ordered, period, aligned, axis
+        cover, problem = _cogs_row_window(
+            row,
+            facts,
+            periods,
+            aligned,
+            stock,
+            located,
+            convention=convention,
+            pay=pay,
+            opening_end=opening_end,
+            ordered=ordered,
+            period=period,
+            axis=axis,
+            window_name=window_name,
         )
-        fresh = [located[item] for item in row_window or [] if item in located]
-        if (
-            span_problem == "partial_window"
-            or row_keys is None
-            or len(fresh) != len(row_keys or ())
-        ):
-            continue
-        if span_problem:
-            problems.append("basis_mismatch")
-            continue
-        covered = _rekey_flow(row, facts, periods, aligned, fresh, row_keys, False)
-        if covered is _PERIOD_CONFLICT:
-            problems.append("incomparable_inputs")
-            continue
-        spanned = False
-        if covered is None:
-            covered = _bounds_cover(row, facts, periods, aligned, fresh, row_keys)
-            spanned = covered is not None
-        if covered is None:
-            if _shifted_year(row, facts, periods, aligned, fresh):
-                problems.append("window_dates")
-            continue
-        rekeyed, alias = covered[:2]
-        if spanned:
-            row_keys, row_window = covered[2], covered[3]
-        problem = _flow_conflict(
-            row, alias, facts, stock, periods, aligned, row_keys, opening_end
-        )
-        if problem:
+        if cover is not None:
+            covers.append(cover)
+        elif problem:
             problems.append(problem)
-            continue
-        folded = row_keys[-1:] if fold_basis == "ltm" else row_keys
-        total = Decimal(0)
-        for key in folded:
-            amount = rekeyed[key]
-            total += _payment(amount, convention) if pay else amount
-        covers.append(
-            (row, rekeyed, alias, total, row_keys, row_window, fold_basis, spanned)
-        )
     if not covers:
         return (None, problems[0] if problems else None)
     if len({item[3] for item in covers}) != 1:
         return None, "incomparable_inputs"
-
-    def rank(item):
-        row, _rekeyed, alias, _total, row_keys, _window, _basis, spanned = item
-        same_axis = 0 if all(alias.get(key) == key for key in row_keys) else 1
-        own = 0 if row.get("row_key") == primary.get("row_key") else 1
-        # Кварталы того же окна ближе годового итога той же суммы.
-        return own, same_axis, 1 if spanned else 0, str(row.get("row_key") or "")
-
     row, rekeyed, alias, _total, row_keys, row_window, fold_basis, _spanned = min(
-        covers, key=rank
+        covers, key=_cogs_rank(primary)
     )
     if row.get("row_key") == primary.get("row_key") and all(
         alias.get(key) == key for key in row_keys

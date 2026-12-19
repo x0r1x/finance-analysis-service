@@ -127,49 +127,11 @@ class IcrReference(Rule):
     def run(self, data: AuditInput) -> RuleRunResult:
         if data.applicable_metrics is not None and "icr" not in data.applicable_metrics:
             return RuleRunResult(())
-        plan = (data.plans or {}).get("icr")
-        numerator_keys = None
-        if plan is None:
-            numerator = _primary(data, "ebitda")
-            interest = _primary(data, "interest")
-        else:
-            chosen = next(
-                (item.concept for item in plan.inputs if item.role == "one_of"), None
-            )
-            numerator = _primary(data, chosen, "icr") if chosen else None
-            interest = _primary(data, "interest", "icr")
-            numerator_keys = (
-                {numerator["row_key"]}
-                if numerator and numerator.get("row_key")
-                else set()
-            )
-        if numerator is None or not data.periods:
+        inputs = _icr_inputs(data)
+        if inputs is None:
             return RuleRunResult(())
-        computed = {}
-        evidence = ()
-        if interest is not None:
-            phases = {}
-            for row in data.periods:
-                phase = row.get("phase")
-                if phase:
-                    phases[(row["axis_id"], row["period_id"])] = phase
-            outcome = calculate_coverage(
-                metric="icr",
-                facts=_scaled_facts(data),
-                bindings=data.bindings,
-                periods=data.periods,
-                period_phase=phases,
-                explicit_phases=bool(phases),
-                plan=(data.plans or {}).get("icr"),
-                evidence=True,
-            )
-            result = outcome.result
-            evidence = () if outcome.evidence is None else (outcome.evidence,)
-            computed = {
-                (row["axis_id"], row["period_id"]): row
-                for row in result["rows"]
-                if row.get("value") is not None
-            }
+        numerator, interest, numerator_keys = inputs
+        computed, evidence = _icr_computed(data, interest)
         fas_axes = {axis for axis, _period in computed}
         if not fas_axes:
             fas_axes = _row_axes(data, numerator["row_key"])
@@ -192,93 +154,156 @@ class IcrReference(Rule):
                 ),
                 evidence,
             )
-        model_key = reference
-        ref_axes = _row_axes(data, model_key) & fas_axes or _row_axes(data, model_key)
-        if not ref_axes:
-            ref_axes = {
-                period["axis_id"] for period in data.periods if period.get("axis_id")
-            }
-        cached = _cached(data, model_key)
-        source = _cached(data, numerator["row_key"])
-        children = [
-            row
-            for row in _child_rows(data, model_key)
-            if interest is None or row != interest["row_key"]
-        ]
-        findings = []
-        seen: set[str] = set()
-        for period in data.periods:
-            if period["axis_id"] not in ref_axes:
-                continue
-            period_id = period["period_id"]
-            if period_id in seen:
-                continue
-            seen.add(period_id)
-            key = (period["axis_id"], period_id)
-            book = cached.get(key)
-            source_value = _same_period(source, key)
-            if (
-                _blank(book)
-                and _numerator_blank(data, children, period_id)
-                and source_value is not None
-            ):
-                findings.append(
-                    self.finding(
-                        data,
-                        row_key=model_key,
-                        axis_id=period["axis_id"],
-                        period_id=period_id,
-                        params={
-                            "cause": "empty_numerator",
-                            "message": _INCOMPLETE_NUMERATOR,
-                            "cells": _named_cells(
-                                data,
-                                model_key,
-                                numerator["row_key"],
-                                children,
-                                period_id,
-                            ),
-                        },
-                    )
-                )
-                continue
-            if _blank(book) and source_value is None:
-                findings.append(
-                    self.finding(
-                        data,
-                        row_key=model_key,
-                        axis_id=period["axis_id"],
-                        period_id=period_id,
-                        params={
-                            "cause": "empty_source",
-                            "message": _EMPTY_REFERENCE,
-                            "cells": [],
-                        },
-                    )
-                )
-                continue
-            fas = computed.get(key)
-            if (
-                book is None
-                or fas is None
-                or abs(Decimal(fas["value"]) - book) <= _TOLERANCE
-            ):
-                continue
-            findings.append(
-                self.finding(
-                    data,
-                    row_key=model_key,
-                    axis_id=period["axis_id"],
-                    period_id=period_id,
-                    params={
-                        "cause": "mismatch",
-                        "message": _ICR_DIVERGENCE,
-                        "fas": str(fas["value"]),
-                        "model": str(book),
-                    },
-                )
-            )
+        findings = _icr_findings(
+            self, data, numerator, interest, reference, computed, fas_axes
+        )
         return RuleRunResult(tuple(findings), evidence)
+
+
+def _icr_inputs(data: AuditInput):
+    plan = (data.plans or {}).get("icr")
+    numerator_keys = None
+    if plan is None:
+        numerator = _primary(data, "ebitda")
+        interest = _primary(data, "interest")
+    else:
+        chosen = next(
+            (item.concept for item in plan.inputs if item.role == "one_of"), None
+        )
+        numerator = _primary(data, chosen, "icr") if chosen else None
+        interest = _primary(data, "interest", "icr")
+        numerator_keys = (
+            {numerator["row_key"]} if numerator and numerator.get("row_key") else set()
+        )
+    if numerator is None or not data.periods:
+        return None
+    return numerator, interest, numerator_keys
+
+
+def _icr_computed(data: AuditInput, interest):
+    computed = {}
+    evidence = ()
+    if interest is None:
+        return computed, evidence
+    phases = {}
+    for row in data.periods:
+        phase = row.get("phase")
+        if phase:
+            phases[(row["axis_id"], row["period_id"])] = phase
+    outcome = calculate_coverage(
+        metric="icr",
+        facts=_scaled_facts(data),
+        bindings=data.bindings,
+        periods=data.periods,
+        period_phase=phases,
+        explicit_phases=bool(phases),
+        plan=(data.plans or {}).get("icr"),
+        evidence=True,
+    )
+    result = outcome.result
+    evidence = () if outcome.evidence is None else (outcome.evidence,)
+    computed = {
+        (row["axis_id"], row["period_id"]): row
+        for row in result["rows"]
+        if row.get("value") is not None
+    }
+    return computed, evidence
+
+
+def _icr_findings(rule, data, numerator, interest, model_key, computed, fas_axes):
+    ref_axes = _row_axes(data, model_key) & fas_axes or _row_axes(data, model_key)
+    if not ref_axes:
+        ref_axes = {
+            period["axis_id"] for period in data.periods if period.get("axis_id")
+        }
+    cached = _cached(data, model_key)
+    source = _cached(data, numerator["row_key"])
+    children = [
+        row
+        for row in _child_rows(data, model_key)
+        if interest is None or row != interest["row_key"]
+    ]
+    findings = []
+    seen: set[str] = set()
+    for period in data.periods:
+        if period["axis_id"] not in ref_axes:
+            continue
+        period_id = period["period_id"]
+        if period_id in seen:
+            continue
+        seen.add(period_id)
+        finding = _icr_period_finding(
+            rule,
+            data,
+            numerator,
+            model_key,
+            period,
+            cached,
+            source,
+            children,
+            computed,
+        )
+        if finding is not None:
+            findings.append(finding)
+    return findings
+
+
+def _icr_period_finding(
+    rule, data, numerator, model_key, period, cached, source, children, computed
+):
+    period_id = period["period_id"]
+    key = (period["axis_id"], period_id)
+    book = cached.get(key)
+    source_value = _same_period(source, key)
+    if (
+        _blank(book)
+        and _numerator_blank(data, children, period_id)
+        and source_value is not None
+    ):
+        return rule.finding(
+            data,
+            row_key=model_key,
+            axis_id=period["axis_id"],
+            period_id=period_id,
+            params={
+                "cause": "empty_numerator",
+                "message": _INCOMPLETE_NUMERATOR,
+                "cells": _named_cells(
+                    data,
+                    model_key,
+                    numerator["row_key"],
+                    children,
+                    period_id,
+                ),
+            },
+        )
+    if _blank(book) and source_value is None:
+        return rule.finding(
+            data,
+            row_key=model_key,
+            axis_id=period["axis_id"],
+            period_id=period_id,
+            params={
+                "cause": "empty_source",
+                "message": _EMPTY_REFERENCE,
+                "cells": [],
+            },
+        )
+    fas = computed.get(key)
+    if book is None or fas is None or abs(Decimal(fas["value"]) - book) <= _TOLERANCE:
+        return None
+    return rule.finding(
+        data,
+        row_key=model_key,
+        axis_id=period["axis_id"],
+        period_id=period_id,
+        params={
+            "cause": "mismatch",
+            "message": _ICR_DIVERGENCE,
+            "fas": str(fas["value"]),
+            "model": str(book),
+        },
+    )
 
 
 def _coverage_reference(

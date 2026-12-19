@@ -72,6 +72,17 @@ def trace_actor_fields(
     }
 
 
+def _fact_binding_key(fact, by_concept) -> str | None:
+    key = getattr(fact, "binding_key", None)
+    if isinstance(key, str) and key:
+        return key
+    concept = getattr(fact, "concept", None)
+    matches = (
+        by_concept.get(concept, []) if isinstance(concept, str) and concept else []
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
 def confirmation_of(evidence, bindings) -> tuple[str, str | None, tuple[dict, ...]]:
     """Источник подтверждения берётся у каждого входа этого доказательства.
 
@@ -117,15 +128,7 @@ def confirmation_of(evidence, bindings) -> tuple[str, str | None, tuple[dict, ..
         *(getattr(evidence, "fact_observations", ()) or ()),
     )
     for fact in facts:
-        key = getattr(fact, "binding_key", None)
-        if not isinstance(key, str) or not key:
-            concept = getattr(fact, "concept", None)
-            matches = (
-                by_concept.get(concept, [])
-                if isinstance(concept, str) and concept
-                else []
-            )
-            key = matches[0] if len(matches) == 1 else None
+        key = _fact_binding_key(fact, by_concept)
         if isinstance(key, str) and key:
             if key not in seen:
                 seen.add(key)

@@ -231,6 +231,38 @@ def _blank_is_relevant(
 
 
 def check_bridges(data: AuditInput) -> list[Bridge]:
+    by_row, bindings = _bridge_bindings(data)
+    totals = _cfo_totals(data, by_row)
+    if not totals:
+        return []
+    candidates = _bridge_candidates(data)
+    results = []
+    for (key, axis, period), facts in totals.items():
+        if not any(
+            item.get("value_status") not in (None, "empty")
+            or _blank_is_relevant(data, item, bindings, candidates)
+            for item in facts
+        ):
+            continue
+        issue = _total_issue(data, key, facts, by_row, bindings, candidates)
+        if issue:
+            results.append(
+                Bridge(
+                    key,
+                    axis,
+                    period,
+                    [_location(item) for item in facts],
+                    {_CFO: issue},
+                )
+            )
+        else:
+            results.append(_bridge(data, facts[0], candidates, bindings))
+    return results
+
+
+def _bridge_bindings(
+    data: AuditInput,
+) -> tuple[dict[str, list[dict]], dict[str, dict]]:
     by_row: dict[str, list[dict]] = defaultdict(list)
     for binding in data.bindings:
         if key := binding.get("row_key"):
@@ -240,6 +272,12 @@ def check_bridges(data: AuditInput) -> list[Bridge]:
         key: items[0] if len(items) == 1 else {"status": "ambiguous"}
         for key, items in by_row.items()
     }
+    return by_row, bindings
+
+
+def _cfo_totals(
+    data: AuditInput, by_row: dict[str, list[dict]]
+) -> dict[tuple[str, str, str], list[dict]]:
     totals: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
     for key, items in by_row.items():
         row = data.rows_by_key.get(key)
@@ -260,46 +298,36 @@ def check_bridges(data: AuditInput) -> list[Bridge]:
                 and fact.get("value_status") != "not_applicable"
             ):
                 totals[key, axis, period].append(fact)
-    if not totals:
-        return []
+    return totals
+
+
+def _bridge_candidates(data: AuditInput) -> dict[str, list[dict]]:
     candidates: dict[str, list[dict]] = defaultdict(list)
     for fact in data.facts:
         if fact.get("axis_kind") != "params":
             candidates[fact["cell_id"]].append(fact)
-    results = []
-    for (key, axis, period), facts in totals.items():
-        if not any(
-            item.get("value_status") not in (None, "empty")
-            or _blank_is_relevant(data, item, bindings, candidates)
-            for item in facts
-        ):
-            continue
-        total = facts[0]
-        issue = None
-        if len(by_row[key]) != 1:
-            issue = "ambiguous_total_binding"
-        elif _CFO in data.absent:
-            issue = "declared_absent"
-        elif _role(bindings[key], data.rows_by_key[key])[0] != _CFO:
-            issue = "unavailable_total_binding"
-        elif (
-            len(facts) != 1
-            or sum(
-                _point(item) == _point(total) for item in candidates[total["cell_id"]]
-            )
-            != 1
-        ):
-            issue = "ambiguous_total"
-        if issue:
-            results.append(
-                Bridge(
-                    key,
-                    axis,
-                    period,
-                    [_location(item) for item in facts],
-                    {_CFO: issue},
-                )
-            )
-        else:
-            results.append(_bridge(data, total, candidates, bindings))
-    return results
+    return candidates
+
+
+def _total_issue(
+    data: AuditInput,
+    key: str,
+    facts: list[dict],
+    by_row: dict[str, list[dict]],
+    bindings: dict[str, dict],
+    candidates: dict[str, list[dict]],
+) -> str | None:
+    total = facts[0]
+    if len(by_row[key]) != 1:
+        return "ambiguous_total_binding"
+    if _CFO in data.absent:
+        return "declared_absent"
+    if _role(bindings[key], data.rows_by_key[key])[0] != _CFO:
+        return "unavailable_total_binding"
+    if (
+        len(facts) != 1
+        or sum(_point(item) == _point(total) for item in candidates[total["cell_id"]])
+        != 1
+    ):
+        return "ambiguous_total"
+    return None

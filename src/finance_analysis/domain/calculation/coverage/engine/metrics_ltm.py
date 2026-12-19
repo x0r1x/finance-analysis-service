@@ -35,6 +35,69 @@ from .metrics_trace import step as _step
 from .metrics_trace import window_gap as _window_gap
 
 
+def _definition_ltm_window(
+    metric,
+    period,
+    home,
+    ordered,
+    numerator,
+    denominator,
+    aligned,
+    sign_convention,
+    book,
+    period_phase,
+    explicit_phases,
+    marker_class,
+    is_coverage_test_period,
+):
+    if period.get("axis_id") not in home:
+        _remember(book, period, "skipped", "axis_not_home", ())
+        return None
+    marker = period.get("marker_class")
+    if marker_class and marker and marker != marker_class:
+        _remember(book, period, "skipped", "marker_mismatch", ())
+        return None
+    window = None
+    if period.get("period_start") is not None and period.get("period_end") is not None:
+        window = _window(ordered, period, "lookback")
+    if window is None:
+        _remember(book, period, "partial_window", "partial_window", ())
+        return _row(metric, period, None, "not_computed", "partial_window")
+    total_num = Decimal(0)
+    total_den = Decimal(0)
+    complete = True
+    for item in window:
+        key = aligned.get(
+            (item["axis_id"], item["period_id"]),
+            (item["axis_id"], item["period_id"]),
+        )
+        if key not in numerator or key not in denominator:
+            complete = False
+            break
+        total_num += numerator[key]
+        total_den += _payment(denominator[key], sign_convention)
+    phase = period_phase.get((period.get("axis_id"), period.get("period_id")))
+    if phase is None:
+        phase = period_phase.get(
+            (
+                period.get("axis_id"),
+                period.get("period_key_base") or period.get("period_id"),
+            )
+        )
+    if (
+        complete
+        and metric == "dscr"
+        and not is_coverage_test_period(
+            debt_service_nonzero=total_den != 0,
+            phase=phase,
+            explicit_phases=explicit_phases,
+        )
+    ):
+        _remember(book, period, "skipped", "not_coverage_test_period", ())
+        return None
+    return window, total_num, total_den, complete
+
+
 def _definition_ltm(
     metric: str,
     numerator: dict,
@@ -65,55 +128,27 @@ def _definition_ltm(
     ordered = _dated_periods([item for item in periods if item.get("axis_id") in home])
     rows = []
     for period in periods:
-        if period.get("axis_id") not in home:
-            _remember(book, period, "skipped", "axis_not_home", ())
+        prepared = _definition_ltm_window(
+            metric,
+            period,
+            home,
+            ordered,
+            numerator,
+            denominator,
+            aligned,
+            sign_convention,
+            book,
+            period_phase,
+            explicit_phases,
+            marker_class,
+            is_coverage_test_period,
+        )
+        if prepared is None:
             continue
-        marker = period.get("marker_class")
-        if marker_class and marker and marker != marker_class:
-            _remember(book, period, "skipped", "marker_mismatch", ())
+        if isinstance(prepared, dict):
+            rows.append(prepared)
             continue
-        window = None
-        if (
-            period.get("period_start") is not None
-            and period.get("period_end") is not None
-        ):
-            window = _window(ordered, period, "lookback")
-        if window is None:
-            rows.append(_row(metric, period, None, "not_computed", "partial_window"))
-            _remember(book, period, "partial_window", "partial_window", ())
-            continue
-        total_num = Decimal(0)
-        total_den = Decimal(0)
-        complete = True
-        for item in window:
-            key = aligned.get(
-                (item["axis_id"], item["period_id"]),
-                (item["axis_id"], item["period_id"]),
-            )
-            if key not in numerator or key not in denominator:
-                complete = False
-                break
-            total_num += numerator[key]
-            total_den += _payment(denominator[key], sign_convention)
-        phase = period_phase.get((period.get("axis_id"), period.get("period_id")))
-        if phase is None:
-            phase = period_phase.get(
-                (
-                    period.get("axis_id"),
-                    period.get("period_key_base") or period.get("period_id"),
-                )
-            )
-        if (
-            complete
-            and metric == "dscr"
-            and not is_coverage_test_period(
-                debt_service_nonzero=total_den != 0,
-                phase=phase,
-                explicit_phases=explicit_phases,
-            )
-        ):
-            _remember(book, period, "skipped", "not_coverage_test_period", ())
-            continue
+        window, total_num, total_den, complete = prepared
         if not complete or total_den == 0:
             reason = "zero_denominator" if complete else "partial_window"
             status = (
@@ -351,27 +386,18 @@ def _ltm_numerator(
 ltm_numerator = _ltm_numerator
 
 
-def _ltm_period(
-    metric: str,
-    period: dict,
-    *,
-    facts: list[dict],
-    numerator: dict,
-    numerator_binding: dict,
-    numerator_concept: str,
-    denominators: list,
-    concepts: dict,
-    aligned: dict,
-    ordered: list[dict],
-    sign_convention: str,
-    period_phase: dict,
-    explicit_phases: bool,
-    marker_class: str | None,
-    book: EvidenceBook | None,
-    is_coverage_test_period,
-) -> tuple[dict | None, bool]:
-    """Одна строка LTM. None — период в ряд не входит."""
-
+def _ltm_period_window(
+    metric,
+    period,
+    numerator,
+    denominators,
+    concepts,
+    aligned,
+    ordered,
+    sign_convention,
+    marker_class,
+    book,
+):
     marker = period.get("marker_class")
     if marker_class and marker and marker != marker_class:
         _remember(book, period, "skipped", "marker_mismatch", ())
@@ -445,6 +471,49 @@ def _ltm_period(
             missing_concepts=tuple(named_gaps),
         )
         return _noted(metric, period, "partial_window", PARTIAL_DENOMINATOR), False
+    return window, total, signed_parts, denominator_names
+
+
+def _ltm_period(
+    metric: str,
+    period: dict,
+    *,
+    facts: list[dict],
+    numerator: dict,
+    numerator_binding: dict,
+    numerator_concept: str,
+    denominators: list,
+    concepts: dict,
+    aligned: dict,
+    ordered: list[dict],
+    sign_convention: str,
+    period_phase: dict,
+    explicit_phases: bool,
+    marker_class: str | None,
+    book: EvidenceBook | None,
+    is_coverage_test_period,
+) -> tuple[dict | None, bool]:
+    """Одна строка LTM. None — период в ряд не входит."""
+
+    started = _ltm_period_window(
+        metric,
+        period,
+        numerator,
+        denominators,
+        concepts,
+        aligned,
+        ordered,
+        sign_convention,
+        marker_class,
+        book,
+    )
+    if not isinstance(started, tuple) or len(started) != 4:
+        return started
+    window, total, signed_parts, denominator_names = started
+    key = aligned.get(
+        (period["axis_id"], period["period_id"]),
+        (period["axis_id"], period["period_id"]),
+    )
     phase = period_phase.get((period["axis_id"], period["period_id"]))
     den_keys = {
         aligned.get(

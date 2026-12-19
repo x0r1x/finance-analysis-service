@@ -130,6 +130,43 @@ def evidence_matrix() -> tuple[tuple[str, str, str], ...]:
     return tuple(rows)
 
 
+def _digest_for(
+    name: str,
+    *,
+    metric,
+    variant,
+    dscr_variant,
+    catalog,
+    digests,
+    replace,
+    formula_id_of,
+    registry,
+    compile_definition,
+) -> str | None:
+    own_variant = (
+        dscr_variant if name == "dscr" else (variant if name == metric else None)
+    )
+    cache_key = f"{name}.{own_variant}" if own_variant else name
+    if cache_key in digests:
+        return digests[cache_key]
+    digest = None
+    if catalog:
+        record = catalog.get(cache_key) or catalog.get(name)
+        if record is not None:
+            formula = formula_id_of(name, own_variant, {})
+            impl = registry.get((name, formula))
+            if impl is not None and impl.implementation_version:
+                record = replace(
+                    record,
+                    executor_key=formula,
+                    executor_id=formula,
+                    executor_version=impl.implementation_version,
+                )
+            digest = compile_definition(record, catalog).definition_hash
+    digests[cache_key] = digest
+    return digest
+
+
 def _bind_definition_hash(
     evidences, start: int, metric: str, catalog, variant, dscr_variant
 ) -> None:
@@ -161,28 +198,18 @@ def _bind_definition_hash(
     digests: dict[str, str | None] = {}
 
     def digest_for(name: str) -> str | None:
-        own_variant = (
-            dscr_variant if name == "dscr" else (variant if name == metric else None)
+        return _digest_for(
+            name,
+            metric=metric,
+            variant=variant,
+            dscr_variant=dscr_variant,
+            catalog=catalog,
+            digests=digests,
+            replace=replace,
+            formula_id_of=formula_id_of,
+            registry=REGISTRY,
+            compile_definition=compile_definition,
         )
-        cache_key = f"{name}.{own_variant}" if own_variant else name
-        if cache_key in digests:
-            return digests[cache_key]
-        digest = None
-        if catalog:
-            record = catalog.get(cache_key) or catalog.get(name)
-            if record is not None:
-                formula = formula_id_of(name, own_variant, {})
-                impl = REGISTRY.get((name, formula))
-                if impl is not None and impl.implementation_version:
-                    record = replace(
-                        record,
-                        executor_key=formula,
-                        executor_id=formula,
-                        executor_version=impl.implementation_version,
-                    )
-                digest = compile_definition(record, catalog).definition_hash
-        digests[cache_key] = digest
-        return digest
 
     changed: dict[str, str] = {}
     for index in range(start, len(evidences)):

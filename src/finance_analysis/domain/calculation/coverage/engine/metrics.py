@@ -246,6 +246,172 @@ def remembered(outcome: CalculationOutcome, collect: list | None) -> dict:
     return outcome.result
 
 
+def _coverage_book(
+    metric,
+    sign_convention,
+    marker_class,
+    explicit_phases,
+    plan,
+    definition,
+    slots,
+    evidence,
+):
+    if not evidence:
+        return None
+    book = EvidenceBook(
+        metric=metric,
+        sign_convention=sign_convention,
+        marker_class=marker_class,
+        explicit_phases=explicit_phases,
+        plan_content_sha256=getattr(plan, "content_sha256", None)
+        if plan is not None
+        else None,
+        semantic_model_version=(
+            getattr(plan, "semantic_model_version", None)
+            if plan is not None
+            else getattr(definition, "semantic_model_version", None)
+        ),
+        bound_definition=definition,
+    )
+    if slots is not None:
+        book.opened_inputs = []
+    return book
+
+
+def _coverage_plan_choice(metric, plan, bindings, slots, definition, book):
+    early = _coverage_from_plan(metric, plan, bindings)
+    if early is not None:
+        return _finish(book, early)
+    # Слоты уже несут ключ строки. plan.inputs здесь не читается.
+    # https://www.w3.org/TR/prov-dm/#term-Plan
+    primaries = (
+        _rows_from_slots(slots, bindings)
+        if slots is not None
+        else _plan_rows(plan, bindings)
+    )
+    # Текст предупреждения уже на слоте. plan.warnings здесь не читается.
+    # https://www.w3.org/TR/prov-dm/#term-Plan
+    warnings = (
+        _warnings_from_slots(slots)
+        if slots is not None
+        else [item.as_dict() for item in plan.warnings]
+    )
+    if slots is not None or definition is not None:
+        derived = _roles_from_definition(definition, plan, slots)
+        if isinstance(derived, str):
+            return _finish(book, _not_computed(metric, derived))
+        fallback_parts, needed, denominator_name, numerator_name = derived
+    else:
+        fallback_parts, needed, denominator_name, numerator_name = _plan_roles(
+            metric, plan
+        )
+    missing = [name for name in (*needed, numerator_name) if name not in primaries]
+    return (
+        primaries,
+        warnings,
+        fallback_parts,
+        needed,
+        denominator_name,
+        numerator_name,
+        missing,
+        [],
+        set(),
+    )
+
+
+def _coverage_open_denominator(metric, primaries, order, row_fallbacks, warnings):
+    fallback_parts = None
+    if metric == "dscr":
+        needed, denominator_name, fallback_parts, plan_warnings = dscr_denominator_plan(
+            primaries, order, row_fallbacks
+        )
+        warnings.extend(plan_warnings)
+        return needed, denominator_name, fallback_parts, None
+    if metric in {"icr", "icr_ebit"}:
+        slot = "icr_ebit" if metric == "icr_ebit" else "icr"
+        chosen, warning = interest_choice(
+            primaries, order.get(slot, ("interest",)), row_fallbacks=row_fallbacks
+        )
+        if warning:
+            warnings.append(warning)
+        return (chosen or "interest",), chosen or "interest", None, None
+    return (
+        None,
+        None,
+        None,
+        {
+            "metric": metric,
+            "rows": [],
+            "needs_input": [],
+            "warnings": [],
+            "status": "missing_input",
+        },
+    )
+
+
+def _coverage_open_numerator(metric, primaries, needed, missing, warnings):
+    if metric == "icr_ebit":
+        numerator_name = choose_one_of(
+            ("ebit",), {name for name in ("ebit",) if name in primaries}
+        )
+        if numerator_name not in primaries:
+            missing.append(numerator_name)
+        return numerator_name
+    if metric == "icr":
+        present = {name for name in ("ebitda", "ebit") if name in primaries}
+        numerator_name = choose_one_of(("ebitda", "ebit"), present)
+        if numerator_name == "ebitda" and "ebit" in present:
+            warnings.append({"code": "icr_numerator", "params": {"concept": "ebitda"}})
+        elif numerator_name not in present:
+            missing.append(numerator_name)
+        return numerator_name
+    return "cfads"
+
+
+def _coverage_open_choice(
+    metric, bindings, absent, declared, interest_order, row_fallbacks, book
+):
+    primaries = _primaries(bindings, absent)
+    confirm_paid_interest(primaries, bindings, absent)
+    guarded = declared if declared is not None else _COVERAGE_INPUTS.get(metric)
+    if guarded:
+        primaries = BoundInputs(guarded, primaries)
+    order = interest_order or {}
+    warnings = []
+    needed, denominator_name, fallback_parts, stopped = _coverage_open_denominator(
+        metric, primaries, order, row_fallbacks, warnings
+    )
+    if stopped is not None:
+        return _finish(book, stopped)
+    missing = [name for name in needed if name not in primaries]
+    numerator_name = _coverage_open_numerator(
+        metric, primaries, needed, missing, warnings
+    )
+    watched = set(needed) | {"ebitda", "ebit"}
+    ambiguous = [
+        name
+        for name, rows in _groups(bindings).items()
+        if len(rows) > 1 and name in watched
+    ]
+    if not ambiguous:
+        ambiguous = [
+            declared_concept(row)
+            for row in bindings
+            if row.get("status") == "ambiguous" and declared_concept(row) in watched
+        ]
+    return (
+        primaries,
+        warnings,
+        fallback_parts,
+        needed,
+        denominator_name,
+        numerator_name,
+        missing,
+        ambiguous,
+        watched,
+    )
+
+
 def calculate_coverage(
     *,
     metric: str,
@@ -272,123 +438,45 @@ def calculate_coverage(
     Переданные слоты — единственный выбор one_of и запаса. Второй раз он не делается.
     """
 
-    book = None
-    if evidence:
-        book = EvidenceBook(
-            metric=metric,
-            sign_convention=sign_convention,
-            marker_class=marker_class,
-            explicit_phases=explicit_phases,
-            plan_content_sha256=getattr(plan, "content_sha256", None)
-            if plan is not None
-            else None,
-            semantic_model_version=(
-                getattr(plan, "semantic_model_version", None)
-                if plan is not None
-                else getattr(definition, "semantic_model_version", None)
-            ),
-            bound_definition=definition,
-        )
-        if slots is not None:
-            book.opened_inputs = []
+    book = _coverage_book(
+        metric,
+        sign_convention,
+        marker_class,
+        explicit_phases,
+        plan,
+        definition,
+        slots,
+        evidence,
+    )
     if metric in {"icr", "icr_ebit"}:
         blocked = methodology_block(profile, bindings, metric=metric)
         if blocked:
             return _finish(book, blocked)
     if plan is not None:
-        early = _coverage_from_plan(metric, plan, bindings)
-        if early is not None:
-            return _finish(book, early)
-        # Слоты уже несут ключ строки. plan.inputs здесь не читается.
-        # https://www.w3.org/TR/prov-dm/#term-Plan
-        primaries = (
-            _rows_from_slots(slots, bindings)
-            if slots is not None
-            else _plan_rows(plan, bindings)
-        )
-        # Текст предупреждения уже на слоте. plan.warnings здесь не читается.
-        # https://www.w3.org/TR/prov-dm/#term-Plan
-        warnings = (
-            _warnings_from_slots(slots)
-            if slots is not None
-            else [item.as_dict() for item in plan.warnings]
-        )
-        if slots is not None or definition is not None:
-            derived = _roles_from_definition(definition, plan, slots)
-            if isinstance(derived, str):
-                return _finish(book, _not_computed(metric, derived))
-            fallback_parts, needed, denominator_name, numerator_name = derived
-        else:
-            fallback_parts, needed, denominator_name, numerator_name = _plan_roles(
-                metric, plan
-            )
-        missing = [name for name in (*needed, numerator_name) if name not in primaries]
-        ambiguous = []
+        chosen = _coverage_plan_choice(metric, plan, bindings, slots, definition, book)
     else:
-        primaries = _primaries(bindings, absent)
-        confirm_paid_interest(primaries, bindings, absent)
-        guarded = declared if declared is not None else _COVERAGE_INPUTS.get(metric)
-        if guarded:
-            primaries = BoundInputs(guarded, primaries)
-        order = interest_order or {}
-        warnings = []
-        fallback_parts = None
-        if metric == "dscr":
-            needed, denominator_name, fallback_parts, plan_warnings = (
-                dscr_denominator_plan(primaries, order, row_fallbacks)
-            )
-            warnings.extend(plan_warnings)
-        elif metric in {"icr", "icr_ebit"}:
-            slot = "icr_ebit" if metric == "icr_ebit" else "icr"
-            chosen, warning = interest_choice(
-                primaries, order.get(slot, ("interest",)), row_fallbacks=row_fallbacks
-            )
-            needed = (chosen or "interest",)
-            denominator_name = chosen or "interest"
-            if warning:
-                warnings.append(warning)
-        else:
-            return _finish(
-                book,
-                {
-                    "metric": metric,
-                    "rows": [],
-                    "needs_input": [],
-                    "warnings": [],
-                    "status": "missing_input",
-                },
-            )
-        missing = [name for name in needed if name not in primaries]
-        numerator_name = None
-        if metric == "icr_ebit":
-            numerator_name = choose_one_of(
-                ("ebit",), {name for name in ("ebit",) if name in primaries}
-            )
-            if numerator_name not in primaries:
-                missing.append(numerator_name)
-        elif metric == "icr":
-            present = {name for name in ("ebitda", "ebit") if name in primaries}
-            numerator_name = choose_one_of(("ebitda", "ebit"), present)
-            if numerator_name == "ebitda" and "ebit" in present:
-                warnings.append(
-                    {"code": "icr_numerator", "params": {"concept": "ebitda"}}
-                )
-            elif numerator_name not in present:
-                missing.append(numerator_name)
-        else:
-            numerator_name = "cfads"
-        watched = set(needed) | {"ebitda", "ebit"}
-        ambiguous = [
-            name
-            for name, rows in _groups(bindings).items()
-            if len(rows) > 1 and name in watched
-        ]
-        if not ambiguous:
-            ambiguous = [
-                declared_concept(row)
-                for row in bindings
-                if row.get("status") == "ambiguous" and declared_concept(row) in watched
-            ]
+        chosen = _coverage_open_choice(
+            metric,
+            bindings,
+            absent,
+            declared,
+            interest_order,
+            row_fallbacks,
+            book,
+        )
+    if isinstance(chosen, CalculationOutcome):
+        return chosen
+    (
+        primaries,
+        warnings,
+        fallback_parts,
+        needed,
+        denominator_name,
+        numerator_name,
+        missing,
+        ambiguous,
+        watched,
+    ) = chosen
     if ambiguous:
         if book is not None:
             _consider(book, facts, _bound_rows(primaries, watched), periods, "input")

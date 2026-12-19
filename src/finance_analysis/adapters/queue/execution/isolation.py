@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import multiprocessing
 import signal
 import time
@@ -89,10 +90,8 @@ async def _kill(
     proc: multiprocessing.Process, parent, *, grace: float, status: str
 ) -> dict:
     started = time.monotonic()
-    try:
+    with contextlib.suppress(OSError, BrokenPipeError):
         parent.send({"cmd": "interrupt"})
-    except (OSError, BrokenPipeError):
-        pass
     if proc.is_alive():
         proc.terminate()
         await _wait_dead(proc, grace)

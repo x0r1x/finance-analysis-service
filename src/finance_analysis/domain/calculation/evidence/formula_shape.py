@@ -380,6 +380,52 @@ def row_shapes(data: AuditInput) -> tuple[RowShape, ...]:
     return built
 
 
+def _shape_link(
+    data,
+    link,
+    row_key,
+    years,
+    period_year,
+    value_at,
+    pairs,
+    by_pattern,
+    order,
+    cross,
+    prior,
+    zeros,
+) -> None:
+    parsed = parse_cell(link.cell)
+    if parsed is None:
+        return
+    sheet, col, row = parsed
+    if not sheet:
+        sheet = _sheet_of(data, row_key)
+    fact = data.facts_by_cell.get(link.cell)
+    host_year = _host_year(link.period_id, fact, period_year)
+    pattern = normalize(
+        link.formula,
+        host_sheet=sheet,
+        host_col=col,
+        host_row=row,
+        year_at=lambda name, column, years=years: years.get((name, column)),
+        host_year=host_year,
+    )
+    pairs.append((col, pattern))
+    if pattern not in by_pattern:
+        order.append(pattern)
+        by_pattern[pattern] = []
+    by_pattern[pattern].append(link.cell)
+    if link.formula_class == "cross_period":
+        cross.append(link.cell)
+    elif link.formula_class == "rollforward":
+        prior.append(link.cell)
+    for term in additive_terms(link.formula):
+        total = term_total(term, sheet, value_at)
+        if total == 0:
+            zeros.append((link.cell, term[:80]))
+            break
+
+
 def _shapes(data: AuditInput) -> list[RowShape]:
     years = _column_years(data.periods)
     period_year = _period_years(data.periods)
@@ -413,36 +459,20 @@ def _shapes(data: AuditInput) -> list[RowShape]:
         prior: list[str] = []
         zeros: list[tuple[str, str]] = []
         for link in links:
-            parsed = parse_cell(link.cell)
-            if parsed is None:
-                continue
-            sheet, col, row = parsed
-            if not sheet:
-                sheet = _sheet_of(data, row_key)
-            fact = data.facts_by_cell.get(link.cell)
-            host_year = _host_year(link.period_id, fact, period_year)
-            pattern = normalize(
-                link.formula,
-                host_sheet=sheet,
-                host_col=col,
-                host_row=row,
-                year_at=lambda name, column, years=years: years.get((name, column)),
-                host_year=host_year,
+            _shape_link(
+                data,
+                link,
+                row_key,
+                years,
+                period_year,
+                value_at,
+                pairs,
+                by_pattern,
+                order,
+                cross,
+                prior,
+                zeros,
             )
-            pairs.append((col, pattern))
-            if pattern not in by_pattern:
-                order.append(pattern)
-                by_pattern[pattern] = []
-            by_pattern[pattern].append(link.cell)
-            if link.formula_class == "cross_period":
-                cross.append(link.cell)
-            elif link.formula_class == "rollforward":
-                prior.append(link.cell)
-            for term in additive_terms(link.formula):
-                total = term_total(term, sheet, value_at)
-                if total == 0:
-                    zeros.append((link.cell, term[:80]))
-                    break
         kind = series_kind(pairs)
         patterns = tuple(
             (chr(ord("A") + index), tuple(by_pattern[pattern]))

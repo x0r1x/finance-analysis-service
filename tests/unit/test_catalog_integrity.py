@@ -357,7 +357,7 @@ def test_coverage_tolerance_is_not_a_catalog_key():
     payload["coverage_document"] = document
     with pytest.raises(CatalogIntegrityError, match="tolerance"):
         validate_catalog_integrity(**payload)
-    assert _MISMATCH == Decimal("0.005")
+    assert Decimal("0.005") == _MISMATCH
 
 
 def test_unused_row_fallback_is_rejected():

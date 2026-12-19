@@ -972,7 +972,7 @@ def test_direct_link_carry_is_visible_when_only_the_new_rule_is_selected():
     ]
     data = AuditInput(periods=periods)
     opening, closing = "S|5|S!r2", "S|8|S!r2"
-    for key, number, label, concept in (
+    for key, _number, label, concept in (
         (opening, 5, "Остаток на начало", "opening_balance"),
         (closing, 8, "Остаток на конец", "closing_balance"),
     ):
@@ -1791,7 +1791,7 @@ def test_linked_carry_stays_with_the_existing_rollforward_rule():
     ]
     data = AuditInput(periods=periods)
     opening, closing = "S|5|S!r2", "S|6|S!r2"
-    for key, number, label, concept in (
+    for key, _number, label, concept in (
         (opening, 5, "Остаток на начало", "opening_balance"),
         (closing, 6, "Остаток на конец", "closing_balance"),
     ):

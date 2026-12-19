@@ -15,6 +15,64 @@ from finance_analysis.domain.mapping import declared_concept
 from finance_analysis.domain.periods import normalize_label
 
 
+def _record_kind_signals(
+    signals, kind, concept, before, job_id, profile, key, label, common
+) -> None:
+    if kind == "concept.confirmed" and concept:
+        add_signal(
+            signals,
+            signal(
+                job_id, profile, key, label, concept, "+", "human.confirmed", **common
+            ),
+        )
+        return
+    if kind == "concept.set" and concept:
+        corrected = before and before != concept
+        add_signal(
+            signals,
+            signal(
+                job_id,
+                profile,
+                key,
+                label,
+                concept,
+                "+",
+                "human.corrected" if corrected else "human.confirmed",
+                **common,
+            ),
+        )
+        if corrected:
+            add_signal(
+                signals,
+                signal(
+                    job_id,
+                    profile,
+                    key,
+                    label,
+                    before,
+                    "-",
+                    "human.rejected",
+                    **common,
+                ),
+            )
+        return
+    if kind == "concept.rejected" and concept:
+        add_signal(
+            signals,
+            signal(
+                job_id, profile, key, label, concept, "-", "human.rejected", **common
+            ),
+        )
+        return
+    if kind == "concept.ignored":
+        add_signal(
+            signals,
+            signal(
+                job_id, profile, key, label, before, "-", "concept.ignored", **common
+            ),
+        )
+
+
 async def record_decisions(
     self,
     job_id: str,
@@ -55,77 +113,17 @@ async def record_decisions(
             "evidence_ref": ref,
             "glossary_version": glossary_version,
         }
-        if kind == "concept.confirmed" and concept:
-            add_signal(
-                signals,
-                signal(
-                    job_id,
-                    profile,
-                    key,
-                    label,
-                    concept,
-                    "+",
-                    "human.confirmed",
-                    **common,
-                ),
-            )
-        elif kind == "concept.set" and concept:
-            corrected = before and before != concept
-            add_signal(
-                signals,
-                signal(
-                    job_id,
-                    profile,
-                    key,
-                    label,
-                    concept,
-                    "+",
-                    "human.corrected" if corrected else "human.confirmed",
-                    **common,
-                ),
-            )
-            if corrected:
-                add_signal(
-                    signals,
-                    signal(
-                        job_id,
-                        profile,
-                        key,
-                        label,
-                        before,
-                        "-",
-                        "human.rejected",
-                        **common,
-                    ),
-                )
-        elif kind == "concept.rejected" and concept:
-            add_signal(
-                signals,
-                signal(
-                    job_id,
-                    profile,
-                    key,
-                    label,
-                    concept,
-                    "-",
-                    "human.rejected",
-                    **common,
-                ),
-            )
-        elif kind == "concept.ignored":
-            add_signal(
-                signals,
-                signal(
-                    job_id,
-                    profile,
-                    key,
-                    label,
-                    before,
-                    "-",
-                    "concept.ignored",
-                    **common,
-                ),
-            )
+        _record_kind_signals(
+            signals,
+            kind,
+            concept,
+            before,
+            job_id,
+            profile,
+            key,
+            label,
+            common,
+        )
         evidence = json.loads(current.get("evidence_json") or "{}")
         label_norm = normalize_label(label).strip()
         if label_norm:

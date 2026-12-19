@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -219,12 +220,10 @@ class PublicationMixin(_PublicationBase):
         await self.store.put_if_absent(
             keys.operation_stage_key(op_id, attempt, "result.json"), dumps(marker)
         )
-        try:
+        with contextlib.suppress(AlreadyExists):
             await self.store.put_if_absent(
                 keys.operation_stage_ready_key(op_id), dumps({"attempt": attempt})
             )
-        except AlreadyExists:
-            pass
         await self._publish_ready(op_id, job_id, analysis_id, actor)
 
     async def _publish_ready(
@@ -297,12 +296,10 @@ class PublicationMixin(_PublicationBase):
         rules: list,
     ) -> None:
         index = report_index(marker, actor, finding_count=finding_count, rules=rules)
-        try:
+        with contextlib.suppress(AlreadyExists):
             await self.store.put_if_absent(
                 keys.report_index_key(job_id, analysis_id), dumps(index)
             )
-        except AlreadyExists:
-            pass
 
     async def repair_published(
         self, job_id: str, build: str, analysis_id: str, actor: Actor

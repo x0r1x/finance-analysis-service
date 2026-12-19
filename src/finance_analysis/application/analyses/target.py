@@ -215,6 +215,10 @@ def _location_in_scope(
             return False
     if not ({"period_from", "period_to", "markers"} & set(scope)):
         return True
+    return _period_in_scope(location, scope, periods)
+
+
+def _period_in_scope(location: Location, scope: dict, periods: _Periods) -> bool:
     if location.axis_id is None or location.period_id is None:
         return False
     index = periods.index(location.axis_id, location.period_id)

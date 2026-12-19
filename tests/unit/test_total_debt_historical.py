@@ -2155,6 +2155,58 @@ def test_debt_copy_chain_can_prove_scale_on_a_fact_without_local_scale(other_cur
         assert (row["status"], row["value"]) == ("computed", Decimal(2004))
 
 
+def _break_debt_copy_chain(case, bindings, facts, periods) -> None:
+    actions = {
+        "missing": lambda: facts[-1].__setitem__("value_source_cell", "Absent!G11"),
+        "cycle": lambda: facts[-2].__setitem__(
+            "value_source_cell", facts[0]["cell_id"]
+        ),
+        "self_cycle": lambda: facts[0].__setitem__(
+            "value_source_cell", facts[0]["cell_id"]
+        ),
+        "ambiguous": lambda: facts.append(
+            {**facts[1], "axis_id": "справка", "period_id": "IV квартал"}
+        ),
+        "wrong_date": lambda: periods[1].__setitem__("period_end", END_NEW),
+        "unknown_date": lambda: periods[1].__setitem__("period_end", None),
+        "wrong_component": lambda: bindings[1].update(
+            concept="borrowings_st", effective_concept="borrowings_st"
+        ),
+        "unbound_terminal": lambda: bindings[1].__setitem__("status", "ambiguous"),
+        "wrong_role": lambda: bindings[-2].update(
+            evidence={"role": "component"}, source="confirmed"
+        ),
+        "different_scenario": lambda: bindings[1].__setitem__(
+            "evidence", {"scenario": "stress"}
+        ),
+        "different_scope": lambda: bindings[1].__setitem__(
+            "label_path",
+            [
+                "Консолидированная финансовая отчётность",
+                bindings[1]["label"],
+            ],
+        ),
+        "different_company": lambda: bindings[1].__setitem__(
+            "evidence", {"company": "another"}
+        ),
+        "different_basis": lambda: bindings[1].__setitem__(
+            "evidence", {"period_basis": "ytd"}
+        ),
+        "different_cache": lambda: facts[1].update(
+            value_dec="3", normalized_value="3000"
+        ),
+        "hidden_currency_conflict": lambda: bindings[-2].__setitem__("currency", "EUR"),
+        "hidden_scale_conflict": lambda: bindings[-2].__setitem__(
+            "scale_factor", "1000000"
+        ),
+        "bad_normalization": lambda: facts[-2].__setitem__("normalized_value", "5000"),
+        "currency_undetermined": lambda: bindings[1].pop("currency"),
+    }
+    action = actions.get(case)
+    if action is not None:
+        action()
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -2181,45 +2233,7 @@ def test_debt_copy_chain_can_prove_scale_on_a_fact_without_local_scale(other_cur
 )
 def test_incomplete_or_conflicting_debt_copy_chain_does_not_publish(case):
     bindings, facts, periods = _disclosure_chain(hops=33 if case == "limit" else 3)
-    if case == "missing":
-        facts[-1]["value_source_cell"] = "Absent!G11"
-    elif case == "cycle":
-        facts[-2]["value_source_cell"] = facts[0]["cell_id"]
-    elif case == "self_cycle":
-        facts[0]["value_source_cell"] = facts[0]["cell_id"]
-    elif case == "ambiguous":
-        facts.append({**facts[1], "axis_id": "справка", "period_id": "IV квартал"})
-    elif case == "wrong_date":
-        periods[1]["period_end"] = END_NEW
-    elif case == "unknown_date":
-        periods[1]["period_end"] = None
-    elif case == "wrong_component":
-        bindings[1].update(concept="borrowings_st", effective_concept="borrowings_st")
-    elif case == "unbound_terminal":
-        bindings[1]["status"] = "ambiguous"
-    elif case == "wrong_role":
-        bindings[-2].update(evidence={"role": "component"}, source="confirmed")
-    elif case == "different_scenario":
-        bindings[1]["evidence"] = {"scenario": "stress"}
-    elif case == "different_scope":
-        bindings[1]["label_path"] = [
-            "Консолидированная финансовая отчётность",
-            bindings[1]["label"],
-        ]
-    elif case == "different_company":
-        bindings[1]["evidence"] = {"company": "another"}
-    elif case == "different_basis":
-        bindings[1]["evidence"] = {"period_basis": "ytd"}
-    elif case == "different_cache":
-        facts[1].update(value_dec="3", normalized_value="3000")
-    elif case == "hidden_currency_conflict":
-        bindings[-2]["currency"] = "EUR"
-    elif case == "hidden_scale_conflict":
-        bindings[-2]["scale_factor"] = "1000000"
-    elif case == "bad_normalization":
-        facts[-2]["normalized_value"] = "5000"
-    elif case == "currency_undetermined":
-        bindings[1].pop("currency")
+    _break_debt_copy_chain(case, bindings, facts, periods)
     row = _debt(bindings, facts, periods)["rows"][0]
     assert (row["status"], row["reason"], row["value"]) == (
         "not_computed",
@@ -2781,12 +2795,13 @@ def test_review_lease_disclosures_agree_or_use_the_complete_source(
                         "Краткосрочные обязательства по аренде",
                     ),
                     maturities,
+                    strict=False,
                 )
             )
         ),
         *(
             (code, f"Расчёты по лизингу 76.07.{code}", value)
-            for code, value in zip(("1", "2", "5", "9"), accounts)
+            for code, value in zip(("1", "2", "5", "9"), accounts, strict=False)
         ),
     ]
     for key, label, amount in disclosures:

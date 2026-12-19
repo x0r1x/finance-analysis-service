@@ -53,35 +53,7 @@ def _scale_mark(
     return scale, "apply", True, "normalized_value"
 
 
-def _sums(
-    facts: list[dict],
-    binding: dict,
-    aligned: dict | None = None,
-    periods: list[dict] | None = None,
-    *,
-    sheet: bool = False,
-    book: EvidenceBook | None = None,
-    concept: str | None = None,
-    scale_policy: str = "plain",
-    considered: str | None = None,
-) -> dict[tuple, Decimal]:
-    """Сумма строки по ключу шкалы. Нарастающий итог переводится в значение за период.
-
-    Перевод делается только когда у привязки есть календарь и способ показа
-    поставлен по заголовку или по формуле. Строка `ltm` здесь не складывается
-    и не выбрасывается: окно само берёт её конец.
-    """
-
-    totals: dict[tuple, Decimal] = {}
-    grouped: dict[tuple, list[dict]] = {}
-    row_key = binding["row_key"]
-    aligned = aligned or {}
-    located = {
-        (period.get("axis_id"), period.get("period_id")): period
-        for period in periods or []
-    }
-    # Один физический период на ключе и в сценарии: равные дубли схлопываются
-    # в одну цитату, разные числа в сумму не входят.
+def _duplicate_sum_facts(facts, row_key, aligned, located, sheet):
     buckets: dict[tuple, list[tuple[Decimal, dict]]] = {}
     for fact in facts:
         if fact.get("row_key") != row_key:
@@ -126,6 +98,39 @@ def _sums(
             ),
         )
         drop.update(id(item) for _amount, item in items if item is not kept[1])
+    return drop
+
+
+def _sums(
+    facts: list[dict],
+    binding: dict,
+    aligned: dict | None = None,
+    periods: list[dict] | None = None,
+    *,
+    sheet: bool = False,
+    book: EvidenceBook | None = None,
+    concept: str | None = None,
+    scale_policy: str = "plain",
+    considered: str | None = None,
+) -> dict[tuple, Decimal]:
+    """Сумма строки по ключу шкалы. Нарастающий итог переводится в значение за период.
+
+    Перевод делается только когда у привязки есть календарь и способ показа
+    поставлен по заголовку или по формуле. Строка `ltm` здесь не складывается
+    и не выбрасывается: окно само берёт её конец.
+    """
+
+    totals: dict[tuple, Decimal] = {}
+    grouped: dict[tuple, list[dict]] = {}
+    row_key = binding["row_key"]
+    aligned = aligned or {}
+    located = {
+        (period.get("axis_id"), period.get("period_id")): period
+        for period in periods or []
+    }
+    # Один физический период на ключе и в сценарии: равные дубли схлопываются
+    # в одну цитату, разные числа в сумму не входят.
+    drop = _duplicate_sum_facts(facts, row_key, aligned, located, sheet)
     for fact in facts:
         if fact.get("row_key") != row_key:
             continue

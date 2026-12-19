@@ -270,7 +270,7 @@ def test_interval_ratio_uses_signed_balances_and_cash_service():
 
 def test_each_missing_component_is_named_and_explicit_zero_is_kept():
     periods = [_period("Q1")]
-    for concept, row_key, value_key in (
+    for concept, row_key, _value_key in (
         ("cfo_statement", "cfo", "cfo"),
         ("cfi_statement", "cfi", "cfi"),
         ("financing_inflows", "in", "inflow"),

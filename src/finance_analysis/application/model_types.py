@@ -359,36 +359,43 @@ def load_metric_catalog(
         own = _composed(body, metric)
         if own is not None:
             composed[metric] = own
-        if "variants" in body and not isinstance(body.get("variants"), dict):
-            raise ModelTypeInvalid(f"{metric}: variants должен быть объектом")
-        raw_variants = body.get("variants") or {}
-        if not isinstance(raw_variants, dict):
-            raise ModelTypeInvalid(f"{metric}: variants должен быть объектом")
-        found: dict[str, MetricInputs] = {}
-        for variant, spec in raw_variants.items():
-            if not isinstance(spec, dict):
-                raise ModelTypeInvalid(f"{metric}.{variant}: вариант не объект")
-            if "variants" in spec:
-                raise ModelTypeInvalid(
-                    f"{metric}.{variant}: вложенные variants не поддерживаются"
-                )
-            key = f"{metric}.{variant}"
-            found[str(variant)] = _inputs(spec, inputs, key)
-            expressions[key] = _expression(spec, key)
-            if "base" in spec:
-                base = spec.get("base")
-                if not isinstance(base, str) or not base:
-                    raise ModelTypeInvalid(f"{key}: base — непустая строка")
-                bases[key] = base
-            item = _composed(spec, key)
-            if item is not None:
-                composed[key] = item
-            if "rate" in spec:
-                named = _rate_names(spec.get("rate"), key)
-                rates[key] = named[0]
+        found = _variant_inputs(
+            body, metric, inputs, expressions, composed, bases, rates
+        )
         if found:
             variants[metric] = found
     return inputs, variants, composed, bases, rates, expressions
+
+
+def _variant_inputs(body, metric, inputs, expressions, composed, bases, rates):
+    if "variants" in body and not isinstance(body.get("variants"), dict):
+        raise ModelTypeInvalid(f"{metric}: variants должен быть объектом")
+    raw_variants = body.get("variants") or {}
+    if not isinstance(raw_variants, dict):
+        raise ModelTypeInvalid(f"{metric}: variants должен быть объектом")
+    found: dict[str, MetricInputs] = {}
+    for variant, spec in raw_variants.items():
+        if not isinstance(spec, dict):
+            raise ModelTypeInvalid(f"{metric}.{variant}: вариант не объект")
+        if "variants" in spec:
+            raise ModelTypeInvalid(
+                f"{metric}.{variant}: вложенные variants не поддерживаются"
+            )
+        key = f"{metric}.{variant}"
+        found[str(variant)] = _inputs(spec, inputs, key)
+        expressions[key] = _expression(spec, key)
+        if "base" in spec:
+            base = spec.get("base")
+            if not isinstance(base, str) or not base:
+                raise ModelTypeInvalid(f"{key}: base — непустая строка")
+            bases[key] = base
+        item = _composed(spec, key)
+        if item is not None:
+            composed[key] = item
+        if "rate" in spec:
+            named = _rate_names(spec.get("rate"), key)
+            rates[key] = named[0]
+    return found
 
 
 def _signal(type_id: str, raw: dict) -> Signal:

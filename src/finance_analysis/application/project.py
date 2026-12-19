@@ -300,7 +300,7 @@ def _timeline_flags(
 def _links(snapshot: WorkbookSnapshot, model_id: str, build: str) -> list[dict]:
     used_rows = 1
     used_cols = 1
-    for sheet, (rows, cols) in snapshot.used_range.items():
+    for rows, cols in snapshot.used_range.values():
         used_rows = max(used_rows, rows)
         used_cols = max(used_cols, cols)
     out: list[dict] = []

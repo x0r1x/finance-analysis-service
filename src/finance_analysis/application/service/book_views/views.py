@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import suppress
 
 from finance_analysis.application.acceptance import (
     Accepted,
@@ -227,10 +228,9 @@ async def cash_balance_profile_view(
         ) from exc
     links = []
     if query.before_row_key and query.after_row_key:
-        try:
+        with suppress(NotFound, StopIteration):
+            # Межблочная пара без подтверждения не сопоставляется.
             links = await self.books.dataset_rows(job_id, head, "graph_links")
-        except (NotFound, StopIteration):
-            pass  # Межблочная пара без подтверждения не сопоставляется.
     return {
         "build_key": head.build_key,
         **cash_balance_profile(rows, facts, periods, links, query),

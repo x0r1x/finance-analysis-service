@@ -95,7 +95,5 @@ class RedisLimits:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
-            try:
+            with suppress(redis_async.RedisError):
                 await self.redis.zrem(key, member)
-            except redis_async.RedisError:
-                pass

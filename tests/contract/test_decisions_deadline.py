@@ -361,6 +361,61 @@ async def test_decision_progress_storage_error_does_not_lose_recorded_result(
     assert not await redis_runtime.held(LOCK)
 
 
+def _install_decision_faults(monkeypatch, local_service, redis_runtime, fault, state):
+    put_if_absent = local_service.store.put_if_absent
+    publish = redis_runtime.publish
+    store_get = local_service.store.get
+    publish_decisions = local_service._publish_decisions
+
+    async def faulty_save(key, raw):
+        if (
+            key.startswith("operations/")
+            and key.endswith("/op.json")
+            and json.loads(raw)["kind"] == "book.decisions"
+        ):
+            if fault == "before-save":
+                state["hits"] += 1
+                raise DependencyUnavailable("test operation storage unavailable")
+            if fault in {"after-save", "uncertain-save"} and state["hits"] == 0:
+                state["hits"] += 1
+                state["saved_key"] = key
+                await put_if_absent(key, raw)
+                raise DependencyUnavailable("test lost operation write acknowledgement")
+        return await put_if_absent(key, raw)
+
+    async def faulty_read(key):
+        if (
+            fault == "uncertain-save"
+            and key == state["saved_key"]
+            and state["unavailable_reads"] == 0
+        ):
+            state["unavailable_reads"] += 1
+            raise DependencyUnavailable(
+                "test operation read after lost acknowledgement"
+            )
+        return await store_get(key)
+
+    async def faulty_publish(channel, message):
+        if (
+            fault == "first-notify"
+            and channel.startswith("fas:op:")
+            and message == "running"
+            and state["hits"] == 0
+        ):
+            state["hits"] += 1
+            raise DependencyUnavailable("test operation notification unavailable")
+        return await publish(channel, message)
+
+    async def counted_publication(*args):
+        state["publications"] += 1
+        return await publish_decisions(*args)
+
+    monkeypatch.setattr(local_service, "_publish_decisions", counted_publication)
+    monkeypatch.setattr(local_service.store, "put_if_absent", faulty_save)
+    monkeypatch.setattr(local_service.store, "get", faulty_read)
+    monkeypatch.setattr(redis_runtime, "publish", faulty_publish)
+
+
 @pytest.mark.parametrize(
     "fault", ["before-save", "after-save", "uncertain-save", "first-notify"]
 )
@@ -375,67 +430,18 @@ async def test_deferred_decision_registration_fault_preserves_publication(
 ):
     before, target = loaded
     data = decision(target)
-    put_if_absent = local_service.store.put_if_absent
-    publish = redis_runtime.publish
-    store_get = local_service.store.get
-    publish_decisions = local_service._publish_decisions
-    hits = 0
-    publications = 0
-    unavailable_reads = 0
-    saved_key = None
-
-    async def faulty_save(key, raw):
-        nonlocal hits, saved_key
-        if (
-            key.startswith("operations/")
-            and key.endswith("/op.json")
-            and json.loads(raw)["kind"] == "book.decisions"
-        ):
-            if fault == "before-save":
-                hits += 1
-                raise DependencyUnavailable("test operation storage unavailable")
-            if fault in {"after-save", "uncertain-save"} and hits == 0:
-                hits += 1
-                saved_key = key
-                await put_if_absent(key, raw)
-                raise DependencyUnavailable("test lost operation write acknowledgement")
-        return await put_if_absent(key, raw)
-
-    async def faulty_read(key):
-        nonlocal unavailable_reads
-        if fault == "uncertain-save" and key == saved_key and unavailable_reads == 0:
-            unavailable_reads += 1
-            raise DependencyUnavailable(
-                "test operation read after lost acknowledgement"
-            )
-        return await store_get(key)
-
-    async def faulty_publish(channel, message):
-        nonlocal hits
-        if (
-            fault == "first-notify"
-            and channel.startswith("fas:op:")
-            and message == "running"
-            and hits == 0
-        ):
-            hits += 1
-            raise DependencyUnavailable("test operation notification unavailable")
-        return await publish(channel, message)
-
-    async def counted_publication(*args):
-        nonlocal publications
-        publications += 1
-        return await publish_decisions(*args)
-
-    monkeypatch.setattr(local_service, "_publish_decisions", counted_publication)
-    monkeypatch.setattr(local_service.store, "put_if_absent", faulty_save)
-    monkeypatch.setattr(local_service.store, "get", faulty_read)
-    monkeypatch.setattr(redis_runtime, "publish", faulty_publish)
+    state = {
+        "hits": 0,
+        "publications": 0,
+        "unavailable_reads": 0,
+        "saved_key": None,
+    }
+    _install_decision_faults(monkeypatch, local_service, redis_runtime, fault, state)
     no_202 = fault in {"before-save", "uncertain-save"}
 
     async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
         posted = await http.post(URL, headers=SHORT, json=data)
-        assert hits == 1
+        assert state["hits"] == 1
         assert await journal(http) == []
         if no_202:
             assert posted.status_code == 504, posted.text
@@ -473,8 +479,8 @@ async def test_deferred_decision_registration_fault_preserves_publication(
         )
 
     if fault == "uncertain-save":
-        assert unavailable_reads == 1 and saved_key is not None
-        op_id = saved_key.split("/")[1]
+        assert state["unavailable_reads"] == 1 and state["saved_key"] is not None
+        op_id = state["saved_key"].split("/")[1]
         closed = await http.get(
             f"/v1/operations/{op_id}", params={"wait_ms": 2000}, headers=HEADERS
         )
@@ -490,7 +496,7 @@ async def test_deferred_decision_registration_fault_preserves_publication(
 
     items, head = await inspect_stage(http, local_service, replay)
     assert [(item["type"], item["seq"]) for item in items] == [("sign.set", 1)]
-    assert publications == 1
+    assert state["publications"] == 1
     assert result["pending_state_seq"] == head.state_seq == 1
     assert result["results"][0]["record_seq"] == 1
     assert head.derive_key != before.derive_key

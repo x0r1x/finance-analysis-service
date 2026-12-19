@@ -7,7 +7,7 @@ import base64
 import functools
 import json
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from importlib.resources import files
 
@@ -110,10 +110,8 @@ def _apply_limits(engine: WrenEngine, settings: Settings) -> dict:
         "SET enable_http_metadata_cache=true",
         "SET parquet_metadata_cache=true",
     ):
-        try:
+        with suppress(Exception):  # необязательный SET не должен ронять пул
             connection.execute(statement)
-        except Exception:  # noqa: BLE001, S110 — необязательный SET не должен ронять пул
-            pass
     row = connection.execute(
         "SELECT current_setting('memory_limit'), current_setting('threads')"
     ).fetchone()
@@ -129,6 +127,21 @@ class _Slot:
     last_used: float = field(default_factory=time.monotonic)
     limits: dict = field(default_factory=dict)
     sem: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(1))
+
+
+def _choose_slot(slots, settings):
+    chosen = None
+    for slot in slots:
+        if slot.waiters < settings.wren_engine_queue_max:
+            chosen = slot
+            break
+    if chosen is None and slots and len(slots) < settings.wren_engines_per_book:
+        if slots[0].waiters >= settings.wren_hot_queue:
+            return None
+        raise BookBusy("очередь движка переполнена", extra={"retry_after": 1})
+    if chosen is None and slots:
+        raise BookBusy("очередь движка переполнена", extra={"retry_after": 1})
+    return chosen
 
 
 class EnginePool:
@@ -165,24 +178,7 @@ class EnginePool:
     async def lease(self, key: tuple, factory):
         async with self._guard:
             slots = self._slots.get(key, [])
-            chosen = None
-            for slot in slots:
-                if slot.waiters < self.settings.wren_engine_queue_max:
-                    chosen = slot
-                    break
-            if (
-                chosen is None
-                and slots
-                and len(slots) < self.settings.wren_engines_per_book
-            ):
-                if slots[0].waiters >= self.settings.wren_hot_queue:
-                    chosen = None
-                else:
-                    raise BookBusy(
-                        "очередь движка переполнена", extra={"retry_after": 1}
-                    )
-            elif chosen is None and slots:
-                raise BookBusy("очередь движка переполнена", extra={"retry_after": 1})
+            chosen = _choose_slot(slots, self.settings)
             if chosen is None:
                 await self._evict_if_needed()
                 future = self._inflight.get(key)

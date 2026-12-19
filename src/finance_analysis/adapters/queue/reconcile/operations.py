@@ -250,6 +250,58 @@ async def _awaiting_delivery(rt, operation: dict, leased: set[str]) -> bool:
     return not waiting.issubset(remaining)
 
 
+async def _reconcile_stale_operation(
+    rt, op_id, operation, interactive, leases, closed, resent
+):
+    from finance_analysis.domain.kernel import Interrupted
+
+    payload = dict(operation.get("payload") or {})
+    if await _lease_live(rt, operation) and not payload.get("stage"):
+        return closed, resent, leases
+    if _resumable(operation):
+        payload.setdefault("op_id", op_id)
+        payload.setdefault("kind", operation.get("kind"))
+        payload.setdefault("queue", payload.get("queue") or MAINTENANCE)
+        payload.setdefault("user_id", (operation.get("actor") or {}).get("user_id"))
+        if payload.get("queue") == INTERACTIVE:
+            interactive.append(payload)
+        else:
+            await kick(rt.broker, payload)
+            resent += 1
+        return closed, resent, leases
+    if (
+        payload.get("stage")
+        and payload.get("queue") == INTERACTIVE
+        and operation.get("run_attempt") == 0
+    ):
+        # До run.started брокер продлевает аренду через XCLAIM, heartbeat ещё нет.
+        # После начала исполнения аренда не заменяет heartbeat операции.
+        if leases is None:
+            leases = await _interactive_leases(rt)
+        leased = leases.get(payload.get("user_id"), set())
+        if await _awaiting_delivery(rt, operation, leased):
+            return closed, resent, leases
+    if not payload.get("stage"):
+        error = _operation_problem(Interrupted())
+    else:
+        error = {
+            "code": "dependency_unavailable",
+            "title": "Нет heartbeat операции",
+        }
+        if operation.get("kind") == "book.decisions":
+            error.update(decision_orphan_evidence(operation))
+    if await finish(
+        rt,
+        op_id,
+        None,
+        "failed",
+        stale_attempt=operation.get("run_attempt"),
+        error=error,
+    ):
+        closed += 1
+    return closed, resent, leases
+
+
 async def reconcile_operations() -> dict:
     """Закрывает или продолжает операции без свежей метки живости.
 
@@ -301,49 +353,14 @@ async def reconcile_operations() -> dict:
                     "не удалось восстановить исход загрузки %s", op_id, exc_info=True
                 )
             continue
-        payload = dict(operation.get("payload") or {})
-        if await _lease_live(rt, operation) and not payload.get("stage"):
-            continue
-        if _resumable(operation):
-            payload.setdefault("op_id", op_id)
-            payload.setdefault("kind", operation.get("kind"))
-            payload.setdefault("queue", payload.get("queue") or MAINTENANCE)
-            payload.setdefault("user_id", (operation.get("actor") or {}).get("user_id"))
-            if payload.get("queue") == INTERACTIVE:
-                interactive.append(payload)
-            else:
-                await kick(rt.broker, payload)
-                resent += 1
-            continue
-        if (
-            payload.get("stage")
-            and payload.get("queue") == INTERACTIVE
-            and operation.get("run_attempt") == 0
-        ):
-            # До run.started брокер продлевает аренду через XCLAIM, heartbeat ещё нет.
-            # После начала исполнения аренда не заменяет heartbeat операции.
-            if leases is None:
-                leases = await _interactive_leases(rt)
-            leased = leases.get(payload.get("user_id"), set())
-            if await _awaiting_delivery(rt, operation, leased):
-                continue
-        if not payload.get("stage"):
-            error = _operation_problem(Interrupted())
-        else:
-            error = {
-                "code": "dependency_unavailable",
-                "title": "Нет heartbeat операции",
-            }
-            if operation.get("kind") == "book.decisions":
-                error.update(decision_orphan_evidence(operation))
-        if await finish(
+        closed, resent, leases = await _reconcile_stale_operation(
             rt,
             op_id,
-            None,
-            "failed",
-            stale_attempt=operation.get("run_attempt"),
-            error=error,
-        ):
-            closed += 1
+            operation,
+            interactive,
+            leases,
+            closed,
+            resent,
+        )
     resent += await recover_interactive(rt, interactive)
     return {"resent": resent, "closed": closed}

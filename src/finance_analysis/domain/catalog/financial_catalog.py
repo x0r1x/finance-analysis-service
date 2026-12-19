@@ -417,6 +417,31 @@ def _dim(owner: str, name: str, concept_dimensions: Mapping[str, str]) -> str:
     return dim
 
 
+def _validate_indicator_fields(metric_id: str, raw: Mapping) -> None:
+    _validate_inputs(metric_id, raw.get("inputs"))
+    unit = raw.get("unit")
+    if not isinstance(unit, str) or not unit:
+        raise ValueError(f"{metric_id}: нужен unit")
+    status = raw.get("status", "active")
+    if status not in INDICATOR_STATUSES:
+        raise ValueError(f"{metric_id}: status active|deprecated")
+    window = raw.get("window")
+    if window is not None and window not in WINDOWS:
+        raise ValueError(f"{metric_id}: окно LTM или period")
+    formula = raw.get("formula")
+    if formula is not None and not isinstance(formula, Mapping):
+        raise TypeError(f"{metric_id}: formula — объект")
+    variants = raw.get("variants") or {}
+    if not isinstance(variants, Mapping):
+        raise TypeError(f"{metric_id}: variants — объект")
+    for variant_id, variant in variants.items():
+        if not isinstance(variant, Mapping):
+            raise TypeError(f"{metric_id}.{variant_id}: вариант — объект")
+        _validate_inputs(f"{metric_id}.{variant_id}", variant.get("inputs"))
+        if "formula" in variant and not isinstance(variant.get("formula"), Mapping):
+            raise TypeError(f"{metric_id}.{variant_id}: formula — объект")
+
+
 def validate_indicator_records(records: Sequence[Mapping]) -> None:
     """Проверяет список записей каталога на контракт схемы (без I/O)."""
 
@@ -430,28 +455,7 @@ def validate_indicator_records(records: Sequence[Mapping]) -> None:
         if metric_id in seen:
             raise ValueError(f"дубликат показателя: {metric_id}")
         seen.add(metric_id)
-        _validate_inputs(metric_id, raw.get("inputs"))
-        unit = raw.get("unit")
-        if not isinstance(unit, str) or not unit:
-            raise ValueError(f"{metric_id}: нужен unit")
-        status = raw.get("status", "active")
-        if status not in INDICATOR_STATUSES:
-            raise ValueError(f"{metric_id}: status active|deprecated")
-        window = raw.get("window")
-        if window is not None and window not in WINDOWS:
-            raise ValueError(f"{metric_id}: окно LTM или period")
-        formula = raw.get("formula")
-        if formula is not None and not isinstance(formula, Mapping):
-            raise TypeError(f"{metric_id}: formula — объект")
-        variants = raw.get("variants") or {}
-        if not isinstance(variants, Mapping):
-            raise TypeError(f"{metric_id}: variants — объект")
-        for variant_id, variant in variants.items():
-            if not isinstance(variant, Mapping):
-                raise TypeError(f"{metric_id}.{variant_id}: вариант — объект")
-            _validate_inputs(f"{metric_id}.{variant_id}", variant.get("inputs"))
-            if "formula" in variant and not isinstance(variant.get("formula"), Mapping):
-                raise TypeError(f"{metric_id}.{variant_id}: formula — объект")
+        _validate_indicator_fields(metric_id, raw)
         model_types = raw.get("model_types") or {}
         if not isinstance(model_types, Mapping):
             raise TypeError(f"{metric_id}: model_types — объект")

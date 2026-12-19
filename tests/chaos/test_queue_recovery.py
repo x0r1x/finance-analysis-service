@@ -381,8 +381,9 @@ async def test_interactive_fairness_and_latency(chaos):
     worker.stop()
     capped = 0
     with pytest.raises(RateLimited):
-        for capped in range(21):
+        for _ in range(21):
             await submit(chaos, user="capped", stage="sleep", seconds=0.01)
+            capped += 1
     assert capped == 20
     record(
         "interactive_fairness",

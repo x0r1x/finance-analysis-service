@@ -256,39 +256,53 @@ def _module_name(path: Path) -> str:
     return ".".join(relative.parts)
 
 
+def _module_imports(tree: ast.AST) -> dict:
+    imported = {}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                imported[alias.asname or alias.name] = (node.module, alias.name)
+    return imported
+
+
+def _module_functions(tree: ast.AST) -> dict:
+    defined = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defined[node.name] = node
+        elif isinstance(node, ast.ClassDef):
+            for child in node.body:
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    defined[f"{node.name}.{child.name}"] = child
+                    defined.setdefault(child.name, child)
+    return defined
+
+
+def _function_calls(node, imported: dict):
+    calls = []
+    local_imports = dict(imported)
+    for child in ast.walk(node):
+        if isinstance(child, ast.ImportFrom) and child.module:
+            for alias in child.names:
+                local_imports[alias.asname or alias.name] = (
+                    child.module,
+                    alias.name,
+                )
+        elif isinstance(child, ast.Call) and isinstance(child.func, ast.Name):
+            calls.append(child)
+    return calls, local_imports
+
+
 def _functions():
     found = {}
     for path in _SRC.rglob("*.py"):
         module = _module_name(path)
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        imported = {}
-        for node in tree.body:
-            if isinstance(node, ast.ImportFrom) and node.module:
-                for alias in node.names:
-                    imported[alias.asname or alias.name] = (node.module, alias.name)
-        defined = {}
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                defined[node.name] = node
-            elif isinstance(node, ast.ClassDef):
-                for child in node.body:
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        defined[f"{node.name}.{child.name}"] = child
-                        defined.setdefault(child.name, child)
-        for name, node in defined.items():
+        imported = _module_imports(tree)
+        for name, node in _module_functions(tree).items():
             if "." in name:
                 continue
-            calls = []
-            local_imports = dict(imported)
-            for child in ast.walk(node):
-                if isinstance(child, ast.ImportFrom) and child.module:
-                    for alias in child.names:
-                        local_imports[alias.asname or alias.name] = (
-                            child.module,
-                            alias.name,
-                        )
-                elif isinstance(child, ast.Call) and isinstance(child.func, ast.Name):
-                    calls.append(child)
+            calls, local_imports = _function_calls(node, imported)
             found[(module, name)] = (node, calls, local_imports, module)
     return found
 
@@ -382,7 +396,7 @@ def test_dispatchers_pass_the_plan_into_every_formula_reread():
 
     functions = _functions()
     missing = []
-    for (module, name), (node, calls, imported, owner) in functions.items():
+    for (module, name), (_node, calls, imported, owner) in functions.items():
         if name not in _DISPATCHERS:
             continue
         for call in calls:

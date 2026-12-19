@@ -180,7 +180,7 @@ async def cluster_unmapped(self, package) -> dict:
         # Без эмбеддингов кластер — одинаковая нормализованная метка.
         groups[f"l:{row['label_norm']}"].append(row)
     created = []
-    for name, members in sorted(groups.items()):
+    for _name, members in sorted(groups.items()):
         books = {row["job_id"] for row in members}
         critical = any(row.get("importance") == "critical" for row in members)
         if len(books) < self.settings.propose_min_books and not critical:

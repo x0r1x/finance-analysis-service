@@ -1098,71 +1098,7 @@ def test_each_selection_rule_runs_once_inside_resolve_metric_plan(monkeypatch):
     assert fcff.get("dscr_denominator_plan", 0) == 0
 
 
-async def test_analyses_passes_one_plan_object(monkeypatch):
-    """Analyses строит план один раз на метрику и отдаёт тот же объект читателям."""
-
-    import anyio
-
-    import finance_analysis.application.analyses.execution as analyses_mod
-    from finance_analysis.application.analyses import Analyses, Target
-    from finance_analysis.application.catalog import load_catalog
-    from finance_analysis.application.model_types import load_model_types
-    from finance_analysis.domain.book import Actor, Head
-    from finance_analysis.domain.findings import AuditInput
-    from finance_analysis.domain.kernel import NotFound
-    from finance_analysis.domain.model_types import Effective
-
-    bindings = [_bind("ebitda", 1), _bind("ebit", 2), _bind("interest", 3)]
-    facts = [_fact(row["row_key"], row["effective_concept"]) for row in bindings]
-    periods = [_period()]
-    catalog = load_catalog()
-    types = load_model_types()
-
-    class _Guard:
-        async def read_all(self, _job_id):
-            return []
-
-    class _Service:
-        def __init__(self):
-            self.catalog = catalog
-            self.model_types = types
-            self.guard = _Guard()
-            self._cpu = anyio.CapacityLimiter(1)
-
-        async def dataset_rows(self, _job_id, _head, dataset):
-            if dataset == "bindings":
-                return list(bindings)
-            if dataset == "fact_observation":
-                return list(facts)
-            if dataset == "dim_period":
-                return list(periods)
-            if dataset in {"dim_row", "period_semantics", "graph_links"}:
-                return []
-            raise NotFound(dataset)
-
-        async def resolve_model_type(self, _job_id, _head):
-            return Effective(
-                ("corporate",),
-                "corporate",
-                "confirmed",
-                None,
-                1,
-                None,
-                1.0,
-                {"corporate": 1.0},
-                (),
-            )
-
-    def allow(_catalog, _labels, metric):
-        return "required" if metric == "icr" else "not_applicable"
-
-    monkeypatch.setattr(analyses_mod, "applicability", allow)
-
-    phase = {"freeze": False}
-    held: dict = {}
-    calls: list[tuple[str, ...]] = []
-    resolves: list[str] = []
-
+def _install_plan_spies(monkeypatch, analyses_mod, phase, held, calls, resolves):
     from finance_analysis.domain.calculation import plans_for as real_plans_for
     from finance_analysis.domain.calculation import resolve_metric_plan as real_resolve
 
@@ -1276,6 +1212,73 @@ async def test_analyses_passes_one_plan_object(monkeypatch):
     monkeypatch.setattr(analyses_mod, "origin_view", spy_origin)
     monkeypatch.setattr(analyses_mod, "execute_rules", spy_rules)
     monkeypatch.setattr(graphs, "trace_metric", spy_trace)
+
+
+async def test_analyses_passes_one_plan_object(monkeypatch):
+    """Analyses строит план один раз на метрику и отдаёт тот же объект читателям."""
+
+    import anyio
+
+    import finance_analysis.application.analyses.execution as analyses_mod
+    from finance_analysis.application.analyses import Analyses, Target
+    from finance_analysis.application.catalog import load_catalog
+    from finance_analysis.application.model_types import load_model_types
+    from finance_analysis.domain.book import Actor, Head
+    from finance_analysis.domain.findings import AuditInput
+    from finance_analysis.domain.kernel import NotFound
+    from finance_analysis.domain.model_types import Effective
+
+    bindings = [_bind("ebitda", 1), _bind("ebit", 2), _bind("interest", 3)]
+    facts = [_fact(row["row_key"], row["effective_concept"]) for row in bindings]
+    periods = [_period()]
+    catalog = load_catalog()
+    types = load_model_types()
+
+    class _Guard:
+        async def read_all(self, _job_id):
+            return []
+
+    class _Service:
+        def __init__(self):
+            self.catalog = catalog
+            self.model_types = types
+            self.guard = _Guard()
+            self._cpu = anyio.CapacityLimiter(1)
+
+        async def dataset_rows(self, _job_id, _head, dataset):
+            if dataset == "bindings":
+                return list(bindings)
+            if dataset == "fact_observation":
+                return list(facts)
+            if dataset == "dim_period":
+                return list(periods)
+            if dataset in {"dim_row", "period_semantics", "graph_links"}:
+                return []
+            raise NotFound(dataset)
+
+        async def resolve_model_type(self, _job_id, _head):
+            return Effective(
+                ("corporate",),
+                "corporate",
+                "confirmed",
+                None,
+                1,
+                None,
+                1.0,
+                {"corporate": 1.0},
+                (),
+            )
+
+    def allow(_catalog, _labels, metric):
+        return "required" if metric == "icr" else "not_applicable"
+
+    monkeypatch.setattr(analyses_mod, "applicability", allow)
+
+    phase = {"freeze": False}
+    held: dict = {}
+    calls: list[tuple[str, ...]] = []
+    resolves: list[str] = []
+    _install_plan_spies(monkeypatch, analyses_mod, phase, held, calls, resolves)
 
     service = _Service()
     analyses = Analyses(service, service)

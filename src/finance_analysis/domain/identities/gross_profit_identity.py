@@ -410,35 +410,16 @@ def _check_period(
 ) -> ProfitCheck:
     check = ProfitCheck(profit.key, axis, period)
     facts = profit.facts[axis][period]
-    valued = [fact for fact in facts if _raw_value(fact) is not None]
-    if len(valued) != 1:
-        check.issues.append(
-            {
-                "role": _PROFIT,
-                "reason": "ambiguous_value" if len(facts) > 1 else "missing_value",
-            }
-        )
-        for fact in facts:
-            _locate(check, fact, profit.key)
+    profit_fact = _unique_profit_fact(check, facts, profit.key)
+    if profit_fact is None:
         return check
-    profit_fact = valued[0]
-    _locate(check, profit_fact, profit.key)
     if not _formula_available(data, profit, profit_fact):
         check.issues.append({"role": _PROFIT, "reason": "formula_evidence_unavailable"})
         return check
     value_refs = _value_refs(data, profit_fact["cell_id"])
-    selected: dict[str, tuple[_Line, dict]] = {}
-    for role in ("revenue", _COGS):
-        matched, reason, peer = _select(
-            data, profit, profit_fact, role, axis, period, lines, value_refs
-        )
-        if reason:
-            check.issues.append({"role": role, "reason": reason})
-            if peer is not None:
-                _locate(check, peer, peer["row_key"])
-        if matched is not None:
-            selected[role] = matched
-            _locate(check, matched[1], matched[0].key)
+    selected = _select_profit_roles(
+        data, profit, profit_fact, axis, period, lines, value_refs, check
+    )
     if check.issues:
         return check
     revenue, cogs = selected["revenue"], selected[_COGS]
@@ -466,52 +447,121 @@ def _check_period(
     if _sign_conflict(data, cogs[0]):
         check.issues.append({"role": _COGS, "reason": "sign_evidence_conflict"})
         return check
+    return _complete_profit_check(
+        data, check, profit, profit_fact, revenue, cogs, formula_sign, composition
+    )
+
+
+def _unique_profit_fact(
+    check: ProfitCheck, facts: list[dict], profit_key: str
+) -> dict | None:
+    valued = [fact for fact in facts if _raw_value(fact) is not None]
+    if len(valued) != 1:
+        check.issues.append(
+            {
+                "role": _PROFIT,
+                "reason": "ambiguous_value" if len(facts) > 1 else "missing_value",
+            }
+        )
+        for fact in facts:
+            _locate(check, fact, profit_key)
+        return None
+    profit_fact = valued[0]
+    _locate(check, profit_fact, profit_key)
+    return profit_fact
+
+
+def _select_profit_roles(
+    data: AuditInput,
+    profit: _Line,
+    profit_fact: dict,
+    axis: str,
+    period: str,
+    lines: list[_Line],
+    value_refs,
+    check: ProfitCheck,
+) -> dict[str, tuple[_Line, dict]]:
+    selected: dict[str, tuple[_Line, dict]] = {}
+    for role in ("revenue", _COGS):
+        matched, reason, peer = _select(
+            data, profit, profit_fact, role, axis, period, lines, value_refs
+        )
+        if reason:
+            check.issues.append({"role": role, "reason": reason})
+            if peer is not None:
+                _locate(check, peer, peer["row_key"])
+        if matched is not None:
+            selected[role] = matched
+            _locate(check, matched[1], matched[0].key)
+    return selected
+
+
+def _complete_profit_check(
+    data: AuditInput,
+    check: ProfitCheck,
+    profit: _Line,
+    profit_fact: dict,
+    revenue: tuple[_Line, dict],
+    cogs: tuple[_Line, dict],
+    formula_sign,
+    composition,
+) -> ProfitCheck:
     check.currency = _currency(profit.row)
     check.factor = metadata_factor(profit.row)
     pairs = (("revenue", *revenue), (_COGS, *cogs), (_PROFIT, profit, profit_fact))
     with localcontext(prec=50):
-        for role, line, fact in pairs:
-            reason = _measure_issue(data, line.row, check.currency)
-            factor = metadata_factor(line.row)
-            raw = _raw_value(fact)
-            if reason:
-                check.issues.append({"role": role, "reason": reason})
-            elif factor is None or not factor.is_finite() or factor <= 0:
-                check.issues.append({"role": role, "reason": "scale_unknown"})
-            elif (
-                raw is None
-                or check.factor is None
-                or not check.factor.is_finite()
-                or check.factor <= 0
-            ):
-                check.issues.append({"role": role, "reason": "missing_value"})
-            else:
-                check.inputs.append(
-                    ProfitInput(
-                        role,
-                        declared_concept(line.binding),
-                        fact,
-                        raw,
-                        factor,
-                        raw * factor / check.factor,
-                    )
-                )
+        _collect_profit_inputs(data, check, pairs)
         if check.issues:
             check.inputs.clear()
             return check
-        by_role = {item.role: item for item in check.inputs}
-        cost = by_role[_COGS].value
-        role_sign = 1 if cost < 0 else -1
-        if cost == 0 and formula_sign is not None:
-            role_sign = formula_sign
-        if formula_sign is not None and formula_sign != role_sign:
-            check.inputs.clear()
-            check.issues.append({"role": _COGS, "reason": "sign_evidence_conflict"})
-            return check
-        check.expected = by_role["revenue"].value + cost * role_sign
-        check.published = by_role[_PROFIT].value
-        check.delta = check.expected - check.published
-        check.cogs_sign = "add" if role_sign > 0 else "subtract"
-        check.composition = composition
-        check.applicability = "revenue_and_cogs_only"
+        return _publish_profit_identity(check, formula_sign, composition)
+
+
+def _collect_profit_inputs(data: AuditInput, check: ProfitCheck, pairs) -> None:
+    for role, line, fact in pairs:
+        reason = _measure_issue(data, line.row, check.currency)
+        factor = metadata_factor(line.row)
+        raw = _raw_value(fact)
+        if reason:
+            check.issues.append({"role": role, "reason": reason})
+        elif factor is None or not factor.is_finite() or factor <= 0:
+            check.issues.append({"role": role, "reason": "scale_unknown"})
+        elif (
+            raw is None
+            or check.factor is None
+            or not check.factor.is_finite()
+            or check.factor <= 0
+        ):
+            check.issues.append({"role": role, "reason": "missing_value"})
+        else:
+            check.inputs.append(
+                ProfitInput(
+                    role,
+                    declared_concept(line.binding),
+                    fact,
+                    raw,
+                    factor,
+                    raw * factor / check.factor,
+                )
+            )
+
+
+def _publish_profit_identity(
+    check: ProfitCheck, formula_sign, composition
+) -> ProfitCheck:
+    by_role = {item.role: item for item in check.inputs}
+    cost = by_role[_COGS].value
+    role_sign = 1 if cost < 0 else -1
+    if cost == 0 and formula_sign is not None:
+        role_sign = formula_sign
+    if formula_sign is not None and formula_sign != role_sign:
+        check.inputs.clear()
+        check.issues.append({"role": _COGS, "reason": "sign_evidence_conflict"})
+        return check
+    check.expected = by_role["revenue"].value + cost * role_sign
+    check.published = by_role[_PROFIT].value
+    check.delta = check.expected - check.published
+    check.cogs_sign = "add" if role_sign > 0 else "subtract"
+    check.composition = composition
+    check.applicability = "revenue_and_cogs_only"
     return check

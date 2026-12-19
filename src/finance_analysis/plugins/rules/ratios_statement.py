@@ -79,27 +79,9 @@ class StatementReference(Rule):
 
     def check(self, data: AuditInput) -> list[Finding]:
         resolved = _resolve_actuals(data)
-        if resolved is None:
-            if data.periods and _has_statement_pair(data):
-                return [
-                    self.finding(
-                        data,
-                        params={"cause": "actual_unknown", "message": _ACTUAL_UNKNOWN},
-                    )
-                ]
-            return []
-        if resolved[0] == "ambiguous":
-            if not _has_statement_pair(data):
-                return []
-            return [_ambiguous_boundary(self, data, resolved[1], resolved[2])]
-        if resolved[0] == "traced_ambiguous":
-            if not _has_statement_pair(data):
-                return []
-            return [
-                _traced_ambiguous(
-                    self, data, resolved[1], resolved[2] if len(resolved) > 2 else []
-                )
-            ]
+        early = _statement_early(self, data, resolved)
+        if early is not None:
+            return early
         _kind, actual, source, end, *extra = resolved
         traced = extra[0] if extra else []
         notes = extra[1] if len(extra) > 1 else []
@@ -108,138 +90,12 @@ class StatementReference(Rule):
         axis_miss = False
         compared = False
         for concept in _STATEMENT_CONCEPTS:
-            primary = _primary(data, concept)
-            if primary is None:
-                continue
-            grain = _primary_grain(data, primary)
-            comparable = _on_row_axis(data, primary, _same_grain(actual, grain))
-            if source == "explicit" and not _boundary_hits_axis(data, primary, actual):
-                axis_miss = True
-                findings.append(
-                    self.finding(
-                        data,
-                        row_key=primary["row_key"],
-                        params={
-                            "cause": "actuals_end_axis_miss",
-                            "message": _AXIS_MISS,
-                            "actuals_end": end,
-                            "grain": grain or "",
-                            "axis_id": ",".join(
-                                sorted(_row_axes(data, primary.get("row_key") or ""))
-                            ),
-                        },
-                    )
-                )
-                continue
-            message = _STATEMENT_DIVERGENCE.format(grain=_grain_word(grain))
-            model_values = _cached(data, primary["row_key"])
-            for ref in _form_rows(data, concept, primary):
-                reported, scale_source = _reported_values(data, concept, ref)
-                overlap = False
-                gaps = False
-                for period in comparable:
-                    left, right, missing = _aligned_values(
-                        data, primary, ref, period, model_values, reported
-                    )
-                    if missing:
-                        unknown_year = missing == [_NO_YEAR]
-                        findings.append(
-                            self.finding(
-                                data,
-                                row_key=primary["row_key"],
-                                axis_id=period["axis_id"],
-                                period_id=period["period_id"],
-                                params={
-                                    "cause": "ytd_incomplete",
-                                    "concept": concept,
-                                    "message": (
-                                        _YTD_NO_YEAR.format(period=period["period_id"])
-                                        if unknown_year
-                                        else _YTD_GAP.format(
-                                            period=period["period_id"],
-                                            missing=", ".join(missing),
-                                        )
-                                    ),
-                                    "missing": [] if unknown_year else missing,
-                                    "actuals_source": source,
-                                    "actuals_end": end,
-                                    **(
-                                        {"scale_source": scale_source}
-                                        if scale_source
-                                        else {}
-                                    ),
-                                    **(
-                                        {"traced_cells": list(traced)} if traced else {}
-                                    ),
-                                    **noted,
-                                },
-                            )
-                        )
-                        gaps = True
-                        compared = True
-                        continue
-                    if left is None or right is None:
-                        continue
-                    overlap = True
-                    compared = True
-                    if _within(left, right):
-                        continue
-                    findings.append(
-                        self.finding(
-                            data,
-                            row_key=primary["row_key"],
-                            axis_id=period["axis_id"],
-                            period_id=period["period_id"],
-                            params={
-                                "concept": concept,
-                                "message": message,
-                                "model": str(left),
-                                "reported": str(right),
-                                "actuals_source": source,
-                                "actuals_end": end,
-                                **({"traced_cells": list(traced)} if traced else {}),
-                                "cells": _named_cells(
-                                    data,
-                                    primary["row_key"],
-                                    ref["row_key"],
-                                    [],
-                                    period["period_id"],
-                                ),
-                                **(
-                                    {"scale_source": scale_source}
-                                    if scale_source
-                                    else {}
-                                ),
-                                **noted,
-                            },
-                        )
-                    )
-                if not overlap and not gaps:
-                    start = _first_filled(data, ref.get("row_key"))
-                    finish = _order(comparable)[-1] if comparable else None
-                    if start is not None and finish is not None:
-                        findings.append(
-                            self.finding(
-                                data,
-                                row_key=primary["row_key"],
-                                params={
-                                    "cause": "actuals_no_overlap",
-                                    "message": _NO_OVERLAP.format(
-                                        end=finish.get("period_id"),
-                                        start=start.get("period_id"),
-                                    ),
-                                    "actuals_source": source,
-                                    "actuals_end": end,
-                                    "fact_end": finish.get("period_id"),
-                                    "form_start": start.get("period_id"),
-                                    **(
-                                        {"traced_cells": list(traced)} if traced else {}
-                                    ),
-                                    **noted,
-                                },
-                            )
-                        )
-                        compared = True
+            found, missed, saw = _compare_statement_concept(
+                self, data, concept, actual, source, end, traced, noted
+            )
+            findings.extend(found)
+            axis_miss = axis_miss or missed
+            compared = compared or saw
         if axis_miss and not compared and _has_statement_pair(data):
             findings.append(
                 self.finding(
@@ -247,6 +103,258 @@ class StatementReference(Rule):
                 )
             )
         return findings
+
+
+def _statement_early(rule: StatementReference, data: AuditInput, resolved):
+    if resolved is None:
+        if data.periods and _has_statement_pair(data):
+            return [
+                rule.finding(
+                    data,
+                    params={"cause": "actual_unknown", "message": _ACTUAL_UNKNOWN},
+                )
+            ]
+        return []
+    if resolved[0] == "ambiguous":
+        if not _has_statement_pair(data):
+            return []
+        return [_ambiguous_boundary(rule, data, resolved[1], resolved[2])]
+    if resolved[0] == "traced_ambiguous":
+        if not _has_statement_pair(data):
+            return []
+        return [
+            _traced_ambiguous(
+                rule, data, resolved[1], resolved[2] if len(resolved) > 2 else []
+            )
+        ]
+    return None
+
+
+def _compare_statement_concept(
+    rule, data, concept, actual, source, end, traced, noted
+) -> tuple[list[Finding], bool, bool]:
+    primary = _primary(data, concept)
+    if primary is None:
+        return [], False, False
+    grain = _primary_grain(data, primary)
+    comparable = _on_row_axis(data, primary, _same_grain(actual, grain))
+    if source == "explicit" and not _boundary_hits_axis(data, primary, actual):
+        return (
+            [
+                rule.finding(
+                    data,
+                    row_key=primary["row_key"],
+                    params={
+                        "cause": "actuals_end_axis_miss",
+                        "message": _AXIS_MISS,
+                        "actuals_end": end,
+                        "grain": grain or "",
+                        "axis_id": ",".join(
+                            sorted(_row_axes(data, primary.get("row_key") or ""))
+                        ),
+                    },
+                )
+            ],
+            True,
+            False,
+        )
+    message = _STATEMENT_DIVERGENCE.format(grain=_grain_word(grain))
+    model_values = _cached(data, primary["row_key"])
+    findings: list[Finding] = []
+    compared = False
+    for ref in _form_rows(data, concept, primary):
+        found, saw = _compare_statement_form(
+            rule,
+            data,
+            concept,
+            primary,
+            ref,
+            comparable,
+            model_values,
+            message,
+            source,
+            end,
+            traced,
+            noted,
+        )
+        findings.extend(found)
+        compared = compared or saw
+    return findings, False, compared
+
+
+def _compare_statement_form(
+    rule,
+    data,
+    concept,
+    primary,
+    ref,
+    comparable,
+    model_values,
+    message,
+    source,
+    end,
+    traced,
+    noted,
+) -> tuple[list[Finding], bool]:
+    reported, scale_source = _reported_values(data, concept, ref)
+    findings: list[Finding] = []
+    overlap = False
+    gaps = False
+    compared = False
+    for period in comparable:
+        left, right, missing = _aligned_values(
+            data, primary, ref, period, model_values, reported
+        )
+        if missing:
+            findings.append(
+                _ytd_gap_finding(
+                    rule,
+                    data,
+                    concept,
+                    primary,
+                    period,
+                    missing,
+                    source,
+                    end,
+                    scale_source,
+                    traced,
+                    noted,
+                )
+            )
+            gaps = True
+            compared = True
+            continue
+        if left is None or right is None:
+            continue
+        overlap = True
+        compared = True
+        if _within(left, right):
+            continue
+        findings.append(
+            _statement_mismatch_finding(
+                rule,
+                data,
+                concept,
+                primary,
+                ref,
+                period,
+                left,
+                right,
+                message,
+                source,
+                end,
+                scale_source,
+                traced,
+                noted,
+            )
+        )
+    if not overlap and not gaps:
+        start = _first_filled(data, ref.get("row_key"))
+        finish = _order(comparable)[-1] if comparable else None
+        if start is not None and finish is not None:
+            findings.append(
+                rule.finding(
+                    data,
+                    row_key=primary["row_key"],
+                    params={
+                        "cause": "actuals_no_overlap",
+                        "message": _NO_OVERLAP.format(
+                            end=finish.get("period_id"),
+                            start=start.get("period_id"),
+                        ),
+                        "actuals_source": source,
+                        "actuals_end": end,
+                        "fact_end": finish.get("period_id"),
+                        "form_start": start.get("period_id"),
+                        **({"traced_cells": list(traced)} if traced else {}),
+                        **noted,
+                    },
+                )
+            )
+            compared = True
+    return findings, compared
+
+
+def _ytd_gap_finding(
+    rule,
+    data,
+    concept,
+    primary,
+    period,
+    missing,
+    source,
+    end,
+    scale_source,
+    traced,
+    noted,
+) -> Finding:
+    unknown_year = missing == [_NO_YEAR]
+    return rule.finding(
+        data,
+        row_key=primary["row_key"],
+        axis_id=period["axis_id"],
+        period_id=period["period_id"],
+        params={
+            "cause": "ytd_incomplete",
+            "concept": concept,
+            "message": (
+                _YTD_NO_YEAR.format(period=period["period_id"])
+                if unknown_year
+                else _YTD_GAP.format(
+                    period=period["period_id"],
+                    missing=", ".join(missing),
+                )
+            ),
+            "missing": [] if unknown_year else missing,
+            "actuals_source": source,
+            "actuals_end": end,
+            **({"scale_source": scale_source} if scale_source else {}),
+            **({"traced_cells": list(traced)} if traced else {}),
+            **noted,
+        },
+    )
+
+
+def _statement_mismatch_finding(
+    rule,
+    data,
+    concept,
+    primary,
+    ref,
+    period,
+    left,
+    right,
+    message,
+    source,
+    end,
+    scale_source,
+    traced,
+    noted,
+) -> Finding:
+    return rule.finding(
+        data,
+        row_key=primary["row_key"],
+        axis_id=period["axis_id"],
+        period_id=period["period_id"],
+        params={
+            "concept": concept,
+            "message": message,
+            "model": str(left),
+            "reported": str(right),
+            "actuals_source": source,
+            "actuals_end": end,
+            **({"traced_cells": list(traced)} if traced else {}),
+            "cells": _named_cells(
+                data,
+                primary["row_key"],
+                ref["row_key"],
+                [],
+                period["period_id"],
+            ),
+            **({"scale_source": scale_source} if scale_source else {}),
+            **noted,
+        },
+    )
 
 
 def _reported_values(

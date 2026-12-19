@@ -22,6 +22,12 @@ from finance_analysis.domain.kernel import job_id as check_job
 
 
 def register(app, settings, *, actor, limited, support, calc) -> None:
+    _register_book_load(app, settings, actor=actor, limited=limited, support=support)
+    _register_book_reads(app, settings, actor=actor, limited=limited, support=support)
+    _register_book_calcs(app, calc=calc)
+
+
+def _register_book_load(app, settings, *, actor, limited, support) -> None:
     @app.post("/v1/books/{job_id}:load")
     async def load_book(job_id: str, request: Request, service: ServiceDep):
         checked = check_job(job_id)
@@ -75,6 +81,8 @@ def register(app, settings, *, actor, limited, support, calc) -> None:
         finally:
             app.state.inflight -= 1
 
+
+def _register_book_reads(app, settings, *, actor, limited, support) -> None:
     @app.get("/v1/books/{job_id}/builds")
     async def list_builds(
         job_id: str,
@@ -136,6 +144,8 @@ def register(app, settings, *, actor, limited, support, calc) -> None:
             )
         return view.body
 
+
+def _register_book_calcs(app, *, calc) -> None:
     @app.post("/v1/books/{job_id}/series")
     async def series(job_id: str, request: Request, service: ServiceDep):
         return await calc(job_id, request, service.queries.series, service=service)

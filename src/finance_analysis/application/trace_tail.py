@@ -170,6 +170,92 @@ def log_trace_metrics(*, cells: int, dropped: int, additions: int) -> None:
     )
 
 
+def _trace_payload(
+    analysis_id,
+    execution_id,
+    *,
+    periods,
+    fact_uses,
+    evidence,
+    retention,
+    moment,
+    execution_source,
+    actor_fields,
+):
+    view = (
+        view_from_evidence(evidence)
+        if evidence is not None
+        else limit_trace(periods or [], fact_uses=fact_uses)
+    )
+    if execution_source is not None:
+        view["execution_source"] = execution_source
+    for key in (
+        "actor_type",
+        "actor_id",
+        "confirmation_kind",
+        "binding_key",
+        "state_seq",
+        "inputs",
+    ):
+        if actor_fields is not None and key in actor_fields:
+            view[key] = actor_fields[key]
+    policy = retention_policy(retention, now=moment)
+    dropped = list(view.pop("dropped_cells", []))
+    key = _object_key(analysis_id, execution_id)
+    envelope = {
+        "analysis_id": analysis_id,
+        "execution_id": execution_id,
+        "dropped_cells": dropped,
+    }
+    body = fit_object(view, envelope, byte_limit=OBJECT_BYTE_LIMIT)
+    return view, body, key, policy
+
+
+async def _write_trace_object(
+    store, pointer, analysis_id, execution_id, key, body, policy
+):
+    wrote = False
+    try:
+        await store.put_if_absent(key, body)
+        wrote = True
+    except AlreadyExists:
+        wrote = False
+    except Exception as exc:
+        raise TracePublishError("put", execution_id) from exc
+    if not wrote:
+        try:
+            found = await store.get(key)
+        except Exception as exc:
+            raise TracePublishError("put", execution_id) from exc
+        if found != body:
+            raise TracePublishError("put", execution_id) from InvalidArgument(
+                "след с этим execution_id уже записан другим телом"
+            )
+    slot = "pending_retention" if policy is not None else "pending_commit"
+    try:
+        pointer.set_state(analysis_id, execution_id, slot)
+    except Exception as exc:
+        raise TracePublishError("pointer", execution_id) from exc
+    return slot
+
+
+async def _hold_trace_object(pointer, analysis_id, execution_id, key, policy, retainer):
+    if policy is None or retainer is None:
+        raise TracePublishError("retention", execution_id) from InvalidArgument(
+            "для удержания нужен замок объекта"
+        )
+    try:
+        await retainer.hold(key, mode=policy.mode, until=policy.until)
+    except Exception as exc:
+        raise TracePublishError("retention", execution_id) from exc
+    slot = "pending_commit"
+    try:
+        pointer.set_state(analysis_id, execution_id, slot)
+    except Exception as exc:
+        raise TracePublishError("pointer", execution_id) from exc
+    return slot
+
+
 async def publish_trace(
     store,
     pointer,
@@ -200,32 +286,17 @@ async def publish_trace(
     """
 
     moment = now or datetime.now(UTC)
-    view = (
-        view_from_evidence(evidence)
-        if evidence is not None
-        else limit_trace(periods or [], fact_uses=fact_uses)
+    view, body, key, policy = _trace_payload(
+        analysis_id,
+        execution_id,
+        periods=periods,
+        fact_uses=fact_uses,
+        evidence=evidence,
+        retention=retention,
+        moment=moment,
+        execution_source=execution_source,
+        actor_fields=actor_fields,
     )
-    if execution_source is not None:
-        view["execution_source"] = execution_source
-    for key in (
-        "actor_type",
-        "actor_id",
-        "confirmation_kind",
-        "binding_key",
-        "state_seq",
-        "inputs",
-    ):
-        if actor_fields is not None and key in actor_fields:
-            view[key] = actor_fields[key]
-    policy = retention_policy(retention, now=moment)
-    dropped = list(view.pop("dropped_cells", []))
-    key = _object_key(analysis_id, execution_id)
-    envelope = {
-        "analysis_id": analysis_id,
-        "execution_id": execution_id,
-        "dropped_cells": dropped,
-    }
-    body = fit_object(view, envelope, byte_limit=OBJECT_BYTE_LIMIT)
     retained = None if policy is None else policy.until.isoformat()
     try:
         slot = pointer.reserve(
@@ -247,28 +318,9 @@ async def publish_trace(
             store, pointer, analysis_id=analysis_id, execution_id=execution_id
         )
     if slot in {"reserved", "pending_object", "pending"}:
-        wrote = False
-        try:
-            await store.put_if_absent(key, body)
-            wrote = True
-        except AlreadyExists:
-            wrote = False
-        except Exception as exc:
-            raise TracePublishError("put", execution_id) from exc
-        if not wrote:
-            try:
-                found = await store.get(key)
-            except Exception as exc:
-                raise TracePublishError("put", execution_id) from exc
-            if found != body:
-                raise TracePublishError("put", execution_id) from InvalidArgument(
-                    "след с этим execution_id уже записан другим телом"
-                )
-        slot = "pending_retention" if policy is not None else "pending_commit"
-        try:
-            pointer.set_state(analysis_id, execution_id, slot)
-        except Exception as exc:
-            raise TracePublishError("pointer", execution_id) from exc
+        slot = await _write_trace_object(
+            store, pointer, analysis_id, execution_id, key, body, policy
+        )
     if slot in {"pending_retention", "pending_commit"}:
         await _require_same_body(
             store,
@@ -279,19 +331,9 @@ async def publish_trace(
             retainer=retainer,
         )
     if slot == "pending_retention":
-        if policy is None or retainer is None:
-            raise TracePublishError("retention", execution_id) from InvalidArgument(
-                "для удержания нужен замок объекта"
-            )
-        try:
-            await retainer.hold(key, mode=policy.mode, until=policy.until)
-        except Exception as exc:
-            raise TracePublishError("retention", execution_id) from exc
-        slot = "pending_commit"
-        try:
-            pointer.set_state(analysis_id, execution_id, slot)
-        except Exception as exc:
-            raise TracePublishError("pointer", execution_id) from exc
+        slot = await _hold_trace_object(
+            pointer, analysis_id, execution_id, key, policy, retainer
+        )
     row = {
         "analysis_id": analysis_id,
         "execution_id": execution_id,

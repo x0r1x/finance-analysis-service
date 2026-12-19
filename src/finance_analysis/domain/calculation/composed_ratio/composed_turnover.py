@@ -19,6 +19,67 @@ from .composed_messages import STOCK_DISAGREE as _STOCK_DISAGREE
 from .fold import line as _line
 
 
+def _turnover_sheet_stock(
+    facts,
+    periods,
+    aligned,
+    primaries,
+    home_name,
+    book,
+    earlier,
+    axis,
+    axis_series,
+    borrowed_rows,
+    opening_rows,
+    chosen_row,
+):
+    stock_binding = primaries[home_name]
+    stock_facts = facts
+    if earlier is not None and axis == earlier[0]:
+        _ignored, _first, stock_binding, stock_facts = earlier
+    if book is not None and book.observations is not None:
+        owner = stock_binding.get("binding_key")
+        book.observations = [
+            obs
+            for obs in book.observations
+            if obs.concept != home_name
+            or (owner is not None and obs.binding_key != owner)
+        ]
+    rebuilt = _sums(
+        stock_facts,
+        stock_binding,
+        aligned,
+        periods,
+        sheet=False,
+        book=book,
+        concept=home_name,
+    )
+    den_series = {**axis_series, home_name: rebuilt}
+    if not borrowed_rows:
+        return den_series, None
+    prepared, ambiguous = _usable_openings(
+        facts,
+        opening_rows,
+        chosen_row,
+        periods,
+        aligned,
+        False,
+        None,
+        home_name,
+    )
+    borrowed, owners, slots = _borrowed_openings(rebuilt, prepared, ambiguous)
+    den_openings = (
+        borrowed,
+        [
+            item
+            for item in periods
+            if (item.get("axis_id"), item.get("period_id")) in slots
+        ],
+    )
+    den_owners = {key: _binding_id(owner) for key, owner in owners.items()}
+    return den_series, (den_openings, den_owners, owners)
+
+
 def choose_turnover(
     *,
     metric,
@@ -112,52 +173,22 @@ def choose_turnover(
         fold_basis = {**basis, "cogs": row_basis}
         numerator_series = {**series, "cogs": rekeyed}
         if sheet:
-            stock_binding = primaries[home_name]
-            stock_facts = facts
-            if earlier is not None and axis == earlier[0]:
-                _ignored, _first, stock_binding, stock_facts = earlier
-            if book is not None and book.observations is not None:
-                owner = stock_binding.get("binding_key")
-                book.observations = [
-                    obs
-                    for obs in book.observations
-                    if obs.concept != home_name
-                    or (owner is not None and obs.binding_key != owner)
-                ]
-            rebuilt = _sums(
-                stock_facts,
-                stock_binding,
-                aligned,
+            den_series, rebuilt = _turnover_sheet_stock(
+                facts,
                 periods,
-                sheet=False,
-                book=book,
-                concept=home_name,
+                aligned,
+                primaries,
+                home_name,
+                book,
+                earlier,
+                axis,
+                axis_series,
+                borrowed_rows,
+                opening_rows,
+                chosen_row,
             )
-            den_series = {**axis_series, home_name: rebuilt}
-            if borrowed_rows:
-                prepared, ambiguous = _usable_openings(
-                    facts,
-                    opening_rows,
-                    chosen_row,
-                    periods,
-                    aligned,
-                    False,
-                    None,
-                    home_name,
-                )
-                borrowed, owners, slots = _borrowed_openings(
-                    rebuilt, prepared, ambiguous
-                )
-                den_openings = (
-                    borrowed,
-                    [
-                        item
-                        for item in periods
-                        if (item.get("axis_id"), item.get("period_id")) in slots
-                    ],
-                )
-                den_owners = {key: _binding_id(owner) for key, owner in owners.items()}
-                den_rows = owners
+            if rebuilt is not None:
+                den_openings, den_owners, den_rows = rebuilt
     elif held_problem:
         return {
             "stop": _line(

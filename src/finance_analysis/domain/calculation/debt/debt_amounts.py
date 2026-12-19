@@ -332,6 +332,77 @@ def _gaap_lease(period, periods, facts, bindings, flag: bool):
     return amount, missing, anomaly, part
 
 
+def _take_lease_bucket(bucket, grouped, period, periods, facts, *, historical: bool):
+    if historical:
+        value, problem, flagged, cells, _scaled_amount = _stock(
+            period, periods, facts, grouped[bucket]
+        )
+        if value in (None, Decimal(0)) and problem is None:
+            dashes = [
+                dash
+                for row in grouped[bucket]
+                if (dash := _dash_zero([row], period, periods, facts)) is not None
+            ]
+            if dashes:
+                cells.extend(dash["cell_id"] for dash in dashes if dash.get("cell_id"))
+                return Decimal(0), flagged, cells, False
+        return value, flagged, cells, problem == "conflict"
+    values = []
+    cells = []
+    flagged = False
+    for row in grouped[bucket]:
+        value, problem, flag, row_cells, _scaled_amount = _stock(
+            period, periods, facts, [row]
+        )
+        if problem == "conflict":
+            return None, True, row_cells, True
+        if flag:
+            flagged = True
+        if value is not None:
+            values.append(value)
+            cells.extend(row_cells)
+    if not values:
+        return None, flagged, cells, False
+    return sum(values, Decimal(0)), flagged, cells, False
+
+
+def _lease_subaccounts(grouped, take, period, periods, facts):
+    # shortcut: дебет 76.07.5 и 76.07.9 вычитается по модулю, живую книгу сверяет E1.
+    # Все четыре субсчёта обязательны. Нет строки или нет числа — не ноль.
+    pieces = {}
+    cells = []
+    conflict = False
+    missing = []
+    anomaly = False
+    for key in _REQUIRED_SUBACCOUNTS:
+        code = f"76.07.{key}"
+        if not grouped[key]:
+            missing.append(code)
+            continue
+        value, flagged, row_cells, row_conflict = take(key)
+        anomaly = anomaly or flagged
+        cells.extend(row_cells)
+        if row_conflict:
+            conflict = True
+            continue
+        if value is None:
+            dash = _dash_zero(grouped[key], period, periods, facts)
+            if dash is not None:
+                value = Decimal(0)
+                if cell := dash.get("cell_id"):
+                    cells.append(cell)
+        if value is None:
+            missing.append(code)
+            continue
+        pieces[key] = value
+    if missing:
+        return None, "pv_hypothesis", "76", anomaly, False, cells, missing
+    if conflict:
+        return None, "pv_hypothesis", "76", anomaly, True, cells, []
+    amount = _lease_subaccount_net(pieces[key] for key in _REQUIRED_SUBACCOUNTS)
+    return amount, "pv_hypothesis", "76", anomaly, False, cells, []
+
+
 def _lease_amount(period, periods, facts, rows, *, historical: bool = False):
     grouped = defaultdict(list)
     for row in rows:
@@ -340,74 +411,12 @@ def _lease_amount(period, periods, facts, rows, *, historical: bool = False):
     anomaly = False
 
     def take(bucket: str):
-        if historical:
-            value, problem, flagged, cells, _scaled_amount = _stock(
-                period, periods, facts, grouped[bucket]
-            )
-            if value in (None, Decimal(0)) and problem is None:
-                dashes = [
-                    dash
-                    for row in grouped[bucket]
-                    if (dash := _dash_zero([row], period, periods, facts)) is not None
-                ]
-                if dashes:
-                    cells.extend(
-                        dash["cell_id"] for dash in dashes if dash.get("cell_id")
-                    )
-                    return Decimal(0), flagged, cells, False
-            return value, flagged, cells, problem == "conflict"
-        values = []
-        cells = []
-        flagged = False
-        for row in grouped[bucket]:
-            value, problem, flag, row_cells, _scaled_amount = _stock(
-                period, periods, facts, [row]
-            )
-            if problem == "conflict":
-                return None, True, row_cells, True
-            if flag:
-                flagged = True
-            if value is not None:
-                values.append(value)
-                cells.extend(row_cells)
-        if not values:
-            return None, flagged, cells, False
-        return sum(values, Decimal(0)), flagged, cells, False
+        return _take_lease_bucket(
+            bucket, grouped, period, periods, facts, historical=historical
+        )
 
     if any(grouped[key] for key in _REQUIRED_SUBACCOUNTS):
-        # shortcut: дебет 76.07.5 и 76.07.9 вычитается по модулю, живую книгу сверяет E1.
-        # Все четыре субсчёта обязательны. Нет строки или нет числа — не ноль.
-        pieces = {}
-        cells = []
-        conflict = False
-        missing = []
-        for key in _REQUIRED_SUBACCOUNTS:
-            code = f"76.07.{key}"
-            if not grouped[key]:
-                missing.append(code)
-                continue
-            value, flagged, row_cells, row_conflict = take(key)
-            anomaly = anomaly or flagged
-            cells.extend(row_cells)
-            if row_conflict:
-                conflict = True
-                continue
-            if value is None:
-                dash = _dash_zero(grouped[key], period, periods, facts)
-                if dash is not None:
-                    value = Decimal(0)
-                    if cell := dash.get("cell_id"):
-                        cells.append(cell)
-            if value is None:
-                missing.append(code)
-                continue
-            pieces[key] = value
-        if missing:
-            return None, "pv_hypothesis", "76", anomaly, False, cells, missing
-        if conflict:
-            return None, "pv_hypothesis", "76", anomaly, True, cells, []
-        amount = _lease_subaccount_net(pieces[key] for key in _REQUIRED_SUBACCOUNTS)
-        return amount, "pv_hypothesis", "76", anomaly, False, cells, []
+        return _lease_subaccounts(grouped, take, period, periods, facts)
     if historical and not grouped["total"]:
         long, long_flag, long_cells, long_conflict = take("long")
         short, short_flag, short_cells, short_conflict = take("short")

@@ -68,7 +68,7 @@ PHASE3 = {"sculpting_deviation", "period_grain_mismatch", "missing_total_row"}
 
 def test_registry_covers_phase1_table():
     registry = load_rules()
-    assert PHASE1 | PHASE2 | PHASE3 <= set(registry)
+    assert set(registry) >= PHASE1 | PHASE2 | PHASE3
     assert all(registry[code].phase == 2 for code in PHASE2)
     assert all(registry[code].phase == 3 for code in PHASE3)
     for rule in registry.values():

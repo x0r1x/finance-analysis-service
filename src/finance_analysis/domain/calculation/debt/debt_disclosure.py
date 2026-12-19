@@ -158,6 +158,44 @@ def _disclosure_identity_mismatch(row, alias, *, definitive: bool = False) -> bo
     )
 
 
+def _disclosure_broken_edge(
+    fact,
+    alias,
+    candidates,
+    resolved_by_row,
+    ends,
+    proof,
+    currency,
+    local_scales,
+    conflict,
+):
+    if _foreign_phase_candidates(fact, candidates, ends):
+        # Формула из другой явной фазы не доказывает единицы этого компонента.
+        return fact
+    if (
+        len(proof) == 1
+        and currency
+        and local_scales
+        and _unrelated_disclosure_source(fact, alias, candidates, resolved_by_row, ends)
+    ):
+        # Do not borrow anything from the unrelated branch. Local
+        # evidence must establish currency, multiplier and amount.
+        if _verified_disclosure_amount(fact, next(iter(local_scales))) is None:
+            return conflict
+        return {**fact, "disclosure_currency": next(iter(currency))}
+    # A source pointer can be a legitimate copy of an unrelated Excel
+    # value. An inapplicable stand-alone link attests nothing about the
+    # debt component. But a partial chain cannot attest a currency;
+    # nor may an inapplicable origin justify scaled, unlabelled debt.
+    if (
+        len(proof) > 1
+        or any(item.get("value_source_cell") for item in candidates)
+        or (local_scales and not currency)
+    ):
+        return conflict
+    return fact
+
+
 def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
     aliases = by_row.get(fact.get("row_key"), ())
     if len(aliases) != 1:
@@ -179,33 +217,17 @@ def _disclosure_measurement(fact, by_cell, by_row, resolved_by_row, ends):
         candidates = by_cell.get(target, ())
         edge = _disclosure_source(source, row, candidates, by_row, ends)
         if edge is None:
-            if _foreign_phase_candidates(fact, candidates, ends):
-                # Формула из другой явной фазы не доказывает единицы этого компонента.
-                return fact
-            if (
-                len(proof) == 1
-                and currency
-                and local_scales
-                and _unrelated_disclosure_source(
-                    fact, alias, candidates, resolved_by_row, ends
-                )
-            ):
-                # Do not borrow anything from the unrelated branch. Local
-                # evidence must establish currency, multiplier and amount.
-                if _verified_disclosure_amount(fact, next(iter(local_scales))) is None:
-                    return conflict
-                return {**fact, "disclosure_currency": next(iter(currency))}
-            # A source pointer can be a legitimate copy of an unrelated Excel
-            # value. An inapplicable stand-alone link attests nothing about the
-            # debt component. But a partial chain cannot attest a currency;
-            # nor may an inapplicable origin justify scaled, unlabelled debt.
-            if (
-                len(proof) > 1
-                or any(item.get("value_source_cell") for item in candidates)
-                or (local_scales and not currency)
-            ):
-                return conflict
-            return fact
+            return _disclosure_broken_edge(
+                fact,
+                alias,
+                candidates,
+                resolved_by_row,
+                ends,
+                proof,
+                currency,
+                local_scales,
+                conflict,
+            )
         source, row = edge
         seen.add(target)
         known, factors, source_valid = _row_measure(row, source, explicit_currency=True)

@@ -390,26 +390,27 @@ def _nominal(choice: str) -> ExecutionBranchDefinition:
     )
 
 
-def branch_for(
-    metric: str,
-    *,
-    variant: str | None = None,
-    profile: Mapping[str, object] | None = None,
-    lease_mode: str | None = None,
-) -> ExecutionBranchDefinition | None:
-    """Ветвь этого вызова. None — флаги не выбраны, калькулятор сам пишет прежний отказ."""
+_NO_BRANCH = object()
 
+
+def _named_branch(metric, variant, profile, lease_mode):
     if metric in {"adscr", "dscr_min", "dscr_avg"} and _is_housing(variant, profile):
         parsed = housing_flags(profile)
         if isinstance(parsed, str):
             return None
         return _housing(metric, parsed[1], parsed[2])
-    if metric == "adscr":
-        return ADSCR
-    if metric == "dscr_min":
-        return DSCR_MIN
-    if metric == "dscr_avg":
-        return DSCR_AVG
+    fixed = {
+        "adscr": ADSCR,
+        "dscr_min": DSCR_MIN,
+        "dscr_avg": DSCR_AVG,
+        "plcr": PLCR,
+        "fcff": FCFF,
+        "npv": NPV,
+        "irr": IRR,
+        "escrow_blended_rate": ESCROW,
+    }
+    if metric in fixed:
+        return fixed[metric]
     if metric == "dscr" and (
         variant == "cash_covenant"
         or _named(profile, "dscr_definition") == "cash_covenant"
@@ -425,14 +426,6 @@ def branch_for(
         if choice in {"cbr590", "domrf"}:
             return _nominal(choice)
         return LLCR
-    if metric == "plcr":
-        return PLCR
-    if metric == "fcff":
-        return FCFF
-    if metric == "npv":
-        return NPV
-    if metric == "irr":
-        return IRR
     if metric == "icr_lease" and lease_mode in {"direct", "pair"}:
         return LEASE_DIRECT if lease_mode == "direct" else LEASE_PAIR
     if metric == "icr" and (
@@ -447,8 +440,21 @@ def branch_for(
         }:
             return None
         return _bank(kind, mode)
-    if metric == "escrow_blended_rate":
-        return ESCROW
+    return _NO_BRANCH
+
+
+def branch_for(
+    metric: str,
+    *,
+    variant: str | None = None,
+    profile: Mapping[str, object] | None = None,
+    lease_mode: str | None = None,
+) -> ExecutionBranchDefinition | None:
+    """Ветвь этого вызова. None — флаги не выбраны, калькулятор сам пишет прежний отказ."""
+
+    named = _named_branch(metric, variant, profile, lease_mode)
+    if named is not _NO_BRANCH:
+        return named
     return None
 
 

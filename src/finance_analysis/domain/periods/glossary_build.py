@@ -451,76 +451,93 @@ def _relations(body: dict, name: str, known: set[str]) -> tuple[ConceptRelation,
     прежний список cfads называл ещё идентификаторы метрик. Рядом с `relations` старые ключи отвергаются.
     """
 
-    legacy = [key for key in ("composition", "related") if key in body]
-    if legacy and "relations" in body:
-        raise GlossaryInvalid([name, "legacy:relations"])
-    raw = body.get("relations")
-    if legacy:
-        raw = {}
-        if "composition" in body:
-            raw["composed_of"] = body["composition"]
-        related = body.get("related")
-        if isinstance(related, list):
-            kept = [item for item in related if isinstance(item, str) and item in known]
-            if kept:
-                raw["related_to"] = kept
-        elif "related" in body:
-            raise GlossaryInvalid([name, "related"])
-        if not raw:
-            return ()
+    raw = _relation_source(body, name, known)
     if raw is None:
         return ()
     if not isinstance(raw, dict):
         raise GlossaryInvalid([name, "relations"])
+    return _collect_relations(raw, name)
+
+
+def _relation_source(body: dict, name: str, known: set[str]):
+    legacy = [key for key in ("composition", "related") if key in body]
+    if legacy and "relations" in body:
+        raise GlossaryInvalid([name, "legacy:relations"])
+    if not legacy:
+        return body.get("relations")
+    raw: dict = {}
+    if "composition" in body:
+        raw["composed_of"] = body["composition"]
+    related = body.get("related")
+    if isinstance(related, list):
+        kept = [item for item in related if isinstance(item, str) and item in known]
+        if kept:
+            raw["related_to"] = kept
+    elif "related" in body:
+        raise GlossaryInvalid([name, "related"])
+    return raw or None
+
+
+def _collect_relations(raw: dict, name: str) -> tuple[ConceptRelation, ...]:
     found: list[ConceptRelation] = []
     seen: set[tuple[str, str]] = set()
     for kind, targets in raw.items():
         label = str(kind)
-        if label not in RELATION_TYPES:
-            raise GlossaryInvalid(
-                [
-                    name,
-                    f"unknown:{label}",
-                    f"понятие «{name}»: неизвестный тип отношения «{label}»",
-                ]
-            )
-        if not RELATION_TYPES[label].active:
-            raise GlossaryInvalid(
-                [
-                    name,
-                    f"reserved:{label}",
-                    f"понятие «{name}»: тип «{label}» зарезервирован и в данных не принимается",
-                ]
-            )
-        if not isinstance(targets, list) or not targets:
-            raise GlossaryInvalid(
-                [name, label, f"понятие «{name}»: у отношения «{label}» нет целей"]
-            )
+        _check_relation_kind(name, label, targets)
         for item in targets:
-            if not isinstance(item, str):
-                raise GlossaryInvalid([name, label])
-            target = check_concept_id(item)
-            if target == name:
-                raise GlossaryInvalid(
-                    [
-                        name,
-                        f"cycle:{label}",
-                        target,
-                        f"отношение «{label}» не может указывать «{name}» на себя",
-                    ]
-                )
-            if (label, target) in seen:
-                raise GlossaryInvalid(
-                    [
-                        name,
-                        f"duplicate:{label}",
-                        target,
-                        f"отношение «{label}» у «{name}» повторяет «{target}»",
-                    ]
-                )
-            seen.add((label, target))
-            found.append(ConceptRelation(label, target))
+            found.append(_one_relation(name, label, item, seen))
     return tuple(found)
+
+
+def _check_relation_kind(name: str, label: str, targets) -> None:
+    if label not in RELATION_TYPES:
+        raise GlossaryInvalid(
+            [
+                name,
+                f"unknown:{label}",
+                f"понятие «{name}»: неизвестный тип отношения «{label}»",
+            ]
+        )
+    if not RELATION_TYPES[label].active:
+        raise GlossaryInvalid(
+            [
+                name,
+                f"reserved:{label}",
+                f"понятие «{name}»: тип «{label}» зарезервирован и в данных не принимается",
+            ]
+        )
+    if not isinstance(targets, list) or not targets:
+        raise GlossaryInvalid(
+            [name, label, f"понятие «{name}»: у отношения «{label}» нет целей"]
+        )
+
+
+def _one_relation(
+    name: str, label: str, item, seen: set[tuple[str, str]]
+) -> ConceptRelation:
+    if not isinstance(item, str):
+        raise GlossaryInvalid([name, label])
+    target = check_concept_id(item)
+    if target == name:
+        raise GlossaryInvalid(
+            [
+                name,
+                f"cycle:{label}",
+                target,
+                f"отношение «{label}» не может указывать «{name}» на себя",
+            ]
+        )
+    if (label, target) in seen:
+        raise GlossaryInvalid(
+            [
+                name,
+                f"duplicate:{label}",
+                target,
+                f"отношение «{label}» у «{name}» повторяет «{target}»",
+            ]
+        )
+    seen.add((label, target))
+    return ConceptRelation(label, target)
 
 
 def _check_relations(concepts: Mapping[str, Concept]) -> None:

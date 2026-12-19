@@ -82,106 +82,21 @@ def cash_balance_profile(
     query: CashProfileQuery,
 ) -> _Row:
     """Report the minimum at workbook scale; never infer financing from another row."""
-    by_key = {
-        row["row_key"]: row
-        for row in rows
-        if row.get("row_key")
-        and row.get("kind") == "fact"
-        and not row.get("check_row")
-        and normalize_label(str(row.get("label") or "")) in _CLOSING_LABELS
-    }
-    pairs = query.before_row_key is not None or query.after_row_key is not None
-    if pairs and (not query.before_row_key or not query.after_row_key or query.row_key):
-        return _unavailable("both_financing_rows_required")
-    if pairs and query.before_row_key == query.after_row_key:
-        return _unavailable("distinct_financing_rows_required")
-    selected_keys = (
-        [query.before_row_key, query.after_row_key]
-        if pairs
-        else ([query.row_key] if query.row_key else [])
-    )
+    by_key = _closing_rows(rows)
+    pairs, selected_keys, blocked = _requested_keys(query)
+    if blocked is not None:
+        return blocked
     if any(key not in by_key for key in selected_keys):
         return _unavailable("closing_cash_row_not_found")
 
-    time_periods: dict[str, list[_Row]] = defaultdict(list)
-    for period in periods:
-        if period.get("axis_id") and period.get("axis_kind") == "time":
-            time_periods[period["axis_id"]].append(period)
-    windows = {
-        axis: window
-        for axis, group in time_periods.items()
-        if (not query.axis_id or axis == query.axis_id)
-        and (window := _window(group, query)) is not None
-    }
+    windows = _cash_windows(periods, query)
     if not windows:
         return _unavailable("window_not_found")
-    by_series: dict[tuple[str, str], dict[str, list[_Row]]] = defaultdict(
-        lambda: defaultdict(list)
-    )
-    windows_keys = {
-        axis: {item["period_id"] for item in window} for axis, window in windows.items()
-    }
-    for fact in facts:
-        key, axis, period = (
-            fact.get("row_key"),
-            fact.get("axis_id"),
-            fact.get("period_id"),
-        )
-        if (
-            key in by_key
-            and fact.get("axis_kind") != "params"
-            and period in windows_keys.get(axis, ())
-        ):
-            by_series[key, axis][period].append(fact)
-    candidates = [
-        (key, axis)
-        for key, axis in sorted(by_series)
-        if _measure(by_key[key]) is not None
-        and any(
-            _available(items)[0] is not None for items in by_series[key, axis].values()
-        )
-    ]
-    comparable = {
-        axis for axis, window in windows.items() if _comparable_window(window)
-    }
-    if not selected_keys:
-        if not candidates:
-            return _unavailable("closing_cash_unavailable")
-        candidates = [(key, axis) for key, axis in candidates if axis in comparable]
-        if not candidates:
-            return _unavailable("incomparable_window")
-        if len(candidates) > 1:
-            return {
-                "status": "selection_required",
-                "reason": "ambiguous_closing_cash",
-                "profiles": [],
-                "candidates": [
-                    {
-                        "row_key": key,
-                        "axis_id": axis,
-                        "label": by_key[key]["label"],
-                        "sheet": by_key[key].get("sheet"),
-                        "label_path": by_key[key].get("label_path_text"),
-                    }
-                    for key, axis in candidates
-                ],
-            }
-        key, axis = candidates[0]
-        selected_keys = [key]
-    else:
-        eligible = [
-            {axis for key, axis in by_series if key == selected}
-            for selected in selected_keys
-        ]
-        common = set.intersection(*eligible)
-        if not common:
-            return _unavailable("incomparable_axis")
-        common &= comparable
-        if not common:
-            return _unavailable("incomparable_window")
-        if len(common) != 1:
-            return _unavailable("ambiguous_axis")
-        axis = next(iter(common))
+    by_series = _cash_series(facts, by_key, windows)
+    chosen = _choose_cash_selection(selected_keys, by_key, by_series, windows)
+    if isinstance(chosen, dict):
+        return chosen
+    selected_keys, axis = chosen
 
     window = windows[axis]
     selected = [by_key[key] for key in selected_keys]
@@ -228,6 +143,138 @@ def cash_balance_profile(
         "scale_factor": _number(factor),
         "profiles": profiles,
     }
+
+
+def _closing_rows(rows: Sequence[_Row]) -> dict[str, _Row]:
+    return {
+        row["row_key"]: row
+        for row in rows
+        if row.get("row_key")
+        and row.get("kind") == "fact"
+        and not row.get("check_row")
+        and normalize_label(str(row.get("label") or "")) in _CLOSING_LABELS
+    }
+
+
+def _requested_keys(
+    query: CashProfileQuery,
+) -> tuple[bool, list[str], _Row | None]:
+    pairs = query.before_row_key is not None or query.after_row_key is not None
+    if pairs and (not query.before_row_key or not query.after_row_key or query.row_key):
+        return pairs, [], _unavailable("both_financing_rows_required")
+    if pairs and query.before_row_key == query.after_row_key:
+        return pairs, [], _unavailable("distinct_financing_rows_required")
+    selected_keys = (
+        [query.before_row_key, query.after_row_key]
+        if pairs
+        else ([query.row_key] if query.row_key else [])
+    )
+    return pairs, selected_keys, None
+
+
+def _cash_windows(
+    periods: Sequence[_Row], query: CashProfileQuery
+) -> dict[str, list[_Row]]:
+    time_periods: dict[str, list[_Row]] = defaultdict(list)
+    for period in periods:
+        if period.get("axis_id") and period.get("axis_kind") == "time":
+            time_periods[period["axis_id"]].append(period)
+    return {
+        axis: window
+        for axis, group in time_periods.items()
+        if (not query.axis_id or axis == query.axis_id)
+        and (window := _window(group, query)) is not None
+    }
+
+
+def _cash_series(
+    facts: Sequence[_Row],
+    by_key: dict[str, _Row],
+    windows: dict[str, list[_Row]],
+) -> dict[tuple[str, str], dict[str, list[_Row]]]:
+    by_series: dict[tuple[str, str], dict[str, list[_Row]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    windows_keys = {
+        axis: {item["period_id"] for item in window} for axis, window in windows.items()
+    }
+    for fact in facts:
+        key, axis, period = (
+            fact.get("row_key"),
+            fact.get("axis_id"),
+            fact.get("period_id"),
+        )
+        if (
+            key in by_key
+            and fact.get("axis_kind") != "params"
+            and period in windows_keys.get(axis, ())
+        ):
+            by_series[key, axis][period].append(fact)
+    return by_series
+
+
+def _choose_cash_selection(
+    selected_keys: list[str],
+    by_key: dict[str, _Row],
+    by_series: dict[tuple[str, str], dict[str, list[_Row]]],
+    windows: dict[str, list[_Row]],
+) -> tuple[list[str], str] | _Row:
+    comparable = {
+        axis for axis, window in windows.items() if _comparable_window(window)
+    }
+    if not selected_keys:
+        return _choose_unspecified_cash(by_key, by_series, comparable)
+    eligible = [
+        {axis for key, axis in by_series if key == selected}
+        for selected in selected_keys
+    ]
+    common = set.intersection(*eligible)
+    if not common:
+        return _unavailable("incomparable_axis")
+    common &= comparable
+    if not common:
+        return _unavailable("incomparable_window")
+    if len(common) != 1:
+        return _unavailable("ambiguous_axis")
+    return selected_keys, next(iter(common))
+
+
+def _choose_unspecified_cash(
+    by_key: dict[str, _Row],
+    by_series: dict[tuple[str, str], dict[str, list[_Row]]],
+    comparable: set[str],
+) -> tuple[list[str], str] | _Row:
+    candidates = [
+        (key, axis)
+        for key, axis in sorted(by_series)
+        if _measure(by_key[key]) is not None
+        and any(
+            _available(items)[0] is not None for items in by_series[key, axis].values()
+        )
+    ]
+    if not candidates:
+        return _unavailable("closing_cash_unavailable")
+    candidates = [(key, axis) for key, axis in candidates if axis in comparable]
+    if not candidates:
+        return _unavailable("incomparable_window")
+    if len(candidates) > 1:
+        return {
+            "status": "selection_required",
+            "reason": "ambiguous_closing_cash",
+            "profiles": [],
+            "candidates": [
+                {
+                    "row_key": key,
+                    "axis_id": axis,
+                    "label": by_key[key]["label"],
+                    "sheet": by_key[key].get("sheet"),
+                    "label_path": by_key[key].get("label_path_text"),
+                }
+                for key, axis in candidates
+            ],
+        }
+    key, axis = candidates[0]
+    return [key], axis
 
 
 def _unavailable(reason: str) -> _Row:

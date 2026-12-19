@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import UTC, datetime
 
@@ -37,10 +38,8 @@ async def mine_glossary(self, package, document: dict) -> dict:
     head = await self.glossary.ensure()
     documents = [document]
     if head.get("canary"):
-        try:
+        with contextlib.suppress(NotFound):
             documents.append(await self.glossary.document(head["canary"]))
-        except NotFound:
-            pass
     owned, negatives, known = glossary_labels(package, documents)
     signals = await self.signals.rows()
     accuracy = lf_accuracy(signals)

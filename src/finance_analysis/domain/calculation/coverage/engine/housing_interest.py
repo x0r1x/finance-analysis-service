@@ -104,27 +104,21 @@ def _resolve_interest(
     specific_any = False
     shared = [row for row in interest_rows if _token(row) is None]
     for principal in principal_rows:
-        token = _token(principal)
-        specific = [
-            row for row in interest_rows if token is not None and _token(row) == token
-        ]
-        if specific:
-            specific_any = True
-            amount, row_cells, hole = _sum_rows(
-                specific, facts, key, aligned, True, convention
-            )
-            if not hole and amount is not None:
-                total += amount
-                cells.extend(row_cells)
-                continue
-            if capped(principal):
-                continue
-            unresolved = True
-            continue
-        if capped(principal):
-            continue
-        if not shared:
-            unresolved = True
+        added, row_cells, specific, unresolved_row = _principal_interest(
+            principal,
+            interest_rows,
+            facts,
+            key,
+            aligned,
+            convention,
+            capped,
+            shared,
+        )
+        specific_any = specific_any or specific
+        unresolved = unresolved or unresolved_row
+        if added is not None:
+            total += added
+            cells.extend(row_cells)
 
     def is_dependent(principal) -> bool:
         token = _token(principal)
@@ -132,18 +126,48 @@ def _resolve_interest(
         return not own and not capped(principal)
 
     dependents = [principal for principal in principal_rows if is_dependent(principal)]
-    if shared and (dependents or not specific_any):
-        amount, row_cells, hole = _sum_rows(
-            shared, facts, key, aligned, True, convention
-        )
-        if dependents and (hole or amount is None):
-            unresolved = True
-        elif not hole and amount is not None:
-            total += amount
-            cells.extend(row_cells)
+    shared_added, shared_cells, shared_unresolved = _shared_interest(
+        shared, dependents, specific_any, facts, key, aligned, convention
+    )
+    unresolved = unresolved or shared_unresolved
+    if shared_added is not None:
+        total += shared_added
+        cells.extend(shared_cells)
     if unresolved:
         return None, cells, True
     return total, cells, False
+
+
+def _principal_interest(
+    principal, interest_rows, facts, key, aligned, convention, capped, shared
+):
+    token = _token(principal)
+    specific = [
+        row for row in interest_rows if token is not None and _token(row) == token
+    ]
+    if specific:
+        amount, row_cells, hole = _sum_rows(
+            specific, facts, key, aligned, True, convention
+        )
+        if not hole and amount is not None:
+            return amount, row_cells, True, False
+        if capped(principal):
+            return None, [], True, False
+        return None, [], True, True
+    if capped(principal) or shared:
+        return None, [], False, False
+    return None, [], False, True
+
+
+def _shared_interest(shared, dependents, specific_any, facts, key, aligned, convention):
+    if not shared or not (dependents or not specific_any):
+        return None, [], False
+    amount, row_cells, hole = _sum_rows(shared, facts, key, aligned, True, convention)
+    if dependents and (hole or amount is None):
+        return None, [], True
+    if not hole and amount is not None:
+        return amount, row_cells, False
+    return None, [], False
 
 
 def _same_tranche(row, principal, principals) -> bool:

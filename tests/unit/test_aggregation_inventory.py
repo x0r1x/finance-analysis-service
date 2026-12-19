@@ -84,7 +84,7 @@ AGGREGATION_INVENTORY = (
     (
         "turnover_bounds_last_without_map",
         "src/finance_analysis/domain/calculation/composed_ratio/fold.py",
-        'fold = "last" if opening_end is not None and aggregations is None else _term_fold(name, aggregations, default)',
+        "if opening_end is not None and aggregations is None",
     ),
     (
         "gross_margin_only_sum_inputs",
@@ -104,7 +104,7 @@ AGGREGATION_INVENTORY = (
     (
         "substitute_ebitda_stock_metrics",
         "src/finance_analysis/domain/calculation/composed_ratio/composed_messages.py",
-        'EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
+        "EBITDA_STOCK = frozenset(",
     ),
 )
 
@@ -117,7 +117,7 @@ _EXPLICIT_RULES = (
     'default="sum"',
     "if aggregations is None:",
     "fold = None if not aggregations else aggregations.get(name)",
-    'EBITDA_STOCK = frozenset({"net_debt_ebitda", "total_debt_ebitda", "debt_off_balance_ebitda"})',
+    "EBITDA_STOCK = frozenset(",
 )
 
 

@@ -6,7 +6,7 @@ import json
 import logging
 import math
 from collections.abc import Mapping
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -264,10 +264,8 @@ async def _use_active_catalog(self) -> None:
     version = (state or {}).get("active")
     ids = self.catalog.ids
     if version and str(version).startswith("g-"):
-        try:
+        with suppress(NotFound):
             ids = package_of(await self.glossary.document(version)).ids
-        except NotFound:
-            pass
     self.guard._catalog = frozenset(ids)
 
 
@@ -417,10 +415,8 @@ def hold_owner(self) -> None:
 
 async def owner_lease(self) -> None:
     while not self.draining:
-        try:
+        with suppress(Exception):  # аренда обновится на следующем круге
             await self.refresh_owner_lease()
-        except Exception:  # noqa: BLE001, S110 — аренда обновится на следующем круге
-            pass
         for _ in range(max(int(self.settings.op_heartbeat_sec), 1)):
             if self.draining:
                 return

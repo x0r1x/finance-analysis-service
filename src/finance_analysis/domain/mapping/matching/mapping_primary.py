@@ -105,122 +105,164 @@ def _one_primary(
             # Разная основа цены — не одна величина. Пул основной строки у каждой свой.
             owners.setdefault((item.concept, _terms_key(item)), []).append(index)
     for key, indexes in list(owners.items()):
-        if key[0] in _SPECIAL_PRIMARY:
-            continue
-        headed = [index for index in indexes if _via_heading(draft[index][1])]
-        labeled = [index for index in indexes if index not in headed]
-        if labeled and headed:
-            for index in headed:
-                row, item = draft[index]
-                draft[index] = (row, _drop_primary(item))
-            indexes = labeled
-        # Аббревиатура в скобке не спорит с телом той же метки (§5.5).
-        # Её снимаем до частей и сценария, чтобы слабое совпадение не стало bound.
-        if len(indexes) >= 2:
-            weak = [index for index in indexes if _abbrev_only(draft[index][1])]
-            strong = [index for index in indexes if index not in weak]
-            if strong and weak:
-                for index in weak:
-                    row, item = draft[index]
-                    draft[index] = (row, _abbrev_aside(item))
-                indexes = strong
-        indexes = _without_parts(draft, indexes)
-        if len(indexes) < 2:
-            _veto_assumptions(draft, indexes, roles, filtered or {})
-            continue
-        confirmed = [
-            index for index in indexes if draft[index][1].source == "confirmed"
-        ]
-        if not confirmed:
-            # Точная метка глоссария сильнее кандидата модели того же понятия.
-            lexical = [index for index in indexes if _lexical(draft[index][1])]
-            if len(lexical) == 1:
-                confirmed = lexical
-        if len(confirmed) == 1:
-            for index in indexes:
-                if index in confirmed:
-                    continue
-                row, item = draft[index]
-                draft[index] = (
-                    row,
-                    _drop_primary(
-                        item,
-                        ambiguous=not _lexical(item) and item.source != "confirmed",
-                    ),
-                )
-            continue
-        exact = [index for index in indexes if _exact_lexical(draft[index][1])]
-        if len(exact) >= 2:
-            for index in indexes:
-                if index in exact:
-                    continue
-                row, item = draft[index]
-                draft[index] = (row, _drop_primary(item, ambiguous=True))
-            home = _on_home_statement(draft, exact, roles, periods)
-            if len(home) == 1:
-                _keep(draft, exact, home[0], "home_statement")
-                continue
-            exact = home
-            concept = draft[exact[0]][1].concept
-            # Три итога разделов одной подписи — вход NCF, не ничья одной строки.
-            if concept in {"cash_inflow", "cash_outflow"}:
-                _keep(draft, exact, exact[0], "ncf_aggregate")
-                continue
-            if concept == "depreciation_notes":
-                # Один код формы может стоять у раскрытия и у расчётного ряда.
-                disclosures = [
-                    index
-                    for index in exact
-                    if draft[index][1].evidence.get("depreciation_match")
-                    == "disclosure_label"
-                ]
-                if len(disclosures) == 1:
-                    _keep(draft, exact, disclosures[0], "disclosure_label")
-                    continue
-                if disclosures:
-                    for index in set(exact) - set(disclosures):
-                        row, item = draft[index]
-                        draft[index] = (row, _drop_primary(item))
-                    exact = disclosures
-            marks = {
-                str(draft[index][0].get("row_key")): {
-                    "role": draft[index][1].evidence.get("role"),
-                    "zero": periods is not None
-                    and blank_series(periods.get(str(draft[index][0].get("row_key")))),
-                }
-                for index in exact
-            }
-            winner, reason, tie, left = _cascade(
-                [draft[index][0] for index in exact], roles, periods, marks, calendar
-            )
-            concept = draft[exact[0]][1].concept
-            if winner is not None and _blocked_assumptions(
-                winner, roles, concept, filtered or {}
-            ):
-                winner, reason, tie = None, None, ["sheet_role"]
-            if winner is not None and reason:
-                chosen = next(index for index in exact if draft[index][0] is winner)
-                _keep(draft, exact, chosen, reason)
-                continue
-            kept = [
-                index for index in exact if any(draft[index][0] is row for row in left)
-            ]
-            for index in exact:
-                if index in kept:
-                    continue
-                row, item = draft[index]
-                draft[index] = (row, _drop_primary(item))
-            # Каскад уже вернул бы единственный источник или доказанную копию.
-            # Порядок списка победителем не является.
-            _tie(draft, kept, tie)
-            continue
-        drop = confirmed or indexes
-        for index in drop:
-            row, item = draft[index]
-            draft[index] = (row, _drop_primary(item, ambiguous=True))
+        _resolve_primary_group(draft, key, indexes, roles, periods, filtered, calendar)
     _drop_borrowings_total(draft)
     _release_split_terms(draft)
     _settle_remaining_primaries(draft)
+
+
+def _resolve_primary_group(
+    draft, key, indexes, roles, periods, filtered, calendar
+) -> None:
+    if key[0] in _SPECIAL_PRIMARY:
+        return
+    indexes = _prefer_labeled_over_heading(draft, indexes)
+    indexes = _prefer_strong_over_abbrev(draft, indexes)
+    indexes = _without_parts(draft, indexes)
+    if len(indexes) < 2:
+        _veto_assumptions(draft, indexes, roles, filtered or {})
+        return
+    confirmed = _confirmed_or_unique_lexical(draft, indexes)
+    if len(confirmed) == 1:
+        _keep_confirmed_primary(draft, indexes, confirmed)
+        return
+    exact = [index for index in indexes if _exact_lexical(draft[index][1])]
+    if len(exact) >= 2:
+        _resolve_exact_primaries(
+            draft, indexes, exact, roles, periods, filtered, calendar
+        )
+        return
+    drop = confirmed or indexes
+    for index in drop:
+        row, item = draft[index]
+        draft[index] = (row, _drop_primary(item, ambiguous=True))
+
+
+def _prefer_labeled_over_heading(draft, indexes: list[int]) -> list[int]:
+    headed = [index for index in indexes if _via_heading(draft[index][1])]
+    labeled = [index for index in indexes if index not in headed]
+    if labeled and headed:
+        for index in headed:
+            row, item = draft[index]
+            draft[index] = (row, _drop_primary(item))
+        return labeled
+    return indexes
+
+
+def _prefer_strong_over_abbrev(draft, indexes: list[int]) -> list[int]:
+    # Аббревиатура в скобке не спорит с телом той же метки (§5.5).
+    # Её снимаем до частей и сценария, чтобы слабое совпадение не стало bound.
+    if len(indexes) < 2:
+        return indexes
+    weak = [index for index in indexes if _abbrev_only(draft[index][1])]
+    strong = [index for index in indexes if index not in weak]
+    if strong and weak:
+        for index in weak:
+            row, item = draft[index]
+            draft[index] = (row, _abbrev_aside(item))
+        return strong
+    return indexes
+
+
+def _confirmed_or_unique_lexical(draft, indexes: list[int]) -> list[int]:
+    confirmed = [index for index in indexes if draft[index][1].source == "confirmed"]
+    if confirmed:
+        return confirmed
+    # Точная метка глоссария сильнее кандидата модели того же понятия.
+    lexical = [index for index in indexes if _lexical(draft[index][1])]
+    if len(lexical) == 1:
+        return lexical
+    return confirmed
+
+
+def _keep_confirmed_primary(draft, indexes: list[int], confirmed: list[int]) -> None:
+    for index in indexes:
+        if index in confirmed:
+            continue
+        row, item = draft[index]
+        draft[index] = (
+            row,
+            _drop_primary(
+                item,
+                ambiguous=not _lexical(item) and item.source != "confirmed",
+            ),
+        )
+
+
+def _resolve_exact_primaries(
+    draft, indexes, exact, roles, periods, filtered, calendar
+) -> None:
+    for index in indexes:
+        if index in exact:
+            continue
+        row, item = draft[index]
+        draft[index] = (row, _drop_primary(item, ambiguous=True))
+    home = _on_home_statement(draft, exact, roles, periods)
+    if len(home) == 1:
+        _keep(draft, exact, home[0], "home_statement")
+        return
+    exact = home
+    concept = draft[exact[0]][1].concept
+    # Три итога разделов одной подписи — вход NCF, не ничья одной строки.
+    if concept in {"cash_inflow", "cash_outflow"}:
+        _keep(draft, exact, exact[0], "ncf_aggregate")
+        return
+    exact = _prefer_disclosure_notes(draft, exact)
+    if exact is None:
+        return
+    _cascade_exact_primaries(draft, exact, roles, periods, filtered, calendar)
+
+
+def _prefer_disclosure_notes(draft, exact: list[int]) -> list[int] | None:
+    if draft[exact[0]][1].concept != "depreciation_notes":
+        return exact
+    # Один код формы может стоять у раскрытия и у расчётного ряда.
+    disclosures = [
+        index
+        for index in exact
+        if draft[index][1].evidence.get("depreciation_match") == "disclosure_label"
+    ]
+    if len(disclosures) == 1:
+        _keep(draft, exact, disclosures[0], "disclosure_label")
+        return None
+    if disclosures:
+        for index in set(exact) - set(disclosures):
+            row, item = draft[index]
+            draft[index] = (row, _drop_primary(item))
+        return disclosures
+    return exact
+
+
+def _cascade_exact_primaries(draft, exact, roles, periods, filtered, calendar) -> None:
+    marks = {
+        str(draft[index][0].get("row_key")): {
+            "role": draft[index][1].evidence.get("role"),
+            "zero": periods is not None
+            and blank_series(periods.get(str(draft[index][0].get("row_key")))),
+        }
+        for index in exact
+    }
+    winner, reason, tie, left = _cascade(
+        [draft[index][0] for index in exact], roles, periods, marks, calendar
+    )
+    concept = draft[exact[0]][1].concept
+    if winner is not None and _blocked_assumptions(
+        winner, roles, concept, filtered or {}
+    ):
+        winner, reason, tie = None, None, ["sheet_role"]
+    if winner is not None and reason:
+        chosen = next(index for index in exact if draft[index][0] is winner)
+        _keep(draft, exact, chosen, reason)
+        return
+    kept = [index for index in exact if any(draft[index][0] is row for row in left)]
+    for index in exact:
+        if index in kept:
+            continue
+        row, item = draft[index]
+        draft[index] = (row, _drop_primary(item))
+    # Каскад уже вернул бы единственный источник или доказанную копию.
+    # Порядок списка победителем не является.
+    _tie(draft, kept, tie)
 
 
 def _settle_remaining_primaries(draft: list[tuple[dict, Assignment]]) -> None:

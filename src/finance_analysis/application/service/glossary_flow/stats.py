@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -30,10 +31,8 @@ async def _calibrator_ok(self, body: dict) -> bool:
     state = await self.glossary.peek()
     package = self.catalog
     if state and state.get("active"):
-        try:
+        with contextlib.suppress(NotFound):
             package = package_of(await self.glossary.document(state["active"]))
-        except NotFound:
-            pass
     before = (await self.evaluator.run(package)).get("summary") or {}
     after = (await self.evaluator.run(package, calibrator=Calibrator.of(body))).get(
         "summary"

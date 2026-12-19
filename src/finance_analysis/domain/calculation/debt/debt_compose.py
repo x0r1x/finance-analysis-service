@@ -384,59 +384,18 @@ def _compatible_lanes(
     return refused("missing_component")
 
 
-def _evaluate_compositions(
-    period,
-    periods,
-    facts,
-    planned,
-    pool,
-    active,
-    standard,
-    flag,
-    currencies,
-    *,
-    lane=None,
-    complete_counts=None,
-):
-    """На дату добирается один полный состав, не смесь разных отчётностей.
+def _composition_lanes(planned, active) -> list:
+    lanes = []
+    for row in planned:
+        if declared_concept(row) not in active:
+            continue
+        item = (_scenario(row), _basis(row))
+        if item not in lanes:
+            lanes.append(item)
+    return lanes
 
-    Сценарий и основа периода общие для основных и добранных строк. Неполный
-    состав — ``missing_component``. Несколько полных несовместимых составов —
-    ``ambiguous_composition``.
-    """
 
-    if lane is None:
-        lanes = []
-        for row in planned:
-            if declared_concept(row) not in active:
-                continue
-            item = (_scenario(row), _basis(row))
-            if item not in lanes:
-                lanes.append(item)
-        if len(lanes) > 1:
-            return _compatible_lanes(
-                period,
-                periods,
-                facts,
-                planned,
-                pool,
-                active,
-                standard,
-                flag,
-                currencies,
-                lanes,
-                complete_counts=complete_counts,
-            )
-        lane = lanes[0] if lanes else ("base", "period")
-    scenario, basis = lane
-
-    def refused(reason):
-        return _row(
-            period, None, "not_computed", reason, [], standard, flag, [], [], False, {}
-        )
-
-    by_row, ends, pools = pool
-    taken = {row.get("row_key") for row in planned}
+def _composition_anchor(planned, active, period, by_row, ends, currencies):
     anchor = []
     invalid = set()
     for row in planned:
@@ -444,17 +403,29 @@ def _evaluate_compositions(
             continue
         amount = _dated_amount(row, period, by_row, ends)
         if amount is _UNIT_CONFLICT:
-            return refused("unit_unknown")
+            return "unit_unknown"
         if not _compatible_units([row], currencies):
             if amount is not None and row.get("source") in HUMAN_SOURCES:
-                return refused("unit_unknown")
+                return "unit_unknown"
             if amount is not None:
                 invalid.add(row.get("row_key"))
         elif amount is not None and amount is not _CONFLICT:
             anchor.append(row)
-    if not _compatible_units(anchor, currencies):
-        return refused("unit_unknown")
+    return anchor, invalid
 
+
+def _composition_candidates(
+    planned,
+    pools,
+    taken,
+    invalid,
+    period,
+    by_row,
+    ends,
+    currencies,
+    scenario,
+    basis,
+):
     candidates = {}
     require_lease_maturities = False
     for concept in sorted(pools):
@@ -495,7 +466,7 @@ def _evaluate_compositions(
             if lease and _conflicting_planned_lease_total(
                 measured, pools[concept], period, by_row, ends, currencies
             ):
-                return refused("ambiguous_composition")
+                return "ambiguous_composition"
             continue
         if is_auto_maturity:
             require_lease_maturities = True
@@ -518,7 +489,10 @@ def _evaluate_compositions(
                 present.append((row, amount))
         if present:
             candidates[concept] = present
+    return candidates, require_lease_maturities
 
+
+def _composition_scopes(anchor, candidates):
     scope_values = []
     mixed_perimeters = False
     # Конфликт закреплённых охватов ещё не значит, что собраны два полных состава.
@@ -540,6 +514,122 @@ def _evaluate_compositions(
             scope_values.append(sorted(pinned))
             continue
         scope_values.append(sorted(pinned or available or {""}))
+    return scope_values, mixed_perimeters, conflicted
+
+
+def _dated_composition(
+    selected_plan,
+    anchor,
+    candidates,
+    scope,
+    currencies,
+    require_lease_maturities,
+    mixed_perimeters,
+    conflicted,
+    period,
+    by_row,
+    ends,
+    active,
+):
+    plan_rows, anchor_rows = selected_plan, anchor
+    if conflicted:
+        plan_rows = [row for row in selected_plan if _scope_matches(row, scope)]
+        anchor_rows = [row for row in anchor if _scope_matches(row, scope)]
+    dated = _bindings_for_date(
+        plan_rows,
+        candidates,
+        anchor_rows,
+        scope,
+        currencies,
+        require_lease_maturities=require_lease_maturities,
+        mixed_perimeters=mixed_perimeters,
+    )
+    if isinstance(dated, str):
+        return dated
+    selected, historical_lease = dated
+    # Книжная привязка без значения на эту дату не доказывает конфликт состава.
+    measured = [
+        row
+        for row in selected
+        if declared_concept(row) in active
+        and _dated_amount(row, period, by_row, ends) is not None
+    ]
+    if reason := _unproven_mixed_composition_reason(measured, active):
+        return reason
+    return selected, historical_lease
+
+
+def _evaluate_compositions(
+    period,
+    periods,
+    facts,
+    planned,
+    pool,
+    active,
+    standard,
+    flag,
+    currencies,
+    *,
+    lane=None,
+    complete_counts=None,
+):
+    """На дату добирается один полный состав, не смесь разных отчётностей.
+
+    Сценарий и основа периода общие для основных и добранных строк. Неполный
+    состав — ``missing_component``. Несколько полных несовместимых составов —
+    ``ambiguous_composition``.
+    """
+
+    if lane is None:
+        lanes = _composition_lanes(planned, active)
+        if len(lanes) > 1:
+            return _compatible_lanes(
+                period,
+                periods,
+                facts,
+                planned,
+                pool,
+                active,
+                standard,
+                flag,
+                currencies,
+                lanes,
+                complete_counts=complete_counts,
+            )
+        lane = lanes[0] if lanes else ("base", "period")
+    scenario, basis = lane
+
+    def refused(reason):
+        return _row(
+            period, None, "not_computed", reason, [], standard, flag, [], [], False, {}
+        )
+
+    by_row, ends, pools = pool
+    taken = {row.get("row_key") for row in planned}
+    anchored = _composition_anchor(planned, active, period, by_row, ends, currencies)
+    if isinstance(anchored, str):
+        return refused(anchored)
+    anchor, invalid = anchored
+    if not _compatible_units(anchor, currencies):
+        return refused("unit_unknown")
+
+    gathered = _composition_candidates(
+        planned,
+        pools,
+        taken,
+        invalid,
+        period,
+        by_row,
+        ends,
+        currencies,
+        scenario,
+        basis,
+    )
+    if isinstance(gathered, str):
+        return refused(gathered)
+    candidates, require_lease_maturities = gathered
+
+    scope_values, mixed_perimeters, conflicted = _composition_scopes(anchor, candidates)
 
     selected_plan = [row for row in planned if row.get("row_key") not in invalid]
     invalid_concepts = {
@@ -548,33 +638,24 @@ def _evaluate_compositions(
     results = []
     computed = []
     for scope in product(*scope_values):
-        plan_rows, anchor_rows = selected_plan, anchor
-        if conflicted:
-            plan_rows = [row for row in selected_plan if _scope_matches(row, scope)]
-            anchor_rows = [row for row in anchor if _scope_matches(row, scope)]
-        dated = _bindings_for_date(
-            plan_rows,
+        dated = _dated_composition(
+            selected_plan,
+            anchor,
             candidates,
-            anchor_rows,
             scope,
             currencies,
-            require_lease_maturities=require_lease_maturities,
-            mixed_perimeters=mixed_perimeters,
+            require_lease_maturities,
+            mixed_perimeters,
+            conflicted,
+            period,
+            by_row,
+            ends,
+            active,
         )
         if isinstance(dated, str):
             results.append(refused(dated))
             continue
         selected, historical_lease = dated
-        # Книжная привязка без значения на эту дату не доказывает конфликт состава.
-        measured = [
-            row
-            for row in selected
-            if declared_concept(row) in active
-            and _dated_amount(row, period, by_row, ends) is not None
-        ]
-        if reason := _unproven_mixed_composition_reason(measured, active):
-            results.append(refused(reason))
-            continue
         result = _one_period(
             period,
             periods,

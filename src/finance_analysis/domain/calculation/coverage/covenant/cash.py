@@ -116,17 +116,8 @@ def cash_covenant_dscr(
         )
     known = _primaries(bindings, absent)
     needed = (*_CASH_CORE, _CASH_OTHER)
-    missing = _missing("dscr", bindings, needed, absent)
+    missing = _cash_missing(bindings, needed, absent)
     if missing:
-        needs = missing.get("needs_input") or []
-        subject = str(needs[0].get("subject") or "") if needs else ""
-        if subject == _CASH_OTHER or _CASH_OTHER in (
-            missing.get("missing_inputs") or []
-        ):
-            missing = {**missing, "status": "missing_input"}
-        note = _capitalized_interest(bindings)
-        if note:
-            missing["warnings"] = [*missing["warnings"], note]
         return missing
     primaries = BoundInputs(needed, known)
     inputs = list(needed)
@@ -152,75 +143,109 @@ def cash_covenant_dscr(
     for axis in sorted(_axes_of(facts, primaries["operating_cash_flow"])):
         ordered = _ordered(periods, axis)
         for window, problem in _cash_spans(ordered):
-            anchor = window[-1]
-            marker = anchor.get("marker_class")
-            if marker_class and marker and marker != marker_class:
-                continue
-            keys = [
-                aligned.get((axis, item["period_id"]), (axis, item["period_id"]))
-                for item in window
-            ]
-            window_ids = [item["period_id"] for item in window]
-            if problem:
-                message = PARTIAL_YEAR if problem == "partial_window" else None
-                rows.append(
-                    _line(
-                        "dscr",
-                        anchor,
-                        None,
-                        "not_computed",
-                        problem,
-                        inputs,
-                        window_ids,
-                        message=message,
-                    )
-                )
-                continue
-            numerator = _cash_numerator(keys, series, sign_convention)
-            denominator = _cash_denominator(
-                keys, series, sign_convention, include_other=True
-            )
-            if numerator is None or denominator is None:
-                rows.append(
-                    _line(
-                        "dscr",
-                        anchor,
-                        None,
-                        "missing_input",
-                        "no_binding",
-                        inputs,
-                        window_ids,
-                    )
-                )
-                continue
-            if denominator == 0:
-                rows.append(
-                    _line(
-                        "dscr",
-                        anchor,
-                        None,
-                        "no_debt_service",
-                        "zero_denominator",
-                        inputs,
-                        window_ids,
-                    )
-                )
-                continue
-            line = _line(
-                "dscr",
-                anchor,
-                _ratio(numerator, denominator),
-                "computed",
-                None,
+            row = _cash_window_row(
+                facts,
+                primaries,
+                aligned,
+                series,
                 inputs,
-                window_ids,
+                axis,
+                window,
+                problem,
+                marker_class,
+                sign_convention,
             )
-            line["components"] = {
-                name: _component_cells(facts, primaries[name], window)
-                for name in inputs
-            }
-            line["variant"] = "cash_covenant"
-            rows.append(line)
+            if row is not None:
+                rows.append(row)
+    return _cash_result(rows, warnings)
+
+
+def _cash_missing(bindings, needed, absent):
+    missing = _missing("dscr", bindings, needed, absent)
+    if not missing:
+        return None
+    needs = missing.get("needs_input") or []
+    subject = str(needs[0].get("subject") or "") if needs else ""
+    if subject == _CASH_OTHER or _CASH_OTHER in (missing.get("missing_inputs") or []):
+        missing = {**missing, "status": "missing_input"}
+    note = _capitalized_interest(bindings)
+    if note:
+        missing["warnings"] = [*missing["warnings"], note]
+    return missing
+
+
+def _cash_window_row(
+    facts,
+    primaries,
+    aligned,
+    series,
+    inputs,
+    axis,
+    window,
+    problem,
+    marker_class,
+    sign_convention,
+):
+    anchor = window[-1]
+    marker = anchor.get("marker_class")
+    if marker_class and marker and marker != marker_class:
+        return None
+    keys = [
+        aligned.get((axis, item["period_id"]), (axis, item["period_id"]))
+        for item in window
+    ]
+    window_ids = [item["period_id"] for item in window]
+    if problem:
+        message = PARTIAL_YEAR if problem == "partial_window" else None
+        return _line(
+            "dscr",
+            anchor,
+            None,
+            "not_computed",
+            problem,
+            inputs,
+            window_ids,
+            message=message,
+        )
+    numerator = _cash_numerator(keys, series, sign_convention)
+    denominator = _cash_denominator(keys, series, sign_convention, include_other=True)
+    if numerator is None or denominator is None:
+        return _line(
+            "dscr",
+            anchor,
+            None,
+            "missing_input",
+            "no_binding",
+            inputs,
+            window_ids,
+        )
+    if denominator == 0:
+        return _line(
+            "dscr",
+            anchor,
+            None,
+            "no_debt_service",
+            "zero_denominator",
+            inputs,
+            window_ids,
+        )
+    line = _line(
+        "dscr",
+        anchor,
+        _ratio(numerator, denominator),
+        "computed",
+        None,
+        inputs,
+        window_ids,
+    )
+    line["components"] = {
+        name: _component_cells(facts, primaries[name], window) for name in inputs
+    }
+    line["variant"] = "cash_covenant"
+    return line
+
+
+def _cash_result(rows, warnings):
     status = "succeeded"
     message = None
     if rows and not any(row["status"] == "computed" for row in rows):

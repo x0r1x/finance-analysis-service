@@ -33,6 +33,34 @@ def package_of(document: dict):
         ) from exc
 
 
+def _add_label(glossary: dict, op: dict) -> None:
+    lang, text = _lang_text(op)
+    bucket = _label_bucket(glossary, op.get("kind"), op.get("scope"))
+    values = bucket.setdefault(lang, [])
+    if isinstance(values, str):
+        raise InvalidArgument("pref меняется через set_pref")
+    if not any(label_phrase(item) == text for item in values):
+        values.append(text)
+
+
+def _remove_label(glossary: dict, op: dict) -> None:
+    lang, text = _lang_text(op)
+    bucket = _label_bucket(glossary, op.get("kind"), op.get("scope"))
+    values = bucket.get(lang)
+    if isinstance(values, list):
+        kept = [item for item in values if label_phrase(item) != text]
+        if len(kept) == len(values):
+            raise InvalidArgument(f"метки нет: {text}")
+        if kept:
+            bucket[lang] = kept
+        else:
+            bucket.pop(lang, None)
+    elif label_phrase(values) == text:
+        bucket.pop(lang, None)
+    else:
+        raise InvalidArgument(f"метки нет: {text}")
+
+
 def apply_ops(document: dict, ops: list[dict]) -> dict:
     updated = copy.deepcopy(document)
     for op in ops:
@@ -47,29 +75,9 @@ def apply_ops(document: dict, ops: list[dict]) -> dict:
             lang, text = _lang_text(op)
             glossary.setdefault("pref", {})[lang] = text
         elif kind == "add_label":
-            lang, text = _lang_text(op)
-            bucket = _label_bucket(glossary, op.get("kind"), op.get("scope"))
-            values = bucket.setdefault(lang, [])
-            if isinstance(values, str):
-                raise InvalidArgument("pref меняется через set_pref")
-            if not any(label_phrase(item) == text for item in values):
-                values.append(text)
+            _add_label(glossary, op)
         elif kind == "remove_label":
-            lang, text = _lang_text(op)
-            bucket = _label_bucket(glossary, op.get("kind"), op.get("scope"))
-            values = bucket.get(lang)
-            if isinstance(values, list):
-                kept = [item for item in values if label_phrase(item) != text]
-                if len(kept) == len(values):
-                    raise InvalidArgument(f"метки нет: {text}")
-                if kept:
-                    bucket[lang] = kept
-                else:
-                    bucket.pop(lang, None)
-            elif label_phrase(values) == text:
-                bucket.pop(lang, None)
-            else:
-                raise InvalidArgument(f"метки нет: {text}")
+            _remove_label(glossary, op)
         elif kind == "add_negative":
             text = op.get("text")
             if not isinstance(text, str) or not text:

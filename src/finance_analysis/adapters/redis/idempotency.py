@@ -159,12 +159,10 @@ class RedisIdempotency:
             }
         )
         if owner is None:
-            try:
+            with suppress(redis_async.RedisError):
                 await self.redis.set(
                     redis_key, payload, ex=self.settings.idempotency_ttl
                 )
-            except redis_async.RedisError:
-                pass
             return
 
         expected = _pending_idem(digest, owner)

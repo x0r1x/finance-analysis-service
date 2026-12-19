@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from datetime import UTC, datetime
@@ -124,12 +125,10 @@ class CalibratorStore:
             raise InvalidArgument(str(exc), extra={"pairs": len(pairs)}) from None
         body = calibrator.as_dict()
         body["trained_at_utc"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        try:
+        with contextlib.suppress(AlreadyExists):
             await self.store.put_if_absent(
                 _key(calibrator.version), json.dumps(body, sort_keys=True).encode()
             )
-        except AlreadyExists:
-            pass
         await self._write_head(
             {
                 **head,

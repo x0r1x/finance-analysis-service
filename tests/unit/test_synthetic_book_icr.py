@@ -251,7 +251,7 @@ def _model():
                 "ref_cell": f"PL!{column}10",
             }
         )
-        for key, row_number in (("pl-revenue", 12), ("pl-tax", 20)):
+        for key, _row_number in (("pl-revenue", 12), ("pl-tax", 20)):
             series.setdefault(key, {})[("pl", period_id)] = Decimal(1)
         series.setdefault("pl-interest", {})[("pl", period_id)] = Decimal(-10 * quarter)
         del source_index

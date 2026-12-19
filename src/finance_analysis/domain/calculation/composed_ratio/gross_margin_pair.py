@@ -258,6 +258,38 @@ def select_gross_margin_pairs(
     if len(pinned_profits) > 1 or len(pinned_revenues) > 1:
         return [], "ambiguous_pair"
 
+    axes, observations = _margin_observations(facts, profits, revenues)
+    pairs = _pairs(profits, revenues, axes)
+    if not pairs:
+        return [], "no_comparable_pair"
+
+    periods_by_axis, by_period = _margin_period_slots(periods, pairs, marker_class)
+    pairs_by_axis, operands = _margin_operands(
+        pairs,
+        observations,
+        periods_by_axis,
+        pinned_profits,
+        pinned_revenues,
+    )
+    results = []
+    pinned = bool(pinned_profits or pinned_revenues)
+    for slots in by_period.values():
+        results.append(
+            _margin_slot_result(slots, pairs_by_axis, operands, pinned=pinned)
+        )
+    results.sort(
+        key=lambda item: (
+            _as_date(item.period.get("period_end")) or date.max,
+            _as_date(item.period.get("period_start")) or date.max,
+            item.period["axis_id"],
+            item.period.get("period_index") or 0,
+            item.period["period_id"],
+        )
+    )
+    return results, None
+
+
+def _margin_observations(facts, profits, revenues):
     row_keys = {row["row_key"] for row in profits + revenues}
     axes: dict[str, set[str]] = defaultdict(set)
     observations: dict[str, dict[tuple, list[dict]]] = defaultdict(
@@ -272,11 +304,10 @@ def select_gross_margin_pairs(
         amount = _figure_taken(fact)[0]
         if amount is not None and amount.is_finite():
             observations[row_key][(axis, fact["period_id"])].append(fact)
+    return axes, observations
 
-    pairs = _pairs(profits, revenues, axes)
-    if not pairs:
-        return [], "no_comparable_pair"
 
+def _margin_period_slots(periods, pairs, marker_class):
     candidate_axes = {pair.axis for pair in pairs}
     periods_by_axis: dict[str, list[dict]] = defaultdict(list)
     for period in periods:
@@ -292,7 +323,12 @@ def select_gross_margin_pairs(
             marker = period.get("marker_class")
             if not (marker_class and marker and marker != marker_class):
                 by_period[_period_key(period)].append(period)
+    return periods_by_axis, by_period
 
+
+def _margin_operands(
+    pairs, observations, periods_by_axis, pinned_profits, pinned_revenues
+):
     pairs_by_axis: dict[str, list[_Pair]] = defaultdict(list)
     operands = {}
     for pair in pairs:
@@ -305,66 +341,58 @@ def select_gross_margin_pairs(
             key = (row["row_key"], pair.axis)
             if key not in operands:
                 on_axis = {
-                    key: items
-                    for key, items in observations[row["row_key"]].items()
-                    if key[0] == pair.axis
+                    item_key: items
+                    for item_key, items in observations[row["row_key"]].items()
+                    if item_key[0] == pair.axis
                 }
                 operands[key] = _operands(row, periods_by_axis[pair.axis], on_axis)
+    return pairs_by_axis, operands
 
-    results = []
-    for slots in by_period.values():
-        complete = []
-        gaps = []
-        reasons = set()
-        for period in slots:
-            axis = period["axis_id"]
-            key = (axis, period["period_id"])
-            for pair in pairs_by_axis[axis]:
-                profit_values, profit_notes = operands[pair.profit["row_key"], axis]
-                revenue_values, revenue_notes = operands[pair.revenue["row_key"], axis]
-                profit = profit_values.get(key)
-                revenue = revenue_values.get(key)
-                if profit is None or revenue is None:
-                    if _ytd_gap(
-                        profit, revenue, profit_notes.get(key), revenue_notes.get(key)
-                    ):
-                        gaps.append((period, pair))
-                    continue
-                problem = _comparability(pair, profit, revenue)
-                if problem:
-                    reasons.add(problem)
-                else:
-                    complete.append(GrossMarginPeriod(period, pair, profit, revenue))
-        preferred = _preferred(complete, pinned=bool(pinned_profits or pinned_revenues))
-        if len(preferred) == 1:
-            results.append(preferred[0])
-            continue
-        if not preferred and not reasons and len(gaps) == 1:
-            period, pair = gaps[0]
-            results.append(
-                GrossMarginPeriod(period, pair=pair, reason="no_binding", ytd_gap=True)
-            )
-            continue
-        reason = (
-            "ambiguous_pair"
-            if preferred
-            else next(
-                (
-                    item
-                    for item in ("unit_mismatch", "scale_unconfirmed")
-                    if item in reasons
-                ),
-                "no_binding",
-            )
-        )
-        results.append(GrossMarginPeriod(slots[0], reason=reason))
-    results.sort(
-        key=lambda item: (
-            _as_date(item.period.get("period_end")) or date.max,
-            _as_date(item.period.get("period_start")) or date.max,
-            item.period["axis_id"],
-            item.period.get("period_index") or 0,
-            item.period["period_id"],
+
+def _margin_slot_candidates(slots, pairs_by_axis, operands):
+    complete = []
+    gaps = []
+    reasons = set()
+    for period in slots:
+        axis = period["axis_id"]
+        key = (axis, period["period_id"])
+        for pair in pairs_by_axis[axis]:
+            profit_values, profit_notes = operands[pair.profit["row_key"], axis]
+            revenue_values, revenue_notes = operands[pair.revenue["row_key"], axis]
+            profit = profit_values.get(key)
+            revenue = revenue_values.get(key)
+            if profit is None or revenue is None:
+                if _ytd_gap(
+                    profit, revenue, profit_notes.get(key), revenue_notes.get(key)
+                ):
+                    gaps.append((period, pair))
+                continue
+            problem = _comparability(pair, profit, revenue)
+            if problem:
+                reasons.add(problem)
+            else:
+                complete.append(GrossMarginPeriod(period, pair, profit, revenue))
+    return complete, gaps, reasons
+
+
+def _margin_slot_result(slots, pairs_by_axis, operands, *, pinned: bool):
+    complete, gaps, reasons = _margin_slot_candidates(slots, pairs_by_axis, operands)
+    preferred = _preferred(complete, pinned=pinned)
+    if len(preferred) == 1:
+        return preferred[0]
+    if not preferred and not reasons and len(gaps) == 1:
+        period, pair = gaps[0]
+        return GrossMarginPeriod(period, pair=pair, reason="no_binding", ytd_gap=True)
+    reason = (
+        "ambiguous_pair"
+        if preferred
+        else next(
+            (
+                item
+                for item in ("unit_mismatch", "scale_unconfirmed")
+                if item in reasons
+            ),
+            "no_binding",
         )
     )
-    return results, None
+    return GrossMarginPeriod(slots[0], reason=reason)

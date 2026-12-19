@@ -522,6 +522,266 @@ def dscr_reductions(
     return _result(metric, rows, warnings=dscr["warnings"])
 
 
+def _loan_life_axis(
+    metric,
+    axis,
+    periods,
+    aligned,
+    debt,
+    balance,
+    cfads,
+    rate_by_key,
+    rates,
+    sign_convention,
+    marker_class,
+    period_phase,
+    explicit_phases,
+    basis,
+    book,
+    rows,
+    warnings,
+) -> None:
+    ordered = _ordered(periods, axis)
+    keyed = [
+        (
+            period,
+            aligned.get((axis, period["period_id"]), (axis, period["period_id"])),
+        )
+        for period in ordered
+    ]
+    paying = [
+        index
+        for index, (_period, key) in enumerate(keyed)
+        if _payment(debt.get(key, Decimal(0)), sign_convention) != 0
+    ]
+    if not paying:
+        return
+    final = paying[-1]
+    fractions = _fractions([period for period, _key in keyed])
+    if fractions is None:
+        warnings.append(
+            {"code": "npv_period_dates_missing", "params": {"axis_id": axis}}
+        )
+    elif any(not _dated(period) for period, _key in keyed):
+        warnings.append(
+            {
+                "code": "npv_by_grain",
+                "params": {"axis_id": axis, "grain": ordered[0].get("grain")},
+            }
+        )
+    for index, (period, key) in enumerate(keyed):
+        _loan_life_period(
+            metric,
+            axis,
+            index,
+            period,
+            key,
+            keyed,
+            final,
+            fractions,
+            debt,
+            balance,
+            cfads,
+            rate_by_key,
+            rates,
+            sign_convention,
+            marker_class,
+            period_phase,
+            explicit_phases,
+            basis,
+            aligned,
+            book,
+            rows,
+            warnings,
+        )
+    if book is not None:
+        _adopt(
+            book,
+            keyed[final][0],
+            aligned,
+            (
+                (
+                    "horizon_boundary",
+                    "debt_service",
+                    {item_key for _item, item_key in keyed},
+                ),
+            ),
+            {},
+        )
+
+
+def _loan_life_period(
+    metric,
+    axis,
+    index,
+    period,
+    key,
+    keyed,
+    final,
+    fractions,
+    debt,
+    balance,
+    cfads,
+    rate_by_key,
+    rates,
+    sign_convention,
+    marker_class,
+    period_phase,
+    explicit_phases,
+    basis,
+    aligned,
+    book,
+    rows,
+    warnings,
+) -> None:
+    payment = _payment(debt.get(key, Decimal(0)), sign_convention)
+    phase = period_phase.get((axis, period["period_id"]))
+    if phase is None:
+        phase = period_phase.get(
+            (axis, period.get("period_key_base") or period["period_id"])
+        )
+    marker = period.get("marker_class")
+    if marker_class and marker and marker != marker_class:
+        return
+    if not is_coverage_test_period(
+        debt_service_nonzero=payment != 0,
+        phase=phase,
+        explicit_phases=explicit_phases,
+    ):
+        return
+    if metric == "llcr" and index == final:
+        horizon = {}
+        if book is not None:
+            horizon["_trace_periods"] = [item["period_id"] for item, _key in keyed]
+        _emit(
+            rows,
+            book,
+            metric,
+            period,
+            None,
+            "not_computed",
+            "final_debt_service_period",
+            **horizon,
+        )
+        return
+    if fractions is None:
+        _emit(rows, book, metric, period, None, "missing_input", "no_period_dates")
+        return
+    owed = balance.get(key)
+    if owed is None:
+        _emit(rows, book, metric, period, None, "missing_input", "no_binding")
+        return
+    if owed <= 0:
+        reason = "zero_balance" if owed == 0 else "negative_balance"
+        _emit(rows, book, metric, period, None, "not_computed", reason)
+        return
+    first = index + 1 if basis == "period_end" else index
+    last = final if metric == "llcr" else len(keyed) - 1
+    window = keyed[first : last + 1]
+    audit: dict = {}
+    npv, used, error = _npv(
+        window,
+        fractions[first : last + 1],
+        cfads,
+        rate_by_key,
+        rates,
+        key,
+        audit if book is not None else None,
+    )
+    if error:
+        _emit(rows, book, metric, period, None, "missing_input", error)
+        return
+    if metric == "llcr":
+        # §5.7: в числителе LLCR ещё DSRA без дисконта; понятия `dsra_balance` пока нет.
+        warnings.append(
+            {
+                "code": "dsra_not_included",
+                "params": {"axis_id": axis, "period_id": period["period_id"]},
+            }
+        )
+    steps = ()
+    if book is not None:
+        window_keys = {item_key for _item, item_key in window}
+        _adopt(
+            book,
+            period,
+            aligned,
+            (
+                ("numerator", "cfads", window_keys),
+                ("denominator", "debt_outstanding", {key}),
+                ("rate", "discount_rate", window_keys | {key}),
+            ),
+            {},
+        )
+        steps = (_npv_step(book, window, npv, audit),)
+    _emit(
+        rows,
+        book,
+        metric,
+        period,
+        _ratio(npv, owed),
+        "computed",
+        None,
+        basis=basis,
+        window=[item["period_id"] for item, _key in window],
+        inputs={
+            "npv_cfads": str(npv.quantize(Decimal("0.000001"))),
+            "debt_outstanding": str(owed),
+            "periods": used,
+        },
+        numerator=npv,
+        denominator=owed,
+        steps=steps,
+    )
+
+
+def _loan_life_outer(
+    metric,
+    *,
+    facts,
+    bindings,
+    periods,
+    period_phase,
+    explicit_phases,
+    sign_convention,
+    marker_class,
+    basis,
+    absent,
+    plan,
+):
+    from finance_analysis.domain.calculation.plan.execution_branches import (
+        LLCR,
+        PLCR,
+        run_branch,
+    )
+
+    _llcr_draft.set(None)
+    result = run_branch(
+        LLCR if metric == "llcr" else PLCR,
+        {"llcr_basis": basis},
+        facts,
+        bindings,
+        lambda: loan_life_ratio(
+            metric,
+            facts=facts,
+            bindings=bindings,
+            periods=periods,
+            period_phase=period_phase,
+            explicit_phases=explicit_phases,
+            sign_convention=sign_convention,
+            marker_class=marker_class,
+            basis=basis,
+            absent=absent,
+            plan=plan,
+            _inside=True,
+        ),
+        periods=periods,
+    )
+    if metric == "llcr":
+        _stage_llcr_evidence(result, plan)
+    return result
+
+
 @implements("llcr", "llcr", implementation_version="llcr@1", inputs=LOAN_LIFE_INPUTS)
 @implements("plcr", "plcr", implementation_version="plcr@1", inputs=LOAN_LIFE_INPUTS)
 def loan_life_ratio(
@@ -552,37 +812,19 @@ def loan_life_ratio(
     """
 
     if not _inside:
-        from finance_analysis.domain.calculation.plan.execution_branches import (
-            LLCR,
-            PLCR,
-            run_branch,
-        )
-
-        _llcr_draft.set(None)
-        result = run_branch(
-            LLCR if metric == "llcr" else PLCR,
-            {"llcr_basis": basis},
-            facts,
-            bindings,
-            lambda: loan_life_ratio(
-                metric,
-                facts=facts,
-                bindings=bindings,
-                periods=periods,
-                period_phase=period_phase,
-                explicit_phases=explicit_phases,
-                sign_convention=sign_convention,
-                marker_class=marker_class,
-                basis=basis,
-                absent=absent,
-                plan=plan,
-                _inside=True,
-            ),
+        return _loan_life_outer(
+            metric,
+            facts=facts,
+            bindings=bindings,
             periods=periods,
+            period_phase=period_phase,
+            explicit_phases=explicit_phases,
+            sign_convention=sign_convention,
+            marker_class=marker_class,
+            basis=basis,
+            absent=absent,
+            plan=plan,
         )
-        if metric == "llcr":
-            _stage_llcr_evidence(result, plan)
-        return result
     if plan is not None and getattr(plan, "status", "resolved") != "resolved":
         return _unresolved_plan(metric, plan)
     if plan is not None:
@@ -647,152 +889,25 @@ def loan_life_ratio(
     rates = sorted(set(rate_by_key.values()))
     rows: list[dict] = []
     for axis in sorted(_axes_of(facts, primaries["debt_service"])):
-        ordered = _ordered(periods, axis)
-        keyed = [
-            (
-                period,
-                aligned.get((axis, period["period_id"]), (axis, period["period_id"])),
-            )
-            for period in ordered
-        ]
-        paying = [
-            index
-            for index, (_period, key) in enumerate(keyed)
-            if _payment(debt.get(key, Decimal(0)), sign_convention) != 0
-        ]
-        if not paying:
-            continue
-        final = paying[-1]
-        fractions = _fractions([period for period, _key in keyed])
-        if fractions is None:
-            warnings.append(
-                {"code": "npv_period_dates_missing", "params": {"axis_id": axis}}
-            )
-        elif any(not _dated(period) for period, _key in keyed):
-            warnings.append(
-                {
-                    "code": "npv_by_grain",
-                    "params": {"axis_id": axis, "grain": ordered[0].get("grain")},
-                }
-            )
-        for index, (period, key) in enumerate(keyed):
-            payment = _payment(debt.get(key, Decimal(0)), sign_convention)
-            phase = period_phase.get((axis, period["period_id"]))
-            if phase is None:
-                phase = period_phase.get(
-                    (axis, period.get("period_key_base") or period["period_id"])
-                )
-            marker = period.get("marker_class")
-            if marker_class and marker and marker != marker_class:
-                continue
-            if not is_coverage_test_period(
-                debt_service_nonzero=payment != 0,
-                phase=phase,
-                explicit_phases=explicit_phases,
-            ):
-                continue
-            if metric == "llcr" and index == final:
-                horizon = {}
-                if book is not None:
-                    horizon["_trace_periods"] = [
-                        item["period_id"] for item, _key in keyed
-                    ]
-                _emit(
-                    rows,
-                    book,
-                    metric,
-                    period,
-                    None,
-                    "not_computed",
-                    "final_debt_service_period",
-                    **horizon,
-                )
-                continue
-            if fractions is None:
-                _emit(
-                    rows, book, metric, period, None, "missing_input", "no_period_dates"
-                )
-                continue
-            owed = balance.get(key)
-            if owed is None:
-                _emit(rows, book, metric, period, None, "missing_input", "no_binding")
-                continue
-            if owed <= 0:
-                reason = "zero_balance" if owed == 0 else "negative_balance"
-                _emit(rows, book, metric, period, None, "not_computed", reason)
-                continue
-            first = index + 1 if basis == "period_end" else index
-            last = final if metric == "llcr" else len(keyed) - 1
-            window = keyed[first : last + 1]
-            audit: dict = {}
-            npv, used, error = _npv(
-                window,
-                fractions[first : last + 1],
-                cfads,
-                rate_by_key,
-                rates,
-                key,
-                audit if book is not None else None,
-            )
-            if error:
-                _emit(rows, book, metric, period, None, "missing_input", error)
-                continue
-            if metric == "llcr":
-                # §5.7: в числителе LLCR ещё DSRA без дисконта; понятия `dsra_balance` пока нет.
-                warnings.append(
-                    {
-                        "code": "dsra_not_included",
-                        "params": {"axis_id": axis, "period_id": period["period_id"]},
-                    }
-                )
-            steps = ()
-            if book is not None:
-                window_keys = {item_key for _item, item_key in window}
-                _adopt(
-                    book,
-                    period,
-                    aligned,
-                    (
-                        ("numerator", "cfads", window_keys),
-                        ("denominator", "debt_outstanding", {key}),
-                        ("rate", "discount_rate", window_keys | {key}),
-                    ),
-                    {},
-                )
-                steps = (_npv_step(book, window, npv, audit),)
-            _emit(
-                rows,
-                book,
-                metric,
-                period,
-                _ratio(npv, owed),
-                "computed",
-                None,
-                basis=basis,
-                window=[item["period_id"] for item, _key in window],
-                inputs={
-                    "npv_cfads": str(npv.quantize(Decimal("0.000001"))),
-                    "debt_outstanding": str(owed),
-                    "periods": used,
-                },
-                numerator=npv,
-                denominator=owed,
-                steps=steps,
-            )
-        if book is not None:
-            _adopt(
-                book,
-                keyed[final][0],
-                aligned,
-                (
-                    (
-                        "horizon_boundary",
-                        "debt_service",
-                        {item_key for _item, item_key in keyed},
-                    ),
-                ),
-                {},
-            )
+        _loan_life_axis(
+            metric,
+            axis,
+            periods,
+            aligned,
+            debt,
+            balance,
+            cfads,
+            rate_by_key,
+            rates,
+            sign_convention,
+            marker_class,
+            period_phase,
+            explicit_phases,
+            basis,
+            book,
+            rows,
+            warnings,
+        )
     if book is not None and _llcr_audit_ready(book):
         _llcr_draft.set(book)
     return _result(metric, rows, warnings=warnings)

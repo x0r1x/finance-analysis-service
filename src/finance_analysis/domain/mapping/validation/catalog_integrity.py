@@ -138,26 +138,11 @@ def _metric_body_keys(name: str, body: object, *, allow_variants: bool = True) -
     if bad:
         raise CatalogIntegrityError(f"{name}: неизвестные ключи: {', '.join(bad)}")
     _formula_contract(name, body)
-    if "base" in body:
-        base = body.get("base")
-        if not isinstance(base, str) or not base:
-            raise CatalogIntegrityError(f"{name}: base — непустая строка")
-        clash = sorted(key for key in _BASE_EXCLUSIVE if key in body)
-        if clash:
-            raise CatalogIntegrityError(
-                f"{name}: base — самостоятельное наследование, нельзя вместе с {', '.join(clash)}"
-            )
+    _metric_base(name, body)
     for side_name in ("numerator", "denominator"):
         if side_name in body:
             _formula_term(name, side_name, body.get(side_name))
-    if "aggregation" in body and body.get("aggregation") != "stock":
-        raise CatalogIntegrityError(f"{name}: aggregation — stock")
-    if body.get("aggregation") == "stock" and "denominator" in body:
-        raise CatalogIntegrityError(f"{name}: сумма запаса без знаменателя")
-    if "aggregate" in body and body.get("aggregate") != "sum":
-        raise CatalogIntegrityError(f"{name}: aggregate — sum")
-    if body.get("aggregate") == "sum" and "denominator" in body:
-        raise CatalogIntegrityError(f"{name}: сумма без знаменателя")
+    _metric_aggregates(name, body)
     if "rate" in body:
         _rate_names(name, body.get("rate"))
     if "terminal" in body:
@@ -166,14 +151,43 @@ def _metric_body_keys(name: str, body: object, *, allow_variants: bool = True) -
         _concept_name(name, "compare_with", body.get("compare_with"))
     if "add_back" in body:
         _add_back(name, body.get("add_back"))
-    if "variants" in body:
-        if not allow_variants:
-            raise CatalogIntegrityError(f"{name}: вложенные variants не поддерживаются")
-        variants = body.get("variants")
-        if not isinstance(variants, dict):
-            raise CatalogIntegrityError(f"{name}.variants: объект")
-        for variant, spec in variants.items():
-            _metric_body_keys(f"{name}.{variant}", spec, allow_variants=False)
+    _metric_variants(name, body, allow_variants)
+
+
+def _metric_base(name: str, body: dict) -> None:
+    if "base" not in body:
+        return
+    base = body.get("base")
+    if not isinstance(base, str) or not base:
+        raise CatalogIntegrityError(f"{name}: base — непустая строка")
+    clash = sorted(key for key in _BASE_EXCLUSIVE if key in body)
+    if clash:
+        raise CatalogIntegrityError(
+            f"{name}: base — самостоятельное наследование, нельзя вместе с {', '.join(clash)}"
+        )
+
+
+def _metric_aggregates(name: str, body: dict) -> None:
+    if "aggregation" in body and body.get("aggregation") != "stock":
+        raise CatalogIntegrityError(f"{name}: aggregation — stock")
+    if body.get("aggregation") == "stock" and "denominator" in body:
+        raise CatalogIntegrityError(f"{name}: сумма запаса без знаменателя")
+    if "aggregate" in body and body.get("aggregate") != "sum":
+        raise CatalogIntegrityError(f"{name}: aggregate — sum")
+    if body.get("aggregate") == "sum" and "denominator" in body:
+        raise CatalogIntegrityError(f"{name}: сумма без знаменателя")
+
+
+def _metric_variants(name: str, body: dict, allow_variants: bool) -> None:
+    if "variants" not in body:
+        return
+    if not allow_variants:
+        raise CatalogIntegrityError(f"{name}: вложенные variants не поддерживаются")
+    variants = body.get("variants")
+    if not isinstance(variants, dict):
+        raise CatalogIntegrityError(f"{name}.variants: объект")
+    for variant, spec in variants.items():
+        _metric_body_keys(f"{name}.{variant}", spec, allow_variants=False)
 
 
 def _formula_contract(name: str, body: Mapping[str, object]) -> None:

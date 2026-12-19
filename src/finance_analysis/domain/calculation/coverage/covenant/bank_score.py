@@ -56,6 +56,38 @@ def _bank_scored(
         for name in dict.fromkeys(names)
     }
     home_name = formula.denominator.plus[0]
+    attested_axis, attested_period = _bank_attested(mode, profile)
+    rows = []
+    for axis in sorted(_axes_of(facts, primaries[home_name])):
+        ordered = _ordered(periods, axis)
+        for period in ordered:
+            rows.extend(
+                _bank_period_rows(
+                    formula,
+                    names,
+                    warnings,
+                    dep_grains,
+                    series,
+                    period,
+                    ordered,
+                    aligned,
+                    basis,
+                    sign_convention,
+                    marker_class,
+                    attested_axis,
+                    attested_period,
+                )
+            )
+    return {
+        "metric": "icr",
+        "rows": rows,
+        "needs_input": [],
+        "warnings": warnings,
+        "status": _bank_status(rows),
+    }
+
+
+def _bank_attested(mode, profile):
     attested_axis = None
     attested_period = None
     if mode == "in_interest":
@@ -66,167 +98,184 @@ def _bank_scored(
             attested_axis = axis_name
         if period_name != "each":
             attested_period = period_name
-    rows = []
-    for axis in sorted(_axes_of(facts, primaries[home_name])):
-        ordered = _ordered(periods, axis)
-        for period in ordered:
-            marker = period.get("marker_class")
-            if marker_class and marker and marker != marker_class:
-                continue
-            if attested_axis is not None and period.get("axis_id") != attested_axis:
-                rows.append(
-                    _line(
-                        "icr",
-                        period,
-                        None,
-                        "needs_input",
-                        "denominator_axis",
-                        names,
-                        "LTM",
-                        variant="bank",
-                    )
-                )
-                continue
-            if (
-                attested_period is not None
-                and period.get("period_id") != attested_period
-            ):
-                rows.append(
-                    _line(
-                        "icr",
-                        period,
-                        None,
-                        "needs_input",
-                        "denominator_period",
-                        names,
-                        "LTM",
-                        variant="bank",
-                    )
-                )
-                continue
-            if dep_grains is not None and any(
-                _depreciation_grain_mismatch(grains, period) for grains in dep_grains
-            ):
-                rows.append(
-                    _line(
-                        "icr",
-                        period,
-                        None,
-                        "not_computed",
-                        "depreciation_period_mismatch",
-                        names,
-                        "LTM",
-                        variant="bank",
-                        message=_DEP_PERIOD,
-                    )
-                )
-                continue
-            number, den, reason = _bank_pair(
-                formula, series, period, ordered, aligned, basis, sign_convention
-            )
-            if reason == "partial_window" and basis != "ytd":
-                rows.append(
-                    _line(
-                        "icr",
-                        period,
-                        None,
-                        "not_computed",
-                        "partial_window",
-                        names,
-                        "LTM",
-                        variant="bank",
-                    )
-                )
-                continue
-            if number is None or den is None:
-                published = reason if reason in _FISCAL_REASONS else "needs_input"
-                rows.append(
-                    _line(
-                        "icr",
-                        period,
-                        None,
-                        "needs_input",
-                        published,
-                        names,
-                        "LTM",
-                        variant="bank",
-                    )
-                )
-                continue
-            if den == 0:
-                rows.append(
-                    _line(
-                        "icr",
-                        period,
-                        None,
-                        "missing_input",
-                        "no_interest",
-                        names,
-                        "LTM",
-                        variant="bank",
-                        ebitda_sign=_sign_name(number),
-                    )
-                )
-                continue
-            if den < 0:
-                rows.append(
-                    _line(
-                        "icr",
-                        period,
-                        None,
-                        "not_computed",
-                        "invalid_denominator",
-                        names,
-                        "LTM",
-                        variant="bank",
-                    )
-                )
-                continue
-            value = _ratio(number, den)
-            row = _line(
-                "icr", period, value, "computed", None, names, "LTM", variant="bank"
-            )
-            if number <= 0:
-                warnings.append(
-                    {
-                        "code": "negative_numerator",
-                        "params": {
-                            "period_id": period["period_id"],
-                            "ebitda_sign": _sign_name(number),
-                        },
-                    }
-                )
-            rows.append(row)
-            step = _bank_pair(
-                formula,
-                series,
+    return attested_axis, attested_period
+
+
+def _bank_period_block(
+    names, period, marker_class, attested_axis, attested_period, dep_grains
+):
+    marker = period.get("marker_class")
+    if marker_class and marker and marker != marker_class:
+        return []
+    if attested_axis is not None and period.get("axis_id") != attested_axis:
+        return [
+            _line(
+                "icr",
                 period,
-                ordered,
-                aligned,
-                basis,
-                sign_convention,
-                quarter=True,
+                None,
+                "needs_input",
+                "denominator_axis",
+                names,
+                "LTM",
+                variant="bank",
             )
-            if (
-                grain_months(period.get("grain")) == 3
-                and basis != "ltm"
-                and step[0] is not None
-                and step[1] not in (None, 0)
-                and step[1] > 0
-            ):
-                rows.append(
-                    _line(
-                        "icr",
-                        period,
-                        _ratio(step[0], step[1]),
-                        "computed",
-                        None,
-                        names,
-                        "period",
-                        variant="quarter_reference",
-                        message=_QUARTER_LABEL,
-                    )
-                )
+        ]
+    if attested_period is not None and period.get("period_id") != attested_period:
+        return [
+            _line(
+                "icr",
+                period,
+                None,
+                "needs_input",
+                "denominator_period",
+                names,
+                "LTM",
+                variant="bank",
+            )
+        ]
+    if dep_grains is not None and any(
+        _depreciation_grain_mismatch(grains, period) for grains in dep_grains
+    ):
+        return [
+            _line(
+                "icr",
+                period,
+                None,
+                "not_computed",
+                "depreciation_period_mismatch",
+                names,
+                "LTM",
+                variant="bank",
+                message=_DEP_PERIOD,
+            )
+        ]
+    return None
+
+
+def _bank_period_rows(
+    formula,
+    names,
+    warnings,
+    dep_grains,
+    series,
+    period,
+    ordered,
+    aligned,
+    basis,
+    sign_convention,
+    marker_class,
+    attested_axis,
+    attested_period,
+):
+    blocked = _bank_period_block(
+        names, period, marker_class, attested_axis, attested_period, dep_grains
+    )
+    if blocked is not None:
+        return blocked
+    number, den, reason = _bank_pair(
+        formula, series, period, ordered, aligned, basis, sign_convention
+    )
+    if reason == "partial_window" and basis != "ytd":
+        return [
+            _line(
+                "icr",
+                period,
+                None,
+                "not_computed",
+                "partial_window",
+                names,
+                "LTM",
+                variant="bank",
+            )
+        ]
+    if number is None or den is None:
+        published = reason if reason in _FISCAL_REASONS else "needs_input"
+        return [
+            _line(
+                "icr",
+                period,
+                None,
+                "needs_input",
+                published,
+                names,
+                "LTM",
+                variant="bank",
+            )
+        ]
+    if den == 0:
+        return [
+            _line(
+                "icr",
+                period,
+                None,
+                "missing_input",
+                "no_interest",
+                names,
+                "LTM",
+                variant="bank",
+                ebitda_sign=_sign_name(number),
+            )
+        ]
+    if den < 0:
+        return [
+            _line(
+                "icr",
+                period,
+                None,
+                "not_computed",
+                "invalid_denominator",
+                names,
+                "LTM",
+                variant="bank",
+            )
+        ]
+    value = _ratio(number, den)
+    row = _line("icr", period, value, "computed", None, names, "LTM", variant="bank")
+    if number <= 0:
+        warnings.append(
+            {
+                "code": "negative_numerator",
+                "params": {
+                    "period_id": period["period_id"],
+                    "ebitda_sign": _sign_name(number),
+                },
+            }
+        )
+    found = [row]
+    step = _bank_pair(
+        formula,
+        series,
+        period,
+        ordered,
+        aligned,
+        basis,
+        sign_convention,
+        quarter=True,
+    )
+    if (
+        grain_months(period.get("grain")) == 3
+        and basis != "ltm"
+        and step[0] is not None
+        and step[1] not in (None, 0)
+        and step[1] > 0
+    ):
+        found.append(
+            _line(
+                "icr",
+                period,
+                _ratio(step[0], step[1]),
+                "computed",
+                None,
+                names,
+                "period",
+                variant="quarter_reference",
+                message=_QUARTER_LABEL,
+            )
+        )
+    return found
+
+
+def _bank_status(rows):
     ltm = [row for row in rows if row.get("variant") == "bank"]
     status = "succeeded"
     if ltm and not any(row["status"] == "computed" for row in ltm):
@@ -241,13 +290,7 @@ def _bank_scored(
             status = "not_computed"
         elif any(row.get("reason") == "partial_window" for row in ltm):
             status = "partial_window"
-    return {
-        "metric": "icr",
-        "rows": rows,
-        "needs_input": [],
-        "warnings": warnings,
-        "status": status,
-    }
+    return status
 
 
 def _bank_pair(

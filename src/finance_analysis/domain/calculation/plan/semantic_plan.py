@@ -237,6 +237,43 @@ def _fcff_outcome(
     return "resolved", (), (), ()
 
 
+def _reject_named(add, bindings, reason, name) -> None:
+    row = _named_row(bindings, name)
+    if row is None:
+        return
+    add(
+        reason,
+        name,
+        str(row.get("binding_key") or "") or None,
+        str(row.get("row_key") or "") or None,
+    )
+
+
+def _reject_unselected(add, chosen, metric, variant, expressions, bindings) -> None:
+    active = _active(metric, variant, expressions) if expressions else None
+    if active is None:
+        return
+    expr = active[0]
+    members = expr.one_of_order or tuple(sorted(expr.one_of))
+    for name in members:
+        if name not in chosen:
+            _reject_named(add, bindings, "not_selected_one_of", name)
+
+
+def _reject_interest_order(
+    add, chosen, items, metric, variant, interest_order, bindings
+) -> None:
+    slot = _interest_slot(metric, variant)
+    order = (interest_order or {}).get(slot or "", ())
+    picked = next((item.concept for item in items if item.source == "fallback"), None)
+    if picked and order:
+        for name in order:
+            if name != picked and name not in chosen:
+                _reject_named(add, bindings, "interest_order_skipped", name)
+    if metric == "dscr" and "debt_service" in chosen and "interest_paid" not in chosen:
+        _reject_named(add, bindings, "debt_service_present", "interest_paid")
+
+
 def _rejected(
     metric: str,
     items: tuple[SemanticInput, ...],
@@ -271,45 +308,10 @@ def _rejected(
                     str(row.get("row_key") or "") or None,
                 )
     chosen = {item.concept for item in items if item.row_key}
-    active = _active(metric, variant, expressions) if expressions else None
-    if active is not None:
-        expr = active[0]
-        members = expr.one_of_order or tuple(sorted(expr.one_of))
-        for name in members:
-            if name in chosen:
-                continue
-            row = _named_row(bindings, name)
-            if row is not None:
-                add(
-                    "not_selected_one_of",
-                    name,
-                    str(row.get("binding_key") or "") or None,
-                    str(row.get("row_key") or "") or None,
-                )
-    slot = _interest_slot(metric, variant)
-    order = (interest_order or {}).get(slot or "", ())
-    picked = next((item.concept for item in items if item.source == "fallback"), None)
-    if picked and order:
-        for name in order:
-            if name == picked or name in chosen:
-                continue
-            row = _named_row(bindings, name)
-            if row is not None:
-                add(
-                    "interest_order_skipped",
-                    name,
-                    str(row.get("binding_key") or "") or None,
-                    str(row.get("row_key") or "") or None,
-                )
-    if metric == "dscr" and "debt_service" in chosen:
-        row = _named_row(bindings, "interest_paid")
-        if row is not None and "interest_paid" not in chosen:
-            add(
-                "debt_service_present",
-                "interest_paid",
-                str(row.get("binding_key") or "") or None,
-                str(row.get("row_key") or "") or None,
-            )
+    _reject_unselected(add, chosen, metric, variant, expressions, bindings)
+    _reject_interest_order(
+        add, chosen, items, metric, variant, interest_order, bindings
+    )
     if shield is not None and shield.basis not in _PAID_BASES:
         add("shield_not_applied", "interest_paid", None, None)
     return tuple(found)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import uuid
 
@@ -89,13 +90,9 @@ class RedisCache:
             value = await factory()
             encoded = _flight_dump(value)
             if encoded is not None:
-                try:
+                with contextlib.suppress(redis_async.RedisError):
                     await self.redis.set(result_key, encoded, px=30_000)
-                except redis_async.RedisError:
-                    pass
             return value
         finally:
-            try:
+            with contextlib.suppress(redis_async.RedisError):
                 await self._script("release")(keys=[lock], args=[token])
-            except redis_async.RedisError:
-                pass

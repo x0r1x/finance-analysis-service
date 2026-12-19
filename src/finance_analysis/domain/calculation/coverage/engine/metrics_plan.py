@@ -191,18 +191,30 @@ def _guard_declared(definition, plan, slots) -> None:
 guard_declared = _guard_declared
 
 
-def _roles_from_definition(definition, plan, slots=None):
-    """Стороны частного. Переданный слот уже выбран: план и запас заново не читаются.
+def _ratio_denominator(expr, by_id, numerator):
+    debt = by_id.get("debt_service")
+    interest = by_id.get("interest")
+    if debt is not None:
+        if len(debt.resolved_terms) != 2:
+            return "unsupported_formula"
+        return (
+            debt.resolved_terms[0],
+            debt.resolved_terms,
+            (numerator, *debt.resolved_terms),
+        )
+    if interest is not None:
+        if len(interest.resolved_terms) != 1:
+            return "unsupported_formula"
+        denominator = interest.resolved_terms[0]
+        return denominator, None, (numerator, denominator)
+    if len(expr.denominator_plus) == 1:
+        denominator = expr.denominator_plus[0]
+        return denominator, None, (numerator, denominator)
+    return "unsupported_formula"
 
-    https://www.w3.org/TR/prov-dm/#term-Plan
-    """
 
-    from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
-
-    if definition is None:
-        return "unsupported_formula"
-    expr = definition.normalized_expression
-    if (
+def _unsupported_ratio(expr) -> bool:
+    return bool(
         expr.numerator_minus
         or expr.denominator_minus
         or len(expr.denominator_plus) > 1
@@ -214,7 +226,21 @@ def _roles_from_definition(definition, plan, slots=None):
         or expr.compare_with
         or expr.add_back
         or expr.base
-    ):
+    )
+
+
+def _roles_from_definition(definition, plan, slots=None):
+    """Стороны частного. Переданный слот уже выбран: план и запас заново не читаются.
+
+    https://www.w3.org/TR/prov-dm/#term-Plan
+    """
+
+    from finance_analysis.domain.calculation.plan.metric_contract import UndeclaredInput
+
+    if definition is None:
+        return "unsupported_formula"
+    expr = definition.normalized_expression
+    if _unsupported_ratio(expr):
         return "unsupported_formula"
     if slots is None:
         if (
@@ -240,26 +266,10 @@ def _roles_from_definition(definition, plan, slots=None):
         numerator = expr.numerator_plus[0]
     else:
         return "unsupported_formula"
-    debt = by_id.get("debt_service")
-    interest = by_id.get("interest")
-    if debt is not None:
-        if len(debt.resolved_terms) != 2:
-            return "unsupported_formula"
-        denominator = debt.resolved_terms[0]
-        fallback = debt.resolved_terms
-        needed = (numerator, *debt.resolved_terms)
-    elif interest is not None:
-        if len(interest.resolved_terms) != 1:
-            return "unsupported_formula"
-        denominator = interest.resolved_terms[0]
-        fallback = None
-        needed = (numerator, denominator)
-    elif len(expr.denominator_plus) == 1:
-        denominator = expr.denominator_plus[0]
-        fallback = None
-        needed = (numerator, denominator)
-    else:
-        return "unsupported_formula"
+    resolved = _ratio_denominator(expr, by_id, numerator)
+    if isinstance(resolved, str):
+        return resolved
+    denominator, fallback, needed = resolved
     for name in needed:
         if name not in declared:
             raise UndeclaredInput(name)

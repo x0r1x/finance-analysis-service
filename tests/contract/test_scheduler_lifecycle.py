@@ -167,7 +167,8 @@ async def test_process_enqueues_reconciliation(settings, redis_runtime, tmp_path
                     {MAINTENANCE: cursor}, block=1000
                 )
                 for _, messages in rows:
-                    for cursor, fields in messages:
+                    for message_id, fields in messages:
+                        cursor = message_id
                         received.append(json.loads(fields[b"data"])["task_name"])
     finally:
         await asyncio.to_thread(process.stop)

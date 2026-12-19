@@ -186,6 +186,74 @@ def _group_checks(
     return checks
 
 
+def _choose_role(
+    check,
+    chosen,
+    peers,
+    role,
+    lines,
+    group,
+    axis,
+    period,
+    instrument,
+    scenario,
+    busy,
+    own_movement,
+) -> None:
+    if len(peers) > 1:
+        check.issues.append({"role": role, "reason": "ambiguous_row"})
+        for peer in peers:
+            for item in _valued(peer, axis, period):
+                _locate(check, item, peer.key)
+        return
+    if len(peers) == 1:
+        valued = _valued(peers[0], axis, period)
+        if len(valued) > 1:
+            check.issues.append({"role": role, "reason": "ambiguous_value"})
+            _locate(check, valued[0], peers[0].key)
+            return
+        if len(valued) == 1:
+            chosen[role] = (peers[0], valued[0])
+            _locate(check, valued[0], peers[0].key)
+            return
+    if role == "opening" and own_movement:
+        check.issues.append(
+            {
+                "role": role,
+                "reason": "missing_row" if not peers else "missing_value",
+            }
+        )
+        return
+    foreign = _foreign(
+        lines,
+        role,
+        axis,
+        period,
+        instrument,
+        scenario,
+        {line.key for line in group},
+        busy,
+    )
+    if foreign is not None:
+        kind, line, fact = foreign
+        check.issues.append(
+            {
+                "role": role,
+                "reason": "scenario_mismatch"
+                if kind == "scenario"
+                else "instrument_mismatch",
+            }
+        )
+        _locate(check, fact, line.key)
+        return
+    check.issues.append(
+        {
+            "role": role,
+            "reason": "missing_row" if not peers else "missing_value",
+        }
+    )
+
+
 def _within(
     data: AuditInput,
     lines: list[_Line],
@@ -203,59 +271,20 @@ def _within(
     # Свой состав уже назван. Чужое открытие другого подграфика сюда не входит.
     own_movement = bool(by_role["draw"] and by_role["repayment"] and by_role["closing"])
     for role in _NEEDED:
-        peers = by_role[role]
-        if len(peers) > 1:
-            check.issues.append({"role": role, "reason": "ambiguous_row"})
-            for peer in peers:
-                for item in _valued(peer, axis, period):
-                    _locate(check, item, peer.key)
-            continue
-        if len(peers) == 1:
-            valued = _valued(peers[0], axis, period)
-            if len(valued) > 1:
-                check.issues.append({"role": role, "reason": "ambiguous_value"})
-                _locate(check, valued[0], peers[0].key)
-                continue
-            if len(valued) == 1:
-                chosen[role] = (peers[0], valued[0])
-                _locate(check, valued[0], peers[0].key)
-                continue
-        if role == "opening" and own_movement:
-            check.issues.append(
-                {
-                    "role": role,
-                    "reason": "missing_row" if not peers else "missing_value",
-                }
-            )
-            continue
-        foreign = _foreign(
-            lines,
+        _choose_role(
+            check,
+            chosen,
+            by_role[role],
             role,
+            lines,
+            group,
             axis,
             period,
             instrument,
             scenario,
-            {line.key for line in group},
             busy,
+            own_movement,
         )
-        if foreign is not None:
-            kind, line, fact = foreign
-            check.issues.append(
-                {
-                    "role": role,
-                    "reason": "scenario_mismatch"
-                    if kind == "scenario"
-                    else "instrument_mismatch",
-                }
-            )
-            _locate(check, fact, line.key)
-        else:
-            check.issues.append(
-                {
-                    "role": role,
-                    "reason": "missing_row" if not peers else "missing_value",
-                }
-            )
     if check.issues:
         return check
     closing = chosen["closing"]

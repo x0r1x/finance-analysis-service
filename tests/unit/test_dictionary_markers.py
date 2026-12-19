@@ -43,14 +43,17 @@ def _write_dicts(path: Path, *, markers: dict, flows: dict | None = None) -> Non
 
 def test_marker_sets_match_catalog_package():
     package = load_catalog()
-    assert periods.MARKER_ACTUAL == frozenset(
-        token.casefold() for token in package.markers["actual"]
+    assert (
+        frozenset(token.casefold() for token in package.markers["actual"])
+        == periods.MARKER_ACTUAL
     )
-    assert periods.MARKER_PLAN == frozenset(
-        token.casefold() for token in package.markers["plan"]
+    assert (
+        frozenset(token.casefold() for token in package.markers["plan"])
+        == periods.MARKER_PLAN
     )
-    assert periods.MARKER_ESTIMATE == frozenset(
-        token.casefold() for token in package.markers["estimate"]
+    assert (
+        frozenset(token.casefold() for token in package.markers["estimate"])
+        == periods.MARKER_ESTIMATE
     )
     for klass, tokens in package.markers.items():
         for token in tokens:

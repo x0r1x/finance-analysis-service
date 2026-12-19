@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from datetime import UTC, datetime
@@ -209,12 +210,10 @@ async def perform_load(
     fresh_stats["rows"] = len(tables["dim_row"])
     fresh_stats["periods"] = len(tables["dim_period"])
     fresh_stats["observations"] = len(tables["fact_observation"])
-    try:
+    with contextlib.suppress(AlreadyExists):
         await self.store.put_if_absent(
             keys.build_index_key(job_id, build), dumps(index)
         )
-    except AlreadyExists:
-        pass
     versions_dict = await self._versions_dict(versions)
     derived = await self._derive(
         job_id,
@@ -242,12 +241,10 @@ async def perform_load(
         "attempt": d_attempt,
         "files": d_files,
     }
-    try:
+    with contextlib.suppress(AlreadyExists):
         await self.store.put_if_absent(
             keys.derived_done(job_id, build, derive), dumps(done)
         )
-    except AlreadyExists:
-        pass
     await self.glossary.note_bindings(job_id, derived["bindings"])
     body = {
         "build_key": build,
@@ -432,7 +429,7 @@ async def _wait_preparation(
             raise
         exc = task.exception()
         if exc is not None:
-            raise exc
+            raise exc from None
         return task.result()
 
 

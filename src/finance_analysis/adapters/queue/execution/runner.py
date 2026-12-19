@@ -183,10 +183,8 @@ async def _beat(rt, op_id: str, attempt: int, stop: asyncio.Event) -> None:
     ttl = max(int(interval * 2), 1)
     key = f"fas:op:{op_id}:hb"
     while not stop.is_set():
-        try:
+        with suppress(redis_async.RedisError):
             await rt.redis.set(key, f"{attempt}:{time.time()}", ex=ttl)
-        except redis_async.RedisError:
-            pass
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:

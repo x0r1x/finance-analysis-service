@@ -191,10 +191,7 @@ def _contiguous(block: list[tuple]) -> bool:
 
 
 def _quarters_on_grid(quarters: list[dict], year_end_month: int) -> bool:
-    for item in quarters:
-        if _quarter_of(item, year_end_month) is None:
-            return False
-    return True
+    return all(_quarter_of(item, year_end_month) is not None for item in quarters)
 
 
 def _ytd_comparable(

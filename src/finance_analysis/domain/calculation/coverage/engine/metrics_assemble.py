@@ -24,53 +24,52 @@ from .metrics_trace import consider as _consider
 from .metrics_trace import finish as _finish
 
 
-def assemble_coverage(
-    *,
-    metric: str,
-    facts: list[dict],
-    primaries: dict,
-    periods: list[dict],
-    period_phase: dict[tuple[str, str], str | None],
-    explicit_phases: bool,
-    sign_convention: str,
-    marker_class: str | None,
-    warnings: list,
-    fallback_parts,
-    numerator_name: str,
-    denominator_name: str,
-    definition: Any | None,
-    book,
-    sums,
-) -> dict:
-    """Базис, масштаб, LTM и ряд периодов. Выбор строк сюда уже не входит."""
-
-    numerator_basis = _flow_basis(primaries[numerator_name])
-    denominator_basis = _flow_basis(primaries[denominator_name])
-    formula_window = None
-    if definition is not None:
-        formula_window = definition.normalized_expression.window
+def _coverage_named(primaries, numerator_name, denominator_name, fallback_parts):
     named = {
         numerator_name: primaries[numerator_name],
         denominator_name: primaries[denominator_name],
     }
     if fallback_parts is not None:
         named["principal"] = primaries["principal"]
-    if unconfirmed_scale(facts, list(named.values())):
-        components, scales = _scale_bundle(facts, named)
-        _consider(book, facts, named, periods, "scale")
-        return _finish(
-            book,
-            _explained(
-                metric,
-                periods,
-                "scale_unconfirmed",
-                SCALE_UNCONFIRMED,
-                warnings,
-                home=_home_period(facts, primaries[numerator_name], periods),
-                components=components,
-                scales=scales,
-            ),
-        )
+    return named
+
+
+def _coverage_scale_stop(
+    metric, facts, primaries, periods, named, warnings, book, numerator_name
+):
+    if not unconfirmed_scale(facts, list(named.values())):
+        return None
+    components, scales = _scale_bundle(facts, named)
+    _consider(book, facts, named, periods, "scale")
+    return _finish(
+        book,
+        _explained(
+            metric,
+            periods,
+            "scale_unconfirmed",
+            SCALE_UNCONFIRMED,
+            warnings,
+            home=_home_period(facts, primaries[numerator_name], periods),
+            components=components,
+            scales=scales,
+        ),
+    )
+
+
+def _coverage_basis_stop(
+    metric,
+    facts,
+    primaries,
+    periods,
+    named,
+    warnings,
+    book,
+    numerator_name,
+    denominator_name,
+    numerator_basis,
+    denominator_basis,
+    fallback_parts,
+):
     if (
         fallback_parts is not None
         and _flow_basis(primaries["principal"]) != denominator_basis
@@ -96,6 +95,101 @@ def assemble_coverage(
         return _finish(
             book, _explained(metric, periods, "basis_mismatch", message, warnings)
         )
+    return None
+
+
+def _binding_ltm_result(
+    metric,
+    facts,
+    primaries,
+    periods,
+    warnings,
+    sign_convention,
+    period_phase,
+    explicit_phases,
+    marker_class,
+    sheet,
+    fallback_parts,
+    book,
+    numerator_name,
+    denominator_name,
+    scale_policy,
+):
+    extra = []
+    if fallback_parts is not None:
+        extra.append(primaries["principal"])
+    return _ltm_numerator(
+        metric,
+        facts,
+        primaries[numerator_name],
+        primaries[denominator_name],
+        periods,
+        warnings,
+        sign_convention,
+        period_phase=period_phase,
+        explicit_phases=explicit_phases,
+        marker_class=marker_class,
+        sheet=sheet,
+        extra_denominators=extra,
+        book=book,
+        numerator_name=numerator_name,
+        denominator_name=denominator_name,
+        scale_policy=scale_policy,
+    )
+
+
+def assemble_coverage(
+    *,
+    metric: str,
+    facts: list[dict],
+    primaries: dict,
+    periods: list[dict],
+    period_phase: dict[tuple[str, str], str | None],
+    explicit_phases: bool,
+    sign_convention: str,
+    marker_class: str | None,
+    warnings: list,
+    fallback_parts,
+    numerator_name: str,
+    denominator_name: str,
+    definition: Any | None,
+    book,
+    sums,
+) -> dict:
+    """Базис, масштаб, LTM и ряд периодов. Выбор строк сюда уже не входит."""
+
+    numerator_basis = _flow_basis(primaries[numerator_name])
+    denominator_basis = _flow_basis(primaries[denominator_name])
+    formula_window = None
+    if definition is not None:
+        formula_window = definition.normalized_expression.window
+    named = _coverage_named(primaries, numerator_name, denominator_name, fallback_parts)
+    if stopped := _coverage_scale_stop(
+        metric,
+        facts,
+        primaries,
+        periods,
+        named,
+        warnings,
+        book,
+        numerator_name,
+    ):
+        return stopped
+    if stopped := _coverage_basis_stop(
+        metric,
+        facts,
+        primaries,
+        periods,
+        named,
+        warnings,
+        book,
+        numerator_name,
+        denominator_name,
+        numerator_basis,
+        denominator_basis,
+        fallback_parts,
+    ):
+        return stopped
     sheet = _assume_sheet_units(facts, list(named.values()), warnings)
     scale_policy = "sheet" if sheet else _scale_policy(facts, list(named.values()))
     if book is not None:
@@ -106,28 +200,24 @@ def assemble_coverage(
     if formula_window in {"period", "LTM"}:
         binding_ltm = False
     if binding_ltm:
-        extra = []
-        if fallback_parts is not None:
-            extra.append(primaries["principal"])
         return _finish(
             book,
-            _ltm_numerator(
+            _binding_ltm_result(
                 metric,
                 facts,
-                primaries[numerator_name],
-                primaries[denominator_name],
+                primaries,
                 periods,
                 warnings,
                 sign_convention,
-                period_phase=period_phase,
-                explicit_phases=explicit_phases,
-                marker_class=marker_class,
-                sheet=sheet,
-                extra_denominators=extra,
-                book=book,
-                numerator_name=numerator_name,
-                denominator_name=denominator_name,
-                scale_policy=scale_policy,
+                period_phase,
+                explicit_phases,
+                marker_class,
+                sheet,
+                fallback_parts,
+                book,
+                numerator_name,
+                denominator_name,
+                scale_policy,
             ),
         )
     aligned = aligned_keys(periods)

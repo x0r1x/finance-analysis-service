@@ -149,6 +149,18 @@ def _reporting_traced(data: AuditInput, classes: dict[str, str]) -> tuple | None
     Более ранний ввод отчётности не спорит. Ввод допущений границу не двигает.
     """
 
+    reporting, assumptions, targets, saw = _reporting_inputs(data, classes)
+    if not saw:
+        return None
+    notes = _assumption_notes(data, assumptions)
+    if not reporting:
+        return ("ambiguous", [], notes)
+    return _reporting_cut(data, reporting, targets, notes)
+
+
+def _reporting_inputs(
+    data: AuditInput, classes: dict[str, str]
+) -> tuple[list[dict], list[dict], list[str], bool]:
     reporting: list[dict] = []
     assumptions: list[dict] = []
     seen: set[str] = set()
@@ -163,28 +175,40 @@ def _reporting_traced(data: AuditInput, classes: dict[str, str]) -> tuple | None
         keys = [primary.get("row_key")]
         keys.extend(ref.get("row_key") for ref in _form_rows(data, concept, primary))
         for key in keys:
-            if not key:
+            _collect_reporting_facts(data, key, classes, seen, reporting, assumptions)
+    return reporting, assumptions, targets, saw
+
+
+def _collect_reporting_facts(
+    data: AuditInput,
+    key,
+    classes: dict[str, str],
+    seen: set[str],
+    reporting: list[dict],
+    assumptions: list[dict],
+) -> None:
+    if not key:
+        return
+    for refs in _precedent_refs(data, key).values():
+        for ref in refs:
+            if not ref or ref in seen:
                 continue
-            for refs in _precedent_refs(data, key).values():
-                for ref in refs:
-                    if not ref or ref in seen:
-                        continue
-                    fact = data.facts_by_cell.get(ref)
-                    if fact is None or not fact.get("cell_id"):
-                        continue
-                    if _fact_formula(data, fact) or _fact_number(fact) is None:
-                        continue
-                    seen.add(ref)
-                    kind = classes.get(sheet_name_key(_cell_sheet(ref)))
-                    if kind == "reporting":
-                        reporting.append(fact)
-                    elif kind == "assumptions":
-                        assumptions.append(fact)
-    if not saw:
-        return None
-    notes = _assumption_notes(data, assumptions)
-    if not reporting:
-        return ("ambiguous", [], notes)
+            fact = data.facts_by_cell.get(ref)
+            if fact is None or not fact.get("cell_id"):
+                continue
+            if _fact_formula(data, fact) or _fact_number(fact) is None:
+                continue
+            seen.add(ref)
+            kind = classes.get(sheet_name_key(_cell_sheet(ref)))
+            if kind == "reporting":
+                reporting.append(fact)
+            elif kind == "assumptions":
+                assumptions.append(fact)
+
+
+def _reporting_cut(
+    data: AuditInput, reporting: list[dict], targets: list[str], notes: list[dict]
+) -> tuple:
     latest = _tied_latest(data, reporting)
     mapped: list[str] = []
     cells: list[str] = []

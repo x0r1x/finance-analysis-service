@@ -39,6 +39,14 @@ def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:
     `row_key` источника. Статус строки здесь не меняется.
     """
 
+    cells = _reference_cells(draft)
+    grouped = _links_by_row(links)
+    targets = _formula_targets(draft, grouped, cells)
+    _copy_targets(draft, periods, roles, targets)
+    _write_references(draft, targets)
+
+
+def _reference_cells(draft) -> dict[tuple[str, int], str]:
     cells: dict[tuple[str, int], str] = {}
     for row, _item in draft:
         number = row.get("row_num")
@@ -50,11 +58,21 @@ def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:
             and row.get("row_key")
         ):
             cells[(sheet_name_key(str(sheet)), number)] = str(row["row_key"])
+    return cells
+
+
+def _links_by_row(links) -> dict[str, list]:
     grouped: dict[str, list] = {}
     for link in links or []:
         key = link.get("row_key")
         if key:
             grouped.setdefault(str(key), []).append(link)
+    return grouped
+
+
+def _formula_targets(
+    draft, grouped: dict[str, list], cells: dict[tuple[str, int], str]
+):
     targets: dict[str, str] = {}
     for row, _item in draft:
         key = row.get("row_key")
@@ -63,6 +81,12 @@ def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:
         target = link_target(row, grouped.get(str(key)), cells)
         if target:
             targets[str(key)] = target
+    return targets
+
+
+def _copy_targets(
+    draft, periods, roles: SheetRoles | None, targets: dict[str, str]
+) -> None:
     groups: dict[str, list] = {}
     for row, item in draft:
         if (
@@ -82,6 +106,9 @@ def _mark_references(draft, links, periods, roles: SheetRoles | None) -> None:
             target = _copy_target(row, rows, periods, targets, roles)
             if target:
                 targets[key] = target
+
+
+def _write_references(draft, targets: dict[str, str]) -> None:
     for index, (row, item) in enumerate(draft):
         target = targets.get(str(row.get("row_key") or ""))
         if not target:

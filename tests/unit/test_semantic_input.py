@@ -1264,7 +1264,8 @@ _STORED_CONCEPT_READS = (
     '_concept(row.get("concept")), _concept(row.get("effective_concept"))',
     'concept not in {row.get("concept"), row.get("effective_concept")}',
     'prev.get("effective_concept")',
-    '"to": {"status": row.get("status"), "concept": row.get("effective_concept")}',
+    'row.get("effective_concept"),',
+    '"concept": row.get("effective_concept"),',
 )
 
 

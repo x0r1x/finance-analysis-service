@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import os
 import signal
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 
 from taskiq.acks import AcknowledgeType
@@ -99,10 +99,8 @@ async def serve(
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
-            try:
+            with suppress(NotImplementedError):
                 loop.add_signal_handler(sig, stop.set)
-            except NotImplementedError:
-                pass
         await receiver.listen(stop)
 
 

@@ -139,6 +139,84 @@ def project_return(
     }
 
 
+def _fcf_identity_inputs(metric, variant, facts, bindings, periods, absent):
+    primaries = _primaries(bindings, absent)
+    flow = primaries.get("project_fcf")
+    operating = primaries.get("operating_cash_flow")
+    spent = primaries.get("capex")
+    if flow is None:
+        return _missing(metric, "project_fcf")
+    if operating is None:
+        return _missing(metric, "operating_cash_flow")
+    if spent is None:
+        return _missing(metric, "capex")
+    points, problem = _points(facts, flow, periods)
+    if problem == "series_gap":
+        return _warned(metric, "project_return_incomplete")
+    if problem == "axis_ambiguous":
+        return _warned(metric, "axis_ambiguous")
+    if points is None:
+        return _empty(metric, "missing_input")
+    shield = variant == "fcff_after_interest"
+    tax = None
+    interest = primaries.get("net_interest") if shield else None
+    if shield:
+        if interest is None:
+            return _missing(metric, "net_interest")
+        tax_row = primaries.get("tax_rate")
+        if tax_row is None:
+            return _missing(metric, "tax_rate")
+        tax = _one_rate(facts, tax_row)
+        if tax == "not_unique":
+            return _warned(metric, "tax_rate_not_unique")
+        if not isinstance(tax, Decimal):
+            return _empty(metric, "missing_input")
+    return operating, spent, points, shield, tax, interest
+
+
+def _fcf_identity_step(
+    metric,
+    facts,
+    operating,
+    spent,
+    interest,
+    tax,
+    shield,
+    sign_convention,
+    step_flow,
+    period,
+):
+    earned = _at(facts, operating["row_key"], period)
+    capex = _at(facts, spent["row_key"], period)
+    if earned is None:
+        return "stop", _missing(metric, "operating_cash_flow")
+    if capex is None:
+        return "stop", _missing(metric, "capex")
+    built = earned - _payment(capex, sign_convention)
+    cells = [
+        _cell(facts, operating["row_key"], period),
+        _cell(facts, spent["row_key"], period),
+    ]
+    if shield and interest is not None and isinstance(tax, Decimal):
+        paid = _at(facts, interest["row_key"], period)
+        if paid is None:
+            return "stop", _missing(metric, "net_interest")
+        built += paid * (Decimal(1) - tax)
+        cells.append(_cell(facts, interest["row_key"], period))
+    if abs(built - step_flow) > _NPV_TOL:
+        return "warn", {
+            "code": "fcf_identity_mismatch",
+            "params": {
+                "metric": metric,
+                "period_id": period["period_id"],
+                "fas": str(built),
+                "model": str(step_flow),
+                "cells": [item for item in cells if item],
+            },
+        }
+    return "ok", None
+
+
 @implements(
     "fcf_identity",
     "fcf_identity",
@@ -184,69 +262,28 @@ def fcf_identity(
     metric = "fcf_identity"
     if variant not in _IDENTITY:
         return _warned(metric, "fcf_identity_variant_absent")
-    primaries = _primaries(bindings, absent)
-    flow = primaries.get("project_fcf")
-    operating = primaries.get("operating_cash_flow")
-    spent = primaries.get("capex")
-    if flow is None:
-        return _missing(metric, "project_fcf")
-    if operating is None:
-        return _missing(metric, "operating_cash_flow")
-    if spent is None:
-        return _missing(metric, "capex")
-    points, problem = _points(facts, flow, periods)
-    if problem == "series_gap":
-        return _warned(metric, "project_return_incomplete")
-    if problem == "axis_ambiguous":
-        return _warned(metric, "axis_ambiguous")
-    if points is None:
-        return _empty(metric, "missing_input")
-    shield = variant == "fcff_after_interest"
-    tax = None
-    interest = primaries.get("net_interest") if shield else None
-    if shield:
-        if interest is None:
-            return _missing(metric, "net_interest")
-        tax_row = primaries.get("tax_rate")
-        if tax_row is None:
-            return _missing(metric, "tax_rate")
-        tax = _one_rate(facts, tax_row)
-        if tax == "not_unique":
-            return _warned(metric, "tax_rate_not_unique")
-        if not isinstance(tax, Decimal):
-            return _empty(metric, "missing_input")
+    prepared = _fcf_identity_inputs(metric, variant, facts, bindings, periods, absent)
+    if isinstance(prepared, dict):
+        return prepared
+    operating, spent, points, shield, tax, interest = prepared
     warnings = []
     for _index, step_flow, period in points:
-        earned = _at(facts, operating["row_key"], period)
-        capex = _at(facts, spent["row_key"], period)
-        if earned is None:
-            return _missing(metric, "operating_cash_flow")
-        if capex is None:
-            return _missing(metric, "capex")
-        built = earned - _payment(capex, sign_convention)
-        cells = [
-            _cell(facts, operating["row_key"], period),
-            _cell(facts, spent["row_key"], period),
-        ]
-        if shield and interest is not None and isinstance(tax, Decimal):
-            paid = _at(facts, interest["row_key"], period)
-            if paid is None:
-                return _missing(metric, "net_interest")
-            built += paid * (Decimal(1) - tax)
-            cells.append(_cell(facts, interest["row_key"], period))
-        if abs(built - step_flow) > _NPV_TOL:
-            warnings.append(
-                {
-                    "code": "fcf_identity_mismatch",
-                    "params": {
-                        "metric": metric,
-                        "period_id": period["period_id"],
-                        "fas": str(built),
-                        "model": str(step_flow),
-                        "cells": [item for item in cells if item],
-                    },
-                }
-            )
+        kind, payload = _fcf_identity_step(
+            metric,
+            facts,
+            operating,
+            spent,
+            interest,
+            tax,
+            shield,
+            sign_convention,
+            step_flow,
+            period,
+        )
+        if kind == "stop":
+            return payload
+        if payload is not None:
+            warnings.append(payload)
     return {
         "metric": metric,
         "rows": [],

@@ -169,28 +169,38 @@ def view_from_evidence(evidence: CalculationEvidence) -> dict:
     limited["sheet"] = evidence.sheet
     limited["sums_additions"] = evidence.sums_additions
     limited["basis_sides"] = [_record(side) for side in evidence.basis_sides]
-    if evidence.published_read is not None:
-        limited["published_read"] = evidence.published_read
-    if evidence.definition_version is not None:
-        limited["definition_version"] = evidence.definition_version
-    if evidence.executor_id is not None:
-        limited["executor_id"] = evidence.executor_id
-    if evidence.executor_version is not None:
-        limited["executor_version"] = evidence.executor_version
-    if evidence.definition_source is not None:
-        limited["definition_source"] = evidence.definition_source
+    _copy_optional_evidence(limited, evidence)
+    return limited
+
+
+def _copy_optional_evidence(limited, evidence) -> None:
+    for key in (
+        "published_read",
+        "definition_version",
+        "executor_id",
+        "executor_version",
+        "definition_source",
+        "definition_hash",
+        "branch_id",
+        "calculation_origin",
+        "evidence_id",
+        "semantic_model_version",
+    ):
+        value = getattr(evidence, key)
+        if value is not None:
+            limited[key] = value
     if evidence.definition_ref is not None:
         limited["definition_ref"] = _plain(evidence.definition_ref)
-    if evidence.definition_hash is not None:
-        limited["definition_hash"] = evidence.definition_hash
-    if evidence.branch_id is not None:
-        limited["branch_id"] = evidence.branch_id
-    if evidence.actual_inputs:
-        limited["actual_inputs"] = list(evidence.actual_inputs)
-    if evidence.actual_fact_uses:
-        limited["actual_fact_uses"] = list(evidence.actual_fact_uses)
-    if evidence.actual_periods:
-        limited["actual_periods"] = list(evidence.actual_periods)
+    for key in (
+        "actual_inputs",
+        "actual_fact_uses",
+        "actual_periods",
+        "parent_evidence_ids",
+        "parent_period_ids",
+    ):
+        value = getattr(evidence, key)
+        if value:
+            limited[key] = list(value)
     if evidence.actual_period_slots:
         limited["actual_period_slots"] = [
             list(pair) for pair in evidence.actual_period_slots
@@ -199,17 +209,6 @@ def view_from_evidence(evidence: CalculationEvidence) -> dict:
         limited["profile_values"] = [
             [name, _plain(value)] for name, value in evidence.profile_values
         ]
-    if evidence.parent_evidence_ids:
-        limited["parent_evidence_ids"] = list(evidence.parent_evidence_ids)
-    if evidence.parent_period_ids:
-        limited["parent_period_ids"] = list(evidence.parent_period_ids)
-    if evidence.calculation_origin is not None:
-        limited["calculation_origin"] = evidence.calculation_origin
-    if evidence.evidence_id is not None:
-        limited["evidence_id"] = evidence.evidence_id
-    if evidence.semantic_model_version is not None:
-        limited["semantic_model_version"] = evidence.semantic_model_version
-    return limited
 
 
 def _cited(ref: str) -> bool:
@@ -338,21 +337,24 @@ def _shrink(view: dict, envelope: dict) -> bool:
         view["dropped_observations"] = []
         view["observation_status"] = "truncated"
         return True
-    for period in view.get("periods") or []:
-        if not isinstance(period, dict):
-            continue
-        for step in period.get("steps") or []:
-            if isinstance(step, dict) and step.get("parameters"):
-                step["parameters"] = {}
-                return True
-        for step in period.get("steps") or []:
-            if isinstance(step, dict) and step.get("input_refs"):
-                step["input_refs"] = []
-                return True
-        for key, value in list(period.items()):
-            if key not in {"axis_id", "period_id", "status", "steps"} and value:
-                period[key] = None
-                return True
+    return any(_shrink_period(period) for period in view.get("periods") or [])
+
+
+def _shrink_period(period) -> bool:
+    if not isinstance(period, dict):
+        return False
+    for step in period.get("steps") or []:
+        if isinstance(step, dict) and step.get("parameters"):
+            step["parameters"] = {}
+            return True
+    for step in period.get("steps") or []:
+        if isinstance(step, dict) and step.get("input_refs"):
+            step["input_refs"] = []
+            return True
+    for key, value in list(period.items()):
+        if key not in {"axis_id", "period_id", "status", "steps"} and value:
+            period[key] = None
+            return True
     return False
 
 

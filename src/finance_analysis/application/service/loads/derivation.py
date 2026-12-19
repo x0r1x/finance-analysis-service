@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 
 import anyio
@@ -90,12 +91,10 @@ async def materialize_derived(
         "files": files,
         "inputs": versions_dict,
     }
-    try:
+    with contextlib.suppress(AlreadyExists):
         await self.store.put_if_absent(
             keys.derived_done(job_id, head.build_key, derive), dumps(done)
         )
-    except AlreadyExists:
-        pass
     new_head = {
         **head.as_dict(),
         "derive_key": derive,
@@ -165,12 +164,10 @@ async def derive_for_build(self, job_id: str, head: Head, build: str) -> str:
         "attempt": attempt,
         "files": files,
     }
-    try:
+    with contextlib.suppress(AlreadyExists):
         await self.store.put_if_absent(
             keys.derived_done(job_id, build, head.derive_key), dumps(done)
         )
-    except AlreadyExists:
-        pass
     return head.derive_key
 
 
@@ -355,12 +352,10 @@ async def _fold_derived(
         "attempt": attempt,
         "files": files,
     }
-    try:
+    with contextlib.suppress(AlreadyExists):
         await self.store.put_if_absent(
             keys.derived_done(job_id, head.build_key, derive), dumps(done)
         )
-    except AlreadyExists:
-        pass
     body = {
         **head.as_dict(),
         "derive_key": derive,

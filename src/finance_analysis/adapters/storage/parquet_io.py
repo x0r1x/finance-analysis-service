@@ -85,20 +85,40 @@ def arrow_schema(dataset: str, *, build_key: str, created_at: str) -> pa.Schema:
     return schema.with_metadata(meta)
 
 
+def _fit_decimal(value, typ: pa.DataType):
+    quantum = Decimal(1).scaleb(-typ.scale)
+    try:
+        dec = value if isinstance(value, Decimal) else Decimal(str(value))
+        dec = dec.quantize(quantum, rounding=ROUND_HALF_EVEN)
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    digits = len(dec.as_tuple().digits)
+    if digits > typ.precision:
+        return None
+    return dec
+
+
+def _fit_timestamp(value):
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+    return None
+
+
+def _fit_date(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return None
+
+
 def _fit(value, typ: pa.DataType):
     if value is None or value == "":
         return None
     if pa.types.is_decimal(typ):
-        quantum = Decimal(1).scaleb(-typ.scale)
-        try:
-            dec = value if isinstance(value, Decimal) else Decimal(str(value))
-            dec = dec.quantize(quantum, rounding=ROUND_HALF_EVEN)
-        except (InvalidOperation, ValueError, TypeError):
-            return None
-        digits = len(dec.as_tuple().digits)
-        if digits > typ.precision:
-            return None
-        return dec
+        return _fit_decimal(value, typ)
     if pa.types.is_floating(typ):
         try:
             return float(value)
@@ -109,21 +129,13 @@ def _fit(value, typ: pa.DataType):
     if pa.types.is_boolean(typ):
         return bool(value)
     if pa.types.is_timestamp(typ):
-        if isinstance(value, datetime):
-            if value.tzinfo is None:
-                return value.replace(tzinfo=UTC)
-            return value.astimezone(UTC)
-        return None
+        return _fit_timestamp(value)
     if pa.types.is_binary(typ):
         return (
             bytes(value) if isinstance(value, bytes | bytearray | memoryview) else None
         )
     if pa.types.is_date(typ):
-        if isinstance(value, datetime):
-            return value.date()
-        if isinstance(value, date):
-            return value
-        return None
+        return _fit_date(value)
     if value is None:
         return None
     return str(value)

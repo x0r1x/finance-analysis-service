@@ -540,7 +540,7 @@ def _read_row(
         missing.extend(_fields(exc, path))
         return None
     series: list[SnapshotSeries] = []
-    for sindex, item in enumerate(parsed.series or []):
+    for _sindex, item in enumerate(parsed.series or []):
         values = _seq(item.values)
         statuses = _seq(item.value_statuses)
         if not statuses:

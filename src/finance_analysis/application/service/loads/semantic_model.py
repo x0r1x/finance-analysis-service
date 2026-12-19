@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import UTC, datetime
 
@@ -37,12 +38,10 @@ async def ensure_semantic_model(self, glossary_version: str | None = None) -> st
     version = semantic_model_version_for(components)
     created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     body = validate_manifest(manifest_body(version, components, created_at_utc=created))
-    try:
+    with contextlib.suppress(AlreadyExists):
         await self.store.put_if_absent(
             keys.semantic_model_manifest(version), dumps_manifest(body)
         )
-    except AlreadyExists:
-        pass
     return version
 
 
@@ -173,7 +172,7 @@ async def _publish_head(
                 raise PreconditionFailed(
                     "устаревший fencing-токен",
                     extra={"fence": current.fence if current else None},
-                )
+                ) from None
     if not current_token:
         raise PreconditionFailed("токен не совпал")
     await self.store.put_if_match(keys.head_key(job_id), payload, current_token)

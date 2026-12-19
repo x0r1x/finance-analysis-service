@@ -221,6 +221,18 @@ class GlossaryPackage:
         found = self.resolve_match(text)
         return found[0] if found else None
 
+    def _extend_hits(self, found, keys, body, text, strength) -> None:
+        for raw in keys:
+            key = _fold(raw)
+            if not key or key == body:
+                continue
+            hit = self._select(key, text)
+            if hit is None or any(
+                item.concept == hit.concept for item, _strength in found
+            ):
+                continue
+            found.append((hit, strength))
+
     def resolve_match(self, text: str) -> tuple[LabelHit, str] | None:
         """Одно понятие и сила: exact — тело подписи, abbrev — только скобка.
 
@@ -248,26 +260,8 @@ class GlossaryPackage:
             # Скобка не должна оставлять одно короткое слово вместо более длинной метки.
             if hit is not None and not (peeled.stem and self._short_word(body, hit)):
                 found.append((hit, "exact"))
-        for abbrev in peeled.abbrevs:
-            key = _fold(abbrev)
-            if not key or key == body:
-                continue
-            hit = self._select(key, text)
-            if hit is None or any(
-                item.concept == hit.concept for item, _strength in found
-            ):
-                continue
-            found.append((hit, "abbrev"))
-        for code in peeled.codes:
-            key = _fold(code)
-            if not key or key == body:
-                continue
-            hit = self._select(key, text)
-            if hit is None or any(
-                item.concept == hit.concept for item, _strength in found
-            ):
-                continue
-            found.append((hit, "exact"))
+        self._extend_hits(found, peeled.abbrevs, body, text, "abbrev")
+        self._extend_hits(found, peeled.codes, body, text, "exact")
         if len({hit.concept for hit, _strength in found}) == 1:
             return found[0]
         if found:

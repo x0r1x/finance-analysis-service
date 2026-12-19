@@ -7,6 +7,7 @@ They are not tasks on the API event loop. ``/health/ready`` asks
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import logging
 import os
@@ -134,10 +135,8 @@ class EmbeddedWorkers:
         deadline = time.monotonic() + self.settings.shutdown_grace_sec
         for proc in live:
             remaining = max(0.0, deadline - time.monotonic())
-            try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=remaining)
-            except subprocess.TimeoutExpired:
-                pass
         for proc in live:
             if proc.poll() is None:
                 _signal_group(proc, signal.SIGKILL)
@@ -273,14 +272,10 @@ def _shutdown_proc(proc: subprocess.Popen[bytes], grace_sec: float) -> None:
 
 def _signal_group(proc: subprocess.Popen[bytes], sig: int) -> None:
     _signal(proc.pid, sig)
-    try:
+    with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
         os.killpg(proc.pid, sig)
-    except (ProcessLookupError, PermissionError, OSError):
-        pass
 
 
 def _signal(pid: int, sig: int) -> None:
-    try:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.kill(pid, sig)
-    except (ProcessLookupError, PermissionError):
-        pass
