@@ -17,14 +17,17 @@ from taskiq.kicker import AsyncKicker
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.execution.isolation import run_isolated
-from finance_analysis.adapters.queue.interactive.delivery import _finish, _release_fair
+from finance_analysis.adapters.queue.interactive.delivery import (
+    finish,
+    release_fair,
+)
 from finance_analysis.adapters.queue.names import (
     DLQ,
     INTERACTIVE,
     RUN_TASK,
 )
 from finance_analysis.adapters.queue.retry import full_jitter
-from finance_analysis.adapters.queue.runtime import _rt
+from finance_analysis.adapters.queue.runtime import rt as _rt
 from finance_analysis.application.operations import (
     append_event,
     is_terminal,
@@ -59,15 +62,15 @@ async def fail_exhausted(message, exception: BaseException) -> None:
     reason = f"{type(exception).__name__}: {exception}"
     await _dlq(rt, op_id or "", reason, payload)
     if op_id:
-        await _finish(rt, op_id, None, "failed", error={"code": "task_failed", "detail": reason})
-        await _release_fair(rt, payload)
+        await finish(rt, op_id, None, "failed", error={"code": "task_failed", "detail": reason})
+        await release_fair(rt, payload)
 
 async def run_operation(payload: dict) -> dict:
     rt = _rt()
     op_id = payload["op_id"]
     if await _cancelled(rt, op_id):
-        await _finish(rt, op_id, None, "cancelled")
-        await _release_fair(rt, payload)
+        await finish(rt, op_id, None, "cancelled")
+        await release_fair(rt, payload)
         return {"status": "cancelled"}
     if payload.get("needs_book_lock") and payload.get("job_id"):
         async with rt.locks.try_lock(f"book:{payload['job_id']}", rt.settings.lock_ttl_ms) as fence:
@@ -88,7 +91,7 @@ async def _run_locked(rt, payload: dict) -> dict:
     try:
         if decision == "poison":
             await _dlq(rt, op_id, "poison_task", payload)
-            await _finish(
+            await finish(
                 rt,
                 op_id,
                 attempt,
@@ -108,11 +111,11 @@ async def _run_locked(rt, payload: dict) -> dict:
             status = "succeeded" if result.get("ok", True) else "failed"
         error = result.get("error")
         if status == "failed" and isinstance(error, dict):
-            await _finish(rt, op_id, attempt, status, error=error)
+            await finish(rt, op_id, attempt, status, error=error)
         elif status == "succeeded" and "result" in result:
-            await _finish(rt, op_id, attempt, status, result=result["result"])
+            await finish(rt, op_id, attempt, status, result=result["result"])
         else:
-            await _finish(rt, op_id, attempt, status, result=result)
+            await finish(rt, op_id, attempt, status, result=result)
         terminal = True
         return result
     finally:
@@ -122,7 +125,7 @@ async def _run_locked(rt, payload: dict) -> dict:
             await beater
         await rt.redis.delete(f"fas:op:{op_id}:hb")
         if terminal:
-            await _release_fair(rt, payload)
+            await release_fair(rt, payload)
 
 async def _begin_run(rt, op_id: str) -> tuple[str, int]:
     key = f"fas:op:{op_id}:attempt"

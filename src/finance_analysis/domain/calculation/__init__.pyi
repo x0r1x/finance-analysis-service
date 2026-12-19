@@ -119,7 +119,9 @@ from .coverage.engine.metrics import ebitda_definition as ebitda_definition
 from .coverage.engine.metrics import (
     ebitda_definition_error as ebitda_definition_error,
 )
+from .coverage.engine.metrics import groups as groups
 from .coverage.engine.metrics import methodology_block as methodology_block
+from .coverage.engine.metrics import primaries as primaries
 from .coverage.engine.metrics import quantize_ratio as quantize_ratio
 from .debt.debt_incl_off_balance import (
     debt_incl_off_balance as debt_incl_off_balance,
@@ -188,6 +190,9 @@ from .plan.execution_contract import (
 from .plan.execution_contract import ProfileDscrRecord as ProfileDscrRecord
 from .plan.execution_contract import ResolvedFormulaSlot as ResolvedFormulaSlot
 from .plan.execution_contract import compile_definition as compile_definition
+from .plan.execution_contract import (
+    contract_from_expression as contract_from_expression,
+)
 from .plan.execution_contract import execute_bound as execute_bound
 from .plan.execution_contract import read_input as read_input
 from .plan.execution_contract import slots_for as slots_for
@@ -233,6 +238,7 @@ from .plan.resolved_plan import content_digest as content_digest
 from .plan.resolved_plan import hashed_body as hashed_body
 from .plan.resolved_plan import recover_row as recover_row
 from .plan.semantic_input import AVERAGE_STOCK_METRICS as AVERAGE_STOCK_METRICS
+from .plan.semantic_input import active_semantic_input as active_semantic_input
 from .plan.semantic_input import plans_for as plans_for
 from .plan.semantic_input import resolve_metric_plan as resolve_metric_plan
 from .plan.semantic_input import resolve_semantic_inputs as resolve_semantic_inputs

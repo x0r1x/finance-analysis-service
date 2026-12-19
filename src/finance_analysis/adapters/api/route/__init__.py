@@ -34,7 +34,7 @@ from finance_analysis.adapters.api.route import (
     operations,
     profiles,
 )
-from finance_analysis.application.service import Accepted
+from finance_analysis.application.acceptance import Accepted
 from finance_analysis.domain.kernel import (
     DecisionApplyFailed,
     FasError,

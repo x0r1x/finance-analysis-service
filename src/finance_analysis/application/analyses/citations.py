@@ -180,3 +180,7 @@ def ratio_rows(got: dict) -> tuple[list[dict], list[dict]]:
             }
         )
     return text_rows, [citations[cell] for cell in sorted(citations)]
+
+citation = _citation
+finding_citations = _finding_citations
+finding_row = _finding_row

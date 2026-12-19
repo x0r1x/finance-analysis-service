@@ -260,12 +260,12 @@ async def test_api_and_worker_share_the_graph_and_keep_separate_ownership(
     try:
         worker = await runtime_mod.current_worker_service()
         again = await runtime_mod.current_worker_service()
-        shared_cpu = learning_tasks._CPU[id(runtime)]
+        shared_cpu = learning_tasks.CPU[id(runtime)]
     finally:
         runtime_mod.RUNTIME = previous
-        learning_tasks._SERVICE.pop(id(runtime), None)
-        learning_tasks._CPU.pop(id(runtime), None)
-        learning_tasks._MODELS.pop(id(runtime), None)
+        learning_tasks.SERVICE.pop(id(runtime), None)
+        learning_tasks.CPU.pop(id(runtime), None)
+        learning_tasks.MODELS.pop(id(runtime), None)
         if worker is not None:
             await _stop(worker)
 

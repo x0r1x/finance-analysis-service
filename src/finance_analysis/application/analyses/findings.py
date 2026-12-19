@@ -7,20 +7,22 @@ from typing import TYPE_CHECKING
 
 from finance_analysis.application import keys
 from finance_analysis.application.acceptance import Accepted
-from finance_analysis.application.analyses.citations import _finding_citations
-from finance_analysis.application.analyses.evidence import _trace_depth
+from finance_analysis.application.analyses.citations import finding_citations
+from finance_analysis.application.analyses.evidence import trace_depth
 from finance_analysis.application.analyses.target import (
     SCOPE_LISTS,
     SCOPE_TEXT,
     Target,
-    _codes,
-    _dumps,
-    _page,
-    _page_size,
-    _same_build_state,
-    _saved_derive_key,
+    codes,
+    dumps,
+    page_size,
     prepare_analysis_body,
+    same_build_state,
+    saved_derive_key,
     scope,
+)
+from finance_analysis.application.analyses.target import (
+    page as _page,
 )
 from finance_analysis.application.explain import template_text
 from finance_analysis.domain.book import Actor
@@ -143,8 +145,8 @@ async def restore_findings_source(
         return None
     updated_marker = {**marker, **patch}
     updated_index = {**index, "findings_complete": patch["findings_complete"]}
-    await store.put(marker_key, _dumps(updated_marker))
-    await store.put(index_key, _dumps(updated_index))
+    await store.put(marker_key, dumps(updated_marker))
+    await store.put(index_key, dumps(updated_index))
     return updated_index
 
 
@@ -170,15 +172,15 @@ else:
 class FindingsMixin(_FindingsBase):
     async def _last_findings_report(self, job_id: str, target: Target) -> dict:
         for report in await self._reports(job_id):
-            if not _is_findings_source(report) or not _same_build_state(
+            if not _is_findings_source(report) or not same_build_state(
                 report, target.build, target.head.state_seq
             ):
                 continue
-            indexed = _saved_derive_key(report)
+            indexed = saved_derive_key(report)
             if indexed is not None and indexed != target.derive_key:
                 continue
             marker = await self._marker(job_id, report)
-            derive = _saved_derive_key(marker) or indexed
+            derive = saved_derive_key(marker) or indexed
             if derive == target.derive_key:
                 return {**marker, "derive_key": derive}
         raise NoAudit(
@@ -204,9 +206,9 @@ class FindingsMixin(_FindingsBase):
             return target
         marker = await self._last_findings_report(job_id, target)
         items = list(marker["result"]["result_data"]["findings"])
-        rules = _codes(query.get("rule"))
-        severities = _codes(query.get("severity"))
-        kinds = _codes(query.get("finding_kind") or query.get("kind"))
+        rules = codes(query.get("rule"))
+        severities = codes(query.get("severity"))
+        kinds = codes(query.get("finding_kind") or query.get("kind"))
         if rules is not None:
             items = [item for item in items if item["code"] in rules]
         if severities is not None:
@@ -221,7 +223,7 @@ class FindingsMixin(_FindingsBase):
         page, token = _page(
             items,
             key="fingerprint",
-            page_size=_page_size(query.get("page_size")),
+            page_size=page_size(query.get("page_size")),
             page_token=query.get("page_token"),
         )
         return {
@@ -262,7 +264,7 @@ class FindingsMixin(_FindingsBase):
         direction = query.get("direction") or "precedents"
         if direction not in {"precedents", "dependents"}:
             raise InvalidArgument("direction: precedents или dependents")
-        depth = _trace_depth(query.get("depth"), found)
+        depth = trace_depth(query.get("depth"), found)
         trace = await self._trace(
             job_id, target, data, locations, direction=direction, depth=depth
         )
@@ -283,7 +285,7 @@ class FindingsMixin(_FindingsBase):
                     found["code"], found.get("params"), rule.title if rule else None
                 ),
             },
-            "citations": _finding_citations(data, locations, found.get("params") or {}),
+            "citations": finding_citations(data, locations, found.get("params") or {}),
             "trace": trace,
         }
 

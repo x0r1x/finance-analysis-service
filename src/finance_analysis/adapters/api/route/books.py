@@ -15,7 +15,7 @@ from finance_analysis.adapters.api.http import (
     op_headers,
     prefer_async,
 )
-from finance_analysis.application.service import Accepted, Freshness
+from finance_analysis.application.acceptance import Accepted, Freshness
 from finance_analysis.domain.kernel import InvalidArgument
 from finance_analysis.domain.kernel import build_key as check_build
 from finance_analysis.domain.kernel import job_id as check_job

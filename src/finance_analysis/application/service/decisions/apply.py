@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from finance_analysis.application.service.context import (
-    _DECISION_KINDS,
-    _model_type_value,
+    DECISION_KINDS,
+    model_type_value,
 )
 from finance_analysis.domain.audit import actuals_end_value_error
 from finance_analysis.domain.book import (
@@ -129,7 +129,7 @@ async def _apply_one_decision(
     if not isinstance(item, dict):
         return _rejected(index, "schema_invalid", "элемент не объект"), None, events
     kind = item.get("kind")
-    event_type = _DECISION_KINDS.get(kind)
+    event_type = DECISION_KINDS.get(kind)
     if event_type is None:
         return _rejected(index, "schema_invalid", "неизвестный вид решения"), None, events
     target = item.get("target")
@@ -167,7 +167,7 @@ async def _apply_one_decision(
         )
         if problem:
             return _rejected(index, problem[0], problem[1]), None, events
-        previous = _model_type_value(events)
+        previous = model_type_value(events)
         if previous and (not supersedes or supersedes.get("seq") != previous.get("seq")):
             return _rejected(index, "supersede_required", "тип модели уже задан"), None, events
         guessed = await self._type_guess(job_id, head)
@@ -280,3 +280,6 @@ async def _apply_decisions(self, job_id: str, head: Head, body: dict, actor: Act
         if record is not None:
             records.append(record)
     return {"results": results, "records": records}
+
+apply_decisions = _apply_decisions
+write_decisions = _write_decisions

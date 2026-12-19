@@ -181,3 +181,6 @@ async def perform_glossary_remap(self, cursor: str | None = None, *, op_id: str 
             await asyncio.gather(beater, return_exceptions=True)
             if op_id:
                 await self.support.cache_delete(f"fas:op:{op_id}:hb")
+
+note_remap_cursor = _note_remap_cursor
+remap_rest = _remap_rest

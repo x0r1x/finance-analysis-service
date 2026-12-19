@@ -11,40 +11,42 @@ from ulid import ULID
 
 from finance_analysis.application.acceptance import Accepted
 from finance_analysis.application.analyses.citations import (
-    _finding_row,
     attach_book_rows,
     citations,
+    finding_row,
     ratio_rows,
 )
 from finance_analysis.application.analyses.definitions import (
-    _identity_variant_absent,
-    _profile_dscr,
     absent_params,
     composed_definitions,
     coverage_catalog,
     coverage_definitions,
     dscr_variant,
+    identity_variant_absent,
+    profile_dscr,
 )
 from finance_analysis.application.analyses.evidence import (
     RATIO_EXTRAS,
     RATIO_METRICS,
-    _apply_rule_evidence,
-    _apply_trace,
-    _bind_definition_hash,
-    _check_metrics,
-    _dim_rows,
-    _has_published_evidence,
-    _trace_depth,
-    _unsupported,
-    _with_row_scale,
+    apply_rule_evidence,
+    apply_trace,
+    bind_definition_hash,
+    check_metrics,
     full_metrics,
+    has_published_evidence,
     impact_target,
     origins,
+    trace_depth,
+    unsupported,
+    with_row_scale,
+)
+from finance_analysis.application.analyses.evidence import (
+    dim_rows as _dim_rows,
 )
 from finance_analysis.application.analyses.target import (
     Target,
-    _now,
     in_scope,
+    now,
     pinned,
     prepare_analysis_body,
     scope,
@@ -325,7 +327,7 @@ class ExecutionMixin(_ExecutionBase):
             )
         metrics = None
         if kind == "ratios":
-            metrics = _check_metrics(body.get("metrics"))
+            metrics = check_metrics(body.get("metrics"))
         elif kind == "impact":
             impact_target(body.get("target"))
         elif kind == "full":
@@ -458,7 +460,7 @@ class ExecutionMixin(_ExecutionBase):
         facts = await self.books.dataset_rows(job_id, pinned_head, "fact_observation")
         periods = await self.books.dataset_rows(job_id, pinned_head, "dim_period")
         dim_rows = await _dim_rows(self.books, job_id, pinned_head)
-        facts = _with_row_scale(facts, dim_rows)
+        facts = with_row_scale(facts, dim_rows)
         try:
             semantics = await self.books.dataset_rows(
                 job_id, pinned_head, "period_semantics"
@@ -560,7 +562,7 @@ class ExecutionMixin(_ExecutionBase):
             model_id=job_id,
             dscr_expression=profile_expression
             if named_dscr in {None, "pf"}
-            else _profile_dscr(body),
+            else profile_dscr(body),
             definitions=definitions,
         )
         for metric in metrics:
@@ -670,8 +672,8 @@ class ExecutionMixin(_ExecutionBase):
                 if outcome.evidence is not None:
                     entry["evidence"] = outcome.evidence
                 branch_traces.append(entry)
-                _apply_trace(evidences, outcome.trace, before, metric)
-            _bind_definition_hash(
+                apply_trace(evidences, outcome.trace, before, metric)
+            bind_definition_hash(
                 evidences,
                 before,
                 metric,
@@ -704,7 +706,7 @@ class ExecutionMixin(_ExecutionBase):
                     {"code": "input_absent", "params": absent_params(metric, result)}
                 )
                 continue
-            if use == "optional" and _identity_variant_absent(result):
+            if use == "optional" and identity_variant_absent(result):
                 uses.append(
                     {
                         "metric": metric,
@@ -718,11 +720,11 @@ class ExecutionMixin(_ExecutionBase):
             warnings.extend(result["warnings"])
             published = [{**row, "metric": metric} for row in result["rows"]]
             computed.extend(published)
-            if published and not _has_published_evidence(evidences[before:], metric):
-                evidences.append(_unsupported(metric, common["sign_convention"]))
+            if published and not has_published_evidence(evidences[before:], metric):
+                evidences.append(unsupported(metric, common["sign_convention"]))
                 if outcome.trace is not None:
-                    _apply_trace(evidences, outcome.trace, len(evidences) - 1, metric)
-                _bind_definition_hash(
+                    apply_trace(evidences, outcome.trace, len(evidences) - 1, metric)
+                bind_definition_hash(
                     evidences,
                     len(evidences) - 1,
                     metric,
@@ -788,7 +790,7 @@ class ExecutionMixin(_ExecutionBase):
         actor: Actor,
         op_id: str | None = None,
     ) -> dict:
-        started = _now()
+        started = now()
         head = target.head
         chosen = scope(body)
         ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
@@ -872,7 +874,7 @@ class ExecutionMixin(_ExecutionBase):
         envelope["versions"]["model_types"] = self.host.model_types.version
         envelope["result_data"]["metrics"] = got["applicability"]
         attach_book_rows(envelope, got)
-        _apply_rule_evidence(envelope, rule_evidence)
+        apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
         stored = _ratio_stored(job_id, target, analysis_id, head, computed)
         if (
@@ -905,7 +907,7 @@ class ExecutionMixin(_ExecutionBase):
         ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
         if ready is not None:
             return ready["result"]
-        started = _now()
+        started = now()
         view, warnings = await self._impact_of(job_id, target, spec, body)
         head = target.head
         envelope = {
@@ -966,7 +968,7 @@ class ExecutionMixin(_ExecutionBase):
         direction = body.get("direction") or "precedents"
         if direction not in {"precedents", "dependents"}:
             raise InvalidArgument("direction: precedents или dependents")
-        depth = _trace_depth(body.get("depth"), {})
+        depth = trace_depth(body.get("depth"), {})
         data = await self.input(job_id, target, frozenset({"links"}))
         cells = origins(data, spec)
         locations = [Location(cell, None, None, None) for cell in cells]
@@ -1006,7 +1008,7 @@ class ExecutionMixin(_ExecutionBase):
             }
         if op_id and await self._cancelled(op_id):
             return {"skipped": True}
-        started = _now()
+        started = now()
         rules = select_rules(self.rules, body.get("rules"))
         chosen = scope(body)
         if op_id:
@@ -1103,10 +1105,10 @@ class ExecutionMixin(_ExecutionBase):
         envelope["result_data"]["metrics"] = got["applicability"]
         envelope["result_data"]["formula_origin"] = self._formula_origin(data, findings)
         attach_book_rows(envelope, got)
-        _apply_rule_evidence(envelope, rule_evidence)
+        apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
         stored = [
-            _finding_row(job_id, target.build, head.state_seq, analysis_id, item)
+            finding_row(job_id, target.build, head.state_seq, analysis_id, item)
             for item in findings
         ]
         ratio_stored = _ratio_stored(job_id, target, analysis_id, head, got["rows"])
@@ -1234,7 +1236,7 @@ class ExecutionMixin(_ExecutionBase):
         ready = await self._publish_ready(op_id, job_id, analysis_id, actor)
         if ready is not None:
             return ready["result"]
-        started = _now()
+        started = now()
         needed = requirements(rules)
         data = await self.input(job_id, target, needed)
         catalog = self.host.model_types
@@ -1258,7 +1260,7 @@ class ExecutionMixin(_ExecutionBase):
             semantic_model_version=target.semantic_model,
             build_key=target.build,
             model_id=job_id,
-            dscr_expression=_profile_dscr(data.profile),
+            dscr_expression=profile_dscr(data.profile),
         )
         ruled = await anyio.to_thread.run_sync(
             lambda: execute_rules(rules, data), limiter=self.host._cpu
@@ -1294,7 +1296,7 @@ class ExecutionMixin(_ExecutionBase):
         envelope = self._envelope(
             job_id, target, analysis_id, rules, data, findings, warnings
         )
-        _apply_rule_evidence(envelope, rule_evidence)
+        apply_rule_evidence(envelope, rule_evidence)
         await self._annotate(envelope)
         if (
             await self._save(

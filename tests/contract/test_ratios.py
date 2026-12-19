@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from finance_analysis.application.service import Accepted
+from finance_analysis.application.acceptance import Accepted
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.calculation import quantize_ratio
 from finance_analysis.domain.calculation.coverage.engine.metrics import _payment

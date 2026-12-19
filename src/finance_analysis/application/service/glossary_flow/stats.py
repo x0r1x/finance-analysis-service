@@ -194,3 +194,10 @@ def _aware(value) -> datetime:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=UTC)
     return datetime.strptime(str(value)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC)
+
+auto_label_counts = _auto_label_counts
+calibrator_ok = _calibrator_ok
+first_month = _first_month
+last_shadow = _last_shadow
+rank_label = _rank_label
+stats_coverage = _stats_coverage

@@ -52,11 +52,11 @@ class GlossaryStore:
         return await releases.bootstrap(self)
 
     async def _bootstrap_locked(self) -> dict:
-        return await releases._bootstrap_locked(self)
+        return await releases.bootstrap_locked(self)
 
     async def _publish_git_safe(self, etag: str | None) -> dict:
         """Пишет git-базу; при гонке за голову возвращает уже записанную."""
-        return await releases._publish_git_safe(self, etag)
+        return await releases.publish_git_safe(self, etag)
 
     async def recover_semantic_model(self) -> str | None:
         """Повторно публикует SMV для активного глоссария (идемпотентно)."""
@@ -99,7 +99,7 @@ class GlossaryStore:
         return await releases.transition(self, version, status, if_match, force=force, reason=reason, may_commit=may_commit)
 
     async def _shadow(self, version: str) -> dict | None:
-        return await releases._shadow(self, version)
+        return await releases.shadow(self, version)
 
     async def shadow_report(self, version: str) -> dict:
         return await releases.shadow_report(self, version)
@@ -161,7 +161,7 @@ class GlossaryStore:
         return await reads.labels(self, query)
 
     async def _active_provenance(self) -> dict:
-        return await reads._active_provenance(self)
+        return await reads.active_provenance(self)
 
     async def impact(self) -> dict:
         """Устаревший stub. Контракт — `GET …/releases/{version}/impact` (ещё не реализован)."""
@@ -205,14 +205,14 @@ class GlossaryStore:
         return await proposals.jobs(self)
 
     async def _active_document(self) -> dict:
-        return await reads._active_document(self)
+        return await reads.active_document(self)
 
     async def _ensure_locked(self) -> tuple[dict, str | None]:
         """Читает голову под замком вызывающего. Без релиза — `NotFound`."""
-        return await persistence._ensure_locked(self)
+        return await persistence.ensure_locked(self)
 
     async def _publish_git(self, etag: str | None) -> dict:
-        return await releases._publish_git(self, etag)
+        return await releases.publish_git(self, etag)
 
     async def _commit(
         self,
@@ -228,10 +228,10 @@ class GlossaryStore:
         origin: str | None = None,
         proposals: list[str] | None = None,
     ) -> dict:
-        return await releases._commit(self, head, etag, document, ops, parent=parent, source=source, diff=diff, activate=activate, origin=origin, proposals=proposals)
+        return await releases.commit(self, head, etag, document, ops, parent=parent, source=source, diff=diff, activate=activate, origin=origin, proposals=proposals)
 
     def _status(self, head: dict, version: str) -> str | None:
-        return releases._status(self, head, version)
+        return releases.status(self, head, version)
 
     async def _to_canary(
         self,
@@ -243,60 +243,60 @@ class GlossaryStore:
         reason: str | None,
         may_commit: Callable[[], Awaitable[bool]] | None = None,
     ) -> dict:
-        return await releases._to_canary(self, head, etag, version, force=force, reason=reason, may_commit=may_commit)
+        return await releases.to_canary(self, head, etag, version, force=force, reason=reason, may_commit=may_commit)
 
     async def _reject(self, head: dict, etag: str | None, version: str, *, reason: str | None) -> dict:
-        return await releases._reject(self, head, etag, version, reason=reason)
+        return await releases.reject(self, head, etag, version, reason=reason)
 
     async def _activate(
         self, head: dict, etag: str | None, version: str, *, source: str = "activate", forced: dict | None = None
     ) -> dict:
-        return await releases._activate(self, head, etag, version, source=source, forced=forced)
+        return await releases.activate(self, head, etag, version, source=source, forced=forced)
 
     def _match(self, head: dict, if_match: str | None) -> None:
-        return releases._match(self, head, if_match)
+        return releases.match(self, head, if_match)
 
     async def _read(self) -> tuple[dict | None, str | None]:
-        return await persistence._read(self)
+        return await persistence.read(self)
 
     async def _write_head(self, head: dict, etag: str | None) -> None:
-        return await persistence._write_head(self, head, etag)
+        return await persistence.write_head(self, head, etag)
 
     async def _document(self, version: str) -> dict:
-        return await persistence._document(self, version)
+        return await persistence.document(self, version)
 
     async def _release_record(self, version: str) -> dict:
-        return await persistence._release_record(self, version)
+        return await persistence.release_record(self, version)
 
     def _release_key(self, version: str) -> str:
-        return persistence._release_key(self, version)
+        return persistence.release_key(self, version)
 
     async def _put_release(self, version: str, release: dict, document: dict) -> None:
-        return await persistence._put_release(self, version, release, document)
+        return await persistence.put_release(self, version, release, document)
 
     async def _put_absent_or_same(self, key: str, data: bytes) -> None:
         """Пишет объект один раз; повтор с теми же байтами — успех, иначе конфликт."""
-        return await persistence._put_absent_or_same(self, key, data)
+        return await persistence.put_absent_or_same(self, key, data)
 
     async def _event(self, seq: int, payload: dict) -> None:
-        return await persistence._event(self, seq, payload)
+        return await persistence.event(self, seq, payload)
 
     async def _publish_smv(self, version: str) -> None:
         """Публикует SMV; ошибки не откатывают уже записанную голову глоссария."""
-        return await releases._publish_smv(self, version)
+        return await releases.publish_smv(self, version)
 
     async def _notify(self, version: str) -> None:
-        return await releases._notify(self, version)
+        return await releases.notify(self, version)
 
     async def _profile(self, profile: str) -> tuple[dict | None, str | None]:
-        return await persistence._profile(self, profile)
+        return await persistence.profile(self, profile)
 
     async def _write_profile(self, profile: str, seq: int, body: dict, etag: str | None) -> dict:
-        return await persistence._write_profile(self, profile, seq, body, etag)
+        return await persistence.write_profile(self, profile, seq, body, etag)
 
     async def _proposals(self) -> tuple[dict, str | None]:
-        return await persistence._proposals(self)
+        return await persistence.proposals(self)
 
     async def _write_json(self, key: str, payload: dict, etag: str | None) -> None:
-        return await persistence._write_json(self, key, payload, etag)
+        return await persistence.write_json(self, key, payload, etag)
 

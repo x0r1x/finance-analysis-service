@@ -4,8 +4,8 @@ import re
 
 from finance_analysis.application.acceptance import (
     Accepted,
-    _freshness_warning,
-    _serve,
+    freshness_warning,
+    serve,
 )
 from finance_analysis.domain.book import (
     Actor,
@@ -28,7 +28,7 @@ async def resolve_periods(self, job_id: str, body: dict, actor: Actor, *, wait_s
     ensured = await self.ensure(job_id, actor, wait_sec=min(wait_sec, self.settings.load_sync_sec))
     if isinstance(ensured, Accepted):
         return ensured
-    head, fresh = _serve(ensured)
+    head, fresh = serve(ensured)
     text = str(body.get("text") or body.get("query") or "")
     if text.strip().casefold() in {"первый операционный год", "first operational year"}:
         if head is None:
@@ -52,14 +52,14 @@ async def resolve_periods(self, job_id: str, body: dict, actor: Actor, *, wait_s
             "is_latest": None if fresh or head is None else True,
         }
         if fresh:
-            payload["warnings"] = _freshness_warning()
+            payload["warnings"] = freshness_warning()
         return payload
     if head is None:
         return {
             "periods": [],
             "build_key": None,
             "is_latest": None,
-            "warnings": _freshness_warning(),
+            "warnings": freshness_warning(),
         }
     pin = await self.books.pin(job_id, head)
     table = await self.query.sql(
@@ -72,7 +72,7 @@ async def resolve_periods(self, job_id: str, body: dict, actor: Actor, *, wait_s
     picked = _match_periods(text, rows)
     payload = {"periods": picked, "build_key": head.build_key, "is_latest": None if fresh else True}
     if fresh:
-        payload["warnings"] = _freshness_warning()
+        payload["warnings"] = freshness_warning()
     return payload
 
 def _unique_periods(rows: list[dict]) -> list[dict]:

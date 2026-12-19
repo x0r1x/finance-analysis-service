@@ -3,8 +3,12 @@ from __future__ import annotations
 from finance_analysis.application.analyses import (
     RATIO_METRICS,
 )
-from finance_analysis.application.queries import _DIMS, _MEASURES, _OPS
-from finance_analysis.application.service.context import _DECISION_KINDS
+from finance_analysis.application.queries import (
+    DIMS,
+    MEASURES,
+    OPS,
+)
+from finance_analysis.application.service.context import DECISION_KINDS
 from finance_analysis.application.tools import build_tools
 from finance_analysis.domain.book import (
     FAS_VERSION,
@@ -29,10 +33,10 @@ def capabilities(self) -> dict:
         "renderers": ["json", "md"],
         "problems": PROBLEM_CATALOG,
         "tools": build_tools(
-            decision_kinds=tuple(_DECISION_KINDS),
-            measures=tuple(sorted(_MEASURES)),
-            dims=tuple(sorted(_DIMS)),
-            ops=tuple(sorted(_OPS)),
+            decision_kinds=tuple(DECISION_KINDS),
+            measures=tuple(sorted(MEASURES)),
+            dims=tuple(sorted(DIMS)),
+            ops=tuple(sorted(OPS)),
         ),
     }
 

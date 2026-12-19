@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from finance_analysis.adapters.queue.runtime import _rt
+from finance_analysis.adapters.queue.runtime import rt as _rt
 from finance_analysis.application.gc import gc_incomplete
 
 
 async def sweep_traces(now: datetime | None = None) -> dict:
     """Снимает следы, у которых вышел retained_until. Планировщик ставит задачу по cron."""
 
-    from finance_analysis.adapters.storage.trace_wiring import open_trace_tail
+    from finance_analysis.adapters.storage import open_trace_tail
     from finance_analysis.application.trace_tail import sweep_expired_traces
 
     rt = _rt()

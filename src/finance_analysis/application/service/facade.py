@@ -446,17 +446,17 @@ class FasService:
     def spawn(self, coro, *, inherit_deadline: bool = False, log_failure: bool = True) -> asyncio.Task:
         return service_context.spawn(self, coro, inherit_deadline=inherit_deadline, log_failure=log_failure)
     def _finish_background(self, task: asyncio.Task, *, log_failure: bool) -> None:
-        return service_context._finish_background(self, task, log_failure=log_failure)
+        return service_context.finish_background(self, task, log_failure=log_failure)
     async def _use_active_catalog(self) -> None:
-        return await service_context._use_active_catalog(self)
+        return await service_context.use_active_catalog(self)
     async def _versions_for(self, head: Head | None, events: list[dict], job_id: str | None = None) -> Versions:
-        return await service_context._versions_for(self, head, events, job_id)
+        return await service_context.versions_for(self, head, events, job_id)
     async def _profile_version(self, events: list[dict], current: str) -> str:
-        return await service_context._profile_version(self, events, current)
+        return await service_context.profile_version(self, events, current)
     async def _book_package(self, version: str, events: list[dict]):
-        return await service_context._book_package(self, version, events)
+        return await service_context.book_package(self, version, events)
     def _versions(self, glossary: str | None = None) -> Versions:
-        return service_context._versions(self, glossary)
+        return service_context.versions(self, glossary)
     async def ensure_semantic_model(self, glossary_version: str | None = None) -> str:
         return await semantic_model.ensure_semantic_model(self, glossary_version)
     async def publish_semantic_model_head(
@@ -472,9 +472,9 @@ class FasService:
     async def recover_semantic_model(self) -> str | None:
         return await semantic_model.recover_semantic_model(self)
     async def _versions_dict(self, versions: Versions) -> dict:
-        return await semantic_model._versions_dict(self, versions)
+        return await semantic_model.versions_dict(self, versions)
     async def _write_attempt(self, job_id: str, build: str, attempt: str, tables: dict[str, list[dict]]) -> dict:
-        return await service_context._write_attempt(self, job_id, build, attempt, tables)
+        return await service_context.write_attempt(self, job_id, build, attempt, tables)
     async def materialize_derived(self, job_id: str, *, glossary_version: str, projected: dict | None = None) -> str:
         return await derivation.materialize_derived(self, job_id, glossary_version=glossary_version, projected=projected)
     async def derive_for_build(self, job_id: str, head: Head, build: str) -> str:
@@ -492,17 +492,17 @@ class FasService:
         links: list[dict] | None,
         learn: bool = True,
     ) -> dict[str, list[dict]]:
-        return await derivation._derive(self, job_id, projected, state_seq=state_seq, derive=derive, versions=versions, events=events, facts=facts, links=links, learn=learn)
+        return await derivation.derive(self, job_id, projected, state_seq=state_seq, derive=derive, versions=versions, events=events, facts=facts, links=links, learn=learn)
     async def _after_derive(self, job_id: str, *, versions: dict, events: list[dict], **kwargs) -> None:
-        return await derivation._after_derive(self, job_id, versions=versions, events=events, **kwargs)
+        return await derivation.after_derive(self, job_id, versions=versions, events=events, **kwargs)
     async def settle(self) -> None:
         return await service_context.settle(self)
     async def _projected_from_store(self, job_id: str, build: str) -> dict[str, list[dict]]:
-        return await derivation._projected_from_store(self, job_id, build)
+        return await derivation.projected_from_store(self, job_id, build)
     async def _publish_head(self, job_id: str, body: dict, token: str | None, fence: int) -> None:
-        return await semantic_model._publish_head(self, job_id, body, token, fence)
+        return await semantic_model.publish_head(self, job_id, body, token, fence)
     async def _aligned_snapshot(self, job_id: str, etag: str) -> WorkbookSnapshot:
-        return await ingestion._aligned_snapshot(self, job_id, etag)
+        return await ingestion.aligned_snapshot(self, job_id, etag)
     async def load_consistent(self, job_id: str, *, known_etag: str | None):
         return await ingestion.load_consistent(self, job_id, known_etag=known_etag)
     async def perform_load(
@@ -522,35 +522,35 @@ class FasService:
     async def _prepare_coalesced(
         self, job_id: str, actor: Actor, target: list, prepare, wait_sec: float,
     ) -> Head | Accepted:
-        return await ingestion._prepare_coalesced(self, job_id, actor, target, prepare, wait_sec)
+        return await ingestion.prepare_coalesced(self, job_id, actor, target, prepare, wait_sec)
     async def _prepared_operation(self, key: str, job_id: str, actor: Actor) -> dict | Head | None:
-        return await ingestion._prepared_operation(self, key, job_id, actor)
+        return await ingestion.prepared_operation(self, key, job_id, actor)
     async def _finish_preparation(self, op_id: str, prepare) -> None:
-        return await ingestion._finish_preparation(self, op_id, prepare)
+        return await ingestion.finish_preparation(self, op_id, prepare)
     async def _wait_preparation(
         self, job_id: str, actor: Actor, task: asyncio.Task, wait_sec: float,
     ) -> Head | Accepted:
-        return await ingestion._wait_preparation(self, job_id, actor, task, wait_sec)
+        return await ingestion.wait_preparation(self, job_id, actor, task, wait_sec)
     async def _current_derive(self, job_id: str, head: Head) -> str:
-        return await derivation._current_derive(self, job_id, head)
+        return await derivation.current_derive(self, job_id, head)
     def _book_lock_attempts(self) -> int:
-        return service_context._book_lock_attempts(self)
+        return service_context.book_lock_attempts(self)
     async def _under_book_lock(self, job_id: str, work):
-        return await service_context._under_book_lock(self, job_id, work)
+        return await service_context.under_book_lock(self, job_id, work)
     async def _rederive_under_lock(self, job_id: str) -> Head:
-        return await derivation._rederive_under_lock(self, job_id)
+        return await derivation.rederive_under_lock(self, job_id)
     async def _load_under_lock(self, job_id: str, actor: Actor, probe: Summary | None):
-        return await ingestion._load_under_lock(self, job_id, actor, probe)
+        return await ingestion.load_under_lock(self, job_id, actor, probe)
     async def _known_etag(self, job_id: str, head: Head) -> str | None:
-        return await service_context._known_etag(self, job_id, head)
+        return await service_context.known_etag(self, job_id, head)
     async def _attach(self, task: asyncio.Task, op_id: str) -> None:
-        return await ingestion._attach(self, task, op_id)
+        return await ingestion.attach(self, task, op_id)
     async def _defer_load(self, job_id: str, actor: Actor) -> Accepted:
-        return await ingestion._defer_load(self, job_id, actor)
+        return await ingestion.defer_load(self, job_id, actor)
     async def _complete_load_op(self, op_id: str, status: str, **fields) -> dict | None:
-        return await ingestion._complete_load_op(self, op_id, status, **fields)
+        return await ingestion.complete_load_op(self, op_id, status, **fields)
     async def _wake_operation(self, op_id: str, status: str) -> None:
-        return await ingestion._wake_operation(self, op_id, status)
+        return await ingestion.wake_operation(self, op_id, status)
     async def ensure_for_read(
         self,
         job_id: str,
@@ -573,7 +573,7 @@ class FasService:
     async def describe(self, job_id: str, head: Head | None, *, fresh: bool) -> BookView:
         return await book_views.describe(self, job_id, head, fresh=fresh)
     async def _coverage_public(self, job_id: str, head: Head) -> dict:
-        return await book_views._coverage_public(self, job_id, head)
+        return await book_views.coverage_public(self, job_id, head)
     async def submit_decisions(
         self,
         job_id: str,
@@ -587,43 +587,43 @@ class FasService:
     async def _defer_decisions(
         self, job_id: str, actor: Actor, payload: dict, write: asyncio.Task, *, fold: asyncio.Task | None = None,
     ) -> dict | Accepted:
-        return await workflow._defer_decisions(self, job_id, actor, payload, write, fold=fold)
+        return await workflow.defer_decisions(self, job_id, actor, payload, write, fold=fold)
     async def _untracked_decisions(
         self, job_id: str, write: asyncio.Task, *, fold: asyncio.Task | None, recover_op: str | None,
     ) -> dict:
-        return await workflow._untracked_decisions(self, job_id, write, fold=fold, recover_op=recover_op)
+        return await workflow.untracked_decisions(self, job_id, write, fold=fold, recover_op=recover_op)
     async def _confirm_decisions_publication(self, job_id: str, result: dict, fold: asyncio.Task) -> Head:
-        return await workflow._confirm_decisions_publication(self, job_id, result, fold)
+        return await workflow.confirm_decisions_publication(self, job_id, result, fold)
     async def _recover_decisions_op(
         self, op_id: str, job_id: str, write: asyncio.Task, fold: asyncio.Task | None,
     ) -> None:
-        return await workflow._recover_decisions_op(self, op_id, job_id, write, fold)
+        return await workflow.recover_decisions_op(self, op_id, job_id, write, fold)
     async def _write_decisions(
         self, job_id: str, body: dict, actor: Actor, if_match: str | None,
     ) -> tuple[Head, dict]:
-        return await decision_apply._write_decisions(self, job_id, body, actor, if_match)
+        return await decision_apply.write_decisions(self, job_id, body, actor, if_match)
     async def _publish_decisions(self, job_id: str, head: Head, result: dict) -> Head:
-        return await workflow._publish_decisions(self, job_id, head, result)
+        return await workflow.publish_decisions(self, job_id, head, result)
     async def _finish_decisions_op(
         self, op_id: str, job_id: str, write: asyncio.Task, *,
         fold: asyncio.Task | None = None, report_write: bool | None = None,
     ) -> None:
-        return await workflow._finish_decisions_op(self, op_id, job_id, write, fold=fold, report_write=report_write)
+        return await workflow.finish_decisions_op(self, op_id, job_id, write, fold=fold, report_write=report_write)
     async def _decisions_outcome(
         self, op_id: str, job_id: str, write: asyncio.Task,
         fold: asyncio.Task | None, report_write: bool | None,
     ) -> tuple[str, dict]:
-        return await workflow._decisions_outcome(self, op_id, job_id, write, fold, report_write)
+        return await workflow.decisions_outcome(self, op_id, job_id, write, fold, report_write)
     async def _save_decisions_outcome(self, op_id: str, status: str, fields: dict) -> None:
-        return await workflow._save_decisions_outcome(self, op_id, status, fields)
+        return await workflow.save_decisions_outcome(self, op_id, status, fields)
     async def _record_decisions(self, job_id: str, head: Head, records: list[dict]) -> None:
-        return await workflow._record_decisions(self, job_id, head, records)
+        return await workflow.record_decisions(self, job_id, head, records)
     async def _fold_coalesced(self, job_id: str) -> Head:
-        return await derivation._fold_coalesced(self, job_id)
+        return await derivation.fold_coalesced(self, job_id)
     async def _apply_decisions(self, job_id: str, head: Head, body: dict, actor: Actor) -> dict:
-        return await decision_apply._apply_decisions(self, job_id, head, body, actor)
+        return await decision_apply.apply_decisions(self, job_id, head, body, actor)
     async def _fold_derived(self, job_id: str, head: Head, token: str | None, fence: int) -> Head:
-        return await derivation._fold_derived(self, job_id, head, token, fence)
+        return await derivation.fold_derived(self, job_id, head, token, fence)
     async def resolve_periods(self, job_id: str, body: dict, actor: Actor, *, wait_sec: float) -> dict | Accepted:
         return await decision_periods.resolve_periods(self, job_id, body, actor, wait_sec=wait_sec)
     async def refresh_owner_lease(self) -> None:
@@ -635,7 +635,7 @@ class FasService:
     async def sweep_orphans(self) -> int:
         return await service_context.sweep_orphans(self)
     async def _worker_or_live_owner(self, op: dict) -> bool:
-        return await service_context._worker_or_live_owner(self, op)
+        return await service_context.worker_or_live_owner(self, op)
     async def list_builds(self, job_id: str, *, page_size: int = 50, page_token: str | None = None) -> dict:
         return await lifecycle.list_builds(self, job_id, page_size=page_size, page_token=page_token)
     async def get_build(self, job_id: str, build: str) -> dict:
@@ -645,7 +645,7 @@ class FasService:
     async def list_decisions(self, job_id: str, *, page_size: int = 50, page_token: str | None = None) -> dict:
         return await workflow.list_decisions(self, job_id, page_size=page_size, page_token=page_token)
     async def _rows_or_accepted(self, job_id: str, head: Head, dataset: str, actor: Actor, kind: str):
-        return await book_views._rows_or_accepted(self, job_id, head, dataset, actor, kind)
+        return await book_views.rows_or_accepted(self, job_id, head, dataset, actor, kind)
     async def semantics_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
         return await book_views.semantics_view(self, job_id, actor, wait_sec=wait_sec)
     async def cash_balance_profile_view(
@@ -655,17 +655,17 @@ class FasService:
     async def mapping_view(self, job_id: str, actor: Actor, *, wait_sec: float, query: dict | None = None) -> dict | Accepted:
         return await book_views.mapping_view(self, job_id, actor, wait_sec=wait_sec, query=query)
     async def _type_guess(self, job_id: str, head: Head):
-        return await service_context._type_guess(self, job_id, head)
+        return await service_context.type_guess(self, job_id, head)
     async def resolve_model_type(self, job_id: str, head: Head):
         return await book_views.resolve_model_type(self, job_id, head)
     async def _profile_dscr_variant(self, job_id: str) -> str | None:
-        return await book_views._profile_dscr_variant(self, job_id)
+        return await book_views.profile_dscr_variant(self, job_id)
     async def questions_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
         return await book_views.questions_view(self, job_id, actor, wait_sec=wait_sec)
     async def coverage_view(self, job_id: str, actor: Actor, *, wait_sec: float) -> dict | Accepted:
         return await book_views.coverage_view(self, job_id, actor, wait_sec=wait_sec)
     async def _submit(self, kind: str, queue: str, actor: Actor, payload: dict) -> Accepted:
-        return await service_context._submit(self, kind, queue, actor, payload)
+        return await service_context.submit(self, kind, queue, actor, payload)
     async def begin_glossary_transition(
         self,
         version: str,
@@ -690,17 +690,17 @@ class FasService:
     ) -> dict:
         return await transitions.perform_glossary_transition(self, version, status, if_match, force=force, reason=reason, op_id=op_id)
     async def _transition_already_applied(self, version: str, status: str) -> dict | None:
-        return await transitions._transition_already_applied(self, version, status)
+        return await transitions.transition_already_applied(self, version, status)
     async def begin_proposal_decision(self, decisions: list, actor: Actor, *, queue: str) -> Accepted:
         return await transitions.begin_proposal_decision(self, decisions, actor, queue=queue)
     async def perform_proposal_decision(self, decisions: list, *, op_id: str | None = None) -> dict:
         return await transitions.perform_proposal_decision(self, decisions, op_id=op_id)
     async def _glossary_writable(self, op_id: str) -> bool:
-        return await service_context._glossary_writable(self, op_id)
+        return await service_context.glossary_writable(self, op_id)
     async def reject_glossary_busy(self) -> None:
         return await transitions.reject_glossary_busy(self)
     async def _close_cancelled_glossary(self, op_id: str) -> None:
-        return await service_context._close_cancelled_glossary(self, op_id)
+        return await service_context.close_cancelled_glossary(self, op_id)
     async def begin_analysis_full(
         self,
         job_id: str,
@@ -800,7 +800,7 @@ class FasService:
         op_id: str | None,
         metrics: list[str] | None = None,
     ) -> dict:
-        return await analysis_runner._perform_analysis_once(self, kind, job_id, analysis_id, body, build_key=build_key, state_seq=state_seq, derive_key=derive_key, analysis_semantic_model=analysis_semantic_model, op_id=op_id, metrics=metrics)
+        return await analysis_runner.perform_analysis_once(self, kind, job_id, analysis_id, body, build_key=build_key, state_seq=state_seq, derive_key=derive_key, analysis_semantic_model=analysis_semantic_model, op_id=op_id, metrics=metrics)
     async def infer_mapping(self, job_id: str, actor: Actor, *, queue: str) -> Accepted:
         return await analysis_mapping.infer_mapping(self, job_id, actor, queue=queue)
     async def perform_mapping_infer(self, job_id: str, op_id: str | None = None) -> dict:
@@ -812,27 +812,27 @@ class FasService:
     async def begin_remap(self) -> dict:
         return await remap.begin_remap(self)
     async def _note_remap_cursor(self, op_id: str, cursor: str | None, remaining: int) -> None:
-        return await remap._note_remap_cursor(self, op_id, cursor, remaining)
+        return await remap.note_remap_cursor(self, op_id, cursor, remaining)
     async def _remap_rest(self, op_id: str) -> None:
-        return await remap._remap_rest(self, op_id)
+        return await remap.remap_rest(self, op_id)
     async def perform_glossary_remap(self, cursor: str | None = None, *, op_id: str | None = None) -> dict:
         return await remap.perform_glossary_remap(self, cursor, op_id=op_id)
     async def _calibrator_ok(self, body: dict) -> bool:
-        return await glossary_stats_flow._calibrator_ok(self, body)
+        return await glossary_stats_flow.calibrator_ok(self, body)
     async def glossary_stats(self, *, start: str | None, end: str | None, profile_id: str | None) -> dict:
         return await glossary_stats_flow.glossary_stats(self, start=start, end=end, profile_id=profile_id)
     async def _stats_coverage(self) -> list[dict]:
-        return await glossary_stats_flow._stats_coverage(self)
+        return await glossary_stats_flow.stats_coverage(self)
     async def _first_month(self, job_id: str) -> str:
-        return await glossary_stats_flow._first_month(self, job_id)
+        return await glossary_stats_flow.first_month(self, job_id)
     async def _auto_label_counts(self) -> tuple[int, int]:
-        return await glossary_stats_flow._auto_label_counts(self)
+        return await glossary_stats_flow.auto_label_counts(self)
     async def _last_shadow(self) -> dict | None:
-        return await glossary_stats_flow._last_shadow(self)
+        return await glossary_stats_flow.last_shadow(self)
     async def resolve_concept(self, body: dict) -> dict:
         return await glossary_stats_flow.resolve_concept(self, body)
     async def _rank_label(self, row: dict, package, version: str):
-        return await glossary_stats_flow._rank_label(self, row, package, version)
+        return await glossary_stats_flow.rank_label(self, row, package, version)
     def financial_model_indicator(self, metric_id: str) -> dict | None:
         return trace_views.financial_model_indicator(self, metric_id)
     async def metric_trace_view(

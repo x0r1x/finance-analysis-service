@@ -282,3 +282,6 @@ def absent_params(metric: str, result: dict) -> dict:
     params["inputs"] = names
     params["message"] = f"Для расчёта DSCR не хватает понятий: {', '.join(names)}."
     return params
+
+identity_variant_absent = _identity_variant_absent
+profile_dscr = _profile_dscr

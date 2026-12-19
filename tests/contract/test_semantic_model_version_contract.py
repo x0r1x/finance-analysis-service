@@ -7,7 +7,7 @@ import json
 import pyarrow.parquet as pq
 import pytest
 
-from finance_analysis.application.service import Accepted
+from finance_analysis.application.acceptance import Accepted
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.catalog import HEAD_KEY, semantic_model_key
 from tests.conftest import JOB

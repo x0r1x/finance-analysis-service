@@ -25,10 +25,10 @@ from finance_analysis.adapters.queue.reconcile.operations import (
 )
 from finance_analysis.adapters.queue.runtime import WorkerRuntime
 from finance_analysis.application import keys
+from finance_analysis.application.acceptance import Accepted
 from finance_analysis.application.analyses import Analyses
 from finance_analysis.application.analyses.target import stamp
 from finance_analysis.application.operations import create_op
-from finance_analysis.application.service import Accepted
 from finance_analysis.bootstrap import compose_service
 from finance_analysis.domain.book import Actor, sha256_bytes
 from finance_analysis.domain.kernel import DependencyUnavailable, NotFound
@@ -185,7 +185,7 @@ async def _runtime(local_service, settings, redis_runtime, monkeypatch):
     try:
         yield jobs
     finally:
-        learning_tasks._SERVICE.clear()
+        learning_tasks.SERVICE.clear()
         runtime_mod.RUNTIME = None
         local_service.jobs = None
         await jobs.shutdown()
@@ -571,9 +571,9 @@ async def test_retry_keeps_timestamps_of_the_stored_run(local_service, settings,
         def _frozen():
             return clock["at"]
 
-        monkeypatch.setattr(execution, "_now", _frozen)
-        monkeypatch.setattr(publication, "_now", _frozen)
-        monkeypatch.setattr(history, "_now", _frozen)
+        monkeypatch.setattr(execution, "now", _frozen)
+        monkeypatch.setattr(publication, "now", _frozen)
+        monkeypatch.setattr(history, "now", _frozen)
         run_key = keys.result_key(RVI, head.build_key, analysis_id, "run.parquet")
         marker_key = keys.result_key(RVI, head.build_key, analysis_id, "result.json")
         index_key = keys.report_index_key(RVI, analysis_id)

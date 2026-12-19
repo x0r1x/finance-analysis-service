@@ -49,7 +49,7 @@ from finance_analysis.domain.book import (
     Versions,
     sha256_bytes,
 )
-from finance_analysis.domain.calculation.coverage.engine.metrics import _primaries
+from finance_analysis.domain.calculation import primaries
 from finance_analysis.domain.kernel import (
     DependencyUnavailable,
     FasError,
@@ -457,7 +457,7 @@ async def _type_guess(self, job_id: str, head: Head):
         rows = []
     return infer(
         self.model_types,
-        bound=frozenset(_primaries(bindings)),
+        bound=frozenset(primaries(bindings)),
         sheets=frozenset(str(row["sheet"]) for row in rows if row.get("sheet")),
         accept=self.settings.model_type_accept,
         gap=self.settings.model_type_gap,
@@ -526,3 +526,26 @@ def _glossary_seq(version: str) -> int:
         return 0
     number = version[2:].split(":", 1)[0]
     return int(number) if number.isdigit() else 0
+
+DECISION_KINDS = _DECISION_KINDS
+LockTimeout = _LockTimeout
+dumps = _dumps
+model_type_seq = _model_type_seq
+model_type_value = _model_type_value
+profile_id = _profile_id
+
+book_lock_attempts = _book_lock_attempts
+book_package = _book_package
+close_cancelled_glossary = _close_cancelled_glossary
+finish_background = _finish_background
+glossary_writable = _glossary_writable
+known_etag = _known_etag
+profile_version = _profile_version
+submit = _submit
+type_guess = _type_guess
+under_book_lock = _under_book_lock
+use_active_catalog = _use_active_catalog
+versions = _versions
+versions_for = _versions_for
+worker_or_live_owner = _worker_or_live_owner
+write_attempt = _write_attempt

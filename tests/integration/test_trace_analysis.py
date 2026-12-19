@@ -8,7 +8,7 @@ import json
 import pytest
 
 from finance_analysis.adapters.api.route import analyses as analyses_route
-from finance_analysis.application.service import Accepted
+from finance_analysis.application.acceptance import Accepted
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.calculation import coverage_ratio, dscr_pf
 from tests.books import job_id

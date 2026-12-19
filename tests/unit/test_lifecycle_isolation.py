@@ -269,9 +269,9 @@ async def test_shutdown_cached_stops_owner_models_and_builder():
     runtime = object()
     previous = runtime_mod.RUNTIME
     runtime_mod.RUNTIME = runtime
-    learning_tasks._SERVICE[id(runtime)] = service
-    learning_tasks._CACHE[id(runtime)] = object()
-    learning_tasks._CPU[id(runtime)] = object()
+    learning_tasks.SERVICE[id(runtime)] = service
+    learning_tasks.CACHE[id(runtime)] = object()
+    learning_tasks.CPU[id(runtime)] = object()
 
     async def close_models(_models):
         closed.append("models")
@@ -288,12 +288,12 @@ async def test_shutdown_cached_stops_owner_models_and_builder():
         else:
             ml.close_models = original
         runtime_mod.RUNTIME = previous
-        learning_tasks._SERVICE.pop(id(runtime), None)
-        learning_tasks._CACHE.pop(id(runtime), None)
-        learning_tasks._CPU.pop(id(runtime), None)
+        learning_tasks.SERVICE.pop(id(runtime), None)
+        learning_tasks.CACHE.pop(id(runtime), None)
+        learning_tasks.CPU.pop(id(runtime), None)
     assert service.draining is True
     assert closed == ["settle", "models", "builder"]
-    assert id(runtime) not in learning_tasks._SERVICE
+    assert id(runtime) not in learning_tasks.SERVICE
 
 
 async def test_shutdown_cached_closes_learning_models_when_settle_fails():
@@ -316,8 +316,8 @@ async def test_shutdown_cached_closes_learning_models_when_settle_fails():
     runtime = object()
     previous = runtime_mod.RUNTIME
     runtime_mod.RUNTIME = runtime
-    learning_tasks._SERVICE[id(runtime)] = service
-    learning_tasks._CACHE[id(runtime)] = (learning, None, None)
+    learning_tasks.SERVICE[id(runtime)] = service
+    learning_tasks.CACHE[id(runtime)] = (learning, None, None)
 
     async def close_models(models):
         closed.append(models)
@@ -333,8 +333,8 @@ async def test_shutdown_cached_closes_learning_models_when_settle_fails():
         else:
             ml.close_models = original
         runtime_mod.RUNTIME = previous
-        learning_tasks._SERVICE.pop(id(runtime), None)
-        learning_tasks._CACHE.pop(id(runtime), None)
+        learning_tasks.SERVICE.pop(id(runtime), None)
+        learning_tasks.CACHE.pop(id(runtime), None)
     assert service.draining is True
     assert closed == ["settle", "service-models", "learning-models", "builder"]
 
@@ -348,7 +348,7 @@ async def test_shutdown_cached_closes_learning_models_without_a_service():
     runtime = object()
     previous = runtime_mod.RUNTIME
     runtime_mod.RUNTIME = runtime
-    learning_tasks._CACHE[id(runtime)] = (learning, None, None)
+    learning_tasks.CACHE[id(runtime)] = (learning, None, None)
 
     async def close_models(models):
         closed.append(models)
@@ -363,7 +363,7 @@ async def test_shutdown_cached_closes_learning_models_without_a_service():
         else:
             ml.close_models = original
         runtime_mod.RUNTIME = previous
-        learning_tasks._CACHE.pop(id(runtime), None)
+        learning_tasks.CACHE.pop(id(runtime), None)
     assert closed == ["learning-models"]
 
 

@@ -23,7 +23,7 @@ from finance_analysis.adapters.queue.maintenance.learning import shutdown_cached
 from finance_analysis.adapters.queue.retry import FasRetryMiddleware
 from finance_analysis.adapters.queue.runtime import configure
 from finance_analysis.adapters.redis.runtime import RedisRuntime, version_at_least
-from finance_analysis.adapters.storage.store import open_storage
+from finance_analysis.adapters.storage import open_storage
 from finance_analysis.bootstrap import compose_service
 from finance_analysis.settings import Settings, load_settings
 

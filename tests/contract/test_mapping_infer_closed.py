@@ -47,7 +47,7 @@ async def test_closed_mapping_infer_skips_the_write(local_service, redis_runtime
         schedule=None,
         broker=None,
         locks=redis_runtime,
-        service_factory=None,
+        service_factory=lambda *a, **k: None,
     )
     try:
         played = await _run_locked(

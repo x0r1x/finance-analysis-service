@@ -2,11 +2,20 @@
 
 import inspect
 from types import SimpleNamespace
+from typing import get_type_hints
 
 import pytest
 
 from finance_analysis.adapters.queue import runtime as runtime_mod
-from finance_analysis.adapters.queue.runtime import WorkerRuntime, configure
+from finance_analysis.adapters.queue.runtime import (
+    ServiceFactory,
+    WorkerRuntime,
+    configure,
+)
+
+
+def _unused_factory(*_args, **_kwargs):
+    raise AssertionError("service factory should not run")
 
 
 def _runtime(**overrides):
@@ -17,7 +26,7 @@ def _runtime(**overrides):
         "schedule": None,
         "broker": None,
         "locks": object(),
-        "service_factory": None,
+        "service_factory": _unused_factory,
     }
     values.update(overrides)
     return WorkerRuntime(**values)
@@ -26,6 +35,8 @@ def _runtime(**overrides):
 def test_service_factory_is_explicitly_required():
     runtime_param = inspect.signature(WorkerRuntime).parameters["service_factory"]
     assert runtime_param.default is inspect.Parameter.empty
+    assert WorkerRuntime.__annotations__["service_factory"] == "ServiceFactory"
+    assert get_type_hints(WorkerRuntime)["service_factory"] == ServiceFactory
     configure_param = inspect.signature(configure).parameters["service_factory"]
     assert configure_param.default is inspect.Parameter.empty
     with pytest.raises(TypeError):
@@ -51,6 +62,19 @@ def test_service_factory_is_explicitly_required():
 def test_configure_rejects_a_missing_service_factory():
     with pytest.raises(TypeError):
         configure(
+            settings=SimpleNamespace(cpu_threads=1),
+            redis=object(),
+            store=object(),
+            schedule=None,
+            broker=None,
+            locks=object(),
+            service_factory=None,
+        )
+
+
+def test_direct_runtime_rejects_a_missing_service_factory():
+    with pytest.raises(TypeError):
+        WorkerRuntime(
             settings=SimpleNamespace(cpu_threads=1),
             redis=object(),
             store=object(),
@@ -96,7 +120,7 @@ async def test_worker_service_uses_its_own_runtime(monkeypatch):
         settings=SimpleNamespace(cpu_threads=1, name="other"),
         store=object(),
         locks=object(),
-        service_factory=None,
+        service_factory=_unused_factory,
     )
     monkeypatch.setattr(runtime_mod, "RUNTIME", other)
     monkeypatch.setattr(runtime_mod, "build_models", lambda settings: ("models", settings.name))

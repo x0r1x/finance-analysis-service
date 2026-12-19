@@ -99,7 +99,7 @@ async def test_run_locked_deletes_heartbeat_after_the_beater(redis_runtime, monk
     monkeypatch.setattr(tasks, "append_event", ok)
     monkeypatch.setattr(delivery_tasks, "append_event", ok)
     monkeypatch.setattr(tasks, "_stage", ok)
-    monkeypatch.setattr(tasks, "_release_fair", ok)
+    monkeypatch.setattr(tasks, "release_fair", ok)
     monkeypatch.setattr(redis_runtime.redis, "delete", delete)
     rt = type("Rt", (), {"redis": redis_runtime.redis, "settings": redis_runtime.settings, "store": object()})()
     await tasks._run_locked(rt, {"op_id": "01HB", "stage": "sleep"})

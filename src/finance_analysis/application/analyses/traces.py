@@ -6,9 +6,15 @@ import json
 from typing import TYPE_CHECKING
 
 from finance_analysis.application import keys
-from finance_analysis.application.analyses.citations import _citation
-from finance_analysis.application.analyses.evidence import TRACE_CELLS, _llcr_ready
-from finance_analysis.application.analyses.target import Target, _dumps
+from finance_analysis.application.analyses.citations import citation
+from finance_analysis.application.analyses.evidence import (
+    TRACE_CELLS,
+    llcr_ready,
+)
+from finance_analysis.application.analyses.target import (
+    Target,
+    dumps,
+)
 from finance_analysis.domain.book import Actor, ReportNotReady, sha256_bytes
 from finance_analysis.domain.findings import AuditInput, Location
 from finance_analysis.domain.kernel import (
@@ -76,7 +82,7 @@ def _chain(data: AuditInput, location: Location) -> dict:
     precedents = []
     for ref in refs[:32]:
         placed = data.placed(ref)
-        cited = _citation(data, placed)
+        cited = citation(data, placed)
         precedents.append(cited or placed.as_dict())
     return {
         "cell_id": location.cell_id,
@@ -169,7 +175,7 @@ class TracesMixin(_TracesBase):
         retention = self.host.settings.fas_trace_retention
         retainer = getattr(self.host, "trace_retainer", None)
         subjects = getattr(self.host.settings, "service_subjects", None)
-        ready = _llcr_ready(branch_traces)
+        ready = llcr_ready(branch_traces)
         failed = False
         for index, evidence in enumerate(evidences):
             if evidence is None:
@@ -431,5 +437,5 @@ class TracesMixin(_TracesBase):
         )
         if isinstance(found, ReportNotReady):
             return None
-        await svc.support.cache_set(key, _dumps(found), svc.settings.etag_ttl)
+        await svc.support.cache_set(key, dumps(found), svc.settings.etag_ttl)
         return found

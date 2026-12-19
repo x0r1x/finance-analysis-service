@@ -25,7 +25,7 @@ from finance_analysis.application.examples import (
 )
 from finance_analysis.application.mapping_pipeline import (
     EMBED_BATCH,
-    _breathe,
+    breathe,
     few_shot_state,
 )
 from finance_analysis.application.prompts import load as prompt_load
@@ -268,7 +268,7 @@ class Learning:
         batch = list(facts or [])
         for start in range(0, len(batch), _FACT_SLICE):
             chunk = batch[start : start + _FACT_SLICE]
-            await _breathe()
+            await breathe()
             await anyio.to_thread.run_sync(
                 lambda chunk=chunk: _absorb_facts(chunk, order, cell_row, values),
                 limiter=self._cpu,
@@ -280,7 +280,7 @@ class Learning:
         batch = list(facts or [])
         for start in range(0, len(batch), _FACT_SLICE):
             chunk = batch[start : start + _FACT_SLICE]
-            await _breathe()
+            await breathe()
             part = await anyio.to_thread.run_sync(lambda chunk=chunk: _abs_by_row(chunk), limiter=self._cpu)
             for key, amount in part.items():
                 totals[key] = totals.get(key, Decimal(0)) + amount

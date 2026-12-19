@@ -195,8 +195,8 @@ async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monke
             await current_worker_service()
         assert door.closed is True
         assert closed == ["builder"]
-        assert id(runtime) not in learning_tasks._SERVICE
-        assert id(runtime) not in learning_tasks._MODELS
+        assert id(runtime) not in learning_tasks.SERVICE
+        assert id(runtime) not in learning_tasks.MODELS
 
         entered = asyncio.Event()
         release = asyncio.Event()
@@ -232,11 +232,10 @@ async def test_worker_shares_one_models_and_rolls_the_lease_back(tmp_path, monke
         await _stop(left)
     finally:
         runtime_mod.RUNTIME = previous
-        learning_tasks._SERVICE.pop(id(runtime), None)
-        learning_tasks._CACHE.pop(id(runtime), None)
-        learning_tasks._CPU.pop(id(runtime), None)
-        if hasattr(learning_tasks, "_MODELS"):
-            learning_tasks._MODELS.pop(id(runtime), None)
+        learning_tasks.SERVICE.pop(id(runtime), None)
+        learning_tasks.CACHE.pop(id(runtime), None)
+        learning_tasks.CPU.pop(id(runtime), None)
+        learning_tasks.MODELS.pop(id(runtime), None)
 
 
 async def _unused(*_args, **_kwargs) -> None:

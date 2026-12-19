@@ -389,3 +389,5 @@ def few_shot_state(text: str, hits: list, k: int = 5) -> str:
         return text
     heading = prompt_load("mapping_pipeline")["examples_heading"]
     return f"{text}\n{heading}\n" + "\n".join(lines)
+
+breathe = _breathe
