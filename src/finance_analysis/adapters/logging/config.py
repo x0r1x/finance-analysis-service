@@ -43,8 +43,8 @@ def shared_processors(
         structlog.stdlib.ExtraAdder(),
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         _service_version(service, version),
-        redact_processor,
         structlog.processors.format_exc_info,
+        redact_processor,
     ]
 
 

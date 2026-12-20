@@ -47,6 +47,8 @@ _REDACTED = "[redacted]"
 
 def _secret_key(key: object) -> bool:
     lowered = str(key).lower().replace("-", "_")
+    if lowered.endswith("_tokens"):
+        return False
     if lowered in _SECRET_KEYS:
         return True
     return any(part in lowered for part in _SECRET_PARTS)

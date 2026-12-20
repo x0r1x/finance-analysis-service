@@ -93,3 +93,30 @@ def test_json_line_includes_formatted_traceback(monkeypatch):
     assert "boom" in trace or "RuntimeError" in trace
     assert "(<class" not in line
     assert "exc_info=(" not in line
+
+
+def test_json_traceback_masks_secrets_and_is_not_truncated(monkeypatch):
+    stream = StringIO()
+    monkeypatch.setattr("sys.stdout", stream)
+    configure_logging(service="fas-api", version="0.23.0", level="INFO", fmt="json")
+    padding = "frame " * 120
+
+    def boom() -> None:
+        raise RuntimeError(
+            "Bearer leak-token-xyz redis://:url-pass@127.0.0.1:6379/1 " + padding
+        )
+
+    try:
+        boom()
+    except RuntimeError:
+        logging.getLogger("fas.main").exception("task_failed")
+    line = stream.getvalue().strip().splitlines()[-1]
+    payload = json.loads(line)
+    trace = payload["exception"]
+    assert isinstance(trace, str)
+    assert "Traceback" in trace
+    assert "leak-token-xyz" not in trace
+    assert "url-pass" not in trace
+    assert "Bearer" in trace
+    assert len(trace) > 512
+    assert not trace.endswith("…")

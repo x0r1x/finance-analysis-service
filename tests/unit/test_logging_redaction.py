@@ -130,3 +130,29 @@ def test_exception_fields_are_not_capped():
     assert event["exception"] == trace
     assert event["exc_info"] == trace
     assert len(event["exception"]) > 512
+
+
+def test_keeps_numeric_token_counters_and_redacts_secret_tokens():
+    event = redact_event(
+        None,
+        "info",
+        {
+            "event": "probe",
+            "max_tokens": 256,
+            "prompt_tokens": 10,
+            "completion_tokens": 20,
+            "total_tokens": 30,
+            "token": "secret-token",
+            "api_token": "api-secret",
+            "access_token": "access-secret",
+            "refresh_token": "refresh-secret",
+        },
+    )
+    assert event["max_tokens"] == 256
+    assert event["prompt_tokens"] == 10
+    assert event["completion_tokens"] == 20
+    assert event["total_tokens"] == 30
+    assert event["token"] == "[redacted]"
+    assert event["api_token"] == "[redacted]"
+    assert event["access_token"] == "[redacted]"
+    assert event["refresh_token"] == "[redacted]"
