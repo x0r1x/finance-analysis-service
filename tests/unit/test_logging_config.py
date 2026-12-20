@@ -71,3 +71,25 @@ def test_shared_processors_include_redaction():
         getattr(item, "__name__", type(item).__name__) for item in shared_processors()
     ]
     assert "redact_processor" in names
+
+
+def test_json_line_includes_formatted_traceback(monkeypatch):
+    stream = StringIO()
+    monkeypatch.setattr("sys.stdout", stream)
+    configure_logging(service="fas-api", version="0.23.0", level="INFO", fmt="json")
+
+    def boom() -> None:
+        raise RuntimeError("boom-trace")
+
+    try:
+        boom()
+    except RuntimeError:
+        logging.getLogger("fas.main").exception("task_failed")
+    line = stream.getvalue().strip().splitlines()[-1]
+    payload = json.loads(line)
+    trace = payload.get("exception") or payload.get("exc_info")
+    assert isinstance(trace, str)
+    assert "Traceback" in trace
+    assert "boom" in trace or "RuntimeError" in trace
+    assert "(<class" not in line
+    assert "exc_info=(" not in line

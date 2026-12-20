@@ -10,8 +10,15 @@ from typing import Any
 import structlog
 
 from finance_analysis.adapters.logging.redaction import redact_processor
+from finance_analysis.domain.book import FAS_VERSION
 
-_CONFIGURED = False
+_LEVELS = {
+    "DEBUG": logging.DEBUG,
+    "INFO": logging.INFO,
+    "WARNING": logging.WARNING,
+    "ERROR": logging.ERROR,
+    "CRITICAL": logging.CRITICAL,
+}
 
 
 def _service_version(service: str, version: str) -> Callable:
@@ -27,7 +34,7 @@ def _service_version(service: str, version: str) -> Callable:
 
 
 def shared_processors(
-    service: str = "fas-api", version: str = "0.23.0"
+    service: str = "fas-api", version: str = FAS_VERSION
 ) -> list[Callable]:
     return [
         structlog.contextvars.merge_contextvars,
@@ -37,7 +44,16 @@ def shared_processors(
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         _service_version(service, version),
         redact_processor,
+        structlog.processors.format_exc_info,
     ]
+
+
+def _numeric_level(level: str) -> int:
+    name = str(level).strip().upper()
+    try:
+        return _LEVELS[name]
+    except KeyError as exc:
+        raise ValueError(f"LOG_LEVEL {level!r} is not supported") from exc
 
 
 def configure_logging(
@@ -47,8 +63,7 @@ def configure_logging(
     level: str = "INFO",
     fmt: str = "json",
 ) -> None:
-    global _CONFIGURED
-    numeric = getattr(logging, str(level).upper(), logging.INFO)
+    numeric = _numeric_level(level)
     processors = shared_processors(service, version)
     renderer: Any
     if fmt == "console":
@@ -101,4 +116,3 @@ def configure_logging(
     access.handlers.clear()
     access.propagate = False
     access.disabled = True
-    _CONFIGURED = True

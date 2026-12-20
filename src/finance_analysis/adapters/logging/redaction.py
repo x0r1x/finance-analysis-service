@@ -26,13 +26,34 @@ _SECRET_KEYS = frozenset(
         "actor_id",
     }
 )
+_SECRET_PARTS = (
+    "token",
+    "secret",
+    "password",
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "credential",
+    "private_key",
+    "dsn",
+)
+_TRACE_KEYS = frozenset({"exception", "exc_info"})
 _MAX_LEN = 512
 _URL_PASSWORD = re.compile(r"(://[^:/?#]*:)([^@/]+)(@)")
+_BEARER = re.compile(r"(?i)\b(bearer\s+)(\S+)")
 _REDACTED = "[redacted]"
 
 
-def _mask_url(value: str) -> str:
-    return _URL_PASSWORD.sub(r"\1***\3", value)
+def _secret_key(key: object) -> bool:
+    lowered = str(key).lower().replace("-", "_")
+    if lowered in _SECRET_KEYS:
+        return True
+    return any(part in lowered for part in _SECRET_PARTS)
+
+
+def _mask_text(value: str) -> str:
+    return _BEARER.sub(r"\1***", _URL_PASSWORD.sub(r"\1***\3", value))
 
 
 def _cap(value: str) -> str:
@@ -41,26 +62,33 @@ def _cap(value: str) -> str:
     return value[: _MAX_LEN - 1] + "…"
 
 
-def _clean(value: Any) -> Any:
+def _clean(value: Any, *, cap: bool = True) -> Any:
     if isinstance(value, str):
-        return _cap(_mask_url(value))
+        text = _mask_text(value)
+        return _cap(text) if cap else text
     if isinstance(value, dict):
         return {
-            key: _REDACTED if str(key).lower() in _SECRET_KEYS else _clean(item)
+            key: _REDACTED if _secret_key(key) else _clean(item, cap=cap)
             for key, item in value.items()
         }
     if isinstance(value, list):
-        return [_clean(item) for item in value]
+        return [_clean(item, cap=cap) for item in value]
     if isinstance(value, tuple):
-        return tuple(_clean(item) for item in value)
+        return tuple(_clean(item, cap=cap) for item in value)
+    if isinstance(value, set):
+        return {_clean(item, cap=cap) for item in value}
+    if isinstance(value, frozenset):
+        return frozenset(_clean(item, cap=cap) for item in value)
     return value
 
 
 def redact_event(_logger: object, _method: str, event_dict: dict) -> dict:
     cleaned: dict = {}
     for key, value in event_dict.items():
-        if str(key).lower() in _SECRET_KEYS:
+        if _secret_key(key):
             cleaned[key] = _REDACTED
+        elif str(key).lower() in _TRACE_KEYS:
+            cleaned[key] = _clean(value, cap=False)
         else:
             cleaned[key] = _clean(value)
     return cleaned
