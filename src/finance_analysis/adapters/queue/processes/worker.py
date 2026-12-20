@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import signal
 from contextlib import AsyncExitStack, suppress
@@ -12,6 +13,7 @@ from pathlib import Path
 from taskiq.acks import AcknowledgeType
 from taskiq.receiver import Receiver
 
+from finance_analysis.adapters.logging.config import configure_logging
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.execution.runner import fail_exhausted
 from finance_analysis.adapters.queue.jobs import (
@@ -25,7 +27,10 @@ from finance_analysis.adapters.queue.runtime import configure
 from finance_analysis.adapters.redis import RedisRuntime, version_at_least
 from finance_analysis.adapters.storage import open_storage
 from finance_analysis.bootstrap import compose_service
+from finance_analysis.domain.book import FAS_VERSION
 from finance_analysis.settings import Settings, load_settings
+
+LOG = logging.getLogger("fas.worker")
 
 
 async def serve(
@@ -37,12 +42,17 @@ async def serve(
     broker_cls=None,
 ) -> None:
     if not settings.fas_redis_url:
+        LOG.error("startup_failed", extra={"reason": "FAS_REDIS_URL не задан"})
         raise SystemExit("FAS_REDIS_URL не задан")
     async with AsyncExitStack() as stack:
         locks = RedisRuntime.connect(settings)
         stack.push_async_callback(locks.close)
         version = await locks.server_version()
         if not version_at_least(version):
+            LOG.error(
+                "startup_failed",
+                extra={"reason": f"нужен Redis 8.6.5 или новее, сейчас {version}"},
+            )
             raise SystemExit(f"нужен Redis 8.6.5 или новее, сейчас {version}")
         schedule = open_schedule(settings.fas_redis_url)
         stack.push_async_callback(schedule.shutdown)
@@ -87,6 +97,15 @@ async def serve(
         stack.push_async_callback(clear_runtime)
         stack.push_async_callback(shutdown_cached)
         await broker.startup()
+        LOG.info(
+            "service_started",
+            extra={
+                "fas_version": FAS_VERSION,
+                "queue": queue,
+                "storage": "s3" if settings.s3_enabled else "local",
+                "redis": "ok",
+            },
+        )
         if ready_path:
             Path(ready_path).write_text(broker.consumer_name)
         receiver = Receiver(
@@ -101,7 +120,10 @@ async def serve(
         for sig in (signal.SIGTERM, signal.SIGINT):
             with suppress(NotImplementedError):
                 loop.add_signal_handler(sig, stop.set)
-        await receiver.listen(stop)
+        try:
+            await receiver.listen(stop)
+        finally:
+            LOG.info("service_stopping", extra={"queue": queue})
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -113,9 +135,16 @@ def main(argv: list[str] | None = None) -> None:
     from finance_analysis.adapters.queue.processes.embedded import arm_parent_death
 
     arm_parent_death()
+    settings = load_settings()
+    configure_logging(
+        service="fas-worker",
+        version=FAS_VERSION,
+        level=settings.log_level,
+        fmt=settings.log_format,
+    )
     asyncio.run(
         serve(
-            load_settings(),
+            settings,
             queue=args.queue,
             max_async_tasks=args.max_async_tasks,
             ready_path=args.ready_file,

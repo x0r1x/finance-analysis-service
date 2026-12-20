@@ -6,6 +6,7 @@ import asyncio
 import base64
 import functools
 import json
+import logging
 import time
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
@@ -20,6 +21,9 @@ from wren.model.data_source import DataSource
 from finance_analysis.domain.kernel import BookBusy, InvalidArgument
 from finance_analysis.domain.kernel import job_id as check_job
 from finance_analysis.settings import Settings
+
+LOG = logging.getLogger("fas.wren")
+_COLD_START_WARN_SEC = 2.0
 
 
 def _q(path: str) -> str:
@@ -138,8 +142,10 @@ def _choose_slot(slots, settings):
     if chosen is None and slots and len(slots) < settings.wren_engines_per_book:
         if slots[0].waiters >= settings.wren_hot_queue:
             return None
+        LOG.warning("wren_book_busy", extra={"reason": "engine_queue_full"})
         raise BookBusy("очередь движка переполнена", extra={"retry_after": 1})
     if chosen is None and slots:
+        LOG.warning("wren_book_busy", extra={"reason": "engine_queue_full"})
         raise BookBusy("очередь движка переполнена", extra={"retry_after": 1})
     return chosen
 
@@ -175,6 +181,11 @@ class EnginePool:
                 del self._slots[key]
             await anyio.to_thread.run_sync(slot.engine.close)
 
+    def _note_cold_start(self, cold: float) -> None:
+        self.cold_starts.append(cold)
+        if cold >= _COLD_START_WARN_SEC:
+            LOG.warning("wren_cold_start", extra={"latency_ms": int(cold * 1000)})
+
     async def lease(self, key: tuple, factory):
         async with self._guard:
             slots = self._slots.get(key, [])
@@ -202,7 +213,7 @@ class EnginePool:
                         self._inflight.pop(key, None)
                         if future is not None and not future.done():
                             future.set_result(slot)
-                    self.cold_starts.append(time.perf_counter() - started)
+                    self._note_cold_start(time.perf_counter() - started)
                     chosen = slot
                 except BaseException as exc:
                     task = asyncio.current_task()
@@ -314,7 +325,15 @@ class WrenQuery:
                     properties={"session_model_id": f"'{checked}'"},
                 )
 
-            return await anyio.to_thread.run_sync(_run, limiter=self._limiter)
+            try:
+                return await anyio.to_thread.run_sync(_run, limiter=self._limiter)
+            except Exception:
+                LOG.warning(
+                    "wren_engine_error",
+                    extra={"job_id": job_id, "reason": "engine_error"},
+                    exc_info=True,
+                )
+                raise
 
     async def cube(self, job_id: str, query: dict, pin: dict | None = None) -> pa.Table:
         if not pin or "paths" not in pin:

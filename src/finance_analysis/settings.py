@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     fas_in_container: bool = Field(default=False, alias="FAS_IN_CONTAINER")
     fas_host: str = Field(default="127.0.0.1", alias="FAS_HOST")
     fas_port: int = Field(default=8080, alias="FAS_PORT")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    log_format: Literal["json", "console"] = Field(default="json", alias="LOG_FORMAT")
+    log_health_access: bool = Field(default=False, alias="LOG_HEALTH_ACCESS")
 
     lock_ttl_ms: int = Field(default=60_000, alias="LOCK_TTL_MS")
     builder_base_url: str | None = Field(default=None, alias="BUILDER_BASE_URL")

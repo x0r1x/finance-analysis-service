@@ -3,6 +3,7 @@ from __future__ import annotations
 from finance_analysis.application.acceptance import (
     Accepted,
 )
+from finance_analysis.application.service.context import log_stage_skipped
 from finance_analysis.domain.book import (
     Actor,
 )
@@ -90,6 +91,7 @@ async def perform_analysis_full(
 
     if op_id and not await self._glossary_writable(op_id):
         await self._close_cancelled_glossary(op_id)
+        log_stage_skipped(job_id, "analysis", op_id)
         return {"skipped": True}
     actor = Actor()
     if op_id:
@@ -269,6 +271,7 @@ async def _perform_analysis_once(
 
     if op_id and not await self._glossary_writable(op_id):
         await self._close_cancelled_glossary(op_id)
+        log_stage_skipped(job_id, "analysis_snapshot", op_id)
         return {"skipped": True}
     actor = Actor()
     if op_id:

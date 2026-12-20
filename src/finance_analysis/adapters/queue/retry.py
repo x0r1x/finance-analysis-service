@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import random
 
 from taskiq.middlewares import SmartRetryMiddleware
+
+LOG = logging.getLogger("fas.queue")
 
 
 def full_jitter(base: float, max_delay: float, attempt: int) -> float:
@@ -43,8 +46,24 @@ class FasRetryMiddleware(SmartRetryMiddleware):
         )
 
     async def on_error(self, message, result, exception) -> None:
-        await super().on_error(message, result, exception)
         retries = int(message.labels.get("_retries", 0)) + 1
         limit = int(message.labels.get("max_retries", self.default_retry_count))
+        delay_ms = int(self.make_delay(message, retries) * 1000)
+        payload = {}
+        if message.args and isinstance(message.args[0], dict):
+            payload = message.args[0]
+        extra = {
+            "op_id": payload.get("op_id"),
+            "job_id": payload.get("job_id"),
+            "queue": payload.get("queue") or message.labels.get("queue_name"),
+            "attempt": retries,
+            "delay_ms": delay_ms,
+            "reason": type(exception).__name__,
+        }
+        if retries >= limit:
+            LOG.error("task_dlq", extra=extra)
+        else:
+            LOG.warning("task_retrying", extra=extra)
+        await super().on_error(message, result, exception)
         if retries >= limit and self._on_exhausted is not None:
             await self._on_exhausted(message, exception)

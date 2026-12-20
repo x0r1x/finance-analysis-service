@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import random
 import ssl
@@ -12,11 +13,19 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
+from finance_analysis.adapters.logging.context import outbound_headers
 from finance_analysis.adapters.ml.transport.breaker import CircuitBreaker
 from finance_analysis.adapters.ml.transport.budget import RetryBudget
 from finance_analysis.adapters.ml.transport.metrics import MODEL_CALLS, MODEL_SECONDS
 from finance_analysis.adapters.ml.transport.url import join_model_url
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
+
+LOG = logging.getLogger("fas.ml")
+
+
+async def _inject_correlation(request: httpx.Request) -> None:
+    for key, value in outbound_headers().items():
+        request.headers[key] = value
 
 
 def build_tls_context(cert_path: str | None) -> ssl.SSLContext | None:
@@ -118,6 +127,7 @@ class Endpoint:
                 keepalive_expiry=30.0,
             ),
             timeout=httpx.Timeout(timeout, connect=min(timeout, 2.0)),
+            event_hooks={"request": [_inject_correlation]},
         )
 
     async def aclose(self) -> None:
@@ -131,6 +141,10 @@ class Endpoint:
         allowed, owns_probe = self.breaker.allow()
         if not allowed:
             MODEL_CALLS.labels(self.stage, "circuit_open").inc()
+            LOG.warning(
+                "model_circuit_open",
+                extra={"adapter": "ml", "model": self.stage, "reason": "circuit_open"},
+            )
             raise ModelDegraded(self.stage, "circuit_open")
         try:
             wait = deadline.budget(self.timeout)
@@ -141,6 +155,10 @@ class Endpoint:
                 await asyncio.wait_for(self._semaphore.acquire(), timeout=wait)
             except TimeoutError:
                 MODEL_CALLS.labels(self.stage, "bulkhead").inc()
+                LOG.warning(
+                    "model_bulkhead",
+                    extra={"adapter": "ml", "model": self.stage, "reason": "bulkhead"},
+                )
                 raise ModelDegraded(self.stage, "bulkhead") from None
             try:
                 return await self._attempts(path, payload, deadline)
@@ -195,13 +213,16 @@ class Endpoint:
             started = time.monotonic()
             reason = None
             response = None
+            headers = dict(self._headers)
+            for key, value in outbound_headers().items():
+                headers.setdefault(key, value)
             try:
                 # Таймауты httpx — на фазу (connect/read), а нужен общий предел вызова: wait_for.
                 response = await asyncio.wait_for(
                     self._client.post(
                         join_model_url(self.base_url, path),
                         json=payload,
-                        headers=self._headers,
+                        headers=headers,
                         timeout=httpx.Timeout(budget, connect=min(budget, 2.0)),
                     ),
                     timeout=budget,
@@ -232,7 +253,18 @@ class Endpoint:
                     return body
             self.breaker.failure()
             MODEL_CALLS.labels(self.stage, reason or "error").inc()
+            latency_ms = int((time.monotonic() - started) * 1000)
             if attempt >= self._retries or self.breaker.state() != "closed":
+                LOG.error(
+                    "model_exhausted",
+                    extra={
+                        "adapter": "ml",
+                        "model": self.stage,
+                        "attempt": attempt + 1,
+                        "latency_ms": latency_ms,
+                        "reason": reason or "error",
+                    },
+                )
                 raise ModelDegraded(self.stage, reason or "error")
             if self._budget is None or not self._budget.take():
                 raise ModelDegraded(self.stage, f"{reason}_no_retry_budget")
@@ -242,6 +274,18 @@ class Endpoint:
                 else None
             )
             delay = _retry_after(header)
+            extra = {
+                "adapter": "ml",
+                "model": self.stage,
+                "attempt": attempt + 1,
+                "latency_ms": latency_ms,
+                "reason": reason or "error",
+            }
+            if delay is not None:
+                extra["reason"] = "retry_after"
+                LOG.warning("model_retry_after", extra=extra)
+            else:
+                LOG.warning("model_retry", extra=extra)
             if delay is None:
                 delay = random.random() * min(1.0, 0.05 * (2**attempt))
             if deadline.budget(self.timeout) is None or delay > deadline.remaining():

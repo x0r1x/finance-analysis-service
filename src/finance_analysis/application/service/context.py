@@ -88,6 +88,13 @@ if TYPE_CHECKING:
 LOG = logging.getLogger("fas.service")
 
 
+def log_stage_skipped(job_id: str | None, stage: str, op_id: str | None = None) -> None:
+    LOG.info(
+        "stage_skipped",
+        extra={"job_id": job_id, "stage": stage, "op_id": op_id, "reason": "skipped"},
+    )
+
+
 class SupportPort(Protocol):
     def lock(self, name: str, ttl_ms: int) -> AbstractAsyncContextManager[Fence]: ...
 
@@ -256,7 +263,19 @@ def _finish_background(self, task: asyncio.Task, *, log_failure: bool) -> None:
         return
     exc = task.exception()
     if exc is not None and log_failure:
-        LOG.error("фоновая задача завершилась с ошибкой", exc_info=exc)
+        from structlog.contextvars import get_contextvars
+
+        bound = get_contextvars()
+        coro = task.get_coro()
+        LOG.error(
+            "background_task_failed",
+            extra={
+                "op_id": bound.get("op_id"),
+                "job_id": bound.get("job_id"),
+                "task_name": getattr(coro, "__name__", None),
+            },
+            exc_info=exc,
+        )
 
 
 async def _use_active_catalog(self) -> None:
@@ -377,6 +396,10 @@ async def _under_book_lock(self, job_id: str, work):
             fence = await held.__aenter__()
         except TimeoutError as exc:
             last = exc
+            LOG.warning(
+                "lock_timeout",
+                extra={"lock_name": f"book:{job_id}", "job_id": job_id},
+            )
             continue
         try:
             return await work(fence)

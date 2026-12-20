@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import random
+import time
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
@@ -18,6 +20,7 @@ from finance_analysis.adapters.builder.acl import (
     parse_summary,
     parse_trace,
 )
+from finance_analysis.adapters.logging.context import outbound_headers
 from finance_analysis.domain.book import (
     Changed,
     GraphLink,
@@ -34,6 +37,12 @@ from finance_analysis.domain.kernel import (
 from finance_analysis.settings import Settings
 
 _END = object()
+LOG = logging.getLogger("fas.builder")
+
+
+async def _inject_correlation(request: httpx.Request) -> None:
+    for key, value in outbound_headers().items():
+        request.headers[key] = value
 
 
 async def _breathe() -> None:
@@ -66,7 +75,10 @@ class HttpBuilder:
 
     async def _http(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=2.0))
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(10.0, connect=2.0),
+                event_hooks={"request": [_inject_correlation]},
+            )
         return self._client
 
     async def breaker_state(self) -> str:
@@ -95,26 +107,58 @@ class HttpBuilder:
         if not self._base:
             raise DependencyUnavailable("BUILDER_BASE_URL не задан")
         if await self.breaker_state() == "open":
+            LOG.warning(
+                "builder_circuit_open",
+                extra={"adapter": "builder", "reason": "circuit_open"},
+            )
             raise DependencyUnavailable("circuit breaker builder открыт")
         client = await self._http()
+        merged = dict(headers or {})
+        for key, value in outbound_headers().items():
+            merged.setdefault(key, value)
         last: Exception | None = None
         for attempt in range(self._settings.retry_max + 1):
+            started = time.perf_counter()
             try:
                 response = await client.request(
-                    method, f"{self._base}{path}", headers=headers
+                    method, f"{self._base}{path}", headers=merged
                 )
             except httpx.HTTPError as exc:
                 last = exc
                 self._fail()
+                LOG.warning(
+                    "builder_retry",
+                    extra={
+                        "adapter": "builder",
+                        "attempt": attempt + 1,
+                        "latency_ms": int((time.perf_counter() - started) * 1000),
+                        "reason": type(exc).__name__,
+                    },
+                )
                 await asyncio.sleep(random.random() * 0.05 * (2**attempt))
                 continue
+            latency_ms = int((time.perf_counter() - started) * 1000)
             if response.status_code >= 500:
                 self._fail()
                 last = DependencyUnavailable(f"builder {response.status_code}")
+                LOG.warning(
+                    "builder_retry",
+                    extra={
+                        "adapter": "builder",
+                        "attempt": attempt + 1,
+                        "latency_ms": latency_ms,
+                        "status": response.status_code,
+                        "reason": f"http_{response.status_code}",
+                    },
+                )
                 await asyncio.sleep(random.random() * 0.05 * (2**attempt))
                 continue
             self._ok()
             return response
+        LOG.error(
+            "builder_exhausted",
+            extra={"adapter": "builder", "reason": str(last)},
+        )
         raise DependencyUnavailable(f"builder недоступен: {last}")
 
     def _path(self, job_id: str, suffix: str) -> str:

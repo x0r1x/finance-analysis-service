@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+
 from finance_analysis.adapters.ml.transport import Endpoint
 from finance_analysis.domain.kernel import Deadline, ModelDegraded
+
+LOG = logging.getLogger("fas.ml")
 
 
 class HttpLlm:
@@ -32,4 +36,13 @@ class HttpLlm:
             raise ModelDegraded("llm", "schema") from None
         if not isinstance(text, str):
             raise ModelDegraded("llm", "schema")
+        LOG.info(
+            "llm_completed",
+            extra={
+                "adapter": "ml",
+                "model": self.model,
+                "max_tokens": max_tokens,
+                "response_length": len(text),
+            },
+        )
         return text

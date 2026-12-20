@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -28,6 +29,8 @@ from finance_analysis.domain.kernel import Deadline, ModelDegraded
 from finance_analysis.domain.periods import normalize_label
 from finance_analysis.plugins.labeling import run_all
 
+LOG = logging.getLogger("fas.service")
+
 
 async def signals(self, rows: list[dict]) -> None:
     if rows:
@@ -47,7 +50,11 @@ async def embed_or_none(self, texts: list[str]) -> list[list[float] | None]:
                     filled[start : start + EMBED_BATCH], deadline=deadline
                 )
             )
-    except ModelDegraded:
+    except ModelDegraded as exc:
+        LOG.warning(
+            "model_degraded",
+            extra={"stage": exc.stage, "reason": exc.reason, "affected": len(texts)},
+        )
         return [None for _ in texts]
     return [
         vector if text else None for vector, text in zip(vectors, texts, strict=True)
@@ -265,6 +272,10 @@ async def draft(self, texts: Counter, concept: str | None, package) -> dict | No
             deadline=Deadline.after_ms(self.settings.llm_timeout_sec * 1000),
         )
     except ModelDegraded as exc:
+        LOG.warning(
+            "model_degraded",
+            extra={"stage": exc.stage, "reason": exc.reason, "affected": 1},
+        )
         return {"degraded": exc.as_dict()}
     start, end = text.find("{"), text.rfind("}")
     try:
@@ -319,7 +330,11 @@ async def choose_type(
                 deadline=Deadline.after_ms(self.settings.clm_timeout_sec * 1000),
             )
         )["type"]
-    except ModelDegraded:
+    except ModelDegraded as exc:
+        LOG.warning(
+            "model_degraded",
+            extra={"stage": exc.stage, "reason": exc.reason, "affected": 1},
+        )
         return default
     kind_of, _sep, target = answer["choice"].partition(":")
     out = {"type": kind_of, "concept": concept, "broader": broader, "clm": answer}

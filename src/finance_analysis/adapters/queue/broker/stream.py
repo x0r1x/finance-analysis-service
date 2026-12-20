@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
 
@@ -14,6 +15,8 @@ from taskiq_redis import RedisStreamBroker
 
 from finance_analysis.adapters.queue.names import CONSUMER_GROUP
 from finance_analysis.adapters.redis import redis_script
+
+LOG = logging.getLogger("fas.broker")
 
 
 def _text(value) -> str:
@@ -142,14 +145,22 @@ class FasStreamBroker(RedisStreamBroker):
                         self.stream_depth = int(await redis.xlen(self.queue_name))
             except asyncio.CancelledError:
                 raise
-            except (RedisConnectionError, RedisError, OSError, ResponseError):
+            except (RedisConnectionError, RedisError, OSError, ResponseError) as exc:
+                LOG.warning(
+                    "broker_read_failed",
+                    extra={"queue": self.queue_name, "reason": type(exc).__name__},
+                )
                 await self._recover()
 
     async def _recover(self) -> None:
         try:
             await self.connection_pool.disconnect(inuse_connections=False)
             await self._ensure_group()
-        except (RedisError, OSError, ResponseError, RuntimeError):
+        except (RedisError, OSError, ResponseError, RuntimeError) as exc:
+            LOG.warning(
+                "broker_recover_failed",
+                extra={"queue": self.queue_name, "reason": type(exc).__name__},
+            )
             return
         finally:
             await asyncio.sleep(0.2)
@@ -181,7 +192,11 @@ class FasStreamBroker(RedisStreamBroker):
                             self._owned.discard(msg_id)
             except asyncio.CancelledError:
                 raise
-            except (RedisConnectionError, RedisError, OSError):
+            except (RedisConnectionError, RedisError, OSError) as exc:
+                LOG.warning(
+                    "broker_lease_failed",
+                    extra={"queue": self.queue_name, "reason": type(exc).__name__},
+                )
                 await asyncio.sleep(0.2)
 
     async def _reclaim_loop(self, stop: asyncio.Event) -> None:
@@ -196,7 +211,11 @@ class FasStreamBroker(RedisStreamBroker):
                 await self._reclaim_once()
             except asyncio.CancelledError:
                 raise
-            except (RedisConnectionError, RedisError, OSError, ResponseError):
+            except (RedisConnectionError, RedisError, OSError, ResponseError) as exc:
+                LOG.warning(
+                    "broker_reclaim_failed",
+                    extra={"queue": self.queue_name, "reason": type(exc).__name__},
+                )
                 await asyncio.sleep(0.2)
 
     async def _acquire_reclaim_lock(self, redis) -> str | None:
@@ -232,10 +251,17 @@ class FasStreamBroker(RedisStreamBroker):
                 if isinstance(claimed, (list, tuple)) and claimed
                 else "0-0"
             )
+            claimed_count = 0
             for row in rows:
                 if not isinstance(row, (list, tuple)) or len(row) < 2:
                     continue
                 self._enqueue(_text(row[0]), row[1] or {})
+                claimed_count += 1
+            if claimed_count:
+                LOG.info(
+                    "broker_reclaimed",
+                    extra={"queue": self.queue_name, "reclaimed": claimed_count},
+                )
             if not rows or next_id == "0-0":
                 return
             cursor = next_id

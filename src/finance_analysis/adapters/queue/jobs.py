@@ -9,6 +9,7 @@ import redis.asyncio as redis_async
 from taskiq_redis import RedisScheduleSource
 from ulid import ULID
 
+from finance_analysis.adapters.logging.context import get_request_id, get_traceparent
 from finance_analysis.adapters.queue.broker import FasStreamBroker, fairness
 from finance_analysis.adapters.queue.execution.runner import (
     fail_exhausted,
@@ -135,6 +136,12 @@ class TaskiqJobs:
         body["kind"] = kind
         body["queue"] = queue
         body["user_id"] = actor.user_id
+        request_id = get_request_id()
+        traceparent = get_traceparent()
+        if request_id:
+            body["request_id"] = request_id
+        if traceparent:
+            body["traceparent"] = traceparent
         admitted = 1
         op_id = str(ULID())
         if queue == INTERACTIVE:
@@ -195,6 +202,15 @@ class TaskiqJobs:
         if task is None:
             raise RuntimeError("задача очереди не зарегистрирована")
         await task.kicker().with_labels(queue_name=queue).kiq(payload)
+        LOG.info(
+            "task_enqueued",
+            extra={
+                "op_id": payload.get("op_id"),
+                "job_id": payload.get("job_id"),
+                "queue": queue,
+                "stage": payload.get("stage"),
+            },
+        )
 
 
 def register_tasks(broker, *, schedules: bool, cron: str, settings=None) -> None:

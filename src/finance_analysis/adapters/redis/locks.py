@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 from contextlib import asynccontextmanager, suppress
@@ -12,6 +13,9 @@ import redis.asyncio as redis_async
 
 from finance_analysis.application.ports import Fence
 from finance_analysis.domain.kernel import DependencyUnavailable
+
+LOG = logging.getLogger("fas.redis")
+_LOCK_WAIT_WARN_MS = 1000
 
 
 class RedisLocks:
@@ -30,6 +34,7 @@ class RedisLocks:
             timeout = ttl_ms / 1000
             deadline = time.monotonic() + timeout
             acquired = False
+            wait_started = time.monotonic()
             while time.monotonic() < deadline:
                 try:
                     ok = await runtime.redis.set(key, token, nx=True, px=ttl_ms)
@@ -39,7 +44,17 @@ class RedisLocks:
                     acquired = True
                     break
                 await asyncio.sleep(0.05)
+            wait_ms = int((time.monotonic() - wait_started) * 1000)
+            if wait_ms >= _LOCK_WAIT_WARN_MS:
+                LOG.warning(
+                    "lock_wait",
+                    extra={"lock_name": name, "wait_ms": wait_ms},
+                )
             if not acquired:
+                LOG.warning(
+                    "lock_timeout",
+                    extra={"lock_name": name, "wait_ms": wait_ms},
+                )
                 raise TimeoutError(name)
             try:
                 fence = int(await runtime.redis.incr(fence_key))
@@ -91,6 +106,10 @@ class RedisLocks:
             except redis_async.RedisError as exc:
                 raise DependencyUnavailable("Redis недоступен") from exc
             if not ok:
+                LOG.warning(
+                    "lock_miss",
+                    extra={"lock_name": name, "wait_ms": 0},
+                )
                 yield None
                 return
             try:

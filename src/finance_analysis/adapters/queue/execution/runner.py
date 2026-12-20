@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import signal
 import subprocess
@@ -15,6 +16,10 @@ from pathlib import Path
 import redis.asyncio as redis_async
 from taskiq.kicker import AsyncKicker
 
+from finance_analysis.adapters.logging.context import (
+    bind_payload,
+    clear_contextvars,
+)
 from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.adapters.queue.execution.isolation import run_isolated
 from finance_analysis.adapters.queue.interactive.delivery import (
@@ -39,6 +44,7 @@ from finance_analysis.application.operations import (
 from finance_analysis.application.stage_registry import STAGE_CALLS
 from finance_analysis.domain.kernel import FasError
 
+LOG = logging.getLogger("fas.queue")
 _DIAGNOSTIC_TTL_SEC = 86_400
 
 
@@ -64,6 +70,14 @@ async def fail_exhausted(message, exception: BaseException) -> None:
     op_id = payload.get("op_id")
     reason = f"{type(exception).__name__}: {exception}"
     await _dlq(rt, op_id or "", reason, payload)
+    LOG.error(
+        "task_dlq",
+        extra={
+            "op_id": op_id,
+            "queue": payload.get("queue"),
+            "reason": reason,
+        },
+    )
     if op_id:
         await finish(
             rt, op_id, None, "failed", error={"code": "task_failed", "detail": reason}
@@ -72,6 +86,37 @@ async def fail_exhausted(message, exception: BaseException) -> None:
 
 
 async def run_operation(payload: dict) -> dict:
+    clear_contextvars()
+    bind_payload(payload)
+    started = time.perf_counter()
+    LOG.info(
+        "task_started",
+        extra={
+            "op_id": payload.get("op_id"),
+            "job_id": payload.get("job_id"),
+            "queue": payload.get("queue"),
+            "stage": payload.get("stage"),
+        },
+    )
+    try:
+        result = await _run_operation(payload)
+        LOG.info(
+            "task_completed",
+            extra={
+                "op_id": payload.get("op_id"),
+                "job_id": payload.get("job_id"),
+                "queue": payload.get("queue"),
+                "stage": payload.get("stage"),
+                "status": result.get("status"),
+                "duration_ms": int((time.perf_counter() - started) * 1000),
+            },
+        )
+        return result
+    finally:
+        clear_contextvars()
+
+
+async def _run_operation(payload: dict) -> dict:
     rt = _rt()
     op_id = payload["op_id"]
     if await _cancelled(rt, op_id):
@@ -93,6 +138,10 @@ async def _run_locked(rt, payload: dict) -> dict:
     op_id = payload["op_id"]
     decision, attempt = await _begin_run(rt, op_id)
     if decision == "skip":
+        LOG.warning(
+            "task_skipped",
+            extra={"op_id": op_id, "reason": "fresh_heartbeat_or_terminal"},
+        )
         return {"status": "skipped"}
     stop = asyncio.Event()
     beater = asyncio.create_task(_beat(rt, op_id, attempt, stop))
@@ -100,6 +149,14 @@ async def _run_locked(rt, payload: dict) -> dict:
     try:
         if decision == "poison":
             await _dlq(rt, op_id, "poison_task", payload)
+            LOG.error(
+                "task_dlq",
+                extra={
+                    "op_id": op_id,
+                    "queue": payload.get("queue"),
+                    "reason": "poison_task",
+                },
+            )
             await finish(
                 rt,
                 op_id,
@@ -256,8 +313,18 @@ async def _service_stage(name: str, args: dict, op_id: str) -> dict:
     call["op_id"] = op_id
     try:
         value = await handler(**call)
-    except Exception as exc:  # noqa: BLE001 — ошибка шага закрывает операцию и не уходит в повтор Taskiq
-        return {"ok": False, "status": "failed", "error": _operation_problem(exc)}
+    except Exception as exc:
+        problem = _operation_problem(exc)
+        LOG.exception(
+            "task_stage_failed",
+            extra={
+                "op_id": op_id,
+                "job_id": args.get("job_id"),
+                "stage": name,
+                "error_code": problem.get("code"),
+            },
+        )
+        return {"ok": False, "status": "failed", "error": problem}
     if isinstance(value, dict) and value.get("skipped"):
         return {"ok": True, "status": "skipped"}
     return {"ok": True, "status": "succeeded", "result": value}
@@ -399,6 +466,16 @@ async def _dlq(rt, op_id: str, reason: str, payload: dict) -> None:
 async def _reschedule(rt, payload: dict) -> None:
     delay = full_jitter(
         rt.settings.task_retry_base_sec, rt.settings.task_retry_max_delay_sec, 1
+    )
+    LOG.warning(
+        "task_rescheduled",
+        extra={
+            "op_id": payload.get("op_id"),
+            "job_id": payload.get("job_id"),
+            "queue": payload.get("queue"),
+            "delay_ms": int(delay * 1000),
+            "reason": "book_lock",
+        },
     )
     when = datetime.now(UTC) + timedelta(seconds=delay)
     kicker: AsyncKicker = AsyncKicker(RUN_TASK, rt.broker, {}).with_labels(

@@ -126,6 +126,7 @@ async def test_lifespan_shutdown_continues_when_pubsub_fails(monkeypatch, tmp_pa
         refresh_owner_lease=_ok,
         hold_owner=lambda: None,
         settle=_record(closed, "settle"),
+        ready=_async_value({"status": "ok"}),
     )
     support = SimpleNamespace(close=_record(closed, "support"))
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 from finance_analysis.application.acceptance import (
     Accepted,
 )
+from finance_analysis.application.service.context import log_stage_skipped
 from finance_analysis.domain.book import (
     Actor,
 )
@@ -52,6 +53,7 @@ async def perform_mapping_infer(self, job_id: str, op_id: str | None = None) -> 
 
     if op_id and not await self._glossary_writable(op_id):
         await self._close_cancelled_glossary(op_id)
+        log_stage_skipped(job_id, "mapping", op_id)
         return {"skipped": True}
     async with self.support.lock(f"book:{job_id}", self.settings.lock_ttl_ms) as held:
         head, token = await self.books.read_head(job_id)

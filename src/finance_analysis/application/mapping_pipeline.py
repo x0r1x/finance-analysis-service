@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import weakref
 from dataclasses import dataclass, field, replace
@@ -27,6 +28,7 @@ from finance_analysis.domain.mapping import (
 from finance_analysis.domain.periods import GlossaryPackage
 
 EMBED_BATCH = 64
+LOG = logging.getLogger("fas.service")
 
 
 async def _score_targets(rows, package, skip):
@@ -282,6 +284,15 @@ class MappingPipeline:
                 targets, vectors, recall, nearest_example, job_id, shot_hits
             )
         except ModelDegraded as exc:
+            LOG.warning(
+                "model_degraded",
+                extra={
+                    "stage": exc.stage,
+                    "reason": exc.reason,
+                    "affected": len(targets),
+                    "job_id": job_id,
+                },
+            )
             result.degraded.append(exc.as_dict())
         except ValueError:
             # Векторы разной длины или не той размерности, что у понятий: ответ не по схеме.
@@ -398,6 +409,14 @@ class MappingPipeline:
                     texts[index], docs, deadline=deadline, top_n=top_n
                 )
             except ModelDegraded as exc:
+                LOG.warning(
+                    "model_degraded",
+                    extra={
+                        "stage": exc.stage,
+                        "reason": exc.reason,
+                        "affected": 1,
+                    },
+                )
                 degraded[index] += (exc.as_dict(),)
                 if not recall[index]:
                     return []
@@ -483,6 +502,14 @@ class MappingPipeline:
                         raise ModelDegraded("clm", "budget")
                     await one(index, key, found, ranked[:CLM_MAX_CRITERIA])
                 except ModelDegraded as exc:
+                    LOG.warning(
+                        "model_degraded",
+                        extra={
+                            "stage": exc.stage,
+                            "reason": exc.reason,
+                            "affected": 1,
+                        },
+                    )
                     evidence[key] = replace(
                         found, degraded=(*found.degraded, exc.as_dict())
                     )

@@ -103,6 +103,13 @@ async def create_op(
         "run_attempt": 0,
         "owner": owner,
     }
+    from structlog.contextvars import get_contextvars
+
+    bound = get_contextvars()
+    if bound.get("request_id"):
+        body["request_id"] = bound["request_id"]
+    if bound.get("traceparent"):
+        body["traceparent"] = bound["traceparent"]
     await store.put_if_absent(keys.operation_key(op_id), dumps(body))
     return body
 
@@ -521,7 +528,12 @@ class Operations:
             try:
                 await self.support.cache_set(key, f"0:{time.time()}".encode(), ttl)
             except DependencyUnavailable:
-                LOG.warning("не удалось обновить heartbeat операции %s", op_id)
+                LOG.warning(
+                    "не удалось обновить heartbeat операции %s",
+                    op_id,
+                    extra={"op_id": op_id},
+                    exc_info=True,
+                )
             try:
                 await asyncio.wait_for(stop.wait(), timeout=interval)
             except TimeoutError:

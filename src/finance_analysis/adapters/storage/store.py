@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import logging
 import os
 import threading
+import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +29,7 @@ from finance_analysis.domain.kernel import (
 from finance_analysis.domain.kernel import ulid as check_ulid
 from finance_analysis.settings import Settings
 
+LOG = logging.getLogger("fas.storage")
 _READ_ONLY = "хранилище в режиме только чтения"
 _WRITE_PAUSES = (0.05, 0.1, 0.2)
 
@@ -404,6 +407,7 @@ class S3Store(_StoreBase):
 
     async def _retry_write(self, key: str, data: bytes, **conds) -> None:
         last: BaseException | None = None
+        started = time.perf_counter()
         for index, pause in enumerate(_WRITE_PAUSES):
             try:
                 await self._op.write(key, data, **conds)
@@ -412,9 +416,27 @@ class S3Store(_StoreBase):
                 if not _temporary(exc):
                     raise
                 last = exc
+                LOG.warning(
+                    "storage_write_retry",
+                    extra={
+                        "adapter": "storage",
+                        "key": key,
+                        "attempt": index + 1,
+                        "latency_ms": int((time.perf_counter() - started) * 1000),
+                    },
+                )
             if index == len(_WRITE_PAUSES) - 1:
                 break
             await anyio.sleep(pause)
+        LOG.error(
+            "storage_write_exhausted",
+            extra={
+                "adapter": "storage",
+                "key": key,
+                "attempt": len(_WRITE_PAUSES),
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+            },
+        )
         raise DependencyUnavailable("временный обрыв записи") from last
 
     async def _stored(self, key: str) -> bytes | None:
