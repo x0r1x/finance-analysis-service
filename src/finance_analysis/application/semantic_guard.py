@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -17,6 +18,7 @@ from finance_analysis.domain.periods import (
     check_phase_value,
 )
 
+LOG = logging.getLogger("fas.service")
 _SEAL = object()
 
 
@@ -185,7 +187,14 @@ class SemanticWriteGuard:
         parquet,
         row_keys: frozenset[str],
     ) -> dict:
-        token = self.authorize_derived(tables, row_keys=row_keys)
+        try:
+            token = self.authorize_derived(tables, row_keys=row_keys)
+        except SemanticRejected as exc:
+            LOG.warning(
+                "semantic_rejected",
+                extra={"job_id": job_id, "guard_code": exc.code},
+            )
+            raise
         return await write_derived(
             self._store,
             parquet,

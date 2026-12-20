@@ -5,6 +5,7 @@ import asyncio
 from finance_analysis.application.operations import (
     append_event,
 )
+from finance_analysis.application.service.context import log_stage_skipped
 from finance_analysis.domain.book import (
     Actor,
 )
@@ -192,6 +193,7 @@ async def perform_glossary_remap(
             if op_id:
                 current = await self.ops.get_op(op_id)
                 if current["status"] != "running":
+                    log_stage_skipped(None, "glossary_remap", op_id)
                     return {"skipped": True}
             batch = await self.remap_glossary(
                 limit=self.settings.remap_batch_books, cursor=cursor

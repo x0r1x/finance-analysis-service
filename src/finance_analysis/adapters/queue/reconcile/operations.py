@@ -363,4 +363,8 @@ async def reconcile_operations() -> dict:
             resent,
         )
     resent += await recover_interactive(rt, interactive)
+    LOG.info(
+        "reconcile_summary",
+        extra={"closed": closed, "resent": resent},
+    )
     return {"resent": resent, "closed": closed}

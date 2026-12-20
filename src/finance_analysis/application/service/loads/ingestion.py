@@ -115,6 +115,10 @@ async def _aligned_snapshot(self, job_id: str, etag: str) -> WorkbookSnapshot:
         if publication_aligned(snapshot):
             return snapshot
     BUILDER_INCONSISTENT.inc()
+    LOG.warning(
+        "builder_inconsistent",
+        extra={"job_id": job_id, "reason": "context_graph_mismatch"},
+    )
     raise BuilderUnstable("context.json и graph.json не согласованы")
 
 
@@ -542,7 +546,15 @@ async def _complete_load_op(self, op_id: str, status: str, **fields) -> dict | N
                         "не удалось сохранить статус загрузки %s", op_id, exc_info=True
                     )
     except TimeoutError:
-        LOG.warning("истёк срок сохранения статуса загрузки %s", op_id)
+        job_id = None
+        try:
+            job_id = (await self.ops.get_op(op_id)).get("job_id")
+        except Exception:  # noqa: BLE001 — статус уже не записан, id операции достаточно
+            job_id = None
+        LOG.error(
+            "load_status_write_timeout",
+            extra={"op_id": op_id, "job_id": job_id, "status": status},
+        )
     return None
 
 

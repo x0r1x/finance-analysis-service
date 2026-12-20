@@ -20,6 +20,9 @@ services:
       # установленного пакета, а не от рабочего каталога.
       FAS_EMBEDDED_WORKERS: "true"
       FAS_IN_CONTAINER: "true"
+      LOG_LEVEL: INFO
+      LOG_FORMAT: json
+      LOG_HEALTH_ACCESS: "false"
       BUILDER_BASE_URL: ""
     volumes:
       - fas-data:/data

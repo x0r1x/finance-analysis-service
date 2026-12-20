@@ -88,7 +88,10 @@ class RedisLimits:
                     if not await self._script("renew_user_slot")(
                         keys=[key], args=[time.time(), ttl, member]
                     ):
-                        LOG.warning("Redis больше не хранит слот выполняемого запроса")
+                        LOG.warning(
+                            "Redis больше не хранит слот выполняемого запроса",
+                            extra={"lock_name": key, "job_id": member},
+                        )
                         return
                 except redis_async.RedisError:
                     continue

@@ -16,6 +16,9 @@ FAS читает каждое имя ниже из окружения и из `.
 | `FAS_DATA_DIR` | `./data` | Каталог, когда S3 выключен. Путь хранилища — этот каталог плюс `FAS_S3_PREFIX`. |
 | `FAS_HOST` | `127.0.0.1` | Адрес, который слушает `uvicorn`. Compose внутри контейнера ставит `0.0.0.0` и публикует только `127.0.0.1:8088`. |
 | `FAS_PORT` | `8080` | Порт, который слушает `uvicorn`. |
+| `LOG_LEVEL` | `INFO` | Уровень журнала процессов `fas-api`, `fas-worker` и `fas-scheduler`. |
+| `LOG_FORMAT` | `json` | `json` пишет одну JSON-строку на событие. `console` — человекочитаемый вывод для локального терминала. |
+| `LOG_HEALTH_ACCESS` | `false` | `false` пишет `/health/live`, `/health/ready` и `/metrics` на уровне DEBUG. `true` поднимает эти запросы до обычного access-лога. |
 | `BUILDER_BASE_URL` | пусто | Базовый URL HTTP API билдера. Пустое значение обрывает каждый вызов билдера сообщением «BUILDER_BASE_URL не задан». Прод-compose ставит пустую строку, чтобы скопированный `.env` не отправил контейнер к самому себе. Локальный override ставит `http://finance-context:8080`. |
 | `FAS_EMBEDDED_WORKERS` | `false` | `true` запускает четыре процесса `fas-worker` и `fas-scheduler` детьми `fas-api`. `false` оставляет очереди процессам, которые запускаете вы. Compose ставит `true`. Ребёнок завершается, если pid, который его породил, уже не родитель, кроме случая, когда этот родитель — PID 1. |
 | `FAS_IN_CONTAINER` | `false` | Compose ставит `true`. Хост Redis `127.0.0.1`, `localhost` или `::1` тогда ломает старт. Для `uv run fas-api` не задавайте. |

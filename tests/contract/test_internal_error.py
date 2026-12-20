@@ -57,7 +57,9 @@ def test_unexpected_error_has_safe_response_and_one_traceback(caplog, use_guard)
     assert body["instance"] == request_id
     assert "probe-unexpected-code-error" not in response.text
 
-    [record] = [item for item in caplog.records if item.levelno >= logging.ERROR]
+    traces = [item for item in caplog.records if item.exc_info]
+    assert len(traces) == 1
+    record = traces[0]
     assert request_id in record.getMessage()
     assert "GET" in record.getMessage()
     assert "/v1/_probe_unexpected/{item}" in record.getMessage()
@@ -102,7 +104,7 @@ def test_expected_errors_keep_their_contract(caplog):
     assert dependency_response.json()["detail"] == "dependency probe"
     assert dependency_response.json()["retry_after"] == 3
     assert typed_response.json()["detail"] == "not found probe"
-    assert not [item for item in caplog.records if item.levelno >= logging.ERROR]
+    assert not [item for item in caplog.records if item.exc_info]
 
 
 async def test_client_disconnect_cancels_without_an_error_response(caplog):
@@ -203,21 +205,21 @@ async def test_decisions_keep_http_problem_contract(
     assert body["retryable"] is (status != 500)
     assert body["instance"] == response.headers["x-request-id"] == request_id
     assert private_detail not in response.text
-    failures = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    traces = [record for record in caplog.records if record.exc_info]
     if status == 500:
-        [record] = failures
+        [record] = traces
         assert request_id in record.getMessage()
         assert "/v1/books/{job_id}/decisions" in record.getMessage()
         assert record.exc_info is not None and str(record.exc_info[1]) == private_detail
     else:
-        assert failures == []
+        assert traces == []
     print(
         {
             "http": status,
             "code": code,
             "retryable": body["retryable"],
             "retry_after": retry_after,
-            "error_logs": len(failures),
+            "error_logs": len(traces),
         }
     )
     assert await local_service.list_decisions(JOB) == {

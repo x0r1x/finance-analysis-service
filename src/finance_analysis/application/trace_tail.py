@@ -158,6 +158,7 @@ def record_trace_failure(
         execution_id,
         stage,
         type(exc).__name__,
+        exc_info=exc,
     )
 
 

@@ -4,6 +4,7 @@ from finance_analysis.application.acceptance import (
     Accepted,
 )
 from finance_analysis.application.glossary import state_of
+from finance_analysis.application.service.context import log_stage_skipped
 from finance_analysis.domain.book import (
     Actor,
 )
@@ -108,6 +109,7 @@ async def perform_glossary_transition(
     may_commit = (lambda: self._glossary_writable(op_id)) if op_id else None
     if op_id and not await self._glossary_writable(op_id):
         await self._close_cancelled_glossary(op_id)
+        log_stage_skipped(None, "glossary_transition", op_id)
         return {"skipped": True}
     try:
         result = await self.glossary.transition(
@@ -220,6 +222,7 @@ async def perform_proposal_decision(
     may_commit = (lambda: self._glossary_writable(op_id)) if op_id else None
     if op_id and not await self._glossary_writable(op_id):
         await self._close_cancelled_glossary(op_id)
+        log_stage_skipped(None, "glossary_decide", op_id)
         return {"skipped": True}
     result = await self.glossary.decide_proposals(decisions, may_commit=may_commit)
     if result.get("skipped"):

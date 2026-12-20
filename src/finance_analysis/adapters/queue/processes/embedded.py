@@ -185,8 +185,12 @@ class EmbeddedWorkers:
                 env=_child_env(),
                 start_new_session=True,
             )
-        except OSError as exc:
-            _LOGGER.error("embedded child %s failed to start: %s", name, exc)
+        except OSError:
+            _LOGGER.exception(
+                "embedded child %s failed to start",
+                name,
+                extra={"task_name": name},
+            )
             return
         with self._lock:
             if self._stop.is_set():

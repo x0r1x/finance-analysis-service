@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from finance_analysis.domain.calculation import check_retention_name
@@ -27,6 +27,18 @@ class Settings(BaseSettings):
     fas_in_container: bool = Field(default=False, alias="FAS_IN_CONTAINER")
     fas_host: str = Field(default="127.0.0.1", alias="FAS_HOST")
     fas_port: int = Field(default=8080, alias="FAS_PORT")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
+        default="INFO", alias="LOG_LEVEL"
+    )
+    log_format: Literal["json", "console"] = Field(default="json", alias="LOG_FORMAT")
+    log_health_access: bool = Field(default=False, alias="LOG_HEALTH_ACCESS")
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
 
     lock_ttl_ms: int = Field(default=60_000, alias="LOCK_TTL_MS")
     builder_base_url: str | None = Field(default=None, alias="BUILDER_BASE_URL")

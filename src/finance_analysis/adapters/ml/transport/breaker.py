@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections import deque
 
 from finance_analysis.adapters.ml.transport.metrics import BREAKER_STATE
+
+LOG = logging.getLogger("fas.ml")
 
 
 class CircuitBreaker:
@@ -77,3 +80,7 @@ class CircuitBreaker:
         self._probe = None
         self._errors.clear()
         BREAKER_STATE.labels(self.name).set(1)
+        LOG.warning(
+            "model_circuit_open",
+            extra={"adapter": "ml", "model": self.name, "reason": "circuit_open"},
+        )

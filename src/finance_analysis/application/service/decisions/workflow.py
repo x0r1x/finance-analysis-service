@@ -78,7 +78,7 @@ async def submit_decisions(
     if head.state_seq >= required:
         return {**result, "pending_state_seq": head.state_seq}
 
-    fold = self.spawn(self._publish_decisions(job_id, head, result), log_failure=False)
+    fold = self.spawn(self._publish_decisions(job_id, head, result))
     done, _ = await asyncio.wait({fold}, timeout=sync_wait(wait_sec))
     if (
         done
