@@ -56,7 +56,6 @@ from .rows.fact_reading import dated_periods as dated_periods
 from .rows.fact_reading import figure_taken as figure_taken
 from .rows.fact_reading import flow_basis as flow_basis
 from .rows.fact_reading import home_period as home_period
-from .rows.fact_reading import one_scale as one_scale
 from .rows.fact_reading import output_sheet as output_sheet
 from .rows.fact_reading import primaries as primaries
 from .rows.fact_reading import scale_bundle as scale_bundle
@@ -148,7 +147,6 @@ __all__ = (
     "marked_line_code",
     "mine",
     "nil_features",
-    "one_scale",
     "operating_profit_stamp",
     "output_sheet",
     "primaries",

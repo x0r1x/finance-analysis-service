@@ -57,11 +57,12 @@ class _AttachedFindings(list):
 def _metric_inputs(metric, common, bindings, dim_rows):
     """Ряды одной метрики. Единицы, иерархия долга и валюта остатка добавляются здесь."""
 
-    if metric in {"gross_margin", "net_margin", "operating_margin"}:
+    if metric in {"gross_margin", "net_margin", "operating_margin", "ncf"}:
         units = {
             row["row_key"]: {
                 "unit": row.get("unit"),
                 "currency": row.get("currency"),
+                **({"scale": row.get("scale")} if metric == "ncf" else {}),
             }
             for row in dim_rows
             if row.get("row_key")
@@ -444,6 +445,7 @@ class MetricsMixin(_MetricsBase):
             "warnings": warnings,
             "bindings": bindings,
             "facts": facts,
+            "dim_rows": dim_rows,
             "periods": periods,
             "phase_of": phase_of,
             "profile": body,

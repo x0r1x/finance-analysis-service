@@ -22,6 +22,13 @@ from finance_analysis.domain.kernel import (
     names_of,
     parse_expression,
 )
+from finance_analysis.domain.kernel.currency import (
+    Amount,
+    incompatible,
+    monetary_fact,
+    read_amount,
+)
+from finance_analysis.domain.kernel.expression import unit_power
 
 
 class QueryRead(Protocol):
@@ -139,12 +146,9 @@ class Queries:
         if missing:
             raise InvalidArgument(f"нет привязки для {', '.join(missing)}")
         literals = literals_of(node)
-        values: dict[str, Decimal] = {}
         citations = []
+        operands: dict[str, Amount] = {}
         inputs = []
-        units = set()
-        scales = set()
-        empty = False
         for name in used:
             spec = bindings[name]
             if not isinstance(spec, dict):
@@ -155,71 +159,34 @@ class Queries:
             if len(rows) != 1:
                 raise InvalidArgument(f"имя {name} соответствует {len(rows)} ячейкам")
             row = rows[0]
-            status = row["value_status"]
-            if status in {"empty", "not_applicable"}:
-                empty = True
-            number = Decimal(0) if status == "zero_explicit" else row["value_dec"]
-            units.add(row.get("unit"))
-            scales.add(row.get("scale"))
-            citations.append(_citation(row))
+            amount = read_amount(row)
+            operands[name] = amount
+            detail = {
+                "unit": row.get("unit"),
+                "unit_per": row.get("unit_per"),
+                "currency": row.get("currency"),
+                "scale": row.get("scale"),
+                "scale_factor": row.get("scale_factor"),
+                "normalized_value": _decimal_text(row.get("normalized_value")),
+                "normalized_value_supplied": row.get("normalized_value_supplied"),
+            }
+            citations.append(
+                {**_citation(row), "value": _decimal_text(amount.raw), **detail}
+            )
             inputs.append(
                 {
                     "name": name,
                     "cell_id": row["cell_id"],
-                    "value": _decimal_text(number),
-                    "value_status": status,
+                    "value": _decimal_text(amount.raw),
+                    "value_status": row["value_status"],
+                    **detail,
                 }
             )
-            if number is not None:
-                values[name] = Decimal(number)
         manifest = (await self.books.pin(job_id, head))["manifest"]
         notes = freshness_warning() if fresh else []
         latest = None if fresh else True
-        if empty:
-            expr = {
-                "result": None,
-                "status": "empty_input",
-                "inputs": inputs,
-                "literals": literals,
-            }
-            return _result_envelope(
-                job_id,
-                head,
-                manifest,
-                _expr_data(expr),
-                citations,
-                notes,
-                is_latest=latest,
-            )
-        if len(units) > 1:
-            expr = {
-                "result": None,
-                "status": "unit_mismatch",
-                "inputs": inputs,
-                "literals": literals,
-            }
-            return _result_envelope(
-                job_id,
-                head,
-                manifest,
-                _expr_data(expr),
-                citations,
-                notes,
-                is_latest=latest,
-            )
-        if len(scales) > 1:
-            values = {}
-            for name in used:
-                spec = bindings[name]
-                table, _pin = await self._query_series_table(
-                    job_id, head, _binding_where(spec)
-                )
-                row = table.to_pylist()[0]
-                values[name] = Decimal(row["normalized_value"] or 0)
-        result = evaluate(node, values)
         expr = {
-            "result": _decimal_text(result),
-            "status": "succeeded",
+            **_evaluate_expression(node, operands),
             "inputs": inputs,
             "literals": literals,
         }
@@ -230,12 +197,58 @@ class Queries:
     async def _query_series_table(self, job_id: str, head: Head, where_sql: str):
         pin = await self.books.pin(job_id, head)
         sql = (
-            "SELECT row_key, binding_key, axis_id, period_id, cell_id, value_dec, normalized_value, "
-            "value_status, sheet, label, unit, scale, scale_factor, period_index, period_key_base, "
+            "SELECT row_key, binding_key, axis_id, period_id, cell_id, value_raw, value_dec, normalized_value, "
+            "normalized_value_supplied, value_status, sheet, label, unit, unit_per, currency, scale, scale_factor, "
+            "period_index, period_key_base, "
             "period_marker, period_start, period_end "
             f"FROM series {where_sql} ORDER BY period_index"
         )
         return await self.query.sql(job_id, sql, pin=pin), pin
+
+
+def _evaluate_expression(node, operands: dict[str, Amount]) -> dict:
+    amounts = list(operands.values())
+    issue = incompatible(amounts)
+    if issue == "empty_input":
+        return {"result": None, "status": issue}
+    power = unit_power(node)
+    money = any(item.currency or monetary_fact("fact", item.unit) for item in amounts)
+    if not issue and money and power not in (0, 1):
+        issue = "unit_mismatch"
+    if issue:
+        error: dict[str, object] = {
+            "result": None,
+            "status": "unit_mismatch",
+            "reason": issue,
+        }
+        if issue == "currency_conflict":
+            error["currencies"] = list(
+                dict.fromkeys(a.currency for a in amounts if a.currency)
+            )
+        return error
+
+    # При общей шкале литералы и результат остаются в единицах листа (§6.3).
+    same_scale = len({a.factor for a in amounts}) == 1 and all(
+        a.raw is not None for a in amounts
+    )
+    values = {}
+    for name, amount in operands.items():
+        value = amount.raw if same_scale else amount.value
+        if value is None:
+            return {"result": None, "status": "empty_input"}
+        values[name] = value
+    measure = amounts[0] if amounts and power == 1 else None
+    factor = None
+    if measure is not None and measure.factor is not None:
+        factor = int(measure.factor) if same_scale else 1
+    return {
+        "result": _decimal_text(evaluate(node, values)),
+        "status": "succeeded",
+        "unit": measure.unit if measure else None,
+        "unit_per": measure.unit_per if measure else None,
+        "currency": measure.currency if measure else None,
+        "scale_factor": factor,
+    }
 
 
 def _decimal_text(value) -> str | None:

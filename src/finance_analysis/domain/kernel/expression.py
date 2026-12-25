@@ -141,6 +141,28 @@ def literals_of(node: object) -> list[str]:
     return found
 
 
+def unit_power(node: object) -> int | None:
+    """Степень общей единицы. Сумма несовместимых величин даёт None."""
+
+    if isinstance(node, Name):
+        return 1
+    if isinstance(node, Unary):
+        return unit_power(node.expr)
+    if isinstance(node, Bin):
+        left, right = unit_power(node.left), unit_power(node.right)
+        if left is None or right is None:
+            return None
+        if node.op == "*":
+            return left + right
+        if node.op == "/":
+            return left - right
+        # Целый литерал в сумме относится к той же шкале, что и соседнее число.
+        if left != right and names_of(node.left) and names_of(node.right):
+            return None
+        return left or right
+    return 0
+
+
 def evaluate(node: object, bindings: dict[str, Decimal]) -> Decimal:
     if isinstance(node, Num):
         return node.value

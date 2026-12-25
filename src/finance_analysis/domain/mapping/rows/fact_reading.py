@@ -367,7 +367,6 @@ figure_taken = _figure_taken
 flow_basis = _flow_basis
 groups = _groups
 home_period = _home_period
-one_scale = _one_scale
 output_sheet = _output_sheet
 payment = _payment
 primaries = _primaries
