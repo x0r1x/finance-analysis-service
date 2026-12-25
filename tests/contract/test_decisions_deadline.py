@@ -12,6 +12,7 @@ import uvicorn
 from httpx import AsyncClient
 
 from finance_analysis.adapters.api.app import create_app
+from finance_analysis.application.service.decisions import workflow
 from finance_analysis.domain.book import Actor
 from finance_analysis.domain.kernel import DependencyUnavailable
 from tests.conftest import JOB
@@ -440,7 +441,12 @@ async def test_deferred_decision_registration_fault_preserves_publication(
     no_202 = fault in {"before-save", "uncertain-save"}
 
     async with redis_runtime.lock(LOCK, settings.lock_ttl_ms):
-        posted = await http.post(URL, headers=SHORT, json=data)
+        # The lock prevents the write. Defer immediately so registration and
+        # readback can use the full HTTP budget. test_decision_lock_deadline
+        # exercises the real synchronous wait at both lock acquisitions.
+        with monkeypatch.context() as patch:
+            patch.setattr(workflow, "sync_wait", lambda wait_sec: 0.0)
+            posted = await http.post(URL, headers=SHORT, json=data)
         assert state["hits"] == 1
         assert await journal(http) == []
         if no_202:
