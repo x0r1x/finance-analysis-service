@@ -42,22 +42,30 @@ def _text(value: str | None) -> str | None:
     return str(value)
 
 
-def _binding_keys(
-    snapshot: WorkbookSnapshot, previous: list[dict], decision_keys: frozenset[str]
-):
+def _sources(facts):
+    by_row = defaultdict(set)
+    for fact in facts:
+        if cell := fact.get("cell_id"):
+            by_row[fact["row_key"]].add(cell)
+    return by_row
+
+
+def _binding_keys(snapshot, previous, reserved_keys, previous_facts, facts):
     # Within a job the workbook bytes are unchanged. A new parser can
     # reorder equal paths, move a row to another section or replace an axis.
     # Carry over a key only for an unambiguous physical row and label.
     def anchor(sheet, row, label):
         return sheet, row, norm(label or "")
 
+    before = _sources(previous_facts)
+    after = _sources(facts) if previous else {}
     prior = defaultdict(dict)
     for old in previous:
         place = anchor(old["sheet"], old["row_num"], old["label"])
         prior[place][old["row_key"]] = old["binding_key"]
     counts = Counter(anchor(r.sheet, r.row, r.label) for r in snapshot.rows)
     old_keys = Counter(r["binding_key"] for r in previous)
-    reserved = set(old_keys) | decision_keys
+    reserved = set(old_keys) | reserved_keys
     occurrences: Counter[str] = Counter()
     for row in snapshot.rows:
         path = list(row.label_path)
@@ -65,11 +73,20 @@ def _binding_keys(
         candidates = prior[place]
         # Side-by-side panels can repeat a label on one physical line.
         # In that case require an exact row key within the same anchor.
-        bkey = (
-            next(iter(candidates.values()))
-            if len(candidates) == counts[place] == 1
-            else candidates.get(row.row_key)
-        )
+        old_key = row.row_key
+        if len(candidates) == counts[place] == 1:
+            old_key = next(iter(candidates))
+        bkey = candidates.get(old_key)
+        # A different panel can replace the only visible name on a line.
+        # Require overlapping worksheet coordinates even for equal row keys.
+        if bkey:
+            old_cells = before.get(old_key)
+            new_cells = after.get(row.row_key)
+            if old_cells and new_cells:
+                if old_cells.isdisjoint(new_cells):
+                    bkey = None
+            elif old_key != row.row_key:
+                bkey = None
         if not bkey or old_keys[bkey] != 1:
             # Reserve disappeared targets too. Their events remain in the
             # journal and must never be replayed on a replacement duplicate.
@@ -90,6 +107,8 @@ def project(
     model_id: str,
     build: str,
     previous_rows: list[dict] | None = None,
+    previous_facts: list[dict] | None = None,
+    retired_keys: frozenset[str] = frozenset(),
     decision_keys: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, list[dict]], list[dict]]:
     dim_rows: list[dict] = []
@@ -152,8 +171,7 @@ def project(
                 }
             )
 
-    identities = _binding_keys(snapshot, previous_rows or [], decision_keys)
-    for row, bkey in zip(snapshot.rows, identities, strict=True):
+    for row in snapshot.rows:
         path = list(row.label_path)
         hints = row.hints or {}
         dim_rows.append(
@@ -161,7 +179,6 @@ def project(
                 "model_id": model_id,
                 "build_key": build,
                 "row_key": row.row_key,
-                "binding_key": bkey,
                 "sheet": row.sheet,
                 "row_num": row.row,
                 "block_id": row.block_id,
@@ -252,6 +269,15 @@ def project(
                     }
                 )
 
+    identities = _binding_keys(
+        snapshot,
+        previous_rows or [],
+        retired_keys | decision_keys,
+        previous_facts or [],
+        facts,
+    )
+    for dim, key in zip(dim_rows, identities, strict=True):
+        dim["binding_key"] = key
     warnings.extend(
         {"code": "binding_review_required", "params": {"binding_key": missing}}
         for missing in sorted(
@@ -259,6 +285,17 @@ def project(
         )
     )
 
+    _resolve_row_currencies(dim_rows)
+
+    return {
+        "dim_row": dim_rows,
+        "dim_period": dim_periods,
+        "fact_observation": facts,
+        "graph_links": _links(snapshot, model_id, build),
+    }, warnings
+
+
+def _resolve_row_currencies(dim_rows: list[dict]) -> None:
     resolved = resolve_currencies(
         [(row["kind"], row.get("currency"), row.get("unit")) for row in dim_rows]
     )
@@ -268,13 +305,6 @@ def project(
             dim["currency"] = currency
         if currency_source is not None:
             dim["currency_source"] = currency_source
-
-    return {
-        "dim_row": dim_rows,
-        "dim_period": dim_periods,
-        "fact_observation": facts,
-        "graph_links": _links(snapshot, model_id, build),
-    }, warnings
 
 
 def _fact_cell(row, axis: SnapshotAxis, period: SnapshotPeriod) -> str:

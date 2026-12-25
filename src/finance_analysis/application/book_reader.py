@@ -97,11 +97,26 @@ class BookReader:
             mdl_version=str(payload.get("mdl_version") or "1"),
             fence=int(payload.get("fence") or 0),
             token=meta.etag,
+            retired_binding_keys=tuple(payload.get("retired_binding_keys", ())),
+            binding_review=tuple(payload.get("binding_review", ())),
         )
         return head, meta.etag
 
     async def manifest(self, job_id: str, build: str) -> dict:
-        return json.loads(await self._store.get(keys.manifest_key(job_id, build)))
+        manifest = json.loads(await self._store.get(keys.manifest_key(job_id, build)))
+        # The immutable manifest predates decisions submitted on later builds.
+        # Missing targets belong to the current activation of the build.
+        head, _ = await self.read_head(job_id)
+        if head and head.build_key == build and head.binding_review:
+            warnings = manifest.setdefault("warnings", [])
+            for key in head.binding_review:
+                warning = {
+                    "code": "binding_review_required",
+                    "params": {"binding_key": key},
+                }
+                if warning not in warnings:
+                    warnings.append(warning)
+        return manifest
 
     async def done(self, job_id: str, build: str, derive: str) -> dict:
         return json.loads(

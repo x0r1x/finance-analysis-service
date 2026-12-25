@@ -131,3 +131,97 @@ async def test_same_row_side_tables_require_distinct_identity(builder):
         else:
             assert other not in (a, b)
             assert any(w.get("params", {}).get("binding_key") == b for w in warnings)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["rollback", "side", "same_key_new_columns"])
+async def test_invisible_owner_cannot_donate_a_decision(
+    local_service, monkeypatch, case
+):
+    service = local_service
+    actor = Actor(user_id="reviewer", client_id="desk")
+    book = await service.builder.context(JOB)
+    summary = await service.builder.summary(JOB, None)
+    first, common, added = (
+        replace(row, label="Платежи", label_path=("Договоры",))
+        for row in book.rows[2:5]
+    )
+    left = book.axes[first.series[0].axis_id]
+    right = replace(
+        left,
+        id="other",
+        periods=tuple(replace(period, col=period.col + 24) for period in left.periods),
+    )
+    replacement = replace(
+        first,
+        row_key="other" if case == "side" else first.row_key,
+        block_id=right.id,
+        series=(replace(first.series[0], axis_id=right.id),),
+    )
+
+    async def load(version, *rows):
+        publication = replace(summary, etag=f'"{version}"')
+
+        async def current(job, tag):
+            return publication
+
+        async def unchanged(job, tag):
+            return NotModified(tag)
+
+        async def graph(job):
+            return ()
+
+        async def context(job):
+            return replace(
+                book, rows=rows, axes={left.id: left, right.id: right}, links=()
+            )
+
+        monkeypatch.setattr(service.builder, "summary", current)
+        monkeypatch.setattr(service.builder, "head_summary", unchanged)
+        monkeypatch.setattr(service.builder, "context", context)
+        monkeypatch.setattr(service.builder, "graph", graph)
+        async with service.support.lock(
+            f"book:{JOB}", service.settings.lock_ttl_ms
+        ) as lock:
+            head = await service.perform_load(JOB, actor=actor, fence=lock.fence)
+        catalog = await service.books.dataset_rows(JOB, head, "dim_row")
+        return head, {row["row_key"]: row["binding_key"] for row in catalog}
+
+    initial, keys = await load("first", first, common)
+    target = keys[first.row_key]
+    if case == "rollback":
+        await load("partial", common)
+        _, later = await load("new", added, common)
+        target = later[added.row_key]
+    await service.submit_decisions(
+        JOB,
+        {
+            "decisions": [
+                {
+                    "kind": "unit.set",
+                    "target": target,
+                    "value": "money",
+                    "expected_seq": None,
+                }
+            ]
+        },
+        actor,
+        wait_sec=60,
+    )
+    await service.settle()
+    if case == "rollback":
+        head, restored = await load("first", first, common)
+        assert head.build_key == initial.build_key and restored == keys
+    else:
+        head, restored = await load("replacement", replacement, common)
+    assert head.state_seq == 1
+    assert target not in restored.values()
+    semantics = await service.books.dataset_rows(JOB, head, "row_semantics")
+    assert all(
+        json.loads(row["evidence_json"]).get("unit") != "money" for row in semantics
+    )
+    manifest = await service.books.manifest(JOB, head.build_key)
+    assert {
+        "code": "binding_review_required",
+        "params": {"binding_key": target},
+    } in manifest["warnings"]

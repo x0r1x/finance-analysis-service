@@ -165,6 +165,10 @@ async def perform_load(
     attempt = str(ULID())
 
     previous = await self.books.dataset_rows(job_id, head, "dim_row") if head else []
+    previous_facts = (
+        await self.books.dataset_rows(job_id, head, "fact_observation") if head else []
+    )
+    retired = frozenset(head.retired_binding_keys if head else ())
     decision_keys = frozenset(
         key
         for event in events
@@ -183,6 +187,8 @@ async def perform_load(
             model_id=job_id,
             build=build,
             previous_rows=previous,
+            previous_facts=previous_facts,
+            retired_keys=retired,
             decision_keys=decision_keys,
         )
 
@@ -276,7 +282,14 @@ async def perform_load(
             keys.derived_done(job_id, build, derive), dumps(done)
         )
     await self.glossary.note_bindings(job_id, derived["bindings"])
+    # Keep retired identifiers across intervening snapshots even when no
+    # decision has yet been made. Returning to an immutable build restores
+    # its own keys. Publish the reservation and warnings with the same fence.
+    active = {row["binding_key"] for row in tables["dim_row"]}
+    issued = retired.union(row["binding_key"] for row in previous)
     body = {
+        "retired_binding_keys": sorted(issued - active),
+        "binding_review": sorted(decision_keys - active),
         "build_key": build,
         "state_seq": state_seq,
         "derive_key": derive,
