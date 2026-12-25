@@ -2544,7 +2544,7 @@ LLM не считает: она только формирует выражени
   - Колонки `phase`, `sign`, `aggregation` помечены `properties.owner = "fas"`. `phase` = `null` без `phase.set` (§5.4).
 - **Модель `row_catalog`** — `tableReference {table: <путь к dim_row.parquet>}` (проверено на `local_file`).
 - **Связь `series_row`** — MANY_TO_ONE.
-- **Куб `series_cube`:** measures `value_sum` (по `normalized_value`, DECIMAL), `value_last`, `cells`; dimensions `row_key, sheet, label_path, concept, period_id, phase, period_marker`; измерение `concept` = `CASE WHEN is_primary THEN effective_concept END`, чтобы `…/slice` с группировкой по понятию не суммировал несколько строк одного понятия (например, транши, §5.5); timeDimension `period_start`.
+- **Куб `series_cube`:** measures `value_sum` (по `normalized_value`, DECIMAL), `value_last` (исходное значение в последней по `period_index` позиции после отбора, включая пустое значение и явный ноль), `cells`; dimensions `row_key, sheet, label_path, concept, period_id, phase, period_marker`; измерение `concept` = `CASE WHEN is_primary THEN effective_concept END`, чтобы `…/slice` с группировкой по понятию не суммировал несколько строк одного понятия (например, транши, §5.5); timeDimension `period_start`. При нескольких рядах или осях в одной группе и при неоднозначном порядке позиций `value_last` возвращает `null`. Направление времени определяется порядком оси книги.
 - **RLAC на каждой модели** (вторая линия; первая — пути только этой книги):
 ```json
 "rowLevelAccessControls": [{"name": "one_workbook",
