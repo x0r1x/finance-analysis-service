@@ -557,7 +557,15 @@ def _read_row(
         )
     label_path = tuple(str(part) for part in (parsed.label_path or []))
     max_row[parsed.sheet] = max(max_row.get(parsed.sheet, 1), parsed.row)
+    units = [cell for cell in parsed.cells or () if cell.role == "unit"]
+    unit_cell = None
+    if len(units) == 1 and units[0].col > 0:
+        value = units[0].cached_value
+        if value is not None and str(value).strip():
+            unit_cell = (units[0].col, str(value))
     return SnapshotRow(
+        unit_cell=unit_cell,
+        label_col=block.label_col,
         row_key=parsed.row_key,
         sheet=parsed.sheet,
         row=parsed.row,

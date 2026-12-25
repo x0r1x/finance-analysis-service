@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 
@@ -35,6 +36,7 @@ from finance_analysis.application.operations import (
     operation_problem as _operation_problem,
 )
 from finance_analysis.application.project import (
+    binding_evidence,
     project,
 )
 from finance_analysis.application.service.context import (
@@ -130,6 +132,32 @@ async def load_consistent(self, job_id: str, *, known_etag: str | None):
     return summary, snapshot
 
 
+async def _claim_initial_build(store, job_id: str, build: str) -> bool:
+    # An interrupted first load can leave an immutable manifest but no
+    # head. Only the original claimant may issue the legacy path keys.
+    key = keys.initial_binding_build_key(job_id)
+    try:
+        await store.put_if_absent(key, build.encode())
+        return True
+    except AlreadyExists:
+        return await store.get(key) == build.encode()
+
+
+async def _reserve_sources(store, key, meta, sources, manifest_key):
+    # An existing manifest restores its own keys and cannot publish the
+    # provisional matches. Reserve only for a new immutable projection.
+    if await store.stat(manifest_key) is not None:
+        return
+    try:
+        if meta is None:
+            await store.put_if_absent(key, dumps(sources))
+        else:
+            await store.put_if_match(key, dumps(sources), meta.etag)
+    except (AlreadyExists, PreconditionFailed) as exc:
+        # A stale match must be recomputed against the winning intersection.
+        raise BookBusy("изменились источники привязок") from exc
+
+
 async def perform_load(
     self,
     job_id: str,
@@ -163,12 +191,94 @@ async def perform_load(
         return head
     attempt = str(ULID())
 
+    previous_manifest = (
+        await self.books.manifest(job_id, head.build_key) if head else None
+    )
+    same_publication = (previous_manifest or {}).get("builder_ref", {}).get(
+        "summary_etag"
+    ) == summary.etag
+    previous = (
+        await self.books.dataset_rows(
+            job_id,
+            head,
+            "dim_row",
+            columns=[
+                "sheet",
+                "row_num",
+                "label",
+                "row_key",
+                "binding_key",
+                "block_id",
+                "block_kind",
+                "kind",
+                "label_path_json",
+                "line_code",
+            ],
+        )
+        if head
+        else []
+    )
+    previous_facts = (
+        await self.books.dataset_rows(
+            job_id,
+            head,
+            "fact_observation",
+            columns=[
+                "row_key",
+                "axis_id",
+                "period_id",
+                "cell_id",
+                "value_status",
+                "value_raw",
+            ],
+        )
+        if head and not same_publication
+        else []
+    )
+    retired = frozenset(head.retired_binding_keys if head else ())
+    decision_keys = frozenset(
+        key
+        for event in events
+        if (key := event.get("binding_key") or event.get("target"))
+        and (
+            event.get("binding_key")
+            or event.get("type")
+            in {"sign.set", "unit.set", "concept.set", "concept.confirmed"}
+        )
+        and key != "book"
+    )
+
+    initial = (
+        head is None
+        and not events
+        and await _claim_initial_build(self.store, job_id, build)
+    )
+    evidence = binding_evidence(snapshot)
+    source_key = keys.binding_sources_key(job_id)
+    source_meta = await self.store.stat(source_key)
+    original = json.loads(await self.store.get(source_key)) if source_meta else {}
+    sources = original.copy()
+
     def _project():
-        return project(snapshot, model_id=job_id, build=build)
+        return project(
+            snapshot,
+            model_id=job_id,
+            build=build,
+            previous_rows=previous,
+            previous_facts=previous_facts,
+            previous_evidence=(previous_manifest or {}).get("binding_evidence"),
+            current_evidence=evidence,
+            initial_publication=initial,
+            binding_sources=sources,
+            same_publication=same_publication,
+            retired_keys=retired,
+            decision_keys=decision_keys,
+        )
 
     tables, projection_warnings = await anyio.to_thread.run_sync(
         _project, limiter=self._cpu
     )
+    previous_facts.clear()
     file_map = await self._write_attempt(job_id, build, attempt, tables)
     ref = BuilderRef(
         job_id=job_id,
@@ -186,22 +296,28 @@ async def perform_load(
         "builder_warnings": [str(item) for item in summary.warnings],
         "builder_counters": summary.counters,
         "warnings": projection_warnings,
+        "binding_evidence": evidence,
         "loaded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "loader_version": FAS_VERSION,
         "fence": fence,
     }
-    try:
-        await self.store.put_if_absent(
-            keys.manifest_key(job_id, build), dumps(manifest)
+    manifest_key = keys.manifest_key(job_id, build)
+    # A failed derive can leave a reusable manifest without advancing head.
+    # Commit the narrower source set first. A retry can only narrow it again.
+    if sources != original:
+        await _reserve_sources(
+            self.store, source_key, source_meta, sources, manifest_key
         )
+    try:
+        await self.store.put_if_absent(manifest_key, dumps(manifest))
     except AlreadyExists:
         manifest = await self.books.manifest(job_id, build)
-    previous_manifest = None
-    if head is not None:
-        try:
-            previous_manifest = await self.books.manifest(job_id, head.build_key)
-        except NotFound:
-            previous_manifest = None
+        # A return to an immutable build must use its published identities,
+        # even if the intervening snapshot was missing a row.
+        if head:
+            tables["dim_row"] = await self.books.dataset_rows(
+                job_id, replace(head, build_key=build), "dim_row"
+            )
     reason = rebuild_reason(previous_manifest, ref, projection=FAS_PROJECTION_VERSION)
     index = index_document(
         build,
@@ -250,7 +366,13 @@ async def perform_load(
             keys.derived_done(job_id, build, derive), dumps(done)
         )
     await self.glossary.note_bindings(job_id, derived["bindings"])
+    # Build-scoped issuance prevents key reuse after rollback or a
+    # failed publication. Keep only recent departures and missing targets.
+    active = {row["binding_key"] for row in tables["dim_row"]}
+    departed = {row["binding_key"] for row in previous} - active
     body = {
+        "retired_binding_keys": sorted(departed | (decision_keys - active)),
+        "binding_review": sorted(decision_keys - active),
         "build_key": build,
         "state_seq": state_seq,
         "derive_key": derive,

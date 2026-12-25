@@ -213,7 +213,7 @@ def test_missing_marker_class_raises():
 
 def test_projection_version_includes_the_dictionary_file(tmp_path: Path):
     generation, separator, digest = FAS_PROJECTION_VERSION.partition(":")
-    assert (generation, separator) == ("8", ":")
+    assert (generation, separator) == ("13", ":")
     assert digest == book_keys._dictionaries_stamp()
 
     original = tmp_path / "dictionaries.yaml"

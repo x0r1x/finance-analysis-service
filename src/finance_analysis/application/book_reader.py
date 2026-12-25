@@ -51,7 +51,7 @@ class BookRead(Protocol):
     async def pin(self, job_id: str, head: Head) -> dict: ...
 
     async def dataset_rows(
-        self, job_id: str, head: Head, dataset: str
+        self, job_id: str, head: Head, dataset: str, *, columns: list[str] | None = None
     ) -> list[dict]: ...
 
     async def package_for(self, version: str): ...
@@ -97,11 +97,32 @@ class BookReader:
             mdl_version=str(payload.get("mdl_version") or "1"),
             fence=int(payload.get("fence") or 0),
             token=meta.etag,
+            retired_binding_keys=tuple(payload.get("retired_binding_keys", ())),
+            binding_review=tuple(payload.get("binding_review", ())),
         )
         return head, meta.etag
 
     async def manifest(self, job_id: str, build: str) -> dict:
-        return json.loads(await self._store.get(keys.manifest_key(job_id, build)))
+        manifest = json.loads(await self._store.get(keys.manifest_key(job_id, build)))
+        # The immutable manifest predates decisions submitted on later builds.
+        # Missing targets belong to the current activation of the build.
+        head, _ = await self.read_head(job_id)
+        if head and head.build_key == build and head.binding_review:
+            warnings = manifest.setdefault("warnings", [])
+            known = {
+                w["params"]["binding_key"]
+                for w in warnings
+                if w.get("code") == "binding_review_required"
+            }
+            for key in head.binding_review:
+                if key in known:
+                    continue
+                warning = {
+                    "code": "binding_review_required",
+                    "params": {"binding_key": key},
+                }
+                warnings.append(warning)
+        return manifest
 
     async def done(self, job_id: str, build: str, derive: str) -> dict:
         return json.loads(
@@ -142,7 +163,9 @@ class BookReader:
             "manifest": manifest,
         }
 
-    async def dataset_rows(self, job_id: str, head: Head, dataset: str) -> list[dict]:
+    async def dataset_rows(
+        self, job_id: str, head: Head, dataset: str, *, columns: list[str] | None = None
+    ) -> list[dict]:
         suffix = f"{dataset}.parquet"
         if (
             dataset in keys.PROJECTION
@@ -160,6 +183,8 @@ class BookReader:
             if str(item).endswith("/" + suffix) or str(item).endswith(suffix)
         )
         raw = await self._store.get(f"books/{job_id}/{head.build_key}/{rel}")
+        if columns is not None:
+            return await self._parquet.read(raw, columns=columns)
         return await self._parquet.read(raw)
 
     async def package_for(self, version: str):

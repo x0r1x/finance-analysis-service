@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from finance_analysis.application.row_shift import (
+    conflicting_code,
+    move_address,
+    occupied_by_duplicate,
+    retain_codes,
+    shifted_binding_keys,
+)
 from finance_analysis.application.sheet_roles import load_sheet_roles
 from finance_analysis.domain.book import (
     SnapshotAxis,
@@ -15,7 +22,9 @@ from finance_analysis.domain.book import (
     WorkbookSnapshot,
     binding_key,
     cell_id,
+    norm,
     parse_decimal_text,
+    sha256_bytes,
 )
 from finance_analysis.domain.kernel import fold, resolve_currencies
 from finance_analysis.domain.mapping import assign_rows, verify_numeric
@@ -41,10 +50,203 @@ def _text(value: str | None) -> str | None:
     return str(value)
 
 
+def binding_evidence(snapshot: WorkbookSnapshot) -> dict:
+    # A builder may reclassify a populated observation as a local unit.
+    # Persist only its address and cache fingerprint, never the cache itself.
+    units = {}
+    labels: dict[str, dict[str, int]] = {}
+    for row in snapshot.rows:
+        if row.label_col and row.label_col > 0:
+            labels.setdefault(row.sheet, {})[row.block_id] = row.label_col
+        if (
+            row.unit_cell
+            and not row.axisless
+            and not any(
+                status in {"cached", "zero_explicit"}
+                and value is not None
+                and value.strip()
+                for series in row.series
+                for value, status in zip(
+                    series.values, series.value_statuses, strict=False
+                )
+            )
+            and any(
+                s.axis_id in snapshot.axes and snapshot.axes[s.axis_id].periods
+                for s in row.series
+            )
+        ):
+            col, raw = row.unit_cell
+            units[row.row_key] = [
+                cell_id(row.sheet, col, row.row),
+                sha256_bytes(raw.encode()),
+            ]
+    return {"labels": labels, "units": units}
+
+
+def _sources(facts):
+    by_row: defaultdict[str, dict[str, str]] = defaultdict(dict)
+    for fact in facts:
+        raw = fact.get("value_raw")
+        if (
+            fact.get("cell_id")
+            and fact.get("value_status") in {"cached", "zero_explicit"}
+            and raw is not None
+            and raw.strip()
+        ):
+            by_row[fact["row_key"]][fact["cell_id"]] = raw
+    return by_row
+
+
+def _same_source(before, after, old_unit, new_unit):
+    if before and after:
+        return not before.keys().isdisjoint(after)
+    # Metadata cannot link two populated panels or bridge distinct sources.
+    if not before and not after:
+        return False
+    cells, unit = (before, new_unit) if before else (after, old_unit)
+    if not unit or len(cells) != 1:
+        return False
+    cell, raw = next(iter(cells.items()))
+    return unit == [cell, sha256_bytes(raw.encode())]
+
+
+def _issue_binding_key(row, path, build, occurrences, reserved):
+    family = binding_key(row.sheet, path, row.label, 0)
+    while True:
+        occurrence = occurrences[family]
+        occurrences[family] += 1
+        key = binding_key(row.sheet, path, row.label, occurrence, issued_in=build)
+        if key not in reserved:
+            reserved.add(key)
+            return key
+
+
+def _binding_keys(
+    snapshot,
+    previous,
+    reserved_keys,
+    previous_facts,
+    facts,
+    previous_evidence,
+    build,
+    evidence,
+    binding_sources,
+    same_publication,
+    ambiguous,
+):
+    # Within a job the workbook bytes are unchanged. A new parser can
+    # reorder equal paths, move a row to another section or replace an axis.
+    # Carry over a key only for an unambiguous physical row and label.
+    def anchor(sheet, row, label):
+        return sheet, row, norm(label or "")
+
+    offset = evidence.get("row_offset", 0)
+    units = evidence["units"]
+    prior_overlap = (previous_evidence or {}).get("overlap", {})
+    previous_units = (previous_evidence or {}).get("units", {})
+    labels = (previous_evidence or {}).get("labels", {})
+    before = _sources(previous_facts)
+    after = _sources(facts) if previous and not same_publication else {}
+    prior: defaultdict[tuple[str, int, str], dict[str, dict]] = defaultdict(dict)
+    for old in previous:
+        place = anchor(old["sheet"], old["row_num"], old["label"])
+        prior[place][old["row_key"]] = old
+    counts = Counter(anchor(r.sheet, r.row, r.label) for r in snapshot.rows)
+    old_keys = Counter(r["binding_key"] for r in previous)
+    reserved = set(old_keys) | reserved_keys
+    occurrences: Counter[str] = Counter()
+    for row in snapshot.rows:
+        path = list(row.label_path)
+        place = anchor(row.sheet, row.row, row.label)
+        candidates = prior[place]
+        # Side-by-side panels can repeat a label on one physical line.
+        # In that case require an exact row key within the same anchor.
+        old_key = row.row_key
+        if len(candidates) == counts[place] == 1:
+            old_key = next(iter(candidates))
+        old = candidates.get(old_key)
+        bkey = (
+            old["binding_key"]
+            if old and not conflicting_code(old, row.line_code, binding_sources)
+            else None
+        )
+        old_cells = before.get(old_key)
+        new_cells = after.get(row.row_key)
+        label_col = labels.get(row.sheet, {}).get(old["block_id"]) if old else None
+        overlap = binding_sources.get(bkey) or prior_overlap.get(old_key)
+        if overlap and old_cells:
+            allowed = {move_address(c, offset) for c in overlap}
+            old_cells = {c: old_cells[c] for c in allowed if c in old_cells}
+        if same_publication:
+            # Same strong ETag: this is a projection upgrade of the exact
+            # same builder rows, including unmeasured headings.
+            if row.row_key != old_key:
+                bkey = None
+        elif row.row_key in ambiguous or (label_col and label_col != row.label_col):
+            # A measured cell (or reclassified unit) cannot override a
+            # conflicting or lost physical label, even for the same row key.
+            bkey = None
+        elif bkey and not _same_source(
+            old_cells,
+            new_cells,
+            previous_units.get(old_key),
+            units.get(row.row_key),
+        ):
+            # A heading can remain a heading. Never use its name to cross
+            # between an unmeasured row and a populated one. Legacy builds
+            # lack label coordinates, so suspend unverified decisions.
+            unchanged = (
+                not before.get(old_key)
+                and not after.get(row.row_key)
+                and old_key == row.row_key
+                and row.label
+                and old is not None
+                and old["label"] == row.label
+                and old["block_id"] == row.block_id
+                and old["kind"] == row.kind
+                and old["label_path_json"] == json.dumps(path, ensure_ascii=False)
+            )
+            if previous_evidence is None:
+                unchanged = unchanged and bkey not in reserved_keys
+            else:
+                unchanged = (
+                    unchanged
+                    and label_col
+                    and previous_units.get(old_key) == units.get(row.row_key)
+                )
+            if not unchanged:
+                bkey = None
+        if bkey and old_keys[bkey] == 1:
+            # A key may appear in several immutable builds. Preserve its
+            # shared sources on narrowing as well as widening, even when
+            # the next activation restores an older, wider projection.
+            if overlap:
+                binding_sources[bkey] = overlap
+            if old_cells and new_cells and old_cells.keys() != new_cells.keys():
+                binding_sources[bkey] = sorted(
+                    move_address(c, -offset)
+                    for c in old_cells.keys() & new_cells.keys()
+                )
+        else:
+            bkey = _issue_binding_key(row, path, build, occurrences, reserved)
+        yield bkey
+
+
 def project(
-    snapshot: WorkbookSnapshot, *, model_id: str, build: str
+    snapshot: WorkbookSnapshot,
+    *,
+    model_id: str,
+    build: str,
+    previous_rows: list[dict] | None = None,
+    previous_facts: list[dict] | None = None,
+    previous_evidence: dict | None = None,
+    current_evidence: dict | None = None,
+    binding_sources: dict[str, list[str]] | None = None,
+    same_publication: bool = False,
+    initial_publication: bool | None = None,
+    retired_keys: frozenset[str] = frozenset(),
+    decision_keys: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, list[dict]], list[dict]]:
-    occurrences: Counter[tuple] = Counter()
     dim_rows: list[dict] = []
     dim_periods: list[dict] = []
     facts: list[dict] = []
@@ -107,17 +309,12 @@ def project(
 
     for row in snapshot.rows:
         path = list(row.label_path)
-        occ_key = (row.sheet, tuple(path), row.label)
-        occurrence = occurrences[occ_key]
-        occurrences[occ_key] += 1
-        bkey = binding_key(row.sheet, path, row.label, occurrence)
         hints = row.hints or {}
         dim_rows.append(
             {
                 "model_id": model_id,
                 "build_key": build,
                 "row_key": row.row_key,
-                "binding_key": bkey,
                 "sheet": row.sheet,
                 "row_num": row.row,
                 "block_id": row.block_id,
@@ -208,6 +405,60 @@ def project(
                     }
                 )
 
+    evidence = (
+        current_evidence if current_evidence is not None else binding_evidence(snapshot)
+    )
+    sources = binding_sources if binding_sources is not None else {}
+    shifted = shifted_binding_keys(
+        previous_rows or [],
+        dim_rows,
+        previous_facts or [],
+        facts,
+        previous_evidence,
+        evidence,
+        sources,
+    )
+    if initial_publication is None:
+        initial_publication = (
+            not previous_rows and not decision_keys and not retired_keys
+        )
+    identities = shifted or _binding_keys(
+        snapshot,
+        previous_rows or [],
+        retired_keys | decision_keys,
+        previous_facts or [],
+        facts,
+        previous_evidence,
+        None if initial_publication else build,
+        evidence,
+        sources,
+        same_publication,
+        occupied_by_duplicate(previous_rows, dim_rows)
+        if previous_rows and not same_publication
+        else set(),
+    )
+    for dim, key in zip(dim_rows, identities, strict=True):
+        dim["binding_key"] = key
+    if previous_rows:
+        retain_codes(previous_rows, dim_rows, sources)
+    warnings.extend(
+        {"code": "binding_review_required", "params": {"binding_key": missing}}
+        for missing in sorted(
+            decision_keys.difference(r["binding_key"] for r in dim_rows)
+        )
+    )
+
+    _resolve_row_currencies(dim_rows)
+
+    return {
+        "dim_row": dim_rows,
+        "dim_period": dim_periods,
+        "fact_observation": facts,
+        "graph_links": _links(snapshot, model_id, build),
+    }, warnings
+
+
+def _resolve_row_currencies(dim_rows: list[dict]) -> None:
     resolved = resolve_currencies(
         [(row["kind"], row.get("currency"), row.get("unit")) for row in dim_rows]
     )
@@ -217,13 +468,6 @@ def project(
             dim["currency"] = currency
         if currency_source is not None:
             dim["currency_source"] = currency_source
-
-    return {
-        "dim_row": dim_rows,
-        "dim_period": dim_periods,
-        "fact_observation": facts,
-        "graph_links": _links(snapshot, model_id, build),
-    }, warnings
 
 
 def _fact_cell(row, axis: SnapshotAxis, period: SnapshotPeriod) -> str:

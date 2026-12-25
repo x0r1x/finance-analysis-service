@@ -180,8 +180,8 @@ def write_table(dataset: str, rows: list[dict], *, build_key: str) -> tuple[byte
     return buf.getvalue(), table.num_rows
 
 
-def read_table(payload: bytes) -> list[dict]:
-    return pq.read_table(io.BytesIO(payload)).to_pylist()
+def read_table(payload: bytes, *, columns: list[str] | None = None) -> list[dict]:
+    return pq.read_table(io.BytesIO(payload), columns=columns).to_pylist()
 
 
 def read_parquet_footer(payload: bytes) -> tuple[int, str]:
@@ -199,8 +199,12 @@ class PyarrowParquet:
             lambda: write_table(dataset, rows, build_key=build_key)
         )
 
-    async def read(self, payload: bytes) -> list[dict]:
-        return await anyio.to_thread.run_sync(lambda: read_table(payload))
+    async def read(
+        self, payload: bytes, *, columns: list[str] | None = None
+    ) -> list[dict]:
+        return await anyio.to_thread.run_sync(
+            lambda: read_table(payload, columns=columns)
+        )
 
     async def schema_tag(self, dataset: str) -> str:
         """`{dataset}@{версия}` из schemas/*.json: та же строка, что `fas.schema` в footer."""
