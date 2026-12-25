@@ -76,7 +76,7 @@ class Amount:
     unit_per: str | None = None
 
 
-def _number(value) -> Decimal | None:
+def _number(value: object) -> Decimal | None:
     if value is None:
         return None
     try:
@@ -86,7 +86,7 @@ def _number(value) -> Decimal | None:
     return number if number.is_finite() else None
 
 
-def _cached_number(source, *, normalized: bool, money: bool) -> Decimal | None:
+def _cached_number(source: object, *, normalized: bool, money: bool) -> Decimal | None:
     if source is None:
         return None
     text = str(source).strip()
@@ -130,7 +130,8 @@ def read_amount(fact: dict, row: dict | None = None) -> Amount:
     factor = fact.get("scale_factor")
     if factor is None:
         factor = meta.get("scale_factor")
-    named_scale = _SCALES.get(fact.get("scale") or meta.get("scale"))
+    scale_code = fact.get("scale") or meta.get("scale")
+    named_scale = _SCALES.get(scale_code) if isinstance(scale_code, str) else None
     if factor in (None, ""):
         factor = named_scale
     scale = _number(factor)
@@ -173,7 +174,9 @@ def read_amount(fact: dict, row: dict | None = None) -> Amount:
             # FCB возвращает нормализованное поле и без множителя. В этом
             # случае числа должны совпасть в пределах точности хранения.
             if not copied and not (
-                cached is not None and _matches_fcb(cached, scale, norm)
+                cached is not None
+                and norm is not None
+                and _matches_fcb(cached, scale, norm)
             ):
                 return replace(amount, value=None, problem="scale_unconfirmed")
             return amount

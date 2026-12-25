@@ -216,7 +216,11 @@ def _evaluate_expression(node, operands: dict[str, Amount]) -> dict:
     if not issue and money and power not in (0, 1):
         issue = "unit_mismatch"
     if issue:
-        error = {"result": None, "status": "unit_mismatch", "reason": issue}
+        error: dict[str, object] = {
+            "result": None,
+            "status": "unit_mismatch",
+            "reason": issue,
+        }
         if issue == "currency_conflict":
             error["currencies"] = list(
                 dict.fromkeys(a.currency for a in amounts if a.currency)

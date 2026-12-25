@@ -150,7 +150,8 @@ _MAPPING_TEST_ONLY = frozenset(
 def test_mapping_barrel_omits_test_only_names():
     module = importlib.import_module("finance_analysis.domain.mapping")
     assert _MAPPING_TEST_ONLY.isdisjoint(module.__all__)
-    assert len(module.__all__) == 77
+    assert "one_scale" not in module.__all__
+    assert len(module.__all__) == 76
 
 
 def _command(
