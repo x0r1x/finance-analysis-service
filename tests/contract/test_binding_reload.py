@@ -555,3 +555,149 @@ async def test_stale_source_update_cannot_widen_proof(local_service):
         with pytest.raises(BookBusy):
             await _reserve_sources(store, key, stale, original, manifest)
     assert json.loads(await store.get(key)) == narrowed
+
+
+def _moved_table(delta=0, *, change=""):
+    sheet = "Отчёт"
+    header = 3 if change == "header" else 3 + delta
+    axis = f"{sheet}!r{header}"
+    rows = []
+    for i, label in enumerate(("Выручка", "Rent", "Платежи")):
+        if change == "single" and i:
+            continue
+        if change == "missing" and i == 2 and delta:
+            continue
+        if change == "same":
+            label = "Платежи"
+        n = 10 + 5 * i + delta
+        if change == "partial" and i == 2 and delta:
+            n += 1
+        value = "100" if change == "same" else str(100 + i)
+        if change == "cache" and delta and i == 2:
+            value = "900"
+        status = "empty" if change == "status" and delta and i == 2 else "cached"
+        rows.append(
+            {
+                "sheet": sheet,
+                "row": n,
+                "row_key": f"{sheet}|{n}|{axis}",
+                "kind": "fact",
+                "label": label,
+                "label_path": ["Операционная деятельность"],
+                "series": [
+                    {"axis_id": axis, "values": [value], "value_statuses": [status]}
+                ],
+            }
+        )
+    period = {
+        "col": 7 if change == "column" and delta else 6,
+        "period_key": "2030" if change == "period" and delta else "2029",
+    }
+    return parse_context(
+        {
+            "axes": [],
+            "blocks": [
+                {
+                    "sheet": sheet,
+                    "kind": "params",
+                    "block_id": axis,
+                    "label_col": 2,
+                    "periods": [period],
+                    "rows": rows,
+                }
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "",
+        "single",
+        "same",
+        "partial",
+        "missing",
+        "header",
+        "cache",
+        "status",
+        "column",
+        "period",
+    ],
+)
+def test_complete_row_shift_requires_independent_evidence(change):
+    original = _moved_table(change=change)
+    old, _ = project(original, model_id=JOB, build="initial")
+    target = old["dim_row"][0]["binding_key"]
+    moved = _moved_table(3, change=change)
+    new, warnings = project(
+        moved,
+        model_id=JOB,
+        build="after",
+        previous_rows=old["dim_row"],
+        previous_facts=old["fact_observation"],
+        previous_evidence=binding_evidence(original),
+        decision_keys=frozenset({target}),
+    )
+    assert (new["dim_row"][0]["binding_key"] == target) == (not change)
+    assert bool(warnings) == bool(change)
+
+
+@pytest.mark.asyncio
+async def test_only_one_initial_build_may_issue_the_original_keys(local_service):
+    from finance_analysis.application.service.loads.ingestion import (
+        _claim_initial_build,
+    )
+
+    store = local_service.store
+    assert await _claim_initial_build(store, JOB, "a" * 16)
+    assert not await _claim_initial_build(store, JOB, "b" * 16)
+    assert await _claim_initial_build(store, JOB, "a" * 16)
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_shifted_wide_row_preserves_source_restriction(side):
+    def table(delta, values):
+        book = _moved_table(delta)
+        axis = next(iter(book.axes.values()))
+        period = replace(axis.periods[0], col=14, index=1, period_key="2030")
+        axis = replace(axis, periods=(*axis.periods, period))
+        first, *rest = book.rows
+        statuses = tuple("cached" if v else "empty" for v in values)
+        series = replace(first.series[0], values=values, value_statuses=statuses)
+        return replace(
+            book, axes={axis.id: axis}, rows=(replace(first, series=(series,)), *rest)
+        )
+
+    old = table(0, ("100", "210"))
+    wide = table(3, ("100", "210"))
+    base, _ = project(old, model_id=JOB, build="base")
+    key = base["dim_row"][0]["binding_key"]
+    limits = {key: ["Отчёт!F10"]}
+    evidence = binding_evidence(wide)
+    moved, _ = project(
+        wide,
+        model_id=JOB,
+        build="moved",
+        previous_rows=base["dim_row"],
+        previous_facts=base["fact_observation"],
+        previous_evidence=binding_evidence(old),
+        current_evidence=evidence,
+        binding_sources=limits,
+        decision_keys=frozenset({key}),
+    )
+    assert moved["dim_row"][0]["binding_key"] == key
+    narrow = table(3, ("100", None) if side == "left" else (None, "210"))
+    current, warnings = project(
+        narrow,
+        model_id=JOB,
+        build="current",
+        previous_rows=moved["dim_row"],
+        previous_facts=moved["fact_observation"],
+        previous_evidence=evidence,
+        binding_sources=limits,
+        decision_keys=frozenset({key}),
+    )
+    assert (current["dim_row"][0]["binding_key"] == key) == (side == "left")
+    assert bool(warnings) == (side == "right")
+    assert limits == {key: ["Отчёт!F10"]}

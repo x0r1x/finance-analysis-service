@@ -21,6 +21,10 @@ def head_key(job_id: str) -> str:
     return f"{book(job_id)}/_head.json"
 
 
+def initial_binding_build_key(job_id: str) -> str:
+    return f"{book(job_id)}/_state/initial_binding_build"
+
+
 def binding_sources_key(job_id: str) -> str:
     return f"{book(job_id)}/_state/binding_sources.json"
 

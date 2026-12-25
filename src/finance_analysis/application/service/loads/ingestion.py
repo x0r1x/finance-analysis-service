@@ -132,6 +132,17 @@ async def load_consistent(self, job_id: str, *, known_etag: str | None):
     return summary, snapshot
 
 
+async def _claim_initial_build(store, job_id: str, build: str) -> bool:
+    # An interrupted first load can leave an immutable manifest but no
+    # head. Only the original claimant may issue the legacy path keys.
+    key = keys.initial_binding_build_key(job_id)
+    try:
+        await store.put_if_absent(key, build.encode())
+        return True
+    except AlreadyExists:
+        return await store.get(key) == build.encode()
+
+
 async def _reserve_sources(store, key, meta, sources, manifest_key):
     # An existing manifest restores its own keys and cannot publish the
     # provisional matches. Reserve only for a new immutable projection.
@@ -198,6 +209,7 @@ async def perform_load(
                 "row_key",
                 "binding_key",
                 "block_id",
+                "block_kind",
                 "kind",
                 "label_path_json",
             ],
@@ -210,7 +222,14 @@ async def perform_load(
             job_id,
             head,
             "fact_observation",
-            columns=["row_key", "cell_id", "value_status", "value_raw"],
+            columns=[
+                "row_key",
+                "axis_id",
+                "period_id",
+                "cell_id",
+                "value_status",
+                "value_raw",
+            ],
         )
         if head and not same_publication
         else []
@@ -228,6 +247,11 @@ async def perform_load(
         and key != "book"
     )
 
+    initial = (
+        head is None
+        and not events
+        and await _claim_initial_build(self.store, job_id, build)
+    )
     evidence = binding_evidence(snapshot)
     source_key = keys.binding_sources_key(job_id)
     source_meta = await self.store.stat(source_key)
@@ -243,6 +267,7 @@ async def perform_load(
             previous_facts=previous_facts,
             previous_evidence=(previous_manifest or {}).get("binding_evidence"),
             current_evidence=evidence,
+            initial_publication=initial,
             binding_sources=sources,
             same_publication=same_publication,
             retired_keys=retired,

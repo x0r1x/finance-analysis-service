@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from finance_analysis.application.row_shift import move_address, shifted_binding_keys
 from finance_analysis.application.sheet_roles import load_sheet_roles
 from finance_analysis.domain.book import (
     SnapshotAxis,
@@ -132,6 +133,7 @@ def _binding_keys(
     def anchor(sheet, row, label):
         return sheet, row, norm(label or "")
 
+    offset = evidence.get("row_offset", 0)
     units = evidence["units"]
     prior_overlap = (previous_evidence or {}).get("overlap", {})
     previous_units = (previous_evidence or {}).get("units", {})
@@ -162,7 +164,8 @@ def _binding_keys(
         label_col = labels.get(row.sheet, {}).get(old["block_id"]) if old else None
         overlap = binding_sources.get(bkey) or prior_overlap.get(old_key)
         if overlap and old_cells:
-            old_cells = {c: old_cells[c] for c in overlap if c in old_cells}
+            allowed = {move_address(c, offset) for c in overlap}
+            old_cells = {c: old_cells[c] for c in allowed if c in old_cells}
         if same_publication:
             # Same strong ETag: this is a projection upgrade of the exact
             # same builder rows, including unmeasured headings.
@@ -209,7 +212,10 @@ def _binding_keys(
             if overlap:
                 binding_sources[bkey] = overlap
             if old_cells and new_cells and old_cells.keys() != new_cells.keys():
-                binding_sources[bkey] = sorted(old_cells.keys() & new_cells.keys())
+                binding_sources[bkey] = sorted(
+                    move_address(c, -offset)
+                    for c in old_cells.keys() & new_cells.keys()
+                )
         else:
             bkey = _issue_binding_key(row, path, build, occurrences, reserved)
         yield bkey
@@ -226,6 +232,7 @@ def project(
     current_evidence: dict | None = None,
     binding_sources: dict[str, list[str]] | None = None,
     same_publication: bool = False,
+    initial_publication: bool | None = None,
     retired_keys: frozenset[str] = frozenset(),
     decision_keys: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, list[dict]], list[dict]]:
@@ -387,17 +394,30 @@ def project(
                     }
                 )
 
-    identities = _binding_keys(
+    evidence = (
+        current_evidence if current_evidence is not None else binding_evidence(snapshot)
+    )
+    shifted = shifted_binding_keys(
+        previous_rows or [],
+        dim_rows,
+        previous_facts or [],
+        facts,
+        previous_evidence,
+        evidence,
+    )
+    if initial_publication is None:
+        initial_publication = (
+            not previous_rows and not decision_keys and not retired_keys
+        )
+    identities = shifted or _binding_keys(
         snapshot,
         previous_rows or [],
         retired_keys | decision_keys,
         previous_facts or [],
         facts,
         previous_evidence,
-        build,
-        current_evidence
-        if current_evidence is not None
-        else binding_evidence(snapshot),
+        None if initial_publication else build,
+        evidence,
         binding_sources if binding_sources is not None else {},
         same_publication,
     )
