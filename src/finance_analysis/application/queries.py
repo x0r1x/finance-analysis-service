@@ -22,7 +22,12 @@ from finance_analysis.domain.kernel import (
     names_of,
     parse_expression,
 )
-from finance_analysis.domain.kernel.currency import Amount, incompatible, read_amount
+from finance_analysis.domain.kernel.currency import (
+    Amount,
+    incompatible,
+    monetary_fact,
+    read_amount,
+)
 from finance_analysis.domain.kernel.expression import unit_power
 
 
@@ -158,13 +163,16 @@ class Queries:
             operands[name] = amount
             detail = {
                 "unit": row.get("unit"),
+                "unit_per": row.get("unit_per"),
                 "currency": row.get("currency"),
                 "scale": row.get("scale"),
                 "scale_factor": row.get("scale_factor"),
                 "normalized_value": _decimal_text(row.get("normalized_value")),
                 "normalized_value_supplied": row.get("normalized_value_supplied"),
             }
-            citations.append({**_citation(row), **detail})
+            citations.append(
+                {**_citation(row), "value": _decimal_text(amount.raw), **detail}
+            )
             inputs.append(
                 {
                     "name": name,
@@ -189,8 +197,8 @@ class Queries:
     async def _query_series_table(self, job_id: str, head: Head, where_sql: str):
         pin = await self.books.pin(job_id, head)
         sql = (
-            "SELECT row_key, binding_key, axis_id, period_id, cell_id, value_dec, normalized_value, "
-            "normalized_value_supplied, value_status, sheet, label, unit, currency, scale, scale_factor, "
+            "SELECT row_key, binding_key, axis_id, period_id, cell_id, value_raw, value_dec, normalized_value, "
+            "normalized_value_supplied, value_status, sheet, label, unit, unit_per, currency, scale, scale_factor, "
             "period_index, period_key_base, "
             "period_marker, period_start, period_end "
             f"FROM series {where_sql} ORDER BY period_index"
@@ -203,6 +211,10 @@ def _evaluate_expression(node, operands: dict[str, Amount]) -> dict:
     issue = incompatible(amounts)
     if issue == "empty_input":
         return {"result": None, "status": issue}
+    power = unit_power(node)
+    money = any(item.currency or monetary_fact("fact", item.unit) for item in amounts)
+    if not issue and money and power not in (0, 1):
+        issue = "unit_mismatch"
     if issue:
         error = {"result": None, "status": "unit_mismatch", "reason": issue}
         if issue == "currency_conflict":
@@ -221,7 +233,7 @@ def _evaluate_expression(node, operands: dict[str, Amount]) -> dict:
         if value is None:
             return {"result": None, "status": "empty_input"}
         values[name] = value
-    measure = amounts[0] if amounts and unit_power(node) == 1 else None
+    measure = amounts[0] if amounts and power == 1 else None
     factor = None
     if measure is not None and measure.factor is not None:
         factor = int(measure.factor) if same_scale else 1
@@ -229,6 +241,7 @@ def _evaluate_expression(node, operands: dict[str, Amount]) -> dict:
         "result": _decimal_text(evaluate(node, values)),
         "status": "succeeded",
         "unit": measure.unit if measure else None,
+        "unit_per": measure.unit_per if measure else None,
         "currency": measure.currency if measure else None,
         "scale_factor": factor,
     }

@@ -209,7 +209,14 @@ def _metric_amount(row: dict | None) -> Amount | None:
     """Метрика уже рассчитана. Множители её входов к результату не применяются."""
     if row is None:
         return None
-    return Amount(None, row.get("value"), row.get("unit"), row.get("currency"), None)
+    return Amount(
+        None,
+        row.get("value"),
+        row.get("unit"),
+        row.get("currency"),
+        row.get("scale_factor"),
+        unit_per=row.get("unit_per"),
+    )
 
 
 class Comparisons:

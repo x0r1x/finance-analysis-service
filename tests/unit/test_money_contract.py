@@ -5,7 +5,10 @@ from decimal import Decimal
 import pytest
 
 from finance_analysis.application.compare import Comparisons, _scenario_inputs
+from finance_analysis.application.queries import _evaluate_expression
 from finance_analysis.domain.calculation.cashflow.net_cash_flow import net_cash_flow
+from finance_analysis.domain.kernel import parse_expression
+from finance_analysis.domain.kernel.currency import read_amount
 
 PERIOD = {
     "axis_id": "a",
@@ -230,3 +233,144 @@ def test_ncf_refusal_is_local_to_the_period(fields, reason):
     assert (bad["status"], bad["reason"]) == ("not_computed", reason)
     assert bad["inputs"] == list(names)
     assert (good["value"], good["currency"]) == (Decimal(95), "RUB")
+
+
+def _flows(factor, financing=None):
+    names = ("operating_cash_flow", "investing_cash_flow", "financing_cash_flow")
+    facts = [
+        _fact(value, scale_factor=factor, normalized_value_supplied=False)
+        for value in ("110", "-20")
+    ]
+    facts.append(
+        dict(financing)
+        if financing is not None
+        else _fact("5", scale_factor=factor, normalized_value_supplied=False)
+    )
+    for name, fact in zip(names, facts, strict=True):
+        fact["row_key"] = name
+    data = {
+        "facts": facts,
+        "bindings": [_binding(k, k) for k in names],
+        "periods": [PERIOD],
+    }
+    return {**data, "rows": net_cash_flow(**data)["rows"]}
+
+
+@pytest.mark.parametrize("left_factor", [None, 1])
+def test_ncf_and_component_deltas_agree_on_scale(left_factor):
+    left, right = _flows(left_factor), _flows(1000)
+    for a, b, sign in ((left, right, 1), (right, left, -1)):
+        (metric,) = Comparisons._metric_deltas(a, b)
+        concepts = Comparisons._concept_deltas(a, b)
+        assert len(concepts) == 3
+        if left_factor is None:
+            for item in [*concepts, metric]:
+                assert item["delta_abs"] is item["delta_pct"] is None
+                assert item["reason"] == "scale_unconfirmed"
+        else:
+            assert (
+                Decimal(metric["delta_abs"])
+                == sum(Decimal(c["delta_abs"]) for c in concepts)
+                == sign * 94905
+            )
+
+
+def _expr(facts, text="a+b+c"):
+    return _evaluate_expression(
+        parse_expression(text),
+        {name: read_amount(fact) for name, fact in zip("abc", facts, strict=True)},
+    )
+
+
+@pytest.mark.parametrize("supplied", [True, False, None])
+@pytest.mark.parametrize(
+    ("raw", "stored", "expected"),
+    [
+        ("0.000001", "0.000001", "90.001"),
+        ("1.23456789", "1.234568", "1324.56789"),
+    ],
+)
+def test_ncf_and_expression_scale_projection_copy_once(supplied, raw, stored, expected):
+    side = _flows(
+        1,
+        _fact(
+            raw,
+            scale_factor=1000,
+            normalized_value=stored,
+            normalized_value_supplied=supplied,
+        ),
+    )
+    assert (
+        side["rows"][0]["value"]
+        == Decimal(_expr(side["facts"])["result"])
+        == Decimal(expected)
+    )
+
+
+@pytest.mark.parametrize("supplied", [True, None])
+def test_unexplained_normalization_is_not_mixed_with_unscaled_copies(supplied):
+    unknown = _fact(
+        "7",
+        scale_factor=None,
+        normalized_value="7000",
+        normalized_value_supplied=supplied,
+    )
+    side = _flows(None, unknown)
+    row = side["rows"][0]
+    assert row["value"] is None
+    for ordered in (side["facts"], reversed(side["facts"])):
+        expression = _expr(ordered)
+        assert expression["result"] is None
+        assert row["reason"] == expression["reason"] == "scale_unconfirmed"
+    (delta,) = _compare([unknown], [_fact("10", scale_factor=None)])
+    assert delta["delta_abs"] is delta["delta_pct"] is None
+    assert delta["reason"] == "scale_unconfirmed"
+
+
+@pytest.mark.parametrize("text", ["a/b+c", "c+a/b", "a*b+c", "(a/b-c)*b"])
+def test_money_cannot_be_added_to_a_ratio_or_product(text):
+    result = _expr(_flows(1000)["facts"], text)
+    assert result["result"] is None
+    assert result["status"] == "unit_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "unit"),
+    [
+        ("a/b*c", "-27.5", "money"),
+        ("a+b*10", "-90", "money"),
+        ("c+1", "6", "money"),
+        ("(a+b)/c", "18", None),
+    ],
+)
+def test_ratios_and_integer_literals_keep_their_dimensions(text, expected, unit):
+    result = _expr(_flows(1000)["facts"], text)
+    assert (result["result"], result["unit"]) == (expected, unit)
+
+
+def test_compare_price_per_distinct_units():
+    prices = [_fact("54", "EUR", unit="price", unit_per=per) for per in ("MWh", "MW")]
+    (row,) = _compare([prices[0]], [prices[1]])
+    assert row["delta_abs"] is row["delta_pct"] is None
+    assert row["reason"] == "unit_mismatch"
+    assert not _compare([prices[0]], [prices[0]])
+
+
+@pytest.mark.parametrize(
+    ("raw", "norm"), [("1.2345678901", "1234567.890123"), ("0", "0.000040")]
+)
+def test_legacy_quantization_accounts_for_both_decimal_columns(raw, norm):
+    fact = _fact(
+        raw,
+        scale_factor=1_000_000,
+        normalized_value=norm,
+        normalized_value_supplied=True,
+    )
+    assert read_amount(fact).value == Decimal(norm)
+    fact["normalized_value"] = Decimal(norm) + Decimal("0.0001")
+    assert read_amount(fact).problem == "scale_conflict"
+
+
+def test_dimensionless_products_keep_their_value():
+    facts = [_fact(v, None, unit="count") for v in ("2", "3", "4")]
+    assert _expr(facts, "a*b*c")["result"] == "24"

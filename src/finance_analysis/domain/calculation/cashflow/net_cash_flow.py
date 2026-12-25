@@ -26,9 +26,7 @@ from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
     aligned_keys,
     declared_concept,
-    unconfirmed_scale,
 )
-from finance_analysis.domain.mapping import one_scale as _one_scale
 from finance_analysis.domain.mapping import primaries as _primaries
 from finance_analysis.domain.mapping.rows.fact_reading import scale as _scale
 from finance_analysis.domain.model_types import sheet_name_key
@@ -79,21 +77,6 @@ def net_cash_flow(
             return _missing(name)
         chosen[name] = row
     watched = list(chosen.values())
-    if _scale_blocked(facts, watched):
-        rows = [_blank(period, "scale_unconfirmed") for period in periods]
-        return _with_book(
-            {
-                "metric": "ncf",
-                "rows": rows,
-                "needs_input": [],
-                "warnings": [],
-                "status": "not_computed",
-            },
-            rows,
-            facts,
-            watched,
-            book,
-        )
     aligned = aligned_keys(periods)
     measures, inputs = _interval_amounts(facts, watched, aligned)
     series = {
@@ -102,7 +85,17 @@ def net_cash_flow(
     warnings: list[dict] = []
     seen: set[str] = set()
     rows = []
-    for period in _periods_of(series, periods, aligned, facts, chosen, statement):
+    for period in _periods_of(
+        series, periods, aligned, facts, chosen, statement, measures
+    ):
+        own = (period["axis_id"], period["period_id"])
+        amounts = measures.get(aligned.get(own, own), [])
+        issue = incompatible(amounts, money_only=True)
+        row = _blank(period, "missing_input" if issue == "empty_input" else issue)
+        row["inputs"] = [name for name, _code in _SECTIONS]
+        if issue:
+            rows.append(row)
+            continue
         parts: list[Decimal] = []
         dashed: list[str] = []
         hole = False
@@ -120,14 +113,6 @@ def net_cash_flow(
         if hole:
             rows.append(_blank(period, "missing_input"))
             continue
-        own = (period["axis_id"], period["period_id"])
-        amounts = measures.get(aligned.get(own, own), [])
-        issue = incompatible(amounts, money_only=True)
-        row = _blank(period, issue)
-        row["inputs"] = [name for name, _code in _SECTIONS]
-        if issue:
-            rows.append(row)
-            continue
         for name in dashed:
             _once(
                 warnings,
@@ -139,6 +124,9 @@ def net_cash_flow(
         row["status"] = "computed"
         row["unit"] = "money"
         row["currency"] = amounts[0].currency if amounts else None
+        # Все подтверждённые шкалы уже приведены к базе. Сумма в исходной
+        # шкале листа остаётся без множителя, в том числе в :compare.
+        row["scale_factor"] = 1 if amounts and amounts[0].factor is not None else None
         rows.append(row)
     status = (
         "succeeded"
@@ -257,26 +245,6 @@ def _blank_fact(fact: dict) -> bool:
     return isinstance(raw, str) and raw.strip() in _DASH_TEXT
 
 
-def _scale_blocked(facts: list[dict], bindings: list[dict]) -> bool:
-    """Спор масштаба. Число листа без сырого значения спором не является."""
-
-    if not unconfirmed_scale(facts, bindings):
-        return False
-    for binding in bindings:
-        for fact in facts:
-            if fact.get("row_key") != binding.get("row_key"):
-                continue
-            if _one_scale(fact) != "unconfirmed":
-                continue
-            raw = fact.get("value_dec")
-            if raw is None:
-                raw = fact.get("value")
-            if raw in (None, ""):
-                continue
-            return True
-    return False
-
-
 def _interval_amounts(
     facts: list[dict], bindings: list[dict], aligned: dict
 ) -> tuple[dict[tuple, list[Amount]], list[dict]]:
@@ -290,13 +258,10 @@ def _interval_amounts(
         if binding is None:
             continue
         amount = read_amount(fact, binding)
-        # Копия сырого числа может попасть в допуск сравнения _sums с
-        # нормализованным. В расчёт передаём только подтверждённую нормализацию.
-        if fact.get("value_status") == "zero_explicit":
-            fact = {**fact, "value_dec": Decimal(0), "normalized_value": Decimal(0)}
-        elif fact.get("normalized_value_supplied") is False:
-            fact = {**fact, "normalized_value": None}
-        inputs.append(fact)
+        # _sums отвечает за периоды, дубли и нарастающий итог. Передаём
+        # готовую величину, чтобы он повторно не выбирал шкалу с иным допуском.
+        if amount.value is not None:
+            inputs.append({**fact, "normalized_value": amount.value, "scale_factor": 1})
         if amount.problem == "empty_input" and _blank_fact(fact):
             continue
         own = (fact["axis_id"], fact["period_id"])
@@ -331,8 +296,15 @@ def _periods_of(
     facts: list[dict],
     chosen: dict[str, dict],
     statement: frozenset[str],
+    measures: dict[tuple, list[Amount]],
 ) -> list[dict]:
-    have: set = set()
+    have = {
+        key
+        for key, amounts in measures.items()
+        if any(
+            item.problem in {"scale_conflict", "scale_unconfirmed"} for item in amounts
+        )
+    }
     for values in series.values():
         have.update(values)
     ordered = []

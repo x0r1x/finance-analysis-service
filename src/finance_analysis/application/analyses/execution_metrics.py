@@ -62,6 +62,7 @@ def _metric_inputs(metric, common, bindings, dim_rows):
             row["row_key"]: {
                 "unit": row.get("unit"),
                 "currency": row.get("currency"),
+                **({"scale": row.get("scale")} if metric == "ncf" else {}),
             }
             for row in dim_rows
             if row.get("row_key")

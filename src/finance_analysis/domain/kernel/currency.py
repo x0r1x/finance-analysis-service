@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation, localcontext
 
 # Денежная мера — только явные единицы builder. price — деньги за единицу (EUR/MWh).
 # Неизвестная единица и любой другой токен (rate, ratio, %, x, count, years, date)
 # деньгами не считаются: валюту книги туда не додумываем.
 _MONEY_UNITS = frozenset({"money", "price"})
+
+# Коды FCB из context.series.SCALE_FACTORS, не подписи листа.
+_SCALES = {"unit": 1, "k": 1000, "m": 1_000_000, "bn": 1_000_000_000}
+_HALF_QUANTUM = Decimal("0.0000005")  # normalized_value в Parquet — DECIMAL(38,6)
+_HALF_RAW_QUANTUM = Decimal("0.00000000005")  # value_dec — DECIMAL(38,10)
 
 
 def _named(value: str | None) -> str | None:
@@ -66,6 +71,7 @@ class Amount:
     currency: str | None
     factor: Decimal | None
     problem: str | None = None
+    unit_per: str | None = None
 
 
 def _number(value) -> Decimal | None:
@@ -83,12 +89,23 @@ def read_amount(fact: dict, row: dict | None = None) -> Amount:
 
     meta = row or {}
     unit = _unit(fact.get("unit") or meta.get("unit"))
+    per = _named(fact.get("unit_per") or meta.get("unit_per"))
     currency = _named(fact.get("currency") or meta.get("currency"))
     factor = fact.get("scale_factor")
     if factor is None:
         factor = meta.get("scale_factor")
+    named_scale = _SCALES.get(fact.get("scale") or meta.get("scale"))
+    if factor in (None, ""):
+        factor = named_scale
     scale = _number(factor)
-    raw = _number(fact.get("value_dec"))
+    # value_dec округлён до десяти знаков. При ×10⁶ даже ненулевой
+    # исходный кэш может выглядеть в нём как ноль.
+    cached = _number(
+        str(fact.get("value_raw") or "").replace(" ", "").replace(",", ".")
+    )
+    raw = cached
+    if raw is None:
+        raw = _number(fact.get("value_dec"))
     if raw is None:
         raw = _number(fact.get("value"))
     norm = _number(fact.get("normalized_value"))
@@ -100,23 +117,32 @@ def read_amount(fact: dict, row: dict | None = None) -> Amount:
         raw is None and (norm is None or supplied is False)
     ):
         return Amount(None, None, unit, currency, scale, "empty_input")
-    if factor not in (None, "") and (scale is None or scale <= 0):
-        return Amount(raw, None, unit, currency, scale, "scale_conflict")
+    amount = Amount(raw, raw, unit, currency, scale, unit_per=per)
+    if (factor is not None and (scale is None or scale <= 0)) or (
+        named_scale is not None and scale != named_scale
+    ):
+        return replace(amount, value=None, problem="scale_conflict")
     if raw is None:
-        return Amount(None, norm, unit, currency, scale)
-    if scale is None:
-        value = norm if supplied is not False and norm is not None else raw
-        return Amount(raw, value, unit, currency, scale)
+        # Старые факты без сырого кэша уже содержат итог в базовых единицах.
+        return replace(amount, value=norm, factor=Decimal(1))
     with localcontext() as ctx:
-        ctx.prec = 56
+        ctx.prec = 57
+        copied = norm is None or supplied is False or abs(norm - raw) <= _HALF_QUANTUM
+        if scale is None:
+            # FCB возвращает нормализованное поле и без множителя. В этом
+            # случае числа должны совпасть в пределах точности хранения.
+            if not copied:
+                return replace(amount, value=None, problem="scale_unconfirmed")
+            return amount
         product = raw * scale
-        # В Parquet value_dec имеет 10 знаков, normalized_value только 6.
-        if norm is not None and supplied is not False:
-            if abs(norm - product) <= Decimal("0.0000005"):
-                return Amount(raw, norm, unit, currency, scale)
-            if abs(norm - raw) > Decimal("0.0000005"):
-                return Amount(raw, None, unit, currency, scale, "scale_conflict")
-    return Amount(raw, product, unit, currency, scale)
+        if copied:
+            return replace(amount, value=product)
+        tolerance = _HALF_QUANTUM
+        if cached is None:
+            tolerance += _HALF_RAW_QUANTUM * scale
+        if norm is not None and abs(norm - product) <= tolerance:
+            return replace(amount, value=norm)
+        return replace(amount, value=None, problem="scale_conflict")
 
 
 def incompatible(amounts: Sequence[Amount], *, money_only: bool = False) -> str | None:
@@ -130,6 +156,8 @@ def incompatible(amounts: Sequence[Amount], *, money_only: bool = False) -> str 
     units = {item.unit for item in amounts}
     if len(units) > 1 or (money_only and not units <= {None, "money"}):
         return "unit_mismatch"
+    if len({item.unit_per for item in amounts}) > 1:
+        return "unit_mismatch"
     named = {item.currency.casefold() for item in amounts if item.currency}
     if len(named) > 1:
         return "currency_conflict"
@@ -137,6 +165,9 @@ def incompatible(amounts: Sequence[Amount], *, money_only: bool = False) -> str 
         return "currency_unconfirmed"
     if "scale_conflict" in problems:
         return "scale_conflict"
-    if len({item.factor is None and item.raw is not None for item in amounts}) > 1:
+    if (
+        "scale_unconfirmed" in problems
+        or len({item.factor is None for item in amounts}) > 1
+    ):
         return "scale_unconfirmed"
     return None

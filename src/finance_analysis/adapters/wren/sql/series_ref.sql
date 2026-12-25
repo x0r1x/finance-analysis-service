@@ -8,6 +8,7 @@
       f.period_id AS period_id,
       f.cell_id AS cell_id,
       CAST(f.value AS DOUBLE) AS value,
+      f.value_raw AS value_raw,
       f.value_dec AS value_dec,
       f.normalized_value AS normalized_value,
       f.normalized_value_supplied AS normalized_value_supplied,
@@ -17,6 +18,7 @@
       r.label_path_text AS label_path_text,
       r.kind AS kind,
       r.unit AS unit,
+      r.unit_per AS unit_per,
       r.currency AS currency,
       r.scale AS scale,
       r.scale_factor AS scale_factor,
@@ -38,9 +40,13 @@
     FROM (
       SELECT * FROM read_parquet('{fact}')
       UNION ALL BY NAME
-      SELECT CAST(NULL AS BOOLEAN) AS normalized_value_supplied WHERE FALSE
+      SELECT CAST(NULL AS BOOLEAN) AS normalized_value_supplied, CAST(NULL AS VARCHAR) AS value_raw WHERE FALSE
     ) f
-    JOIN read_parquet('{dim_row}') r
+    JOIN (
+      SELECT * FROM read_parquet('{dim_row}')
+      UNION ALL BY NAME
+      SELECT CAST(NULL AS VARCHAR) AS unit_per WHERE FALSE
+    ) r
       ON f.model_id = r.model_id AND f.build_key = r.build_key AND f.row_key = r.row_key
     JOIN read_parquet('{dim_period}') p
       ON f.model_id = p.model_id AND f.build_key = p.build_key
