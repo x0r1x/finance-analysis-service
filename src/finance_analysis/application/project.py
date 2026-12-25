@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -15,6 +15,7 @@ from finance_analysis.domain.book import (
     WorkbookSnapshot,
     binding_key,
     cell_id,
+    norm,
     parse_decimal_text,
 )
 from finance_analysis.domain.kernel import fold, resolve_currencies
@@ -41,10 +42,56 @@ def _text(value: str | None) -> str | None:
     return str(value)
 
 
+def _binding_keys(
+    snapshot: WorkbookSnapshot, previous: list[dict], decision_keys: frozenset[str]
+):
+    # Within a job the workbook bytes are unchanged. A new parser can
+    # reorder equal paths, move a row to another section or replace an axis.
+    # Carry over a key only for an unambiguous physical row and label.
+    def anchor(sheet, row, label):
+        return sheet, row, norm(label or "")
+
+    prior = defaultdict(dict)
+    for old in previous:
+        place = anchor(old["sheet"], old["row_num"], old["label"])
+        prior[place][old["row_key"]] = old["binding_key"]
+    counts = Counter(anchor(r.sheet, r.row, r.label) for r in snapshot.rows)
+    old_keys = Counter(r["binding_key"] for r in previous)
+    reserved = set(old_keys) | decision_keys
+    occurrences: Counter[str] = Counter()
+    for row in snapshot.rows:
+        path = list(row.label_path)
+        place = anchor(row.sheet, row.row, row.label)
+        candidates = prior[place]
+        # Side-by-side panels can repeat a label on one physical line.
+        # In that case require an exact row key within the same anchor.
+        bkey = (
+            next(iter(candidates.values()))
+            if len(candidates) == counts[place] == 1
+            else candidates.get(row.row_key)
+        )
+        if not bkey or old_keys[bkey] != 1:
+            # Reserve disappeared targets too. Their events remain in the
+            # journal and must never be replayed on a replacement duplicate.
+            family = binding_key(row.sheet, path, row.label, 0)
+            while True:
+                occurrence = occurrences[family]
+                occurrences[family] += 1
+                bkey = binding_key(row.sheet, path, row.label, occurrence)
+                if bkey not in reserved:
+                    break
+            reserved.add(bkey)
+        yield bkey
+
+
 def project(
-    snapshot: WorkbookSnapshot, *, model_id: str, build: str
+    snapshot: WorkbookSnapshot,
+    *,
+    model_id: str,
+    build: str,
+    previous_rows: list[dict] | None = None,
+    decision_keys: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, list[dict]], list[dict]]:
-    occurrences: Counter[tuple] = Counter()
     dim_rows: list[dict] = []
     dim_periods: list[dict] = []
     facts: list[dict] = []
@@ -105,12 +152,9 @@ def project(
                 }
             )
 
-    for row in snapshot.rows:
+    identities = _binding_keys(snapshot, previous_rows or [], decision_keys)
+    for row, bkey in zip(snapshot.rows, identities, strict=True):
         path = list(row.label_path)
-        occ_key = (row.sheet, tuple(path), row.label)
-        occurrence = occurrences[occ_key]
-        occurrences[occ_key] += 1
-        bkey = binding_key(row.sheet, path, row.label, occurrence)
         hints = row.hints or {}
         dim_rows.append(
             {
@@ -207,6 +251,13 @@ def project(
                         "value_status": status or "empty",
                     }
                 )
+
+    warnings.extend(
+        {"code": "binding_review_required", "params": {"binding_key": missing}}
+        for missing in sorted(
+            decision_keys.difference(r["binding_key"] for r in dim_rows)
+        )
+    )
 
     resolved = resolve_currencies(
         [(row["kind"], row.get("currency"), row.get("unit")) for row in dim_rows]

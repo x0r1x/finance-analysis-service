@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 
@@ -163,8 +164,27 @@ async def perform_load(
         return head
     attempt = str(ULID())
 
+    previous = await self.books.dataset_rows(job_id, head, "dim_row") if head else []
+    decision_keys = frozenset(
+        key
+        for event in events
+        if (key := event.get("binding_key") or event.get("target"))
+        and (
+            event.get("binding_key")
+            or event.get("type")
+            in {"sign.set", "unit.set", "concept.set", "concept.confirmed"}
+        )
+        and key != "book"
+    )
+
     def _project():
-        return project(snapshot, model_id=job_id, build=build)
+        return project(
+            snapshot,
+            model_id=job_id,
+            build=build,
+            previous_rows=previous,
+            decision_keys=decision_keys,
+        )
 
     tables, projection_warnings = await anyio.to_thread.run_sync(
         _project, limiter=self._cpu
@@ -196,6 +216,12 @@ async def perform_load(
         )
     except AlreadyExists:
         manifest = await self.books.manifest(job_id, build)
+        # A return to an immutable build must use its published identities,
+        # even if the intervening snapshot was missing a row.
+        if head:
+            tables["dim_row"] = await self.books.dataset_rows(
+                job_id, replace(head, build_key=build), "dim_row"
+            )
     previous_manifest = None
     if head is not None:
         try:

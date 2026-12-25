@@ -28,8 +28,8 @@ def _dictionaries_stamp(path: Path | None = None) -> str:
     return hashlib.sha256(body).hexdigest()[:12]
 
 
-# Поколение 6 — адрес ячейки транспонированной оси. Суффикс — dictionaries.yaml.
-FAS_PROJECTION_VERSION = f"8:{_dictionaries_stamp()}"
+# Поколение 9 сохраняет владельцев решений при смене публикации. Суффикс — dictionaries.yaml.
+FAS_PROJECTION_VERSION = f"9:{_dictionaries_stamp()}"
 
 _WS = re.compile(r"\s+")
 
