@@ -213,11 +213,7 @@ async def perform_load(
         and key != "book"
     )
 
-    # Legacy builds scanned occurrences from zero, skipping reserved keys.
-    # The total issued plus journal keys bounds their highest possible slot.
-    floor = head.next_binding_occurrence if head else 0
-    if head and not floor:
-        floor = len(previous) + len(retired) + len(decision_keys)
+    evidence = binding_evidence(snapshot)
 
     def _project():
         return project(
@@ -227,7 +223,7 @@ async def perform_load(
             previous_rows=previous,
             previous_facts=previous_facts,
             previous_evidence=(previous_manifest or {}).get("binding_evidence"),
-            occurrence_floor=floor,
+            current_evidence=evidence,
             same_publication=same_publication,
             retired_keys=retired,
             decision_keys=decision_keys,
@@ -254,7 +250,7 @@ async def perform_load(
         "builder_warnings": [str(item) for item in summary.warnings],
         "builder_counters": summary.counters,
         "warnings": projection_warnings,
-        "binding_evidence": binding_evidence(snapshot),
+        "binding_evidence": evidence,
         "loaded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "loader_version": FAS_VERSION,
         "fence": fence,
@@ -319,13 +315,11 @@ async def perform_load(
             keys.derived_done(job_id, build, derive), dumps(done)
         )
     await self.glossary.note_bindings(job_id, derived["bindings"])
-    # Even an immutable rollback advances the job's high-water mark.
-    # Never reissue an old occurrence. The head need only list the latest
-    # departures and missing decision targets, not every prior publication.
+    # Build-scoped issuance prevents key reuse after rollback or a
+    # failed publication. Keep only recent departures and missing targets.
     active = {row["binding_key"] for row in tables["dim_row"]}
     departed = {row["binding_key"] for row in previous} - active
     body = {
-        "next_binding_occurrence": floor + len(tables["dim_row"]) + len(decision_keys),
         "retired_binding_keys": sorted(departed | (decision_keys - active)),
         "binding_review": sorted(decision_keys - active),
         "build_key": build,

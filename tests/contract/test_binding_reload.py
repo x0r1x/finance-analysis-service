@@ -137,7 +137,19 @@ async def test_same_row_side_tables_require_distinct_identity(builder):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "case", ["rollback", "side", "same_key_new_columns", "empty", "bridge", "churn"]
+    "case",
+    [
+        "rollback",
+        "side",
+        "same_key_new_columns",
+        "empty",
+        "bridge",
+        "churn",
+        "wide",
+        "wide_same_label",
+        "interrupted",
+        "first_interrupted",
+    ],
 )
 async def test_invisible_owner_cannot_donate_a_decision(
     local_service, monkeypatch, case
@@ -192,39 +204,21 @@ async def test_invisible_owner_cannot_donate_a_decision(
         return head, {row["row_key"]: row["binding_key"] for row in catalog}
 
     if case == "empty":
-        # Only an empty column is common to both panels.
-        def blank(row, index):
-            series = row.series[0]
-            values = list(series.values)
-            statuses = list(series.value_statuses)
-            values[index] = None
-            statuses[index] = "empty"
-            series = replace(
-                series, values=tuple(values), value_statuses=tuple(statuses)
-            )
-            return replace(row, series=(series,))
+        first, replacement, right = _blank_joint(first, replacement, left, right)
+    if case.startswith("wide"):
+        first = replace(first, label_col=2)
+        replacement = replace(replacement, label_col=14 if case == "wide" else 2)
 
-        first = blank(first, -1)
-        replacement = blank(replacement, 0)
-        right = replace(
-            right,
-            periods=(
-                replace(right.periods[0], col=left.periods[-1].col),
-                *right.periods[1:],
-            ),
-        )
-
-    initial, keys = await load("first", first, common)
+    interrupted = case in {"interrupted", "first_interrupted"}
+    version, owner = "first", first
+    if interrupted:
+        await _interrupt_load(service, monkeypatch, load, first, common, added, case)
+        version, owner = "new", added
+    initial, keys = await load(version, owner, common)
     if case == "churn":
-        issued = {keys[first.row_key]}
-        for i in range(4):
-            head, _ = await load(f"absent-{i}", common)
-            assert len(head.retired_binding_keys) <= 1
-            _, visible = await load(f"present-{i}", first, common)
-            assert visible[first.row_key] not in issued
-            issued.add(visible[first.row_key])
+        await _check_retired(load, first, common, keys[first.row_key])
         return
-    target = keys[first.row_key]
+    target = keys[owner.row_key]
     if case == "rollback":
         await load("partial", common)
         _, later = await load("new", added, common)
@@ -258,9 +252,14 @@ async def test_invisible_owner_cannot_donate_a_decision(
         interim, pending = await load("no-axis", mid, common)
         assert target not in pending.values()
         assert target in interim.binding_review
-    if case == "rollback":
+    if case.startswith("wide"):
+        wide = replace(first, series=first.series + replacement.series)
+        _, expanded = await load("wide", wide, common)
+        assert expanded[first.row_key] == target
+    if interrupted or case == "rollback":
         head, restored = await load("first", first, common)
-        assert head.build_key == initial.build_key and restored == keys
+        assert (head.build_key == initial.build_key) == (not interrupted)
+        assert (restored == keys) == (not interrupted)
     else:
         head, restored = await load("replacement", replacement, common)
     assert head.state_seq == 1
@@ -274,16 +273,73 @@ async def test_invisible_owner_cannot_donate_a_decision(
         "code": "binding_review_required",
         "params": {"binding_key": target},
     } in manifest["warnings"]
+    if interrupted or case.startswith("wide"):
+        back, owners = await load(version, owner, common)
+        assert back.build_key == initial.build_key and owners == keys
+        assert not back.binding_review
+        rows = await service.books.dataset_rows(JOB, back, "row_semantics")
+        assert [
+            r["row_key"]
+            for r in rows
+            if json.loads(r["evidence_json"]).get("unit") == "money"
+        ] == [owner.row_key]
 
 
-def _unit_snapshot(*, as_unit, cache="тыс. руб.", col=8, role="unit"):
+def _blank_joint(first, replacement, left, right):
+    # Only an empty column is common to both panels.
+    def blank(row, index):
+        series = row.series[0]
+        values = list(series.values)
+        statuses = list(series.value_statuses)
+        values[index] = None
+        statuses[index] = "empty"
+        series = replace(series, values=tuple(values), value_statuses=tuple(statuses))
+        return replace(row, series=(series,))
+
+    first = blank(first, -1)
+    replacement = blank(replacement, 0)
+    right = replace(
+        right,
+        periods=(
+            replace(right.periods[0], col=left.periods[-1].col),
+            *right.periods[1:],
+        ),
+    )
+
+    return first, replacement, right
+
+
+async def _interrupt_load(service, monkeypatch, load, first, common, added, case):
+    if case == "interrupted":
+        await load("seed", replace(added, row=added.row + 200), common)
+
+    async def fail_after_manifest(*args, **kwargs):
+        raise InterruptedError("derive")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_derive", fail_after_manifest)
+        with pytest.raises(InterruptedError, match="derive"):
+            await load("first", first, common)
+
+
+async def _check_retired(load, first, common, initial):
+    issued = {initial}
+    for i in range(4):
+        head, _ = await load(f"absent-{i}", common)
+        assert len(head.retired_binding_keys) <= 1
+        _, visible = await load(f"present-{i}", first, common)
+        assert visible[first.row_key] not in issued
+        issued.add(visible[first.row_key])
+
+
+def _unit_snapshot(*, as_unit, cache="тыс. руб.", col=8, role="unit", label_col=3):
     # An input formerly read as a series value is now a local row attribute.
     block = "parameters" if as_unit else "costs"
     columns = (12, 13) if as_unit else (8, 9)
     data = {
         "sheet": "Budget",
         "block_id": block,
-        "label_col": 3,
+        "label_col": label_col,
         "kind": "params",
         "periods": [{"col": c, "period_key": f"p{c}"} for c in columns],
         "rows": [
@@ -312,10 +368,20 @@ def _unit_snapshot(*, as_unit, cache="тыс. руб.", col=8, role="unit"):
 
 
 @pytest.mark.parametrize(
-    "change", [{}, {"cache": ""}, {"cache": "USD"}, {"col": 7}, {"role": "note"}]
+    "change",
+    [
+        {},
+        {"cache": ""},
+        {"cache": "USD"},
+        {"col": 7},
+        {"role": "note"},
+        {"label_col": 6},
+        {"label_col": None},
+    ],
 )
 def test_unit_cell_must_confirm_the_same_source(change):
-    old, _ = project(_unit_snapshot(as_unit=False), model_id=JOB, build="a")
+    source = _unit_snapshot(as_unit=False)
+    old, _ = project(source, model_id=JOB, build="a")
     key = old["dim_row"][0]["binding_key"]
     current, warnings = project(
         _unit_snapshot(as_unit=True, **change),
@@ -323,6 +389,7 @@ def test_unit_cell_must_confirm_the_same_source(change):
         build="b",
         previous_rows=old["dim_row"],
         previous_facts=old["fact_observation"],
+        previous_evidence=binding_evidence(source),
         decision_keys=frozenset({key}),
     )
     assert (current["dim_row"][0]["binding_key"] == key) == (not change)

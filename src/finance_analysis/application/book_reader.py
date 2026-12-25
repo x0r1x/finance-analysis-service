@@ -97,7 +97,6 @@ class BookReader:
             mdl_version=str(payload.get("mdl_version") or "1"),
             fence=int(payload.get("fence") or 0),
             token=meta.etag,
-            next_binding_occurrence=int(payload.get("next_binding_occurrence", 0)),
             retired_binding_keys=tuple(payload.get("retired_binding_keys", ())),
             binding_review=tuple(payload.get("binding_review", ())),
         )

@@ -85,7 +85,6 @@ class Head:
     mdl_version: str = "1"
     fence: int = 0
     token: str | None = None
-    next_binding_occurrence: int = 0
     retired_binding_keys: tuple[str, ...] = ()
     binding_review: tuple[str, ...] = ()
 
@@ -97,7 +96,6 @@ class Head:
             "versions": self.versions,
             "mdl_version": self.mdl_version,
             "fence": self.fence,
-            "next_binding_occurrence": self.next_binding_occurrence,
             "retired_binding_keys": list(self.retired_binding_keys),
             "binding_review": list(self.binding_review),
         }

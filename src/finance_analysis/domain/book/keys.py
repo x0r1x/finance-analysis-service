@@ -28,8 +28,8 @@ def _dictionaries_stamp(path: Path | None = None) -> str:
     return hashlib.sha256(body).hexdigest()[:12]
 
 
-# Поколение 11 сверяет заполненные источники привязок. Суффикс — dictionaries.yaml.
-FAS_PROJECTION_VERSION = f"11:{_dictionaries_stamp()}"
+# Поколение 12 отделяет выдачу новых ключей по сборкам. Суффикс — dictionaries.yaml.
+FAS_PROJECTION_VERSION = f"12:{_dictionaries_stamp()}"
 
 _WS = re.compile(r"\s+")
 
@@ -38,9 +38,20 @@ def norm(value: str) -> str:
     return _WS.sub(" ", value.casefold()).strip()
 
 
-def binding_key(sheet: str, label_path: list[str], label: str, occurrence: int) -> str:
+def binding_key(
+    sheet: str,
+    label_path: list[str],
+    label: str,
+    occurrence: int,
+    *,
+    issued_in: str | None = None,
+) -> str:
     path = norm(" › ".join(label_path))
     material = SEP.join([norm(sheet), path, norm(label), str(occurrence)])
+    # A manifest may survive a failed load without ever becoming head.
+    # Distinct builds must not mint the same key from the same predecessor.
+    if issued_in is not None:
+        material = SEP.join([material, issued_in])
     return hashlib.sha1(material.encode("utf-8")).hexdigest()
 
 

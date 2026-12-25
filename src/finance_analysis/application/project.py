@@ -103,6 +103,17 @@ def _same_source(before, after, old_unit, new_unit):
     return unit == [cell, sha256_bytes(raw.encode())]
 
 
+def _issue_binding_key(row, path, build, occurrences, reserved):
+    family = binding_key(row.sheet, path, row.label, 0)
+    while True:
+        occurrence = occurrences[family]
+        occurrences[family] += 1
+        key = binding_key(row.sheet, path, row.label, occurrence, issued_in=build)
+        if key not in reserved:
+            reserved.add(key)
+            return key
+
+
 def _binding_keys(
     snapshot,
     previous,
@@ -110,7 +121,8 @@ def _binding_keys(
     previous_facts,
     facts,
     previous_evidence,
-    occurrence_floor,
+    build,
+    evidence,
     same_publication,
 ):
     # Within a job the workbook bytes are unchanged. A new parser can
@@ -119,9 +131,8 @@ def _binding_keys(
     def anchor(sheet, row, label):
         return sheet, row, norm(label or "")
 
-    units = (
-        binding_evidence(snapshot)["units"] if previous and not same_publication else {}
-    )
+    units = evidence["units"]
+    prior_overlap = (previous_evidence or {}).get("overlap", {})
     previous_units = (previous_evidence or {}).get("units", {})
     labels = (previous_evidence or {}).get("labels", {})
     before = _sources(previous_facts)
@@ -145,16 +156,24 @@ def _binding_keys(
             old_key = next(iter(candidates))
         old = candidates.get(old_key)
         bkey = old["binding_key"] if old else None
-        # A different panel can replace the only visible name on a line.
-        # Require overlapping worksheet coordinates even for equal row keys.
+        old_cells = before.get(old_key)
+        new_cells = after.get(row.row_key)
+        label_col = labels.get(row.sheet, {}).get(old["block_id"]) if old else None
+        overlap = prior_overlap.get(old_key)
+        if overlap and old_cells:
+            old_cells = {c: old_cells[c] for c in overlap if c in old_cells}
         if same_publication:
             # Same strong ETag: this is a projection upgrade of the exact
             # same builder rows, including unmeasured headings.
             if row.row_key != old_key:
                 bkey = None
+        elif label_col and label_col != row.label_col:
+            # A measured cell (or reclassified unit) cannot override a
+            # conflicting or lost physical label, even for the same row key.
+            bkey = None
         elif bkey and not _same_source(
-            before.get(old_key),
-            after.get(row.row_key),
+            old_cells,
+            new_cells,
             previous_units.get(old_key),
             units.get(row.row_key),
         ):
@@ -171,29 +190,27 @@ def _binding_keys(
                 and old["kind"] == row.kind
                 and old["label_path_json"] == json.dumps(path, ensure_ascii=False)
             )
-            label_col = labels.get(row.sheet, {}).get(row.block_id)
             if previous_evidence is None:
                 unchanged = unchanged and bkey not in reserved_keys
             else:
                 unchanged = (
                     unchanged
                     and label_col
-                    and label_col == row.label_col
                     and previous_units.get(old_key) == units.get(row.row_key)
                 )
             if not unchanged:
                 bkey = None
-        if not bkey or old_keys[bkey] != 1:
-            # Reserve disappeared targets too. Their events remain in the
-            # journal and must never be replayed on a replacement duplicate.
-            family = binding_key(row.sheet, path, row.label, 0)
-            while True:
-                occurrence = occurrence_floor + occurrences[family]
-                occurrences[family] += 1
-                bkey = binding_key(row.sheet, path, row.label, occurrence)
-                if bkey not in reserved:
-                    break
-            reserved.add(bkey)
+        if bkey and old_keys[bkey] == 1:
+            # New columns in a wider series do not prove continuity on
+            # their own. Keep only the shared subset for the next reload.
+            if same_publication and overlap:
+                evidence.setdefault("overlap", {})[row.row_key] = overlap
+            elif old_cells and new_cells and not new_cells.keys() <= old_cells.keys():
+                evidence.setdefault("overlap", {})[row.row_key] = sorted(
+                    old_cells.keys() & new_cells.keys()
+                )
+        else:
+            bkey = _issue_binding_key(row, path, build, occurrences, reserved)
         yield bkey
 
 
@@ -205,7 +222,7 @@ def project(
     previous_rows: list[dict] | None = None,
     previous_facts: list[dict] | None = None,
     previous_evidence: dict | None = None,
-    occurrence_floor: int = 0,
+    current_evidence: dict | None = None,
     same_publication: bool = False,
     retired_keys: frozenset[str] = frozenset(),
     decision_keys: frozenset[str] = frozenset(),
@@ -375,7 +392,10 @@ def project(
         previous_facts or [],
         facts,
         previous_evidence,
-        occurrence_floor,
+        build,
+        current_evidence
+        if current_evidence is not None
+        else binding_evidence(snapshot),
         same_publication,
     )
     for dim, key in zip(dim_rows, identities, strict=True):
