@@ -701,3 +701,79 @@ def test_shifted_wide_row_preserves_source_restriction(side):
     assert (current["dim_row"][0]["binding_key"] == key) == (side == "left")
     assert bool(warnings) == (side == "right")
     assert limits == {key: ["Отчёт!F10"]}
+
+
+@pytest.mark.parametrize("delta", [-2, -1, 1, 2])
+@pytest.mark.parametrize("identical", [False, True])
+@pytest.mark.parametrize(
+    "change", ["", "partial", "cache", "missing", "status", "header"]
+)
+def test_unproved_header_move_cannot_reassign_an_occupied_address(
+    delta, identical, change
+):
+    def adjacent(move):
+        book = _moved_table(move, change=change)
+        rows = list(book.rows)
+        for i in range(2):
+            row = rows[i]
+            n = 10 + i * abs(delta) + move
+            rows[i] = replace(
+                row,
+                row=n,
+                row_key=f"{row.sheet}|{n}|{row.block_id}",
+                label="Аренда",
+                label_path=(f"Договор {0 if identical else i}",),
+                series=rows[0].series if identical else row.series,
+            )
+        return replace(book, rows=tuple(rows))
+
+    original = adjacent(0)
+    old, _ = project(original, model_id=JOB, build="initial")
+    owner = 1 if delta > 0 else 0
+    key = old["dim_row"][owner]["binding_key"]
+    moved, warnings = project(
+        adjacent(delta),
+        model_id=JOB,
+        build="after",
+        previous_rows=old["dim_row"],
+        previous_facts=old["fact_observation"],
+        previous_evidence=binding_evidence(original),
+        decision_keys=frozenset({key}),
+    )
+    targets = [r["row_num"] for r in moved["dim_row"] if r["binding_key"] == key]
+    assert targets == ([] if change else [10 + owner * abs(delta) + delta])
+    assert bool(warnings) == bool(change)
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("swap", [False, True])
+def test_duplicate_paths_distinguish_a_swap_from_a_section_rename(legacy, swap):
+    book = _moved_table()
+    paths = ("Север", "Юг", "Магазин")
+
+    def table(sections):
+        return replace(
+            book,
+            rows=tuple(
+                replace(r, label="Rent", label_path=(p,))
+                for r, p in zip(book.rows, sections, strict=True)
+            ),
+        )
+
+    original = table(paths)
+    changed = table(("Юг", "Север", "Магазин") if swap else ("Аренда",) * 3)
+    old, _ = project(original, model_id=JOB, build="before")
+    keys = [r["binding_key"] for r in old["dim_row"]]
+    new, warnings = project(
+        changed,
+        model_id=JOB,
+        build="after",
+        previous_rows=old["dim_row"],
+        previous_facts=old["fact_observation"],
+        previous_evidence=None if legacy else binding_evidence(original),
+        decision_keys=frozenset(keys),
+    )
+    current = [r["binding_key"] for r in new["dim_row"]]
+    assert current[2] == keys[2]
+    assert set(current) & set(keys[:2]) == (set() if swap else set(keys[:2]))
+    assert len(warnings) == (2 if swap else 0)

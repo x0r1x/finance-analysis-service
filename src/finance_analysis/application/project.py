@@ -7,7 +7,11 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from finance_analysis.application.row_shift import move_address, shifted_binding_keys
+from finance_analysis.application.row_shift import (
+    move_address,
+    occupied_by_duplicate,
+    shifted_binding_keys,
+)
 from finance_analysis.application.sheet_roles import load_sheet_roles
 from finance_analysis.domain.book import (
     SnapshotAxis,
@@ -126,6 +130,7 @@ def _binding_keys(
     evidence,
     binding_sources,
     same_publication,
+    ambiguous,
 ):
     # Within a job the workbook bytes are unchanged. A new parser can
     # reorder equal paths, move a row to another section or replace an axis.
@@ -171,7 +176,7 @@ def _binding_keys(
             # same builder rows, including unmeasured headings.
             if row.row_key != old_key:
                 bkey = None
-        elif label_col and label_col != row.label_col:
+        elif row.row_key in ambiguous or (label_col and label_col != row.label_col):
             # A measured cell (or reclassified unit) cannot override a
             # conflicting or lost physical label, even for the same row key.
             bkey = None
@@ -420,6 +425,9 @@ def project(
         evidence,
         binding_sources if binding_sources is not None else {},
         same_publication,
+        occupied_by_duplicate(previous_rows, dim_rows)
+        if previous_rows and not same_publication
+        else set(),
     )
     for dim, key in zip(dim_rows, identities, strict=True):
         dim["binding_key"] = key

@@ -97,3 +97,64 @@ def shifted_binding_keys(
         return None
     after["row_offset"] = offset + delta
     return keys
+
+
+def _families(rows: list[dict]) -> dict[tuple[str, str], list[dict]]:
+    grouped: dict[tuple[str, str], list[dict]] = {}
+    for row in rows:
+        family = (row["sheet"], norm(row["label"] or ""))
+        grouped.setdefault(family, []).append(row)
+    return grouped
+
+
+def _header_conflict(old: dict, new: dict, before: set[int], after: set[int]) -> bool:
+    headers = []
+    for row in (old, new):
+        block = row["block_id"] or ""
+        match = re.fullmatch(re.escape(row["sheet"]) + r"!r([0-9]+)", block)
+        if not match:
+            return False
+        headers.append(int(match[1]))
+    delta = headers[1] - headers[0]
+    n = new["row_num"]
+    return bool(delta and (n - delta in before or n + delta in after))
+
+
+def _conflicts(old: list[dict], new: list[dict]) -> set[str]:
+    # A body can move without its header. A shifted set of same-named
+    # rows or a competing path rules out a unique physical match.
+    prior = {(r["row_num"], r["row_key"]): r for r in old}
+    by_number = {r["row_num"]: r for r in old}
+    before = set(by_number)
+    after = {r["row_num"] for r in new}
+    delta = min(after) - min(before)
+    if delta and {n + delta for n in before} == after:
+        return {r["row_key"] for r in new}
+    paths = {r["label_path_json"] for r in old}
+    next_paths = {r["label_path_json"] for r in new}
+    ambiguous: set[str] = set()
+    for row in new:
+        # Same-line panels already require an exact row key.
+        other = prior.get((row["row_num"], row["row_key"])) or by_number.get(
+            row["row_num"]
+        )
+        if not other:
+            continue
+        a = other["label_path_json"]
+        b = row["label_path_json"]
+        if (a != b and a in next_paths and b in paths) or _header_conflict(
+            other, row, before, after
+        ):
+            ambiguous.add(row["row_key"])
+    return ambiguous
+
+
+def occupied_by_duplicate(previous: list[dict], rows: list[dict]) -> set[str]:
+    """After a failed catalogue move the same address may now hold a neighbour."""
+    ambiguous: set[str] = set()
+    prior = _families(previous)
+    for family, new in _families(rows).items():
+        old = prior.get(family)
+        if old and not len(old) == len(new) == 1:
+            ambiguous.update(_conflicts(old, new))
+    return ambiguous
