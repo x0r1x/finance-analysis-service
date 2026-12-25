@@ -265,15 +265,31 @@ async def test_handoff_replay_preserves_open_admission(
 
 
 @pytest.mark.parametrize("cancel", [True, False])
+@pytest.mark.parametrize("lost_third", [False, True])
 async def test_recover_interrupted_handoff(
-    settings, redis_runtime, local_service, monkeypatch, cancel
+    settings, redis_runtime, local_service, monkeypatch, cancel, lost_third
 ):
     """Между LPOP и XADD процесс погиб. Отмена не должна оставить вечный held."""
     async with _bound(settings, redis_runtime) as jobs:
         redis = jobs.redis
         actor = Actor(user_id="handoff")
         count, wait = fair_keys(INTERACTIVE, actor.user_id)
-        first, second, third = [await _submit_once(jobs, actor) for _ in range(3)]
+        first, second = [await _submit_once(jobs, actor) for _ in range(2)]
+        if lost_third:
+            saved = []
+
+            async def before_push(_redis, _queue, _user, payload):
+                saved.append(payload["op_id"])
+                raise redis_async.ConnectionError("before RPUSH")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(jobs_mod.fairness, "push_waiting", before_push)
+                with pytest.raises(redis_async.ConnectionError, match="before RPUSH"):
+                    await _submit_once(jobs, actor)
+            (third,) = saved
+            assert (await read_op(jobs.store, third))["status"] == "running"
+        else:
+            third = await _submit_once(jobs, actor)
         other = await _submit_once(jobs, Actor(user_id="other"))
         for op_id in (second, third):
             await _backdate(jobs.store, op_id)
@@ -291,7 +307,8 @@ async def test_recover_interrupted_handoff(
         assert (await read_op(jobs.store, first))["status"] == "succeeded"
         held = f"fas:fair:held:{INTERACTIVE}:{actor.user_id}"
         assert _text(await redis.get(held)) == second
-        assert _wait_ids(await redis.lrange(wait, 0, -1)) == [third]
+        waiting = [] if lost_third else [third]
+        assert _wait_ids(await redis.lrange(wait, 0, -1)) == waiting
         assert await holders_in_stream(redis, INTERACTIVE, actor.user_id) == 0
         if cancel:
             result = await local_service.ops.cancel_op(second, actor)
@@ -303,12 +320,18 @@ async def test_recover_interrupted_handoff(
         if not cancel:
             await _run_next(redis, second)
         assert _op_ids(await redis.xrange(INTERACTIVE)) == [*expected, third]
+        if lost_third:
+            fourth = await _submit_once(jobs, actor)
+            assert _wait_ids(await redis.lrange(wait, 0, -1)) == [fourth]
         # Позднее продолжение прежней передачи не может вернуть B в поток.
         assert not await tasks_mod._deliver(
             runtime_mod.RUNTIME, actor.user_id, interrupted
         )
         await _run_next(redis, third)
         assert (await read_op(jobs.store, third))["status"] == "succeeded"
+        if lost_third:
+            assert _op_ids(await redis.xrange(INTERACTIVE)) == [*expected, third, fourth]
+            await _run_next(redis, fourth)
         assert await redis.get(f"fas:commit:{first}") == b"1"
         assert await redis.get(f"fas:commit:{second}") == (None if cancel else b"1")
         assert int(await redis.get(count)) == 0

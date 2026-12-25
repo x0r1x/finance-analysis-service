@@ -213,7 +213,9 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
         if await _deliver(rt, user, chosen):
             return 1
         return 0
-    if head is not None:
+    # После сбоя RPUSH очередь может быть пуста при незавершённой передаче.
+    # Сначала разрешаем прежний резерв и атомарно выбираем нового владельца.
+    if head is not None or reserved is not None:
         await _park(redis, user, lost)
         nxt = await release_if_holder_gone(
             redis,
