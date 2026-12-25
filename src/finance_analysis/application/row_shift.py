@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from itertools import groupby
 
 from finance_analysis.domain.book import norm
 
@@ -120,6 +121,21 @@ def _header_conflict(old: dict, new: dict, before: set[int], after: set[int]) ->
     return bool(delta and (n - delta in before or n + delta in after))
 
 
+def _moved_body(before: set[int], after: set[int]) -> set[int]:
+    """A translated run must lose and gain a position, even among stationary peers."""
+    if before == after or len(before) != len(after):
+        return set()
+    moved: set[int] = set()
+    positions = zip(sorted(before), sorted(after), strict=True)
+    for delta, pairs in groupby(positions, key=lambda pair: pair[1] - pair[0]):
+        if not delta:
+            continue
+        run = {new for _, new in pairs}
+        if run - before and any(n - delta not in after for n in run):
+            moved.update(run)
+    return moved
+
+
 def _conflicts(old: list[dict], new: list[dict]) -> set[str]:
     # A body can move without its header. A shifted set of same-named
     # rows or a competing path rules out a unique physical match.
@@ -127,11 +143,12 @@ def _conflicts(old: list[dict], new: list[dict]) -> set[str]:
     by_number = {r["row_num"]: r for r in old}
     before = set(by_number)
     after = {r["row_num"] for r in new}
-    delta = min(after) - min(before)
-    if delta and {n + delta for n in before} == after:
-        return {r["row_key"] for r in new}
-    paths = {r["label_path_json"] for r in old}
-    next_paths = {r["label_path_json"] for r in new}
+    moved = _moved_body(before, after)
+    # A repeated path at an unchanged address is not a competing owner.
+    left = {(r["row_num"], r["label_path_json"]) for r in old}
+    right = {(r["row_num"], r["label_path_json"]) for r in new}
+    departed = {p for _, p in left - right}
+    arrived = {p for _, p in right - left}
     ambiguous: set[str] = set()
     for row in new:
         # Same-line panels already require an exact row key.
@@ -142,8 +159,10 @@ def _conflicts(old: list[dict], new: list[dict]) -> set[str]:
             continue
         a = other["label_path_json"]
         b = row["label_path_json"]
-        if (a != b and a in next_paths and b in paths) or _header_conflict(
-            other, row, before, after
+        if (
+            row["row_num"] in moved
+            or (a != b and (a in arrived or b in departed))
+            or _header_conflict(other, row, before, after)
         ):
             ambiguous.add(row["row_key"])
     return ambiguous

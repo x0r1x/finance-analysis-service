@@ -777,3 +777,79 @@ def test_duplicate_paths_distinguish_a_swap_from_a_section_rename(legacy, swap):
     assert current[2] == keys[2]
     assert set(current) & set(keys[:2]) == (set() if swap else set(keys[:2]))
     assert len(warnings) == (2 if swap else 0)
+
+
+@pytest.mark.parametrize("insert", [False, True])
+@pytest.mark.parametrize("owner", [0, 1])
+def test_one_displaced_path_invalidates_an_occupied_address(insert, owner):
+    book = _moved_table()
+    rows = tuple(
+        replace(r, label="Платежи", label_path=(section,))
+        for r, section in zip(
+            book.rows, ("Филиал А", "Филиал Б", "Магазин"), strict=True
+        )
+    )
+    all_rows = replace(book, rows=rows)
+    displaced = replace(
+        rows[1 - owner], row=rows[owner].row, row_key=rows[owner].row_key
+    )
+    fewer = replace(book, rows=(displaced, rows[2]))
+    source, dest = (fewer, all_rows) if insert else (all_rows, fewer)
+    old, _ = project(source, model_id=JOB, build="old")
+    key = old["dim_row"][0 if insert else owner]["binding_key"]
+    stable = old["dim_row"][-1]["binding_key"]
+    new, warnings = project(
+        dest,
+        model_id=JOB,
+        build="new",
+        previous_rows=old["dim_row"],
+        previous_facts=old["fact_observation"],
+        previous_evidence=binding_evidence(source),
+        decision_keys=frozenset({key, stable}),
+    )
+    assert key not in {r["binding_key"] for r in new["dim_row"]}
+    assert new["dim_row"][-1]["binding_key"] == stable
+    assert warnings == [
+        {"code": "binding_review_required", "params": {"binding_key": key}}
+    ]
+
+
+@pytest.mark.parametrize("move", [-1, 1])
+@pytest.mark.parametrize("shared", [True, False])
+def test_moved_duplicates_preserve_a_stationary_peer(move, shared):
+    book = _moved_table()
+
+    def table(delta):
+        rows = []
+        for i, row in enumerate(book.rows):
+            n = 10 + i + delta if i < 2 else row.row
+            path = "Расходы" if shared or i < 2 else "Филиал"
+            rows.append(
+                replace(
+                    row,
+                    row=n,
+                    row_key=f"{row.sheet}|{n}|{row.block_id}",
+                    label="Rent",
+                    label_path=(path,),
+                )
+            )
+        return replace(book, rows=tuple(rows))
+
+    original = table(0)
+    old, _ = project(original, model_id=JOB, build="old")
+    owner = old["dim_row"][1 if move > 0 else 0]["binding_key"]
+    fixed = old["dim_row"][2]["binding_key"]
+    new, warnings = project(
+        table(move),
+        model_id=JOB,
+        build="new",
+        previous_rows=old["dim_row"],
+        previous_facts=old["fact_observation"],
+        previous_evidence=binding_evidence(original),
+        decision_keys=frozenset({owner, fixed}),
+    )
+    assert owner not in {r["binding_key"] for r in new["dim_row"]}
+    assert new["dim_row"][2]["binding_key"] == fixed
+    assert warnings == [
+        {"code": "binding_review_required", "params": {"binding_key": owner}}
+    ]
