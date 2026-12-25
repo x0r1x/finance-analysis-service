@@ -82,9 +82,10 @@ async def _finish(
 async def _release_fair(rt, payload: dict) -> None:
     queue = payload.get("queue")
     user = payload.get("user_id")
-    if queue != INTERACTIVE or not user:
+    op_id = _op_id(payload)
+    if queue != INTERACTIVE or not user or not op_id:
         return
-    nxt = await fair_complete(rt.redis, queue, user)
+    nxt = await fair_complete(rt.redis, queue, user, op_id)
     if nxt:
         await _deliver(rt, user, nxt)
 
@@ -98,7 +99,7 @@ async def _kick(broker, payload: dict) -> None:
     )
 
 
-async def _deliver(rt, user: str, payload: dict) -> bool:
+async def _deliver(rt, user: str, payload: dict, *, from_wait: bool = True) -> bool:
     """Ставит payload в поток, если эту операцию ещё не забрал другой процесс."""
 
     op_id = _op_id(payload)
@@ -106,7 +107,12 @@ async def _deliver(rt, user: str, payload: dict) -> bool:
         await _kick(rt.broker, payload)
         return True
     return await deliver_once(
-        rt.redis, INTERACTIVE, user, op_id, lambda: _kick(rt.broker, payload)
+        rt.redis,
+        INTERACTIVE,
+        user,
+        op_id,
+        lambda: _kick(rt.broker, payload),
+        from_wait=from_wait,
     )
 
 
@@ -173,6 +179,17 @@ def _resolving(items: list[dict]) -> set[str]:
     return {op_id for payload in items if (op_id := _op_id(payload))}
 
 
+async def _terminal_held(rt, reserved: str | None) -> str | None:
+    """В список повторов попадают только running. Отмену подтверждает журнал."""
+    if not reserved:
+        return None
+    try:
+        operation = await read_op(rt.store, reserved)
+    except (FasError, OSError, ValueError, TypeError):
+        return None
+    return reserved if is_terminal(operation.get("status", "")) else None
+
+
 async def _recover_user(rt, user: str, items: list[dict]) -> int:
     redis = rt.redis
     holding = await holder_op_ids(redis, INTERACTIVE, user)
@@ -183,7 +200,7 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
     reserved = await held_op(redis, INTERACTIVE, user)
     chosen = next((payload for payload in lost if _op_id(payload) == reserved), None)
     if holding:
-        await _park(redis, user, lost)
+        await _park(redis, user, [payload for payload in lost if payload is not chosen])
         await release_if_holder_gone(
             redis, INTERACTIVE, user, covered=holding, resolving=resolving
         )
@@ -196,10 +213,16 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
         if await _deliver(rt, user, chosen):
             return 1
         return 0
-    if head is not None:
+    # После сбоя RPUSH очередь может быть пуста при незавершённой передаче.
+    # Сначала разрешаем прежний резерв и атомарно выбираем нового владельца.
+    if head is not None or reserved is not None:
         await _park(redis, user, lost)
         nxt = await release_if_holder_gone(
-            redis, INTERACTIVE, user, resolving=resolving
+            redis,
+            INTERACTIVE,
+            user,
+            resolving=resolving,
+            terminal_held=await _terminal_held(rt, reserved),
         )
         if not nxt:
             return 0
@@ -225,7 +248,7 @@ async def _recover_user(rt, user: str, items: list[dict]) -> int:
     except Exception:
         await release_claim(redis, INTERACTIVE, user, op_id, delivered=False)
         raise
-    if await _deliver(rt, user, target):
+    if await _deliver(rt, user, target, from_wait=False):
         return 1
     await release_claim(redis, INTERACTIVE, user, op_id, delivered=False)
     return 0

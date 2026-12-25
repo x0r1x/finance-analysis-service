@@ -55,6 +55,11 @@ def _own_key(queue: str, user_id: str) -> str:
     return f"fas:fair:own:{queue}:{user_id}"
 
 
+def _slot_key(queue: str, user_id: str) -> str:
+    """Владелец допуска до завершения работы, независимо от срока брони отправки."""
+    return f"fas:fair:slot:{queue}:{user_id}"
+
+
 def _open_ops_key(queue: str, user_id: str) -> str:
     return f"fas:fair:open-ops:{queue}:{user_id}"
 
@@ -75,7 +80,12 @@ async def admit(
         admitted = await _eval(
             redis,
             _ADMIT,
-            [count_key, open_key, _open_ops_key(queue, user_id)],
+            [
+                count_key,
+                open_key,
+                _open_ops_key(queue, user_id),
+                _slot_key(queue, user_id),
+            ],
             [str(limit), op_id or ""],
         )
     except redis_async.RedisError as exc:
@@ -99,7 +109,7 @@ async def rollback(redis, queue: str, user_id: str, op_id: str | None = None) ->
     await _eval(
         redis,
         _ROLLBACK,
-        [count_key, open_key, _open_ops_key(queue, user_id)],
+        [count_key, open_key, _open_ops_key(queue, user_id), _slot_key(queue, user_id)],
         [op_id or ""],
     )
 
@@ -115,7 +125,9 @@ async def settle_open(
     )
 
 
-async def claim_delivery(redis, queue: str, user_id: str, op_id: str) -> bool:
+async def claim_delivery(
+    redis, queue: str, user_id: str, op_id: str, *, from_wait: bool = False
+) -> bool:
     """Право поставить op_id в поток есть только у одного процесса."""
 
     _count, _wait, _open, held_key = _book(queue, user_id)
@@ -123,7 +135,7 @@ async def claim_delivery(redis, queue: str, user_id: str, op_id: str) -> bool:
         redis,
         _CLAIM,
         [_own_key(queue, user_id), _kick_key(queue, user_id), held_key],
-        [op_id],
+        [op_id, "1" if from_wait else "0"],
     )
     return bool(int(won or 0))
 
@@ -142,10 +154,12 @@ async def release_claim(
     )
 
 
-async def deliver_once(redis, queue: str, user_id: str, op_id: str, kick) -> bool:
+async def deliver_once(
+    redis, queue: str, user_id: str, op_id: str, kick, *, from_wait: bool = False
+) -> bool:
     """Один claim на op_id. Повторный kick, в том числе исходный submit, сообщение не дублирует."""
 
-    if not await claim_delivery(redis, queue, user_id, op_id):
+    if not await claim_delivery(redis, queue, user_id, op_id, from_wait=from_wait):
         return False
     try:
         await kick()
@@ -179,14 +193,22 @@ async def park_once(redis, queue: str, user_id: str, payload: dict) -> None:
     )
 
 
-async def complete(redis, queue: str, user_id: str) -> dict | None:
+async def complete(
+    redis, queue: str, user_id: str, op_id: str | None = None
+) -> dict | None:
     count_key, wait_key, _open, held_key = _book(queue, user_id)
     return _object(
         await _eval(
             redis,
             _COMPLETE,
-            [count_key, wait_key, held_key, _kick_key(queue, user_id)],
-            [],
+            [
+                count_key,
+                wait_key,
+                held_key,
+                _kick_key(queue, user_id),
+                _slot_key(queue, user_id),
+            ],
+            [op_id or ""],
         )
     )
 
@@ -399,6 +421,7 @@ async def release_if_holder_gone(
     keep: int = 0,
     covered: set[str] | None = None,
     resolving: set[str] | None = None,
+    terminal_held: str | None = None,
 ) -> dict | None:
     """Отпускает слоты, держателя которых уже нет в потоке.
 
@@ -408,6 +431,7 @@ async def release_if_holder_gone(
     уже в потоке: их копии в ожидании снимаются без второго кика. Если
     поток этого пользователя пуст и отдельный слот держать не нужно, метод
     забирает следующий payload из ожидания. Слот за ним сохраняется.
+    `terminal_held` снимает резерв завершённой операции только без отправителя.
     """
 
     count_key, wait_key, open_key, held_key = _book(queue, user_id)
@@ -425,6 +449,7 @@ async def release_if_holder_gone(
             _kick_key(queue, user_id),
             _open_ops_key(queue, user_id),
             _own_key(queue, user_id),
+            _slot_key(queue, user_id),
         ],
         [
             str(in_stream),
@@ -433,6 +458,7 @@ async def release_if_holder_gone(
             *covered_ids,
             str(len(resolving_ids)),
             *resolving_ids,
+            terminal_held or "",
         ],
     )
     return _object(nxt)
