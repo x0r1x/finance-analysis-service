@@ -330,7 +330,11 @@ async def test_recover_interrupted_handoff(
         await _run_next(redis, third)
         assert (await read_op(jobs.store, third))["status"] == "succeeded"
         if lost_third:
-            assert _op_ids(await redis.xrange(INTERACTIVE)) == [*expected, third, fourth]
+            assert _op_ids(await redis.xrange(INTERACTIVE)) == [
+                *expected,
+                third,
+                fourth,
+            ]
             await _run_next(redis, fourth)
         assert await redis.get(f"fas:commit:{first}") == b"1"
         assert await redis.get(f"fas:commit:{second}") == (None if cancel else b"1")
