@@ -8,8 +8,10 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from finance_analysis.application.row_shift import (
+    conflicting_code,
     move_address,
     occupied_by_duplicate,
+    retain_codes,
     shifted_binding_keys,
 )
 from finance_analysis.application.sheet_roles import load_sheet_roles
@@ -163,7 +165,11 @@ def _binding_keys(
         if len(candidates) == counts[place] == 1:
             old_key = next(iter(candidates))
         old = candidates.get(old_key)
-        bkey = old["binding_key"] if old else None
+        bkey = (
+            old["binding_key"]
+            if old and not conflicting_code(old, row.line_code, binding_sources)
+            else None
+        )
         old_cells = before.get(old_key)
         new_cells = after.get(row.row_key)
         label_col = labels.get(row.sheet, {}).get(old["block_id"]) if old else None
@@ -402,6 +408,7 @@ def project(
     evidence = (
         current_evidence if current_evidence is not None else binding_evidence(snapshot)
     )
+    sources = binding_sources if binding_sources is not None else {}
     shifted = shifted_binding_keys(
         previous_rows or [],
         dim_rows,
@@ -409,6 +416,7 @@ def project(
         facts,
         previous_evidence,
         evidence,
+        sources,
     )
     if initial_publication is None:
         initial_publication = (
@@ -423,7 +431,7 @@ def project(
         previous_evidence,
         None if initial_publication else build,
         evidence,
-        binding_sources if binding_sources is not None else {},
+        sources,
         same_publication,
         occupied_by_duplicate(previous_rows, dim_rows)
         if previous_rows and not same_publication
@@ -431,6 +439,8 @@ def project(
     )
     for dim, key in zip(dim_rows, identities, strict=True):
         dim["binding_key"] = key
+    if previous_rows:
+        retain_codes(previous_rows, dim_rows, sources)
     warnings.extend(
         {"code": "binding_review_required", "params": {"binding_key": missing}}
         for missing in sorted(

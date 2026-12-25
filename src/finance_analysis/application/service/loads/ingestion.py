@@ -212,6 +212,7 @@ async def perform_load(
                 "block_kind",
                 "kind",
                 "label_path_json",
+                "line_code",
             ],
         )
         if head

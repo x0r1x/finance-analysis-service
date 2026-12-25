@@ -853,3 +853,74 @@ def test_moved_duplicates_preserve_a_stationary_peer(move, shared):
     assert warnings == [
         {"code": "binding_review_required", "params": {"binding_key": owner}}
     ]
+
+
+def _coded_table(delta, code):
+    book = _moved_table(delta)
+    first, *others = book.rows
+    return replace(book, rows=(replace(first, line_code=code), *others))
+
+
+@pytest.mark.parametrize("delta", [0, 3])
+@pytest.mark.parametrize(
+    ("original", "current", "conflict"),
+    [
+        ("стр. 4129", "стр. 4229", True),
+        ("стр. 4129", "КОД 4129", False),
+        ("4100", "стр. 4100", False),
+        ("ф.2 (070)", "ф.2 (2330)", True),
+    ],
+)
+def test_recognized_line_code_is_checked_for_stable_and_moved_rows(
+    delta, original, current, conflict
+):
+    first = _coded_table(0, original)
+    old, _ = project(first, model_id=JOB, build="old")
+    key = old["dim_row"][0]["binding_key"]
+    new, warnings = project(
+        _coded_table(delta, current),
+        model_id=JOB,
+        build="next",
+        previous_rows=old["dim_row"],
+        previous_facts=old["fact_observation"],
+        previous_evidence=binding_evidence(first),
+        decision_keys=frozenset({key}),
+    )
+    assert (new["dim_row"][0]["binding_key"] != key) == conflict
+    assert bool(warnings) == conflict
+
+
+@pytest.mark.parametrize("rollback", [True, False])
+@pytest.mark.parametrize("delta", [0, 3])
+def test_disappearing_code_does_not_bridge_different_lines(rollback, delta):
+    code = "стр. 4129"
+    first = _coded_table(0, None if rollback else code)
+    old, _ = project(first, model_id=JOB, build="first")
+    key = old["dim_row"][0]["binding_key"]
+    sources = {}
+
+    def advance(prev, before, after):
+        evidence = binding_evidence(after)
+        data, warnings = project(
+            after,
+            model_id=JOB,
+            build="after",
+            previous_rows=prev["dim_row"],
+            previous_facts=prev["fact_observation"],
+            previous_evidence=before,
+            current_evidence=evidence,
+            binding_sources=sources,
+            decision_keys=frozenset({key}),
+        )
+        return data, evidence, warnings
+
+    mid, proof, warnings = advance(
+        old, binding_evidence(first), _coded_table(0, code if rollback else None)
+    )
+    assert mid["dim_row"][0]["binding_key"] == key and not warnings
+    if rollback:
+        mid, proof = old, binding_evidence(first)
+    current, _, warnings = advance(mid, proof, _coded_table(delta, "строка 4229"))
+    assert key not in {r["binding_key"] for r in current["dim_row"]} and warnings
+    restored, _, warnings = advance(mid, proof, _coded_table(delta, code))
+    assert restored["dim_row"][0]["binding_key"] == key and not warnings

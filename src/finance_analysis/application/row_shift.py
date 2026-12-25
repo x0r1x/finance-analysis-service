@@ -7,6 +7,7 @@ from collections import Counter
 from itertools import groupby
 
 from finance_analysis.domain.book import norm
+from finance_analysis.domain.mapping import marked_line_code
 
 _ROW = re.compile(r"[0-9]+$")
 
@@ -18,7 +19,37 @@ def move_address(address: str, delta: int) -> str:
     return _ROW.sub(lambda m: str(int(m[0]) + delta), address)
 
 
-def _same_row(old: dict, new: dict, delta: int, before: dict, after: dict) -> bool:
+def _code(value: object) -> str | None:
+    # A catalogue number may also be explicitly marked as a statement line.
+    code = marked_line_code(value)
+    return code.removeprefix("стр. ") if code else None
+
+
+def conflicting_code(old: dict, current: str | None, sources: dict) -> bool:
+    new = _code(current)
+    if not new:
+        return False
+    previous = _code(old.get("line_code"))
+    saved = sources.get("line:" + old["binding_key"])
+    return bool((previous and previous != new) or (saved and saved != [new]))
+
+
+def retain_codes(previous: list[dict], rows: list[dict], sources: dict) -> None:
+    # An immutable build may lack the code. Persist only a change in
+    # presence, in either direction, alongside the other source restrictions.
+    prior = {row["binding_key"]: row for row in previous}
+    for row in rows:
+        key = row["binding_key"]
+        old = prior.get(key)
+        if old and bool(old.get("line_code")) != bool(row.get("line_code")):
+            code = _code(old.get("line_code") or row.get("line_code"))
+            if code:
+                sources.setdefault("line:" + key, [code])
+
+
+def _same_row(
+    old: dict, new: dict, delta: int, before: dict, after: dict, sources: dict
+) -> bool:
     sheet = old["sheet"]
     block = old["block_id"]
     if not block or not re.fullmatch(re.escape(sheet) + r"!r[0-9]+", block):
@@ -35,7 +66,8 @@ def _same_row(old: dict, new: dict, delta: int, before: dict, after: dict) -> bo
     if old_unit:
         old_unit = [move_address(old_unit[0], delta), old_unit[1]]
     return (
-        old_col is not None
+        not conflicting_code(old, new.get("line_code"), sources)
+        and old_col is not None
         and old_col == new_col
         and old_unit == after["units"].get(new["row_key"])
     )
@@ -59,6 +91,7 @@ def shifted_binding_keys(
     facts: list[dict],
     before: dict | None,
     after: dict,
+    sources: dict,
 ) -> list[str] | None:
     """Accept a bijection only with independent measured rows and shifted headers."""
     offset = (before or {}).get("row_offset", 0)
@@ -76,7 +109,7 @@ def shifted_binding_keys(
     row_keys: dict[str, str] = {}
     for row in rows:
         old = owners.pop((row["sheet"], row["row_num"]), None)
-        if not old or not _same_row(old, row, delta, before, after):
+        if not old or not _same_row(old, row, delta, before, after, sources):
             return None
         keys.append(old["binding_key"])
         row_keys[old["row_key"]] = row["row_key"]
