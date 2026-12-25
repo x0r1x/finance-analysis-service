@@ -47,7 +47,7 @@ def binding_evidence(snapshot: WorkbookSnapshot) -> dict:
     # A builder may reclassify a populated observation as a local unit.
     # Persist only its address and cache fingerprint, never the cache itself.
     units = {}
-    labels = {}
+    labels: dict[str, dict[str, int]] = {}
     for row in snapshot.rows:
         if row.label_col and row.label_col > 0:
             labels.setdefault(row.sheet, {})[row.block_id] = row.label_col
@@ -77,7 +77,7 @@ def binding_evidence(snapshot: WorkbookSnapshot) -> dict:
 
 
 def _sources(facts):
-    by_row = defaultdict(dict)
+    by_row: defaultdict[str, dict[str, str]] = defaultdict(dict)
     for fact in facts:
         raw = fact.get("value_raw")
         if (
@@ -138,7 +138,7 @@ def _binding_keys(
     labels = (previous_evidence or {}).get("labels", {})
     before = _sources(previous_facts)
     after = _sources(facts) if previous and not same_publication else {}
-    prior = defaultdict(dict)
+    prior: defaultdict[tuple[str, int, str], dict[str, dict]] = defaultdict(dict)
     for old in previous:
         place = anchor(old["sheet"], old["row_num"], old["label"])
         prior[place][old["row_key"]] = old
@@ -186,6 +186,7 @@ def _binding_keys(
                 and not after.get(row.row_key)
                 and old_key == row.row_key
                 and row.label
+                and old is not None
                 and old["label"] == row.label
                 and old["block_id"] == row.block_id
                 and old["kind"] == row.kind
