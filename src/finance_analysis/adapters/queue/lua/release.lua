@@ -85,6 +85,14 @@ while absent > 0 do
   end
   absent = absent - 1
 end
+-- Восстановление потерянного сообщения без wait уже получило право отправки.
+if in_stream == 0 and held == 0 then
+  if own_active then
+    redis.call('SET', KEYS[8], owned)
+  elseif keep == 0 and opened == 0 then
+    redis.call('SET', KEYS[8], '0')
+  end
+end
 if keep > 0 or in_stream > 0 or held > 0 or wait_len <= 0 then
   return false
 end
@@ -97,7 +105,7 @@ local op = nil
 if decoded and type(body) == 'table' and body['op_id'] then
   op = tostring(body['op_id'])
 end
-redis.call('SET', KEYS[4], op or '0')
+redis.call('MSET', KEYS[4], op or '0', KEYS[8], op or '0')
 if op then
   redis.call('SET', KEYS[5], op, 'EX', '120')
 end

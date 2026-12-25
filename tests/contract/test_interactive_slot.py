@@ -35,7 +35,7 @@ from finance_analysis.adapters.queue import runtime as runtime_mod
 from finance_analysis.application import keys
 from finance_analysis.application.operations import create_op, read_op
 from finance_analysis.domain.book import Actor
-from finance_analysis.domain.kernel import DependencyUnavailable
+from finance_analysis.domain.kernel import DependencyUnavailable, RateLimited
 
 pytestmark = pytest.mark.asyncio
 
@@ -145,6 +145,122 @@ async def test_handoff_counts_each_completion_once(settings, redis_runtime):
         assert await redis.llen(wait) == 0
         await _run_next(redis, third)
         assert _op_ids(await redis.xrange(INTERACTIVE)) == [first, second, third]
+        assert int(await redis.get(count)) == 0
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+@pytest.mark.parametrize("arrives", ["before_handoff", "before_replay", "after_replay"])
+async def test_handoff_replay_keeps_successors_slot(
+    settings, redis_runtime, local_service, cancel, arrives
+):
+    """Повтор той же записи PEL не снимает допуск B и не отправляет C."""
+    settings.user_max_queued = 3 if arrives == "before_handoff" else 2
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        actor = Actor(user_id="Очередь-17")
+        count, wait = fair_keys(INTERACTIVE, actor.user_id)
+        first, second = [await _submit_once(jobs, actor) for _ in range(2)]
+        third = await _submit_once(jobs, actor) if arrives == "before_handoff" else None
+        if cancel:
+            result = await local_service.ops.cancel_op(first, actor)
+            assert result["status"] == "cancelled"
+        rows = await redis.xreadgroup(CONSUMER_GROUP, "original", {INTERACTIVE: ">"})
+        msg_id, fields = rows[0][1][0]
+        result = await run_operation(json.loads(fields[b"data"])["args"][0])
+        assert result["status"] == ("cancelled" if cancel else "succeeded")
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [first, second]
+        assert int(await redis.get(count)) == 1 + int(third is not None)
+        if arrives == "before_replay":
+            third = await _submit_once(jobs, actor)
+            # Бронь отправки уже истекла. Допуск B действует до её завершения.
+            await redis.pexpireat(f"fas:fair:kick:{INTERACTIVE}:{actor.user_id}", 1)
+
+        reclaimed = await redis.xclaim(
+            INTERACTIVE, CONSUMER_GROUP, "retry", 0, [msg_id]
+        )
+        assert _op_ids(reclaimed) == [first]
+        replay = await run_operation(json.loads(reclaimed[0][1][b"data"])["args"][0])
+        assert replay["status"] == ("cancelled" if cancel else "skipped")
+        assert await redis.xack(INTERACTIVE, CONSUMER_GROUP, msg_id) == 1
+        assert int(await redis.get(count)) == 1 + int(third is not None)
+        if arrives == "after_replay":
+            third = await _submit_once(jobs, actor)
+        assert third is not None
+        assert await holders_in_stream(redis, INTERACTIVE, actor.user_id) == 1
+        assert _wait_ids(await redis.lrange(wait, 0, -1)) == [third]
+        assert int(await redis.get(count)) == 2
+        if settings.user_max_queued == 2:
+            with pytest.raises(RateLimited):
+                await _submit_once(jobs, actor)
+        await _run_next(redis, second)
+        await _run_next(redis, third)
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [first, second, third]
+        assert await redis.get(f"fas:commit:{first}") == (None if cancel else b"1")
+        assert int(await redis.get(count)) == 0
+
+
+async def test_handoff_replay_during_transfer(
+    settings, redis_runtime, local_service, monkeypatch
+):
+    """Повтор A между LPOP(B) и XADD(B) не забирает C из wait."""
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        actor = Actor(user_id="transfer")
+        count, wait = fair_keys(INTERACTIVE, actor.user_id)
+        first, second, third = [await _submit_once(jobs, actor) for _ in range(3)]
+        await local_service.ops.cancel_op(first, actor)
+        rows = await redis.xreadgroup(CONSUMER_GROUP, "original", {INTERACTIVE: ">"})
+        msg_id, fields = rows[0][1][0]
+        deliver = tasks_mod._deliver
+
+        async def replay(rt, user, payload):
+            assert payload["op_id"] == second
+            monkeypatch.setattr(tasks_mod, "_deliver", deliver)
+            claimed = await redis.xclaim(
+                INTERACTIVE, CONSUMER_GROUP, "retry", 0, [msg_id]
+            )
+            await run_operation(json.loads(claimed[0][1][b"data"])["args"][0])
+            assert _wait_ids(await redis.lrange(wait, 0, -1)) == [third]
+            assert int(await redis.get(count)) == 2
+            return await deliver(rt, user, payload)
+
+        monkeypatch.setattr(tasks_mod, "_deliver", replay)
+        await run_operation(json.loads(fields[b"data"])["args"][0])
+        await redis.xack(INTERACTIVE, CONSUMER_GROUP, msg_id)
+        await _run_next(redis, second)
+        await _run_next(redis, third)
+        assert int(await redis.get(count)) == 0
+
+
+async def test_handoff_replay_preserves_open_admission(
+    settings, redis_runtime, local_service, monkeypatch
+):
+    """A закончилась между admit(B) и RPUSH(B). Повтор A не расходует допуск B."""
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        actor = Actor(user_id="delayed")
+        count, _ = fair_keys(INTERACTIVE, actor.user_id)
+        first = await _submit_once(jobs, actor)
+        await local_service.ops.cancel_op(first, actor)
+        rows = await redis.xreadgroup(CONSUMER_GROUP, "original", {INTERACTIVE: ">"})
+        msg_id, fields = rows[0][1][0]
+        push = jobs_mod.fairness.push_waiting
+
+        async def delayed(*args):
+            await run_operation(json.loads(fields[b"data"])["args"][0])
+            claimed = await redis.xclaim(
+                INTERACTIVE, CONSUMER_GROUP, "retry", 0, [msg_id]
+            )
+            await run_operation(json.loads(claimed[0][1][b"data"])["args"][0])
+            await redis.xack(INTERACTIVE, CONSUMER_GROUP, msg_id)
+            assert int(await redis.get(count)) == 1
+            await push(*args)
+
+        monkeypatch.setattr(jobs_mod.fairness, "push_waiting", delayed)
+        second = await _submit_once(jobs, actor)
+        await _backdate(jobs.store, second)
+        await reconcile_operations()
+        await _run_next(redis, second)
         assert int(await redis.get(count)) == 0
 
 

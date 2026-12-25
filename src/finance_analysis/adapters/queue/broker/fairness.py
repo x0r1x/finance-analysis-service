@@ -55,6 +55,11 @@ def _own_key(queue: str, user_id: str) -> str:
     return f"fas:fair:own:{queue}:{user_id}"
 
 
+def _slot_key(queue: str, user_id: str) -> str:
+    """Владелец допуска до завершения работы, независимо от срока брони отправки."""
+    return f"fas:fair:slot:{queue}:{user_id}"
+
+
 def _open_ops_key(queue: str, user_id: str) -> str:
     return f"fas:fair:open-ops:{queue}:{user_id}"
 
@@ -75,7 +80,12 @@ async def admit(
         admitted = await _eval(
             redis,
             _ADMIT,
-            [count_key, open_key, _open_ops_key(queue, user_id)],
+            [
+                count_key,
+                open_key,
+                _open_ops_key(queue, user_id),
+                _slot_key(queue, user_id),
+            ],
             [str(limit), op_id or ""],
         )
     except redis_async.RedisError as exc:
@@ -99,7 +109,7 @@ async def rollback(redis, queue: str, user_id: str, op_id: str | None = None) ->
     await _eval(
         redis,
         _ROLLBACK,
-        [count_key, open_key, _open_ops_key(queue, user_id)],
+        [count_key, open_key, _open_ops_key(queue, user_id), _slot_key(queue, user_id)],
         [op_id or ""],
     )
 
@@ -183,14 +193,22 @@ async def park_once(redis, queue: str, user_id: str, payload: dict) -> None:
     )
 
 
-async def complete(redis, queue: str, user_id: str) -> dict | None:
+async def complete(
+    redis, queue: str, user_id: str, op_id: str | None = None
+) -> dict | None:
     count_key, wait_key, _open, held_key = _book(queue, user_id)
     return _object(
         await _eval(
             redis,
             _COMPLETE,
-            [count_key, wait_key, held_key, _kick_key(queue, user_id)],
-            [],
+            [
+                count_key,
+                wait_key,
+                held_key,
+                _kick_key(queue, user_id),
+                _slot_key(queue, user_id),
+            ],
+            [op_id or ""],
         )
     )
 
@@ -431,6 +449,7 @@ async def release_if_holder_gone(
             _kick_key(queue, user_id),
             _open_ops_key(queue, user_id),
             _own_key(queue, user_id),
+            _slot_key(queue, user_id),
         ],
         [
             str(in_stream),

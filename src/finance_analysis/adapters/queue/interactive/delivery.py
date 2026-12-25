@@ -82,9 +82,10 @@ async def _finish(
 async def _release_fair(rt, payload: dict) -> None:
     queue = payload.get("queue")
     user = payload.get("user_id")
-    if queue != INTERACTIVE or not user:
+    op_id = _op_id(payload)
+    if queue != INTERACTIVE or not user or not op_id:
         return
-    nxt = await fair_complete(rt.redis, queue, user)
+    nxt = await fair_complete(rt.redis, queue, user, op_id)
     if nxt:
         await _deliver(rt, user, nxt)
 

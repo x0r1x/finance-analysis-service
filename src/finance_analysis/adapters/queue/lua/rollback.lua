@@ -5,6 +5,9 @@ end
 if removed ~= 1 then
   return 0
 end
+if redis.call('GET', KEYS[4]) == ARGV[1] then
+  redis.call('SET', KEYS[4], '0')
+end
 local n = redis.call('DECR', KEYS[1])
 if n < 0 then
   redis.call('SET', KEYS[1], '0')
