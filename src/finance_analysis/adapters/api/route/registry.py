@@ -13,6 +13,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from finance_analysis.adapters.api.http import (
+    book_fingerprint,
     idem_abort,
     idem_begin,
     idem_finish,
@@ -254,7 +255,8 @@ async def calc(
     key = idem_key(request)
     owner = uuid4().hex if mutating and key else None
     try:
-        raw = await request.body()
+        payload = await request.body()
+        raw = book_fingerprint(checked, payload)
         cached = await idem_begin(
             runtime, who, "POST", route, request, raw, owner=owner
         )
@@ -265,7 +267,7 @@ async def calc(
                 request_id=request.state.request_id,
             )
         pending = key is not None
-        body = _json_object(raw)
+        body = _json_object(payload)
         if prefer_async and header_async(request):
             body = {**body, "async": True}
 

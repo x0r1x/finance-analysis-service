@@ -115,6 +115,11 @@ def idem_key(request: Request) -> str | None:
     return request.headers.get("idempotency-key") or None
 
 
+def book_fingerprint(job_id: str, body: bytes) -> bytes:
+    # Маршрут в ключе Redis остаётся шаблоном. В отпечаток входит и адресат.
+    return job_id.encode("ascii") + b"\0" + body
+
+
 async def idem_abort(
     support,
     who,

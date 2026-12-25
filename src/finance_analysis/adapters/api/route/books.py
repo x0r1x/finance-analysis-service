@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from finance_analysis.adapters.api.deps import ServiceDep
 from finance_analysis.adapters.api.http import (
+    book_fingerprint,
     idem_abort,
     idem_begin,
     idem_finish,
@@ -37,7 +38,7 @@ def _register_book_load(app, settings, *, actor, limited, support) -> None:
         raw = b""
         pending = False
         try:
-            raw = await request.body()
+            raw = book_fingerprint(checked, await request.body())
             cached = await idem_begin(runtime, who, method, route, request, raw)
             if cached is not None:
                 return idem_response(cached)
