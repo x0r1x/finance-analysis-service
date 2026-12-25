@@ -28,8 +28,8 @@ def _dictionaries_stamp(path: Path | None = None) -> str:
     return hashlib.sha256(body).hexdigest()[:12]
 
 
-# Поколение 12 отделяет выдачу новых ключей по сборкам. Суффикс — dictionaries.yaml.
-FAS_PROJECTION_VERSION = f"12:{_dictionaries_stamp()}"
+# Поколение 13 сохраняет источники привязок при откате. Суффикс — dictionaries.yaml.
+FAS_PROJECTION_VERSION = f"13:{_dictionaries_stamp()}"
 
 _WS = re.compile(r"\s+")
 

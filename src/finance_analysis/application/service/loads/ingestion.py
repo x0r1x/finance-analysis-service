@@ -132,6 +132,21 @@ async def load_consistent(self, job_id: str, *, known_etag: str | None):
     return summary, snapshot
 
 
+async def _reserve_sources(store, key, meta, sources, manifest_key):
+    # An existing manifest restores its own keys and cannot publish the
+    # provisional matches. Reserve only for a new immutable projection.
+    if await store.stat(manifest_key) is not None:
+        return
+    try:
+        if meta is None:
+            await store.put_if_absent(key, dumps(sources))
+        else:
+            await store.put_if_match(key, dumps(sources), meta.etag)
+    except (AlreadyExists, PreconditionFailed) as exc:
+        # A stale match must be recomputed against the winning intersection.
+        raise BookBusy("изменились источники привязок") from exc
+
+
 async def perform_load(
     self,
     job_id: str,
@@ -214,6 +229,10 @@ async def perform_load(
     )
 
     evidence = binding_evidence(snapshot)
+    source_key = keys.binding_sources_key(job_id)
+    source_meta = await self.store.stat(source_key)
+    original = json.loads(await self.store.get(source_key)) if source_meta else {}
+    sources = original.copy()
 
     def _project():
         return project(
@@ -224,6 +243,7 @@ async def perform_load(
             previous_facts=previous_facts,
             previous_evidence=(previous_manifest or {}).get("binding_evidence"),
             current_evidence=evidence,
+            binding_sources=sources,
             same_publication=same_publication,
             retired_keys=retired,
             decision_keys=decision_keys,
@@ -255,10 +275,15 @@ async def perform_load(
         "loader_version": FAS_VERSION,
         "fence": fence,
     }
-    try:
-        await self.store.put_if_absent(
-            keys.manifest_key(job_id, build), dumps(manifest)
+    manifest_key = keys.manifest_key(job_id, build)
+    # A failed derive can leave a reusable manifest without advancing head.
+    # Commit the narrower source set first. A retry can only narrow it again.
+    if sources != original:
+        await _reserve_sources(
+            self.store, source_key, source_meta, sources, manifest_key
         )
+    try:
+        await self.store.put_if_absent(manifest_key, dumps(manifest))
     except AlreadyExists:
         manifest = await self.books.manifest(job_id, build)
         # A return to an immutable build must use its published identities,

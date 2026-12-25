@@ -147,6 +147,10 @@ async def test_same_row_side_tables_require_distinct_identity(builder):
         "churn",
         "wide",
         "wide_same_label",
+        "wide_return",
+        "wide_missing",
+        "wide_previous_right",
+        "wide_interrupted_right",
         "interrupted",
         "first_interrupted",
     ],
@@ -208,6 +212,10 @@ async def test_invisible_owner_cannot_donate_a_decision(
     if case.startswith("wide"):
         first = replace(first, label_col=2)
         replacement = replace(replacement, label_col=14 if case == "wide" else 2)
+        wide = replace(first, series=first.series + replacement.series)
+        original = await _publish_wide(
+            service, monkeypatch, load, wide, replacement, common, case
+        )
 
     interrupted = case in {"interrupted", "first_interrupted"}
     version, owner = "first", first
@@ -253,9 +261,7 @@ async def test_invisible_owner_cannot_donate_a_decision(
         assert target not in pending.values()
         assert target in interim.binding_review
     if case.startswith("wide"):
-        wide = replace(first, series=first.series + replacement.series)
-        _, expanded = await load("wide", wide, common)
-        assert expanded[first.row_key] == target
+        await _reactivate_wide(service, load, wide, common, case, original, target)
     if interrupted or case == "rollback":
         head, restored = await load("first", first, common)
         assert (head.build_key == initial.build_key) == (not interrupted)
@@ -283,6 +289,46 @@ async def test_invisible_owner_cannot_donate_a_decision(
             for r in rows
             if json.loads(r["evidence_json"]).get("unit") == "money"
         ] == [owner.row_key]
+
+
+async def _publish_wide(service, monkeypatch, load, wide, right, common, case):
+    from finance_analysis.application import keys
+
+    if case in {"wide", "wide_same_label"}:
+        return None
+    head, _ = await load("wide", wide, common)
+    path = keys.manifest_key(JOB, head.build_key)
+    raw = await service.store.get(path)
+    if case == "wide_previous_right":
+        await load("replacement", right, common)
+        await load("wide", wide, common)
+    if case == "wide_interrupted_right":
+
+        async def fail(*args, **kwargs):
+            raise InterruptedError("derive")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_derive", fail)
+            with pytest.raises(InterruptedError):
+                await load("replacement", right, common)
+    return path, raw
+
+
+async def _reactivate_wide(service, load, wide, common, case, original, target):
+    journal = await service.guard.read_all(JOB)
+    if case == "wide_missing":
+        await load("absent", common)
+    head, expanded = await load("wide", wide, common)
+    if case in {"wide_previous_right", "wide_interrupted_right"}:
+        assert expanded[wide.row_key] != target
+        assert target in head.binding_review
+    else:
+        assert expanded[wide.row_key] == target
+        assert not head.binding_review
+    if original:
+        path, raw = original
+        assert await service.store.get(path) == raw
+    assert await service.guard.read_all(JOB) == journal
 
 
 def _blank_joint(first, replacement, left, right):
@@ -489,3 +535,23 @@ def test_unmeasured_label_cannot_bridge_to_a_new_series():
     )
     assert new["dim_row"][0]["binding_key"] != key
     assert warnings
+
+
+@pytest.mark.asyncio
+async def test_stale_source_update_cannot_widen_proof(local_service):
+    from finance_analysis.application import keys
+    from finance_analysis.application.service.loads.ingestion import _reserve_sources
+    from finance_analysis.domain.kernel import BookBusy
+
+    store = local_service.store
+    key = keys.binding_sources_key(JOB)
+    manifest = keys.manifest_key(JOB, "0" * 16)
+    original = {"owner": ["Budget!C8", "Budget!D8"]}
+    await _reserve_sources(store, key, None, original, manifest)
+    token = await store.stat(key)
+    narrowed = {"owner": ["Budget!C8"]}
+    await _reserve_sources(store, key, token, narrowed, manifest)
+    for stale in (None, token):
+        with pytest.raises(BookBusy):
+            await _reserve_sources(store, key, stale, original, manifest)
+    assert json.loads(await store.get(key)) == narrowed

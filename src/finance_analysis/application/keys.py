@@ -21,6 +21,10 @@ def head_key(job_id: str) -> str:
     return f"{book(job_id)}/_head.json"
 
 
+def binding_sources_key(job_id: str) -> str:
+    return f"{book(job_id)}/_state/binding_sources.json"
+
+
 def manifest_key(job_id: str, build: str) -> str:
     return f"{book(job_id)}/{check_build(build)}/manifest.json"
 

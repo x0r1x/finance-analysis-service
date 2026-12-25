@@ -123,6 +123,7 @@ def _binding_keys(
     previous_evidence,
     build,
     evidence,
+    binding_sources,
     same_publication,
 ):
     # Within a job the workbook bytes are unchanged. A new parser can
@@ -159,7 +160,7 @@ def _binding_keys(
         old_cells = before.get(old_key)
         new_cells = after.get(row.row_key)
         label_col = labels.get(row.sheet, {}).get(old["block_id"]) if old else None
-        overlap = prior_overlap.get(old_key)
+        overlap = binding_sources.get(bkey) or prior_overlap.get(old_key)
         if overlap and old_cells:
             old_cells = {c: old_cells[c] for c in overlap if c in old_cells}
         if same_publication:
@@ -201,14 +202,13 @@ def _binding_keys(
             if not unchanged:
                 bkey = None
         if bkey and old_keys[bkey] == 1:
-            # New columns in a wider series do not prove continuity on
-            # their own. Keep only the shared subset for the next reload.
-            if same_publication and overlap:
-                evidence.setdefault("overlap", {})[row.row_key] = overlap
-            elif old_cells and new_cells and not new_cells.keys() <= old_cells.keys():
-                evidence.setdefault("overlap", {})[row.row_key] = sorted(
-                    old_cells.keys() & new_cells.keys()
-                )
+            # A key may appear in several immutable builds. Preserve its
+            # shared sources on narrowing as well as widening, even when
+            # the next activation restores an older, wider projection.
+            if overlap:
+                binding_sources[bkey] = overlap
+            if old_cells and new_cells and old_cells.keys() != new_cells.keys():
+                binding_sources[bkey] = sorted(old_cells.keys() & new_cells.keys())
         else:
             bkey = _issue_binding_key(row, path, build, occurrences, reserved)
         yield bkey
@@ -223,6 +223,7 @@ def project(
     previous_facts: list[dict] | None = None,
     previous_evidence: dict | None = None,
     current_evidence: dict | None = None,
+    binding_sources: dict[str, list[str]] | None = None,
     same_publication: bool = False,
     retired_keys: frozenset[str] = frozenset(),
     decision_keys: frozenset[str] = frozenset(),
@@ -396,6 +397,7 @@ def project(
         current_evidence
         if current_evidence is not None
         else binding_evidence(snapshot),
+        binding_sources if binding_sources is not None else {},
         same_publication,
     )
     for dim, key in zip(dim_rows, identities, strict=True):
