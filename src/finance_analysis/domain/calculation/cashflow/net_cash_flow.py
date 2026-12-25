@@ -20,6 +20,7 @@ from finance_analysis.domain.calculation.coverage.engine.metrics import (
 )
 from finance_analysis.domain.calculation.coverage.engine.metrics import sums as _sums
 from finance_analysis.domain.calculation.plan.metric_contract import implements
+from finance_analysis.domain.kernel.currency import Amount, incompatible, read_amount
 from finance_analysis.domain.mapping import BOUND as _BOUND
 from finance_analysis.domain.mapping import (
     HUMAN_SOURCES,
@@ -94,7 +95,10 @@ def net_cash_flow(
             book,
         )
     aligned = aligned_keys(periods)
-    series = {name: _flow(facts, row, aligned, periods) for name, row in chosen.items()}
+    measures, inputs = _interval_amounts(facts, watched, aligned)
+    series = {
+        name: _flow(inputs, row, aligned, periods) for name, row in chosen.items()
+    }
     warnings: list[dict] = []
     seen: set[str] = set()
     rows = []
@@ -116,6 +120,14 @@ def net_cash_flow(
         if hole:
             rows.append(_blank(period, "missing_input"))
             continue
+        own = (period["axis_id"], period["period_id"])
+        amounts = measures.get(aligned.get(own, own), [])
+        issue = incompatible(amounts, money_only=True)
+        row = _blank(period, issue)
+        row["inputs"] = [name for name, _code in _SECTIONS]
+        if issue:
+            rows.append(row)
+            continue
         for name in dashed:
             _once(
                 warnings,
@@ -123,10 +135,10 @@ def net_cash_flow(
                 "ncf_dashed_line",
                 {"concept": name, "metric": "ncf", "message": DASH_NOTE},
             )
-        row = _blank(period, None)
         row["value"] = _money(sum(parts, Decimal(0)))
         row["status"] = "computed"
-        row["inputs"] = [name for name, _code in _SECTIONS]
+        row["unit"] = "money"
+        row["currency"] = amounts[0].currency if amounts else None
         rows.append(row)
     status = (
         "succeeded"
@@ -263,6 +275,33 @@ def _scale_blocked(facts: list[dict], bindings: list[dict]) -> bool:
                 continue
             return True
     return False
+
+
+def _interval_amounts(
+    facts: list[dict], bindings: list[dict], aligned: dict
+) -> tuple[dict[tuple, list[Amount]], list[dict]]:
+    """Проверяем именно строки и период расчёта, включая факты с другой оси."""
+
+    by_key = {row["row_key"]: row for row in bindings}
+    found: dict[tuple, list[Amount]] = {}
+    inputs = []
+    for fact in facts:
+        binding = by_key.get(fact.get("row_key"))
+        if binding is None:
+            continue
+        amount = read_amount(fact, binding)
+        # Копия сырого числа может попасть в допуск сравнения _sums с
+        # нормализованным. В расчёт передаём только подтверждённую нормализацию.
+        if fact.get("value_status") == "zero_explicit":
+            fact = {**fact, "value_dec": Decimal(0), "normalized_value": Decimal(0)}
+        elif fact.get("normalized_value_supplied") is False:
+            fact = {**fact, "normalized_value": None}
+        inputs.append(fact)
+        if amount.problem == "empty_input" and _blank_fact(fact):
+            continue
+        own = (fact["axis_id"], fact["period_id"])
+        found.setdefault(aligned.get(own, own), []).append(amount)
+    return found, inputs
 
 
 def _flow(facts: list[dict], binding: dict, aligned: dict, periods: list[dict]) -> dict:

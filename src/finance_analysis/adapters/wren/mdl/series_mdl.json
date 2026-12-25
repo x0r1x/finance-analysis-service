@@ -16,6 +16,7 @@
         {"name": "value", "type": "double"},
         {"name": "value_dec", "type": "decimal"},
         {"name": "normalized_value", "type": "decimal"},
+        {"name": "normalized_value_supplied", "type": "boolean"},
         {"name": "value_status", "type": "varchar"},
         {"name": "sheet", "type": "varchar"},
         {"name": "label", "type": "varchar"},

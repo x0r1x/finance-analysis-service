@@ -10,6 +10,7 @@
       CAST(f.value AS DOUBLE) AS value,
       f.value_dec AS value_dec,
       f.normalized_value AS normalized_value,
+      f.normalized_value_supplied AS normalized_value_supplied,
       f.value_status AS value_status,
       r.sheet AS sheet,
       r.label AS label,
@@ -34,7 +35,11 @@
       ps.phase AS phase,
       rs.sign AS sign,
       rs.aggregation AS aggregation
-    FROM read_parquet('{fact}') f
+    FROM (
+      SELECT * FROM read_parquet('{fact}')
+      UNION ALL BY NAME
+      SELECT CAST(NULL AS BOOLEAN) AS normalized_value_supplied WHERE FALSE
+    ) f
     JOIN read_parquet('{dim_row}') r
       ON f.model_id = r.model_id AND f.build_key = r.build_key AND f.row_key = r.row_key
     JOIN read_parquet('{dim_period}') p

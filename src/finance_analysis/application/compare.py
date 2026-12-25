@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, localcontext
 
 import anyio
@@ -24,6 +24,7 @@ from finance_analysis.domain.calculation import RATIO, aligned_keys, primaries
 from finance_analysis.domain.findings import axis_ordinals
 from finance_analysis.domain.kernel import InvalidArgument
 from finance_analysis.domain.kernel import job_id as check_job
+from finance_analysis.domain.kernel.currency import Amount, incompatible, read_amount
 
 _BASE_FIELDS = {"build_key", "scenario"}
 _OTHER_FIELDS = {"build_key", "scenario", "job_id"}
@@ -69,9 +70,10 @@ def _input_index(
     *,
     by_row: bool = False,
     skip: set[str] | None = None,
-) -> dict[tuple, Decimal | None]:
+    row_meta: dict | None = None,
+) -> dict[tuple, Amount]:
     chosen = {(row["axis_id"], row["period_id"]): row for row in periods}
-    found: dict[tuple, Decimal | None] = {}
+    found: dict[tuple, Amount] = {}
     skipped = skip or set()
     for fact in facts:
         row_key = fact.get("row_key")
@@ -80,19 +82,19 @@ def _input_index(
         meta = chosen.get((fact.get("axis_id"), fact.get("period_id")))
         if meta is None:
             continue
-        number = _number(
-            fact.get("value_dec")
-            if fact.get("value_dec") is not None
-            else fact.get("value")
-        )
+        amount = read_amount(fact, (row_meta or {}).get(row_key))
         # case-1 и case-2 не делят календарный ключ, поэтому внутри блока кейсов ключ — строка.
         key = (
             (row_key, None)
             if by_row
             else (row_key, meta.get("period_key_base") or fact.get("period_id"))
         )
-        if key not in found or found[key] is None:
-            found[key] = number
+        if key not in found or found[key].problem == "empty_input":
+            found[key] = amount
+        elif amount.problem != "empty_input" and (
+            problem := incompatible([found[key], amount])
+        ):
+            found[key] = replace(amount, value=None, problem=problem)
     return found
 
 
@@ -109,15 +111,14 @@ def _scenario_inputs(
         if by_row
         else set()
     )
+    row_meta = {row["row_key"]: row for row in rows}
     return _input_deltas(
-        _input_index(facts, left, by_row=by_row, skip=skip),
-        _input_index(facts, right, by_row=by_row, skip=skip),
+        _input_index(facts, left, by_row=by_row, skip=skip, row_meta=row_meta),
+        _input_index(facts, right, by_row=by_row, skip=skip, row_meta=row_meta),
     )
 
 
-def _input_deltas(
-    left: dict[tuple, Decimal | None], right: dict[tuple, Decimal | None]
-) -> list[dict]:
+def _input_deltas(left: dict[tuple, Amount], right: dict[tuple, Amount]) -> list[dict]:
     found = []
     for key in sorted(
         set(left) | set(right), key=lambda item: tuple(str(part) for part in item)
@@ -127,9 +128,7 @@ def _input_deltas(
             {
                 "row_key": key[0],
                 "period_key_base": key[1],
-                "base": decimal_text(before),
-                "other": decimal_text(after),
-                **_delta(before, after),
+                **_amount_delta(before, after),
             }
         )
     return found
@@ -180,8 +179,37 @@ def _delta(base: Decimal | None, other: Decimal | None) -> dict:
     return {"delta_abs": decimal_text(diff), "delta_pct": decimal_text(pct)}
 
 
-def _number(value) -> Decimal | None:
-    return None if value is None else Decimal(str(value))
+def _amount_delta(before: Amount | None, after: Amount | None) -> dict:
+    pair = [item for item in (before, after) if item is not None]
+    issue = next((item.problem for item in pair if item.problem), None) or incompatible(
+        pair
+    )
+    base = before.value if before else None
+    other = after.value if after else None
+    result = {"base": decimal_text(base), "other": decimal_text(other)}
+    if any(item.currency for item in pair):
+        result["base_currency"] = before.currency if before else None
+        result["other_currency"] = after.currency if after else None
+    if issue:
+        return {**result, "reason": issue, "delta_abs": None, "delta_pct": None}
+    return {**result, **_delta(base, other)}
+
+
+def _total(items: list[Amount]) -> Amount:
+    issue = incompatible(items)
+    value = (
+        None
+        if issue
+        else sum((a.value for a in items if a.value is not None), Decimal(0))
+    )
+    return replace(items[0], value=value, problem=issue)
+
+
+def _metric_amount(row: dict | None) -> Amount | None:
+    """Метрика уже рассчитана. Множители её входов к результату не применяются."""
+    if row is None:
+        return None
+    return Amount(None, row.get("value"), row.get("unit"), row.get("currency"), None)
 
 
 class Comparisons:
@@ -443,42 +471,38 @@ class Comparisons:
                     "variant": shown.get("variant"),
                     "axis_id": shown.get("axis_id"),
                     "period_id": shown.get("period_id"),
-                    "base": None
-                    if before is None
-                    else decimal_text(before.get("value")),
-                    "other": None
-                    if after is None
-                    else decimal_text(after.get("value")),
+                    **_amount_delta(
+                        _metric_amount(before),
+                        _metric_amount(after),
+                    ),
                     "base_status": None if before is None else before["status"],
                     "other_status": None if after is None else after["status"],
-                    **_delta(
-                        None if before is None else before.get("value"),
-                        None if after is None else after.get("value"),
-                    ),
                 }
             )
         return found
 
     @staticmethod
     def _concept_deltas(left: dict, right: dict) -> list[dict]:
-        def sums(side: dict) -> dict[tuple, Decimal]:
+        def sums(side: dict) -> dict[tuple, Amount]:
             axes = _axis_key(side["periods"])
-            totals: dict[tuple, Decimal] = {}
+            totals: dict[tuple, list[Amount]] = {}
+            rows = {row["row_key"]: row for row in side.get("dim_rows", [])}
             by_row: dict[str, list[dict]] = {}
             for fact in side["facts"]:
                 by_row.setdefault(fact.get("row_key"), []).append(fact)
             for concept, binding in primaries(side["bindings"]).items():
                 for fact in by_row.get(binding["row_key"], ()):
-                    raw = fact.get("normalized_value")
-                    number = _number(raw if raw is not None else fact.get("value_dec"))
-                    if number is None:
-                        continue
+                    amount = read_amount(fact, rows.get(binding["row_key"]))
                     key = (
                         concept,
                         *_period_key(axes, fact["axis_id"], fact["period_id"]),
                     )
-                    totals[key] = totals.get(key, Decimal(0)) + number
-            return totals
+                    totals.setdefault(key, []).append(amount)
+            return {
+                key: _total(items)
+                for key, items in totals.items()
+                if any(item.problem != "empty_input" for item in items)
+            }
 
         mine, theirs = sums(left), sums(right)
         found = []
@@ -486,15 +510,19 @@ class Comparisons:
             set(mine) | set(theirs), key=lambda item: tuple(str(part) for part in item)
         ):
             before, after = mine.get(key), theirs.get(key)
-            if before is not None and after is not None and before == after:
+            delta = _amount_delta(before, after)
+            if (
+                "reason" not in delta
+                and before
+                and after
+                and before.value == after.value
+            ):
                 continue
             found.append(
                 {
                     "concept": key[0],
                     "period_id": key[-1],
-                    "base": decimal_text(before),
-                    "other": decimal_text(after),
-                    **_delta(before, after),
+                    **delta,
                 }
             )
         return found
