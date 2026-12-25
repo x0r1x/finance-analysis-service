@@ -372,3 +372,58 @@ async def test_compare_ncf_and_inputs_keep_unknown_scale_distinct_from_thousands
         for item in [metric, *compared["concepts"]]:
             assert item["delta_abs"] is item["delta_pct"] is None
             assert item["reason"] == "scale_unconfirmed"
+
+
+async def test_expression_matches_fcb_float_and_grouped_cache(app, builder, tmp_path):
+    _book(
+        builder,
+        tmp_path,
+        JOB,
+        [
+            _row(
+                2,
+                "Выручка, млн руб.",
+                "123456.789012345",
+                factor=10**6,
+                normalized="123456789012.3450012207",
+            ),
+            _row(3, "Fee, RUB", "30"),
+            _row(
+                4,
+                "Выплаты, тыс. руб.",
+                "1\xa0234,50",
+                factor=1000,
+                normalized="1234500",
+            ),
+            _row(5, "Payments, RUB", "1\u202f234,50", factor=None, normalized="1234.5"),
+            _row(
+                6, "Расходы, тыс. руб.", "1 234,50", factor=1000, normalized="1234500"
+            ),
+            _row(7, "Текст без нормализации", "1\xa0234,50", factor=1000),
+            _row(8, "Ошибка", "#N/A", factor=1000, normalized="1234500"),
+        ],
+    )
+    async with _client(app) as client:
+        await _post(client, JOB, ":load")
+        for i in (4, 6):
+            response = await _post(
+                client,
+                JOB,
+                "/expression",
+                {
+                    "expression": "a+1",
+                    "bindings": {"a": {"row_key": _key(i), "period_id": "2025"}},
+                },
+            )
+            expr = response["result_data"]["expression"]
+            assert (expr["result"], expr["scale_factor"]) == ("1235.5", 1000)
+            assert (
+                expr["inputs"][0]["value"]
+                == response["citations"][0]["value"]
+                == "1234.5"
+            )
+        unknown = await _expression(client, 5, 3)
+        assert unknown["result"] is None and unknown["reason"] == "scale_unconfirmed"
+        assert (await _expression(client, 2, 3))["result"] == "123456789042.345001"
+        for i in (7, 8):
+            assert (await _expression(client, i, 3))["status"] == "empty_input"

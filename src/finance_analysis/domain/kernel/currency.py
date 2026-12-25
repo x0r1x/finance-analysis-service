@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 
 # Денежная мера — только явные единицы builder. price — деньги за единицу (EUR/MWh).
 # Неизвестная единица и любой другой токен (rate, ratio, %, x, count, years, date)
@@ -13,6 +14,7 @@ _MONEY_UNITS = frozenset({"money", "price"})
 
 # Коды FCB из context.series.SCALE_FACTORS, не подписи листа.
 _SCALES = {"unit": 1, "k": 1000, "m": 1_000_000, "bn": 1_000_000_000}
+_GROUP_SPACES = str.maketrans("", "", " \xa0\u202f")
 _HALF_QUANTUM = Decimal("0.0000005")  # normalized_value в Parquet — DECIMAL(38,6)
 _HALF_RAW_QUANTUM = Decimal("0.00000000005")  # value_dec — DECIMAL(38,10)
 
@@ -84,6 +86,40 @@ def _number(value) -> Decimal | None:
     return number if number.is_finite() else None
 
 
+def _cached_number(source, *, normalized: bool, money: bool) -> Decimal | None:
+    if source is None:
+        return None
+    text = str(source).strip()
+    if normalized:
+        # Неразрывные разделители и знак процента распознаёт FCB. Без
+        # нормализации не превращаем пропущенный им текст в новую сумму.
+        text = text.translate(_GROUP_SPACES)
+        if not money:
+            text = text.removesuffix("%")
+    else:
+        text = text.replace(" ", "")
+    return None if not text or "_" in text else _number(text.replace(",", "."))
+
+
+def _matches_fcb(raw: Decimal, scale: Decimal | None, norm: Decimal) -> bool:
+    """Сверяем с FCB context.series.format_number и записью в DECIMAL(38,6)."""
+
+    # float нужен только для сверки сериализации, суммы остаются Decimal.
+    scaled = float(raw) * (1 if scale is None else float(scale))
+    if not math.isfinite(scaled):
+        return False
+    nearest = round(scaled)
+    published = (
+        Decimal(nearest) if abs(scaled - nearest) < 1e-9 else Decimal(f"{scaled:.10f}")
+    )
+    try:
+        return norm == published or norm == published.quantize(
+            Decimal("0.000001"), rounding=ROUND_HALF_EVEN
+        )
+    except InvalidOperation:
+        return False
+
+
 def read_amount(fact: dict, row: dict | None = None) -> Amount:
     """Читаем старую и текущую проекции без повторного применения масштаба."""
 
@@ -98,23 +134,28 @@ def read_amount(fact: dict, row: dict | None = None) -> Amount:
     if factor in (None, ""):
         factor = named_scale
     scale = _number(factor)
+    norm = _number(fact.get("normalized_value"))
+    supplied = fact.get("normalized_value_supplied")
     # value_dec округлён до десяти знаков. При ×10⁶ даже ненулевой
     # исходный кэш может выглядеть в нём как ноль.
-    cached = _number(
-        str(fact.get("value_raw") or "").replace(" ", "").replace(",", ".")
+    source = fact.get("value_raw")
+    cached = _cached_number(
+        source,
+        normalized=norm is not None and supplied is not False,
+        money=bool(currency) or unit in _MONEY_UNITS,
     )
     raw = cached
     if raw is None:
         raw = _number(fact.get("value_dec"))
     if raw is None:
         raw = _number(fact.get("value"))
-    norm = _number(fact.get("normalized_value"))
-    supplied = fact.get("normalized_value_supplied")
     status = fact.get("value_status")
     if status == "zero_explicit":
         raw = norm = Decimal(0)
-    elif status in {"empty", "not_applicable", "missing", "error"} or (
-        raw is None and (norm is None or supplied is False)
+    elif (
+        status in {"empty", "not_applicable", "missing", "error"}
+        or (source is not None and cached is None)
+        or (raw is None and (norm is None or supplied is False))
     ):
         return Amount(None, None, unit, currency, scale, "empty_input")
     amount = Amount(raw, raw, unit, currency, scale, unit_per=per)
@@ -131,7 +172,9 @@ def read_amount(fact: dict, row: dict | None = None) -> Amount:
         if scale is None:
             # FCB возвращает нормализованное поле и без множителя. В этом
             # случае числа должны совпасть в пределах точности хранения.
-            if not copied:
+            if not copied and not (
+                cached is not None and _matches_fcb(cached, scale, norm)
+            ):
                 return replace(amount, value=None, problem="scale_unconfirmed")
             return amount
         product = raw * scale
@@ -140,7 +183,10 @@ def read_amount(fact: dict, row: dict | None = None) -> Amount:
         tolerance = _HALF_QUANTUM
         if cached is None:
             tolerance += _HALF_RAW_QUANTUM * scale
-        if norm is not None and abs(norm - product) <= tolerance:
+        if norm is not None and (
+            abs(norm - product) <= tolerance
+            or (cached is not None and _matches_fcb(cached, scale, norm))
+        ):
             return replace(amount, value=norm)
         return replace(amount, value=None, problem="scale_conflict")
 

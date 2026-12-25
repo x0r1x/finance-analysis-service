@@ -374,3 +374,53 @@ def test_legacy_quantization_accounts_for_both_decimal_columns(raw, norm):
 def test_dimensionless_products_keep_their_value():
     facts = [_fact(v, None, unit="count") for v in ("2", "3", "4")]
     assert _expr(facts, "a*b*c")["result"] == "24"
+
+
+@pytest.mark.parametrize(
+    ("raw", "factor", "stored"),
+    [
+        ("123456.789012345", 10**6, "123456789012.345001"),
+        ("-123456.789012345", 10**6, "-123456789012.345001"),
+        ("10000.0000000000006", 10**6, "10000000000.000000"),
+        ("20.000000000000001", 10**9, "20000000000.000000"),
+        ("135.123456789012", 10**9, "135123456789.012009"),
+        ("100000000.12345678", 1000, "100000000123.456772"),
+        ("12345678901.0000006", 1, "12345678901.000000"),
+    ],
+)
+def test_fcb_normalization_and_exact_decimal_are_distinct_valid_sources(
+    raw, factor, stored
+):
+    fact = _fact(
+        Decimal(raw).quantize(Decimal("1e-10")),
+        value_raw=raw,
+        scale_factor=factor,
+        normalized_value=Decimal(stored),
+        normalized_value_supplied=True,
+    )
+    amount = read_amount(fact)
+    assert (amount.raw, amount.value) == (Decimal(raw), Decimal(stored))
+    assert _flows(1, fact)["rows"][0]["value"] == Decimal(stored) + 90
+    exact = Decimal(raw) * factor
+    fact["normalized_value"] = exact
+    assert read_amount(fact).value == exact
+    fact["normalized_value"] = Decimal(stored) + Decimal("0.000002")
+    assert read_amount(fact).problem == "scale_conflict"
+
+
+@pytest.mark.parametrize("raw", ["#N/A", "не задано", "1_000", "nan", "1 234 руб."])
+def test_bad_cache_does_not_become_a_legacy_normalized_only_amount(raw):
+    fact = _fact(
+        None, value_raw=raw, normalized_value="1000", normalized_value_supplied=True
+    )
+    assert read_amount(fact).problem == "empty_input"
+    fact["value_raw"] = None
+    assert read_amount(fact).value == 1000
+
+
+def test_trailing_percent_does_not_create_a_money_amount():
+    fact = _fact(
+        None, value_raw="8%", normalized_value="8", normalized_value_supplied=True
+    )
+    assert read_amount({**fact, "scale_factor": 1000}).problem == "empty_input"
+    assert read_amount({**fact, "currency": None, "unit": "rate"}).value == 8
