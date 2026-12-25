@@ -63,7 +63,7 @@
         },
         {
           "name": "value_last",
-          "expression": "CASE WHEN count(DISTINCT row_key) = 1 AND count(DISTINCT axis_id) = 1 AND count(DISTINCT period_index) = count(*) THEN arg_max_null(CASE WHEN value_status = 'zero_explicit' THEN 0 ELSE value END, period_index) END",
+          "expression": "CASE WHEN count(DISTINCT row_key) = 1 AND count(DISTINCT axis_id) = 1 AND count(DISTINCT period_index) = count(*) THEN arg_max_null(CASE WHEN value_status IN ('empty', 'not_applicable', 'error', 'missing') THEN NULL WHEN value_status = 'zero_explicit' THEN 0 ELSE value END, period_index) END",
           "type": "number"
         },
         {"name": "cells", "expression": "count(cell_id)", "type": "number"}

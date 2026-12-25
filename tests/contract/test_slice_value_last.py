@@ -25,6 +25,11 @@ def _book(builder, tmp_path):
             ("Closing balance", None, "empty"),
             ("Погашено", "0", "zero_explicit"),
             ("Cash flow", "-10", "cached"),
+            ("Остаток на конец периода", "0", "empty"),
+            ("Undrawn balance", "0", "not_applicable"),
+            ("Выплачено за год", None, "zero_explicit"),
+            ("Прочие платежи", "0", "error"),
+            ("Interest expense", "77", "missing"),
         ],
         2,
     ):
@@ -106,12 +111,17 @@ async def test_last_is_the_final_selected_slot_including_empty_and_zero(
             f"План|3|{_AXIS}": (None, 3),
             f"План|4|{_AXIS}": (0, 3),
             f"План|5|{_AXIS}": (-10, 3),
+            f"План|6|{_AXIS}": (None, 3),
+            f"План|7|{_AXIS}": (None, 3),
+            f"План|8|{_AXIS}": (0, 3),
+            f"План|9|{_AXIS}": (None, 3),
+            f"План|10|{_AXIS}": (None, 3),
         }
         earlier = await sliced(
             filters=[
                 {"dimension": "period_id", "operator": "in", "value": ["2024", "2025"]}
             ]
         )
-        assert len(earlier) == 4
+        assert len(earlier) == 9
         assert set(earlier.values()) == {(100, 2)}
-        assert await sliced(dimensions=["sheet"]) == {"План": (None, 12)}
+        assert await sliced(dimensions=["sheet"]) == {"План": (None, 27)}
