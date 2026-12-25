@@ -1,4 +1,8 @@
 local own = redis.call('GET', KEYS[1])
+-- Путь из wait требует тот же резерв и одного отправителя, включая повтор сверки.
+if ARGV[2] == '1' and (own or redis.call('GET', KEYS[3]) ~= ARGV[1]) then
+  return 0
+end
 if own and tostring(own) ~= '' then
   if tostring(own) == ARGV[1] then
     return 1

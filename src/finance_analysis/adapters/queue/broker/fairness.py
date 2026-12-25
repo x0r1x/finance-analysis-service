@@ -115,7 +115,9 @@ async def settle_open(
     )
 
 
-async def claim_delivery(redis, queue: str, user_id: str, op_id: str) -> bool:
+async def claim_delivery(
+    redis, queue: str, user_id: str, op_id: str, *, from_wait: bool = False
+) -> bool:
     """Право поставить op_id в поток есть только у одного процесса."""
 
     _count, _wait, _open, held_key = _book(queue, user_id)
@@ -123,7 +125,7 @@ async def claim_delivery(redis, queue: str, user_id: str, op_id: str) -> bool:
         redis,
         _CLAIM,
         [_own_key(queue, user_id), _kick_key(queue, user_id), held_key],
-        [op_id],
+        [op_id, "1" if from_wait else "0"],
     )
     return bool(int(won or 0))
 
@@ -142,10 +144,12 @@ async def release_claim(
     )
 
 
-async def deliver_once(redis, queue: str, user_id: str, op_id: str, kick) -> bool:
+async def deliver_once(
+    redis, queue: str, user_id: str, op_id: str, kick, *, from_wait: bool = False
+) -> bool:
     """Один claim на op_id. Повторный kick, в том числе исходный submit, сообщение не дублирует."""
 
-    if not await claim_delivery(redis, queue, user_id, op_id):
+    if not await claim_delivery(redis, queue, user_id, op_id, from_wait=from_wait):
         return False
     try:
         await kick()
@@ -399,6 +403,7 @@ async def release_if_holder_gone(
     keep: int = 0,
     covered: set[str] | None = None,
     resolving: set[str] | None = None,
+    terminal_held: str | None = None,
 ) -> dict | None:
     """Отпускает слоты, держателя которых уже нет в потоке.
 
@@ -408,6 +413,7 @@ async def release_if_holder_gone(
     уже в потоке: их копии в ожидании снимаются без второго кика. Если
     поток этого пользователя пуст и отдельный слот держать не нужно, метод
     забирает следующий payload из ожидания. Слот за ним сохраняется.
+    `terminal_held` снимает резерв завершённой операции только без отправителя.
     """
 
     count_key, wait_key, open_key, held_key = _book(queue, user_id)
@@ -433,6 +439,7 @@ async def release_if_holder_gone(
             *covered_ids,
             str(len(resolving_ids)),
             *resolving_ids,
+            terminal_held or "",
         ],
     )
     return _object(nxt)

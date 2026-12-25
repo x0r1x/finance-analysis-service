@@ -26,6 +26,7 @@ from finance_analysis.adapters.queue import (
     holders_in_stream,
     reconcile_operations,
     release_if_holder_gone,
+    run_operation,
     settle_open,
 )
 from finance_analysis.adapters.queue import delivery as tasks_mod
@@ -103,6 +104,135 @@ async def _ratios(store, *, user: str = "anonymous") -> dict:
     )
     await _backdate(store, operation["id"])
     return operation
+
+
+async def _submit_once(jobs, actor: Actor) -> str:
+    op = await jobs.submit(
+        "probe", {"stage": "once", "idempotent": True}, queue=INTERACTIVE, actor=actor
+    )
+    return op["id"]
+
+
+async def _run_next(redis, expected: str, *, cancelled: bool = False) -> None:
+    rows = await redis.xreadgroup(CONSUMER_GROUP, "worker", {INTERACTIVE: ">"}, count=1)
+    assert rows and _op_ids(rows[0][1]) == [expected]
+    msg_id, fields = rows[0][1][0]
+    try:
+        result = await run_operation(json.loads(fields[b"data"])["args"][0])
+        if cancelled:
+            assert result["status"] == "cancelled"
+            assert not await redis.exists(f"fas:commit:{expected}")
+        else:
+            assert result["status"] == "succeeded"
+            assert result["commits"] == 1
+    finally:
+        await redis.xack(INTERACTIVE, CONSUMER_GROUP, msg_id)
+
+
+async def test_handoff_counts_each_completion_once(settings, redis_runtime):
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        actor = Actor(user_id="owner")
+        count, wait = fair_keys(INTERACTIVE, actor.user_id)
+        first = await _submit_once(jobs, actor)
+        second = await _submit_once(jobs, actor)
+        counts = [int(await redis.get(count))]
+        for op_id in (first, second):
+            await _run_next(redis, op_id)
+            counts.append(int(await redis.get(count)))
+        assert counts == [2, 1, 0]
+        third = await _submit_once(jobs, actor)
+        assert await redis.llen(wait) == 0
+        await _run_next(redis, third)
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [first, second, third]
+        assert int(await redis.get(count)) == 0
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_recover_interrupted_handoff(
+    settings, redis_runtime, local_service, monkeypatch, cancel
+):
+    """Между LPOP и XADD процесс погиб. Отмена не должна оставить вечный held."""
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        actor = Actor(user_id="handoff")
+        count, wait = fair_keys(INTERACTIVE, actor.user_id)
+        first, second, third = [await _submit_once(jobs, actor) for _ in range(3)]
+        other = await _submit_once(jobs, Actor(user_id="other"))
+        for op_id in (second, third):
+            await _backdate(jobs.store, op_id)
+        interrupted = {}
+
+        async def crash(_rt, _user, payload):
+            assert payload["op_id"] == second
+            interrupted.update(payload)
+            raise RuntimeError("before XADD")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(tasks_mod, "_deliver", crash)
+            with pytest.raises(RuntimeError, match="before XADD"):
+                await _run_next(redis, first)
+        assert (await read_op(jobs.store, first))["status"] == "succeeded"
+        held = f"fas:fair:held:{INTERACTIVE}:{actor.user_id}"
+        assert _text(await redis.get(held)) == second
+        assert _wait_ids(await redis.lrange(wait, 0, -1)) == [third]
+        assert await holders_in_stream(redis, INTERACTIVE, actor.user_id) == 0
+        if cancel:
+            result = await local_service.ops.cancel_op(second, actor)
+            assert result["status"] == "cancelled"
+        await _run_next(redis, other)
+        for _ in range(3):
+            await reconcile_operations()
+        expected = [first, other] + ([] if cancel else [second])
+        if not cancel:
+            await _run_next(redis, second)
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [*expected, third]
+        # Позднее продолжение прежней передачи не может вернуть B в поток.
+        assert not await tasks_mod._deliver(
+            runtime_mod.RUNTIME, actor.user_id, interrupted
+        )
+        await _run_next(redis, third)
+        assert (await read_op(jobs.store, third))["status"] == "succeeded"
+        assert await redis.get(f"fas:commit:{first}") == b"1"
+        assert await redis.get(f"fas:commit:{second}") == (None if cancel else b"1")
+        assert int(await redis.get(count)) == 0
+        assert await redis.llen(wait) == 0
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_live_handoff_keeps_exclusive_delivery(
+    settings, redis_runtime, local_service, monkeypatch, cancel
+):
+    """Сверка во время XADD не перехватывает живую бронь отправителя."""
+    async with _bound(settings, redis_runtime) as jobs:
+        redis = jobs.redis
+        actor = Actor(user_id="sender")
+        count, wait = fair_keys(INTERACTIVE, actor.user_id)
+        first, second, third = [await _submit_once(jobs, actor) for _ in range(3)]
+        for op_id in (second, third):
+            await _backdate(jobs.store, op_id)
+        rows = await redis.xreadgroup(CONSUMER_GROUP, "worker", {INTERACTIVE: ">"})
+        msg_id, fields = rows[0][1][0]
+        real_kick = tasks_mod._kick
+
+        async def while_sending(broker, payload):
+            assert payload["op_id"] == second
+            monkeypatch.setattr(tasks_mod, "_kick", real_kick)
+            # A завершена. Проверяем защиту отправителя независимо от PEL.
+            await redis.xack(INTERACTIVE, CONSUMER_GROUP, msg_id)
+            if cancel:
+                await local_service.ops.cancel_op(second, actor)
+            assert await reconcile_operations() == {"resent": 0, "closed": 0}
+            assert _op_ids(await redis.xrange(INTERACTIVE)) == [first]
+            await real_kick(broker, payload)
+
+        monkeypatch.setattr(tasks_mod, "_kick", while_sending)
+        await run_operation(json.loads(fields[b"data"])["args"][0])
+        assert _op_ids(await redis.xrange(INTERACTIVE)) == [first, second]
+        assert _wait_ids(await redis.lrange(wait, 0, -1)) == [third]
+        await _run_next(redis, second, cancelled=cancel)
+        await _run_next(redis, third)
+        assert int(await redis.get(count)) == 0
 
 
 async def test_dead_holder_releases_slot_and_kicks_wait_once(settings, redis_runtime):
@@ -577,7 +707,8 @@ async def test_held_reservation_is_the_op_not_another_holder(settings, redis_run
             redis, INTERACTIVE, "anonymous", covered={holder["id"]}
         )
         assert _text(await redis.get(held_key)) == reserved["id"]
-        assert int(await redis.get(count_key) or 0) == 2
+        # A завершена, но до XACK ещё видна в потоке. Допуск остаётся только у B.
+        assert int(await redis.get(count_key) or 0) == 1
         assert _op_ids(await redis.xrange(INTERACTIVE)) == [holder["id"]]
         await redis.xadd(INTERACTIVE, _stream_message(reserved["id"]))
         await release_if_holder_gone(
@@ -587,7 +718,7 @@ async def test_held_reservation_is_the_op_not_another_holder(settings, redis_run
             covered={holder["id"], reserved["id"]},
         )
         assert int(await redis.get(held_key) or 0) == 0
-        assert int(await redis.get(count_key) or 0) == 2
+        assert int(await redis.get(count_key) or 0) == 1
 
 
 async def test_finished_claim_does_not_block_the_next_op(settings, redis_runtime):

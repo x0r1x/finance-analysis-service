@@ -17,7 +17,19 @@ local function covered(value)
   end
   return false
 end
+local resolve_count_at = 4 + n_covered
+local n_resolve = tonumber(ARGV[resolve_count_at]) or 0
+local terminal = ARGV[resolve_count_at + 1 + n_resolve]
 local held_raw = redis.call('GET', KEYS[4])
+local owned = redis.call('GET', KEYS[7])
+-- После чтения журнала передача могла уже смениться или начаться.
+if terminal and terminal ~= '' then
+  if held_raw ~= terminal or owned or in_stream > 0 then
+    return false
+  end
+  redis.call('SET', KEYS[4], '0')
+  held_raw = nil
+end
 local held = 0
 if held_raw and held_raw ~= '0' and held_raw ~= '' then
   if covered(held_raw) then
@@ -26,7 +38,6 @@ if held_raw and held_raw ~= '0' and held_raw ~= '' then
     held = 1
   end
 end
-local owned = redis.call('GET', KEYS[7])
 local own_active = false
 if owned and tostring(owned) ~= '' then
   if covered(owned) then
@@ -35,8 +46,6 @@ if owned and tostring(owned) ~= '' then
     own_active = true
   end
 end
-local resolve_count_at = 4 + n_covered
-local n_resolve = tonumber(ARGV[resolve_count_at]) or 0
 for i = 0, n_resolve - 1 do
   local removed = redis.call('SREM', KEYS[6], ARGV[resolve_count_at + 1 + i])
   if removed == 1 then
