@@ -68,6 +68,8 @@ class SnapshotRow:
     hidden_by_outline: bool | None = None
     axisless: bool = False
     value_col: int | None = None
+    unit_cell: tuple[int, str] | None = None
+    label_col: int | None = None
 
 
 @dataclass(frozen=True)

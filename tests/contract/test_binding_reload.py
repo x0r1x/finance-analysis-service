@@ -5,7 +5,8 @@ from dataclasses import replace
 
 import pytest
 
-from finance_analysis.application.project import project
+from finance_analysis.adapters.builder.acl import parse_context
+from finance_analysis.application.project import binding_evidence, project
 from finance_analysis.domain.book import Actor, NotModified
 from tests.conftest import JOB
 
@@ -122,6 +123,7 @@ async def test_same_row_side_tables_require_distinct_identity(builder):
             model_id=JOB,
             build="next",
             previous_rows=old["dim_row"],
+            previous_facts=old["fact_observation"],
             decision_keys=frozenset((a, b)),
         )
         other, same = (r["binding_key"] for r in new["dim_row"])
@@ -134,7 +136,9 @@ async def test_same_row_side_tables_require_distinct_identity(builder):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["rollback", "side", "same_key_new_columns"])
+@pytest.mark.parametrize(
+    "case", ["rollback", "side", "same_key_new_columns", "empty", "bridge", "churn"]
+)
 async def test_invisible_owner_cannot_donate_a_decision(
     local_service, monkeypatch, case
 ):
@@ -187,7 +191,39 @@ async def test_invisible_owner_cannot_donate_a_decision(
         catalog = await service.books.dataset_rows(JOB, head, "dim_row")
         return head, {row["row_key"]: row["binding_key"] for row in catalog}
 
+    if case == "empty":
+        # Only an empty column is common to both panels.
+        def blank(row, index):
+            series = row.series[0]
+            values = list(series.values)
+            statuses = list(series.value_statuses)
+            values[index] = None
+            statuses[index] = "empty"
+            series = replace(
+                series, values=tuple(values), value_statuses=tuple(statuses)
+            )
+            return replace(row, series=(series,))
+
+        first = blank(first, -1)
+        replacement = blank(replacement, 0)
+        right = replace(
+            right,
+            periods=(
+                replace(right.periods[0], col=left.periods[-1].col),
+                *right.periods[1:],
+            ),
+        )
+
     initial, keys = await load("first", first, common)
+    if case == "churn":
+        issued = {keys[first.row_key]}
+        for i in range(4):
+            head, _ = await load(f"absent-{i}", common)
+            assert len(head.retired_binding_keys) <= 1
+            _, visible = await load(f"present-{i}", first, common)
+            assert visible[first.row_key] not in issued
+            issued.add(visible[first.row_key])
+        return
     target = keys[first.row_key]
     if case == "rollback":
         await load("partial", common)
@@ -209,6 +245,19 @@ async def test_invisible_owner_cannot_donate_a_decision(
         wait_sec=60,
     )
     await service.settle()
+    if case == "bridge":
+        mid = replace(
+            first,
+            axisless=True,
+            kind="abstract",
+            series=(),
+            values=(),
+            normalized_values=(),
+            value_statuses=(),
+        )
+        interim, pending = await load("no-axis", mid, common)
+        assert target not in pending.values()
+        assert target in interim.binding_review
     if case == "rollback":
         head, restored = await load("first", first, common)
         assert head.build_key == initial.build_key and restored == keys
@@ -225,3 +274,151 @@ async def test_invisible_owner_cannot_donate_a_decision(
         "code": "binding_review_required",
         "params": {"binding_key": target},
     } in manifest["warnings"]
+
+
+def _unit_snapshot(*, as_unit, cache="тыс. руб.", col=8, role="unit"):
+    # An input formerly read as a series value is now a local row attribute.
+    block = "parameters" if as_unit else "costs"
+    columns = (12, 13) if as_unit else (8, 9)
+    data = {
+        "sheet": "Budget",
+        "block_id": block,
+        "label_col": 3,
+        "kind": "params",
+        "periods": [{"col": c, "period_key": f"p{c}"} for c in columns],
+        "rows": [
+            {
+                "sheet": "Budget",
+                "row_key": block,
+                "row": 12,
+                "label": "Расходы на аренду",
+                "kind": "abstract" if as_unit else "fact",
+                "cells": [{"col": col, "role": role, "cached_value": cache}]
+                if as_unit
+                else [],
+                "series": [
+                    {
+                        "axis_id": block,
+                        "values": [None, None] if as_unit else ["тыс. руб.", None],
+                        "value_statuses": ["not_applicable"] * 2
+                        if as_unit
+                        else ["cached", "empty"],
+                    }
+                ],
+            }
+        ],
+    }
+    return parse_context({"blocks": [data], "axes": []})
+
+
+@pytest.mark.parametrize(
+    "change", [{}, {"cache": ""}, {"cache": "USD"}, {"col": 7}, {"role": "note"}]
+)
+def test_unit_cell_must_confirm_the_same_source(change):
+    old, _ = project(_unit_snapshot(as_unit=False), model_id=JOB, build="a")
+    key = old["dim_row"][0]["binding_key"]
+    current, warnings = project(
+        _unit_snapshot(as_unit=True, **change),
+        model_id=JOB,
+        build="b",
+        previous_rows=old["dim_row"],
+        previous_facts=old["fact_observation"],
+        decision_keys=frozenset({key}),
+    )
+    assert (current["dim_row"][0]["binding_key"] == key) == (not change)
+    assert bool(warnings) == bool(change)
+
+
+@pytest.mark.asyncio
+async def test_reclassified_unit_survives_fresh_etags(local_service, monkeypatch):
+    service = local_service
+    actor = Actor(user_id="reviewer", client_id="desk")
+    summary = await service.builder.summary(JOB, None)
+
+    async def unchanged(job, tag):
+        return NotModified(tag)
+
+    async def graph(job):
+        return ()
+
+    monkeypatch.setattr(service.builder, "head_summary", unchanged)
+    monkeypatch.setattr(service.builder, "graph", graph)
+    owners = []
+    for i, as_unit in enumerate((False, True, True, False), 1):
+
+        async def context(job, as_unit=as_unit):
+            return _unit_snapshot(as_unit=as_unit)
+
+        monkeypatch.setattr(service.builder, "context", context)
+        head = await service.perform_load(
+            JOB, actor=actor, fence=i, summary=replace(summary, etag=f'"release{i}"')
+        )
+        rows = await service.books.dataset_rows(JOB, head, "dim_row")
+        owners.append(rows[0]["binding_key"])
+    assert len(set(owners)) == 1
+
+
+@pytest.mark.asyncio
+async def test_same_publication_upgrade_keeps_unmeasured_rows(
+    local_service, monkeypatch
+):
+    from finance_analysis.application.service.loads import ingestion
+
+    service = local_service
+    actor = Actor(user_id="reviewer", client_id="desk")
+    summary = await service.builder.summary(JOB, None)
+
+    async def unchanged(job, tag):
+        return NotModified(tag)
+
+    async def graph(job):
+        return ()
+
+    async def context(job):
+        return _unit_snapshot(as_unit=True, cache="")
+
+    monkeypatch.setattr(service.builder, "head_summary", unchanged)
+    monkeypatch.setattr(service.builder, "graph", graph)
+    monkeypatch.setattr(service.builder, "context", context)
+    owners = []
+    for i in (1, 2):
+        monkeypatch.setattr(ingestion, "FAS_PROJECTION_VERSION", f"schema-{i}")
+        head = await service.perform_load(JOB, actor=actor, fence=i, summary=summary)
+        rows = await service.books.dataset_rows(JOB, head, "dim_row")
+        owners.append(rows[0]["binding_key"])
+    assert owners[0] == owners[1]
+
+
+def test_unmeasured_label_cannot_bridge_to_a_new_series():
+    empty = _unit_snapshot(as_unit=True, cache="")
+    old, _ = project(empty, model_id=JOB, build="a")
+    key = old["dim_row"][0]["binding_key"]
+    # The initial migration has no recorded column for the label.
+    args = {"previous_rows": old["dim_row"], "previous_facts": old["fact_observation"]}
+    unchanged, _ = project(empty, model_id=JOB, build="b", **args)
+    assert unchanged["dim_row"][0]["binding_key"] == key
+    unknown, warnings = project(
+        empty, model_id=JOB, build="c", decision_keys=frozenset({key}), **args
+    )
+    assert unknown["dim_row"][0]["binding_key"] != key
+    assert warnings
+    row = empty.rows[0]
+    args["previous_evidence"] = binding_evidence(empty)
+    same, warnings = project(
+        empty, model_id=JOB, build="same", decision_keys=frozenset({key}), **args
+    )
+    assert same["dim_row"][0]["binding_key"] == key and not warnings
+    moved = replace(empty, rows=(replace(row, label_col=10),))
+    changed, warnings = project(
+        moved, model_id=JOB, build="moved", decision_keys=frozenset({key}), **args
+    )
+    assert changed["dim_row"][0]["binding_key"] != key and warnings
+    data = replace(
+        row.series[0], values=("0", None), value_statuses=("zero_explicit", "empty")
+    )
+    populated = replace(empty, rows=(replace(row, series=(data,)),))
+    new, warnings = project(
+        populated, model_id=JOB, build="d", decision_keys=frozenset({key}), **args
+    )
+    assert new["dim_row"][0]["binding_key"] != key
+    assert warnings

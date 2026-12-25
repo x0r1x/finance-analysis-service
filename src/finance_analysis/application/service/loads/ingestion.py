@@ -36,6 +36,7 @@ from finance_analysis.application.operations import (
     operation_problem as _operation_problem,
 )
 from finance_analysis.application.project import (
+    binding_evidence,
     project,
 )
 from finance_analysis.application.service.context import (
@@ -164,9 +165,40 @@ async def perform_load(
         return head
     attempt = str(ULID())
 
-    previous = await self.books.dataset_rows(job_id, head, "dim_row") if head else []
+    previous_manifest = (
+        await self.books.manifest(job_id, head.build_key) if head else None
+    )
+    same_publication = (previous_manifest or {}).get("builder_ref", {}).get(
+        "summary_etag"
+    ) == summary.etag
+    previous = (
+        await self.books.dataset_rows(
+            job_id,
+            head,
+            "dim_row",
+            columns=[
+                "sheet",
+                "row_num",
+                "label",
+                "row_key",
+                "binding_key",
+                "block_id",
+                "kind",
+                "label_path_json",
+            ],
+        )
+        if head
+        else []
+    )
     previous_facts = (
-        await self.books.dataset_rows(job_id, head, "fact_observation") if head else []
+        await self.books.dataset_rows(
+            job_id,
+            head,
+            "fact_observation",
+            columns=["row_key", "cell_id", "value_status", "value_raw"],
+        )
+        if head and not same_publication
+        else []
     )
     retired = frozenset(head.retired_binding_keys if head else ())
     decision_keys = frozenset(
@@ -181,6 +213,12 @@ async def perform_load(
         and key != "book"
     )
 
+    # Legacy builds scanned occurrences from zero, skipping reserved keys.
+    # The total issued plus journal keys bounds their highest possible slot.
+    floor = head.next_binding_occurrence if head else 0
+    if head and not floor:
+        floor = len(previous) + len(retired) + len(decision_keys)
+
     def _project():
         return project(
             snapshot,
@@ -188,6 +226,9 @@ async def perform_load(
             build=build,
             previous_rows=previous,
             previous_facts=previous_facts,
+            previous_evidence=(previous_manifest or {}).get("binding_evidence"),
+            occurrence_floor=floor,
+            same_publication=same_publication,
             retired_keys=retired,
             decision_keys=decision_keys,
         )
@@ -195,6 +236,7 @@ async def perform_load(
     tables, projection_warnings = await anyio.to_thread.run_sync(
         _project, limiter=self._cpu
     )
+    previous_facts.clear()
     file_map = await self._write_attempt(job_id, build, attempt, tables)
     ref = BuilderRef(
         job_id=job_id,
@@ -212,6 +254,7 @@ async def perform_load(
         "builder_warnings": [str(item) for item in summary.warnings],
         "builder_counters": summary.counters,
         "warnings": projection_warnings,
+        "binding_evidence": binding_evidence(snapshot),
         "loaded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "loader_version": FAS_VERSION,
         "fence": fence,
@@ -228,12 +271,6 @@ async def perform_load(
             tables["dim_row"] = await self.books.dataset_rows(
                 job_id, replace(head, build_key=build), "dim_row"
             )
-    previous_manifest = None
-    if head is not None:
-        try:
-            previous_manifest = await self.books.manifest(job_id, head.build_key)
-        except NotFound:
-            previous_manifest = None
     reason = rebuild_reason(previous_manifest, ref, projection=FAS_PROJECTION_VERSION)
     index = index_document(
         build,
@@ -282,13 +319,14 @@ async def perform_load(
             keys.derived_done(job_id, build, derive), dumps(done)
         )
     await self.glossary.note_bindings(job_id, derived["bindings"])
-    # Keep retired identifiers across intervening snapshots even when no
-    # decision has yet been made. Returning to an immutable build restores
-    # its own keys. Publish the reservation and warnings with the same fence.
+    # Even an immutable rollback advances the job's high-water mark.
+    # Never reissue an old occurrence. The head need only list the latest
+    # departures and missing decision targets, not every prior publication.
     active = {row["binding_key"] for row in tables["dim_row"]}
-    issued = retired.union(row["binding_key"] for row in previous)
+    departed = {row["binding_key"] for row in previous} - active
     body = {
-        "retired_binding_keys": sorted(issued - active),
+        "next_binding_occurrence": floor + len(tables["dim_row"]) + len(decision_keys),
+        "retired_binding_keys": sorted(departed | (decision_keys - active)),
         "binding_review": sorted(decision_keys - active),
         "build_key": build,
         "state_seq": state_seq,
