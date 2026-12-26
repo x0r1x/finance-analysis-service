@@ -97,9 +97,12 @@ def _sources(facts):
     return by_row
 
 
-def _same_source(before, after, old_unit, new_unit):
+def _same_source(before, after, old_unit, new_unit, *, changed_row):
     if before and after:
-        return not before.keys().isdisjoint(after)
+        if not changed_row:
+            return not before.keys().isdisjoint(after)
+        common = before.keys() & after.keys()
+        return bool(common) and all(before[cell] == after[cell] for cell in common)
     # Metadata cannot link two populated panels or bridge distinct sources.
     if not before and not after:
         return False
@@ -191,6 +194,7 @@ def _binding_keys(
             new_cells,
             previous_units.get(old_key),
             units.get(row.row_key),
+            changed_row=row.row_key != old_key,
         ):
             # A heading can remain a heading. Never use its name to cross
             # between an unmeasured row and a populated one. Legacy builds

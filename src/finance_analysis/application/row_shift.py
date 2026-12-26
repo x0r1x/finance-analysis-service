@@ -176,6 +176,7 @@ def _conflicts(old: list[dict], new: list[dict]) -> set[str]:
     by_number = {r["row_num"]: r for r in old}
     before = set(by_number)
     after = {r["row_num"] for r in new}
+    lost = before - after
     moved = _moved_body(before, after)
     # A repeated path at an unchanged address is not a competing owner.
     left = {(r["row_num"], r["label_path_json"]) for r in old}
@@ -194,6 +195,9 @@ def _conflicts(old: list[dict], new: list[dict]) -> set[str]:
         b = row["label_path_json"]
         if (
             row["row_num"] in moved
+            # A shorter run can leave a different duplicate at an occupied
+            # address. Equal amounts do not disambiguate a changed row key.
+            or (lost and other["row_key"] != row["row_key"])
             or (a != b and (a in arrived or b in departed))
             or _header_conflict(other, row, before, after)
         ):

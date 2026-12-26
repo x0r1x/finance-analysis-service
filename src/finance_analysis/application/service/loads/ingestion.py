@@ -69,9 +69,11 @@ from finance_analysis.domain.kernel import (
     NotFound,
     PreconditionFailed,
     RequestInProgress,
+    fold,
     sync_wait,
 )
 from finance_analysis.domain.kernel import job_id as check_job
+from finance_analysis.domain.periods import PHASES, phase_target
 
 LOG = logging.getLogger("fas.service")
 
@@ -158,6 +160,40 @@ async def _reserve_sources(store, key, meta, sources, manifest_key):
         raise BookBusy("изменились источники привязок") from exc
 
 
+def _decision_targets(events: list[dict]) -> tuple[frozenset[str], set[str]]:
+    """Separate row owners from axis/base targets stored in the same journal field."""
+    rows, phases = set(), set()
+    for event in fold(events).values():
+        kind = event.get("type")
+        target = event.get("binding_key") or event.get("target")
+        if not target or target == "book":
+            continue
+        if kind == "phase.set":
+            if event.get("value") in PHASES:
+                phases.add(target)
+        elif event.get("binding_key") or kind in {
+            "sign.set",
+            "unit.set",
+            "concept.set",
+            "concept.confirmed",
+        }:
+            rows.add(target)
+    return frozenset(rows), phases
+
+
+async def _previous_manifest(self, job_id, head):
+    if not head:
+        return None
+    try:
+        return await self.books.manifest(job_id, head.build_key)
+    except NotFound:
+        LOG.warning(
+            "previous_manifest_missing",
+            extra={"job_id": job_id, "build_key": head.build_key},
+        )
+        return None
+
+
 async def perform_load(
     self,
     job_id: str,
@@ -191,9 +227,7 @@ async def perform_load(
         return head
     attempt = str(ULID())
 
-    previous_manifest = (
-        await self.books.manifest(job_id, head.build_key) if head else None
-    )
+    previous_manifest = await _previous_manifest(self, job_id, head)
     same_publication = (previous_manifest or {}).get("builder_ref", {}).get(
         "summary_etag"
     ) == summary.etag
@@ -215,7 +249,7 @@ async def perform_load(
                 "line_code",
             ],
         )
-        if head
+        if head and previous_manifest is not None
         else []
     )
     previous_facts = (
@@ -232,21 +266,11 @@ async def perform_load(
                 "value_raw",
             ],
         )
-        if head and not same_publication
+        if head and previous_manifest is not None and not same_publication
         else []
     )
     retired = frozenset(head.retired_binding_keys if head else ())
-    decision_keys = frozenset(
-        key
-        for event in events
-        if (key := event.get("binding_key") or event.get("target"))
-        and (
-            event.get("binding_key")
-            or event.get("type")
-            in {"sign.set", "unit.set", "concept.set", "concept.confirmed"}
-        )
-        and key != "book"
-    )
+    decision_keys, phases = _decision_targets(events)
 
     initial = (
         head is None
@@ -370,9 +394,17 @@ async def perform_load(
     # failed publication. Keep only recent departures and missing targets.
     active = {row["binding_key"] for row in tables["dim_row"]}
     departed = {row["binding_key"] for row in previous} - active
+    # As in period_semantics, all markers of one base period share a phase.
+    phases.difference_update(
+        phase_target(
+            period["axis_id"], period["period_key_base"] or period["period_id"]
+        )
+        for period in tables["dim_period"]
+        if period["axis_kind"] != "params"
+    )
     body = {
         "retired_binding_keys": sorted(departed | (decision_keys - active)),
-        "binding_review": sorted(decision_keys - active),
+        "binding_review": sorted((decision_keys - active) | phases),
         "build_key": build,
         "state_seq": state_seq,
         "derive_key": derive,

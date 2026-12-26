@@ -181,6 +181,12 @@ def write_table(dataset: str, rows: list[dict], *, build_key: str) -> tuple[byte
 
 
 def read_table(payload: bytes, *, columns: list[str] | None = None) -> list[dict]:
+    # Early dim_row projections predate the optional statement code. Keep
+    # Arrow's strict lookup for all required fields, including row_key.
+    if columns and "line_code" in columns:
+        schema = pq.read_schema(io.BytesIO(payload))
+        if "line_code" not in schema.names:
+            columns = [name for name in columns if name != "line_code"]
     return pq.read_table(io.BytesIO(payload), columns=columns).to_pylist()
 
 

@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
 
@@ -20,6 +22,7 @@ from finance_analysis.application.rule_engine import (
     requirements,
     select_rules,
 )
+from finance_analysis.domain.book import binding_key
 from finance_analysis.domain.calculation import RATIO, aligned_keys, primaries
 from finance_analysis.domain.findings import axis_ordinals
 from finance_analysis.domain.kernel import InvalidArgument
@@ -29,6 +32,42 @@ _BASE_FIELDS = {"build_key", "scenario"}
 _OTHER_FIELDS = {"build_key", "scenario", "job_id"}
 DEFAULT_METRICS = ("dscr",)
 _SCENARIO_MISSING = "сценарий не найден в числах книги; неактивный кейс сравнивается как две сборки или две книги"
+
+
+def _row_pairs(before: dict, after: dict) -> dict[str, str]:
+    """Pair report rows across books. Never use these pairs to carry decisions."""
+
+    def families(rows):
+        grouped = defaultdict(list)
+        for row in rows.values():
+            path = json.loads(row["label_path_json"])
+            family = binding_key(row["sheet"], path, row["label"], 0)
+            grouped[family].append(row)
+        return grouped
+
+    def by_position(rows):
+        grouped = defaultdict(list)
+        for row in rows:
+            grouped[row["row_num"], row["block_id"]].append(row)
+        return grouped
+
+    matches = {}
+    old = families(before)
+    for family, new in families(after).items():
+        if family not in old:
+            continue
+        prior = old[family]
+        if len(prior) == len(new) == 1:
+            matches[new[0]["binding_key"]] = prior[0]["binding_key"]
+            continue
+        # Repeated labels can exchange positions in the catalogue. Only
+        # match unique physical slots, never zip ambiguous groups by order.
+        left = by_position(prior)
+        for place, right in by_position(new).items():
+            source = left.get(place, [])
+            if len(source) == len(right) == 1:
+                matches[right[0]["binding_key"]] = source[0]["binding_key"]
+    return matches
 
 
 def _side(raw, name: str) -> dict:
@@ -543,9 +582,14 @@ class Comparisons:
             primary(left, rows_before),
             primary(right, rows_after),
         )
+        pairs = (
+            {key: key for key in rows_before.keys() & rows_after.keys()}
+            if left_job == right_job
+            else _row_pairs(rows_before, rows_after)
+        )
         return {
-            "rows_added": sorted(set(rows_after) - set(rows_before)),
-            "rows_removed": sorted(set(rows_before) - set(rows_after)),
+            "rows_added": sorted(rows_after.keys() - pairs.keys()),
+            "rows_removed": sorted(rows_before.keys() - pairs.values()),
             "periods_added": sorted(
                 item[-1] for item in after_periods - before_periods
             ),
@@ -559,7 +603,9 @@ class Comparisons:
                     "other": after_bound.get(concept),
                 }
                 for concept in sorted(set(before_bound) | set(after_bound))
-                if before_bound.get(concept) != after_bound.get(concept)
+                if concept not in before_bound
+                or concept not in after_bound
+                or before_bound[concept] != pairs.get(after_bound[concept])
             ],
         }
 
@@ -568,6 +614,7 @@ class Comparisons:
     ) -> dict:
         needed = requirements(rules)
         found = {}
+        previous = {}
         jobs = {"base": left_job, "other": right_job}
         for name, target in (("base", base), ("other", other)):
             data = await self.analyses.input(jobs[name], target, needed)
@@ -576,7 +623,20 @@ class Comparisons:
                 return execute_rules(rules, data)
 
             ruled = await anyio.to_thread.run_sync(_ruled, limiter=self.host._cpu)
-            found[name] = {item.fingerprint: item for item in ruled.findings}
+            if left_job == right_job or name == "base":
+                found[name] = {item.fingerprint: item for item in ruled.findings}
+                previous = {row["binding_key"]: row for row in data.rows}
+                continue
+            pairs = _row_pairs(previous, {row["binding_key"]: row for row in data.rows})
+            # Only the index uses the base subject. The response must still
+            # address the actual finding and binding in the corresponding book.
+            found[name] = {}
+            for item in ruled.findings:
+                key = item.fingerprint
+                if item.binding_key:
+                    binding = pairs.get(item.binding_key)
+                    key = item.fingerprint_for(binding) if binding else "other:" + key
+                found[name][key] = item
 
         def brief(item) -> dict:
             return {

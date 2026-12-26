@@ -169,6 +169,7 @@ class Rule:
             params=params or {},
             locations=tuple(located[:LOCATIONS_MAX]),
             fingerprint=print_,
+            fingerprint_scope=(base, marker, ordinal),
             binding_key=binding,
             truncated=truncated or len(located) > LOCATIONS_MAX,
             basis=self.basis,
