@@ -10,7 +10,10 @@ import pytest
 
 from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.application import keys
-from finance_analysis.domain.book import Actor, NotModified
+from finance_analysis.application.service import context
+from finance_analysis.application.service.loads import ingestion
+from finance_analysis.domain.book import FAS_PROJECTION_VERSION, Actor, NotModified
+from finance_analysis.domain.findings import fingerprint
 from finance_analysis.domain.kernel import NotFound
 from tests.conftest import JOB
 from tests.contract.conftest import _client
@@ -144,7 +147,9 @@ async def test_disappearing_duplicate_cannot_replace_a_decision_owner(
     assert all("unit" not in json.loads(row["evidence_json"]) for row in semantics)
 
 
-async def test_phase_and_row_targets_are_checked_separately(publish, local_service):
+async def test_phase_and_row_targets_are_checked_separately(
+    publish, local_service, app
+):
     report = _report()
     _, rows = await publish(1, report)
     owner = rows[report.rows[0].row]
@@ -154,14 +159,65 @@ async def test_phase_and_row_targets_are_checked_separately(publish, local_servi
     head, _ = await publish(2, report)
     periods = await local_service.books.dataset_rows(JOB, head, "period_semantics")
     assert [(p["period_id"], p["phase"]) for p in periods] == [("2029", "operation")]
+    assert head.binding_review == ()
     assert await _review(local_service, head) == []
     axis = report.axes[AXIS]
     renamed = replace(axis, periods=(replace(axis.periods[0], period_key="2030"),))
     head, _ = await publish(3, replace(report, axes={AXIS: renamed}))
+    assert head.binding_review == (PHASE,)
+    assert PHASE not in head.retired_binding_keys
     assert await _review(local_service, head) == [PHASE]
+    async with _client(app) as client:
+        result = await client.get(f"/v1/books/{JOB}", headers=HEADERS)
+    assert result.status_code == 200, result.text
+    assert {
+        "code": "binding_review_required",
+        "params": {"binding_key": PHASE},
+    } in result.json()["warnings"]
     head, _ = await publish(2, report)
     assert await _review(local_service, head) == []
     assert len(await local_service.guard.read_all(JOB)) == 2
+
+
+async def test_existing_projection_13_rebuilds_without_rewriting_history(
+    publish, local_service, monkeypatch
+):
+    report = _report()
+    previous = "13:" + FAS_PROJECTION_VERSION.split(":")[1]
+    with monkeypatch.context() as legacy:
+        legacy.setattr(context, "FAS_PROJECTION_VERSION", previous)
+        legacy.setattr(ingestion, "FAS_PROJECTION_VERSION", previous)
+        _, owners = await publish(1, report)
+        owner = owners[report.rows[0].row]
+        await _decide(
+            local_service,
+            (PHASE, "phase.set", "operation"),
+            (owner, "unit.set", "money"),
+        )
+        # Reproduce the original 13 manifest: phase keys also went into
+        # the row decisions passed to project().
+        project = ingestion.project
+
+        def old_project(*args, **kwargs):
+            kwargs["decision_keys"] |= {PHASE}
+            return project(*args, **kwargs)
+
+        legacy.setattr(ingestion, "project", old_project)
+        old, rows = await publish(2, report)
+        assert await _review(local_service, old) == [PHASE]
+    key = keys.manifest_key(JOB, old.build_key)
+    original = await local_service.store.get(key)
+    journal = await local_service.guard.read_all(JOB)
+    updated, migrated = await publish(2, report)
+    assert updated.build_key != old.build_key
+    assert migrated == rows == owners
+    assert await _review(local_service, updated) == []
+    again, _ = await publish(2, report)
+    assert again.build_key == updated.build_key
+    _, restored = await publish(1, report)
+    assert restored == owners
+    assert await local_service.store.get(key) == original
+    assert await local_service.guard.read_all(JOB) == journal
 
 
 @pytest.mark.parametrize("missing", ["manifest", "line_code", "row_key", "io"])
@@ -215,16 +271,7 @@ async def test_previous_projection_compatibility(
     assert await local_service.guard.read_all(JOB) == journal
 
 
-@pytest.mark.parametrize("both", [True, False])
-async def test_compare_republished_books(publish, local_service, app, both):
-    report = _report()
-    initial = replace(report, rows=report.rows[:2])
-    for job in (JOB, OTHER):
-        if job == JOB or both:
-            await publish(1, initial, job)
-        _, rows = await publish(2, report, job)
-        revenue = rows[report.rows[2].row]
-        await _decide(local_service, (revenue, "concept.set", "revenue"), job=job)
+async def _compare(app, local_service):
     async with _client(app) as client:
         response = await client.post(
             f"/v1/books/{JOB}:compare",
@@ -242,8 +289,44 @@ async def test_compare_republished_books(publish, local_service, app, both):
             response.headers["operation-location"], headers=HEADERS
         )
         assert status.json()["status"] == "succeeded", status.text
-    body = status.json()["result"]
+    return status.json()["result"]
+
+
+@pytest.mark.parametrize("both", [True, False])
+async def test_compare_republished_books(publish, local_service, app, both):
+    report = _report()
+    initial = replace(report, rows=report.rows[:2])
+    for job in (JOB, OTHER):
+        if job == JOB or both:
+            await publish(1, initial, job)
+        _, rows = await publish(2, report, job)
+        revenue = rows[report.rows[2].row]
+        await _decide(local_service, (revenue, "concept.set", "revenue"), job=job)
+    body = await _compare(app, local_service)
     assert body["structure"]["rows_added"] == []
     assert body["structure"]["rows_removed"] == []
     assert body["structure"]["bindings_changed"] == []
     assert body["findings"] == {"added": [], "removed": [], "unchanged": 3}
+
+
+async def test_compare_returns_actual_subjects_of_real_differences(
+    publish, local_service, app
+):
+    report = _report()
+    before, _, revenue = report.rows
+    after = replace(revenue, label="Rental income", row_key="new-income", row=24)
+    _, left = await publish(1, replace(report, rows=(before, revenue)))
+    _, right = await publish(1, replace(report, rows=(before, after)), OTHER)
+    old_key, new_key = left[revenue.row], right[after.row]
+    await _decide(local_service, (old_key, "concept.set", "revenue"))
+    await _decide(local_service, (new_key, "concept.set", "revenue"), job=OTHER)
+    result = await _compare(app, local_service)
+    assert result["structure"]["rows_added"] == [new_key]
+    assert result["structure"]["rows_removed"] == [old_key]
+    assert {"concept": "revenue", "base": old_key, "other": new_key} in result[
+        "structure"
+    ]["bindings_changed"]
+    for side, key in (("added", new_key), ("removed", old_key)):
+        [finding] = result["findings"][side]
+        assert finding["binding_key"] == key
+        assert finding["fingerprint"] == fingerprint("missing_unit", key, "", "", "")

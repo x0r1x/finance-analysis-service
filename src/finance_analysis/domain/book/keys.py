@@ -28,8 +28,8 @@ def _dictionaries_stamp(path: Path | None = None) -> str:
     return hashlib.sha256(body).hexdigest()[:12]
 
 
-# Поколение 13 сохраняет источники привязок при откате. Суффикс — dictionaries.yaml.
-FAS_PROJECTION_VERSION = f"13:{_dictionaries_stamp()}"
+# Поколение 14 заново проверяет владельцев и цели фаз, включая старые манифесты 13.
+FAS_PROJECTION_VERSION = f"14:{_dictionaries_stamp()}"
 
 _WS = re.compile(r"\s+")
 
