@@ -10,6 +10,7 @@ import pytest
 
 from finance_analysis.adapters.builder.acl import parse_context
 from finance_analysis.application import keys
+from finance_analysis.application.project import binding_evidence, project
 from finance_analysis.application.service import context
 from finance_analysis.application.service.loads import ingestion
 from finance_analysis.domain.book import FAS_PROJECTION_VERSION, Actor, NotModified
@@ -124,6 +125,29 @@ async def _review(service, head):
         for w in manifest["warnings"]
         if w["code"] == "binding_review_required"
     ]
+
+
+@pytest.mark.parametrize("removed", [True, False])
+@pytest.mark.parametrize("changed", [True, False])
+async def test_disappearing_duplicate_with_reused_row_key(removed, changed):
+    report = _report()
+    first, second, stable = report.rows
+    old, _ = project(report, model_id=JOB, build="original")
+    owner = old["dim_row"][0]["binding_key"]
+    row = replace(first, series=second.series) if changed else first
+    rows = (row, stable) if removed else (row, second, stable)
+    new, warnings = project(
+        replace(report, rows=rows),
+        model_id=JOB,
+        build="new",
+        previous_rows=old["dim_row"],
+        previous_facts=old["fact_observation"],
+        previous_evidence=binding_evidence(report),
+        decision_keys=frozenset({owner}),
+    )
+    assert (new["dim_row"][0]["binding_key"] != owner) == (removed and changed)
+    assert bool(warnings) == (removed and changed)
+    assert new["dim_row"][-1]["binding_key"] == old["dim_row"][-1]["binding_key"]
 
 
 @pytest.mark.parametrize("same_amount", [True, False])

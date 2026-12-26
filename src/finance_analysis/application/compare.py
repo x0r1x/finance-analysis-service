@@ -17,6 +17,7 @@ import anyio
 from finance_analysis.application.acceptance import Accepted
 from finance_analysis.application.analyses import RATIO_METRICS, Target, decimal_text
 from finance_analysis.application.book_reader import BookRead
+from finance_analysis.application.row_shift import conflicting_code
 from finance_analysis.application.rule_engine import (
     execute_rules,
     requirements,
@@ -51,14 +52,20 @@ def _row_pairs(before: dict, after: dict) -> dict[str, str]:
             grouped[row["row_num"], row["block_id"]].append(row)
         return grouped
 
-    matches = {}
+    matches: dict[str, str] = {}
+
+    def pair(left, right):
+        # Compare explicit statement codes only, without either book's history.
+        if not conflicting_code(left, right.get("line_code"), {}):
+            matches[right["binding_key"]] = left["binding_key"]
+
     old = families(before)
     for family, new in families(after).items():
         if family not in old:
             continue
         prior = old[family]
         if len(prior) == len(new) == 1:
-            matches[new[0]["binding_key"]] = prior[0]["binding_key"]
+            pair(prior[0], new[0])
             continue
         # Repeated labels can exchange positions in the catalogue. Only
         # match unique physical slots, never zip ambiguous groups by order.
@@ -66,7 +73,7 @@ def _row_pairs(before: dict, after: dict) -> dict[str, str]:
         for place, right in by_position(new).items():
             source = left.get(place, [])
             if len(source) == len(right) == 1:
-                matches[right[0]["binding_key"]] = source[0]["binding_key"]
+                pair(source[0], right[0])
     return matches
 
 
