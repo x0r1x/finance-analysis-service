@@ -15,7 +15,7 @@ from finance_analysis.application.service import context
 from finance_analysis.application.service.loads import ingestion
 from finance_analysis.domain.book import FAS_PROJECTION_VERSION, Actor, NotModified
 from finance_analysis.domain.findings import fingerprint
-from finance_analysis.domain.kernel import NotFound
+from finance_analysis.domain.kernel import NotFound, PreconditionFailed
 from tests.conftest import JOB
 from tests.contract.conftest import _client
 
@@ -354,3 +354,298 @@ async def test_compare_returns_actual_subjects_of_real_differences(
         [finding] = result["findings"][side]
         assert finding["binding_key"] == key
         assert finding["fingerprint"] == fingerprint("missing_unit", key, "", "", "")
+
+
+async def _pending_unit(service, head, owner, after_done, monkeypatch):
+    _, result = await service._write_decisions(
+        JOB, {"kind": "unit.set", "value": "money", "target": owner}, ACTOR, None
+    )
+    assert result["results"][0]["status"] == "accepted"
+    if after_done:
+
+        async def stop(*args):
+            raise InterruptedError
+
+        with monkeypatch.context() as stopped:
+            stopped.setattr(service, "_publish_head", stop)
+            with pytest.raises(InterruptedError):
+                await service._fold_derived(JOB, head, head.token, head.fence)
+    assert (await service.books.read_head(JOB))[0].as_dict() == head.as_dict()
+    events = await service.guard.read_all(JOB)
+    assert len(events) == 1
+    return events
+
+
+@pytest.mark.parametrize("after_done", [False, True])
+async def test_interruption_never_reissues_a_published_build(
+    publish, local_service, app, monkeypatch, after_done
+):
+    service = local_service
+    report = _report()
+    head, owners = await publish("same", report)
+    owner = owners[report.rows[0].row]
+    events = await _pending_unit(service, head, owner, after_done, monkeypatch)
+    path = service.store.root / keys.manifest_key(JOB, head.build_key)
+    saved = path.read_bytes()
+    path.unlink()
+    files = set(path.parent.rglob("*"))
+    async with _client(app) as client:
+        for _ in range(2):
+            response = await client.post(
+                f"/v1/books/{JOB}:load", headers=HEADERS, json={}
+            )
+            assert response.status_code == 404, response.text
+            assert (await service.books.read_head(JOB))[0].as_dict() == head.as_dict()
+            assert await service.guard.read_all(JOB) == events
+            assert set(path.parent.rglob("*")) == files
+    path.write_bytes(saved)
+    for _ in range(2):
+        current, new_owners = await publish("same", report)
+        assert current.build_key == head.build_key and current.state_seq == 1
+        assert new_owners == owners and not await _review(service, current)
+        semantics = await service.books.dataset_rows(JOB, current, "row_semantics")
+        assert [
+            r["binding_key"]
+            for r in semantics
+            if json.loads(r["evidence_json"]).get("unit") == "money"
+        ] == [owner]
+        assert await service.guard.read_all(JOB) == events
+    assert {
+        r["row_num"]: r["binding_key"]
+        for r in await service.books.dataset_rows(JOB, head, "dim_row")
+    } == owners
+
+
+@pytest.mark.parametrize("missing", ["manifest.json", "fact_observation.parquet"])
+async def test_damaged_historical_build_is_not_recreated(
+    publish, local_service, missing
+):
+    service = local_service
+    report = _report()
+    old, _ = await publish(1, report)
+    current, _ = await publish(2, report)
+    folder = (service.store.root / keys.manifest_key(JOB, old.build_key)).parent
+    [path] = folder.rglob(missing)
+    path.unlink()
+    with pytest.raises(NotFound):
+        await publish(1, report)
+    assert not path.exists()
+    assert (await service.books.read_head(JOB))[0].as_dict() == current.as_dict()
+
+
+@pytest.mark.parametrize("damage", ["base", "marker", "projection", "derived"])
+async def test_resume_requires_matching_base_and_derived(
+    publish, local_service, monkeypatch, damage
+):
+    service = local_service
+    report = _report()
+    head, owners = await publish(1, report)
+    owner = owners[report.rows[0].row]
+    journal = await _pending_unit(service, head, owner, True, monkeypatch)
+    derive = await service._current_derive(JOB, head)
+    folder = (service.store.root / keys.manifest_key(JOB, head.build_key)).parent
+    marker = service.store.root / keys.derived_done(JOB, head.build_key, derive)
+    if damage in {"marker", "projection"}:
+        done = json.loads(marker.read_bytes())
+        if damage == "marker":
+            done["state_seq"] = 0
+        else:
+            done["projection_sha256"] = "a" * 64
+        marker.write_text(json.dumps(done))
+    else:
+        if damage == "base":
+            [path] = folder.rglob("dim_row.parquet")
+        else:
+            [path] = marker.parent.rglob("row_semantics.parquet")
+        rows = pq.read_table(path).to_pylist()
+        rows[0]["binding_key"] = "a" * 40
+        pq.write_table(pa.Table.from_pylist(rows), path)
+    with pytest.raises(PreconditionFailed):
+        await publish(1, report)
+    assert (await service.books.read_head(JOB))[0].as_dict() == head.as_dict()
+    assert await service.guard.read_all(JOB) == journal
+
+
+@pytest.mark.parametrize("same_cache", [True, False])
+@pytest.mark.parametrize("prior_code", [None, "стр. 4129"])
+async def test_code_of_competing_duplicate_blocks_reuse_and_returns_on_rollback(
+    publish, local_service, same_cache, prior_code
+):
+    report = _report()
+    first, second, stable = report.rows
+    first = replace(first, line_code=prior_code)
+    second = replace(second, line_code="стр. 4229")
+    if same_cache:
+        second = replace(second, series=first.series)
+    before = replace(report, rows=(second, stable, first))
+    _, owners = await publish(1, before)
+    owner = owners[first.row]
+    await _decide(local_service, (owner, "unit.set", "money"))
+    after = replace(first, series=second.series, line_code=second.line_code)
+    head, current = await publish(2, replace(report, rows=(after, stable)))
+    assert current[first.row] not in owners.values()
+    assert current[stable.row] == owners[stable.row]
+    assert await _review(local_service, head) == [owner]
+    semantics = await local_service.books.dataset_rows(JOB, head, "row_semantics")
+    assert all("unit" not in json.loads(r["evidence_json"]) for r in semantics)
+    restored, current = await publish(1, before)
+    assert current == owners and not await _review(local_service, restored)
+    semantics = await local_service.books.dataset_rows(JOB, restored, "row_semantics")
+    assert [
+        r["binding_key"] for r in semantics if "unit" in json.loads(r["evidence_json"])
+    ] == [owner]
+    assert len(await local_service.guard.read_all(JOB)) == 1
+
+
+@pytest.mark.parametrize("competing", ["uncoded", "gone", None])
+async def test_code_follows_duplicate_evidence_across_an_uncoded_snapshot(competing):
+    report = _report()
+    a, b, stable = report.rows
+    a = replace(a, label="Lease payments")
+    b = replace(b, label=a.label, series=a.series)
+    source = replace(b, line_code="стр. 4321")
+    state = {}
+    old = {}
+    keys = []
+    for index, rows in enumerate(
+        [
+            (a, source, stable) if competing else (a, stable),
+            (a, b, stable) if competing == "uncoded" else (a, stable),
+            (replace(a, line_code=source.line_code), stable),
+        ]
+    ):
+        data = replace(report, rows=rows)
+        old, _ = project(
+            data,
+            model_id=JOB,
+            build=str(index),
+            binding_sources=state,
+            previous_rows=old.get("dim_row"),
+            previous_facts=old.get("fact_observation"),
+            previous_evidence=binding_evidence(report),
+        )
+        keys.append(old["dim_row"][0]["binding_key"])
+    assert keys[0] == keys[1]
+    assert (keys[0] != keys[2]) == bool(competing)
+
+
+def _periods(axis, *bases, kind="time"):
+    template = _report().axes[AXIS]
+    return replace(
+        template,
+        id=axis,
+        axis_kind=kind,
+        periods=tuple(
+            replace(template.periods[0], period_key=base, index=i, col=i + 7)
+            for i, base in enumerate(bases)
+        ),
+    )
+
+
+async def _reject_phase(service, target, value="operation"):
+    before = await service.guard.read_all(JOB)
+    result = await service.submit_decisions(
+        JOB, {"kind": "phase.set", "target": target, "value": value}, ACTOR, wait_sec=60
+    )
+    assert result["results"][0]["status"] == "rejected"
+    assert before == await service.guard.read_all(JOB)
+
+
+@pytest.mark.parametrize(
+    "axis,base",
+    [
+        ("План+Факт!r3", "2025"),
+        ("Base+High!r12", "Year+1"),
+        ("CF!r5", "Office!r3+2025"),
+    ],
+)
+async def test_phase_target_uses_the_actual_axis_and_base(
+    publish, local_service, axis, base
+):
+    target = f"{axis}+{base}"
+    data = _report()
+    periods = _periods(axis, base + "@plan", base + "@fact", "2038")
+    params = _periods("Inputs!r4", "value", kind="params")
+    report = replace(data, axes={axis: periods, params.id: params})
+    _, owners = await publish(1, report)
+    owner = owners[data.rows[0].row]
+    await _reject_phase(local_service, owner)
+    await _reject_phase(local_service, "Inputs!r4+value")
+    await _decide(
+        local_service, (target, "phase.set", "operation"), (owner, "unit.set", "money")
+    )
+    await _reject_phase(local_service, axis + "+2038", "construction")
+    for version in (1, 2, 1):
+        head, _ = await publish(version, report)
+        semantics = await local_service.books.dataset_rows(
+            JOB, head, "period_semantics"
+        )
+        assert {p["period_id"] for p in semantics if p["phase"] == "operation"} == {
+            base + "@plan",
+            base + "@fact",
+        }
+        assert not await _review(local_service, head)
+        assert len(await local_service.guard.read_all(JOB)) == 2
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+async def test_ambiguous_phase_rejected_then_suspended_on_republication(
+    publish, local_service, reverse
+):
+    left = _periods("Plan!r3", "Office!r3+2025")
+    right = _periods("Plan!r3+Office!r3", "2025")
+    target = "Plan!r3+Office!r3+2025"
+    axes = (left, right) if reverse else (right, left)
+    both = replace(_report(), axes={ax.id: ax for ax in axes})
+    unique = replace(both, axes={right.id: right})
+    other = replace(both, axes={left.id: left})
+    await publish("collision", both)
+    await _reject_phase(local_service, target)
+    await publish("unique", unique)
+    await _decide(local_service, (target, "phase.set", "operation"))
+    journal = await local_service.guard.read_all(JOB)
+    for name, data in [
+        ("collision", both),
+        ("another", both),
+        ("wrong-axis", other),
+        ("unique", unique),
+    ]:
+        head, _ = await publish(name, data)
+        sem = await local_service.books.dataset_rows(JOB, head, "period_semantics")
+        assert [p["axis_id"] for p in sem if p["phase"]] == (
+            [right.id] if data is unique else []
+        )
+        assert await _review(local_service, head) == (
+            [] if data is unique else [target]
+        )
+        assert await local_service.guard.read_all(JOB) == journal
+
+
+async def test_reconfirm_phase_on_different_axis_with_same_text(publish, local_service):
+    target = "Plan!r3+Office!r3+2025"
+    left = _periods("Plan!r3", "Office!r3+2025")
+    right = _periods("Plan!r3+Office!r3", "2025")
+    report = _report()
+    await publish(1, replace(report, axes={left.id: left}))
+    await _decide(local_service, (target, "phase.set", "operation"))
+    head, _ = await publish(2, replace(report, axes={right.id: right}))
+    assert await _review(local_service, head) == [target]
+    for _ in range(2):
+        result = await local_service.submit_decisions(
+            JOB,
+            {
+                "kind": "phase.set",
+                "target": target,
+                "value": "operation",
+                "expected_seq": 1,
+            },
+            ACTOR,
+            wait_sec=60,
+        )
+        await local_service.settle()
+        assert result["results"][0]["record_seq"] == 2
+    assert len(await local_service.guard.read_all(JOB)) == 2
+    current = (await local_service.books.read_head(JOB))[0]
+    assert not await _review(local_service, current)
+    [period] = await local_service.books.dataset_rows(JOB, current, "period_semantics")
+    assert (period["axis_id"], period["phase"]) == (right.id, "operation")

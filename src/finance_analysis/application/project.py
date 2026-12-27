@@ -12,6 +12,7 @@ from finance_analysis.application.row_shift import (
     move_address,
     occupied_by_duplicate,
     retain_codes,
+    retain_competing_codes,
     shifted_binding_keys,
 )
 from finance_analysis.application.sheet_roles import load_sheet_roles
@@ -37,10 +38,10 @@ from finance_analysis.domain.periods import (
     infer_row,
     label_features,
     marker_class,
+    phase_targets,
     resolve_period_dates,
     series_is_empty,
     split_period_key,
-    split_phase_target,
 )
 
 
@@ -416,6 +417,7 @@ def project(
         current_evidence if current_evidence is not None else binding_evidence(snapshot)
     )
     sources = binding_sources if binding_sources is not None else {}
+    retain_competing_codes(previous_rows or [], sources)
     shifted = shifted_binding_keys(
         previous_rows or [],
         dim_rows,
@@ -448,6 +450,7 @@ def project(
         dim["binding_key"] = key
     if previous_rows:
         retain_codes(previous_rows, dim_rows, sources)
+    retain_competing_codes(dim_rows, sources)
     warnings.extend(
         {"code": "binding_review_required", "params": {"binding_key": missing}}
         for missing in sorted(
@@ -602,14 +605,16 @@ def _links(snapshot: WorkbookSnapshot, model_id: str, build: str) -> list[dict]:
 
 def _decision_maps(
     events: list[dict],
+    periods: list[dict] | None = None,
 ) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
+    targets = phase_targets(periods or [], events)
     phases: dict[tuple[str, str], str] = {}
     concepts: dict[str, str] = {}
     for event in sorted(fold(events).values(), key=lambda item: int(item["seq"])):
         kind = event.get("type")
         target = str(event.get("target") or "")
         if kind == "phase.set":
-            parsed = split_phase_target(target)
+            parsed = targets.get(target)
             value = event.get("value")
             if parsed and isinstance(value, str) and value in PHASES:
                 phases[parsed] = value
@@ -748,7 +753,7 @@ def derive_rows(
 ) -> dict[str, list[dict]]:
     now = datetime.now(UTC)
     journal = events or []
-    phases, concepts = _decision_maps(journal)
+    phases, concepts = _decision_maps(journal, projected["dim_period"])
     glossary_version = versions.get("glossary", "none")
     taxonomy = versions.get("taxonomy", "core-1")
     calibrator_version = versions.get("calibrator", "none")

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 
 import anyio
@@ -18,16 +17,21 @@ from finance_analysis.application.service.context import (
     model_type_seq,
     profile_id,
 )
+from finance_analysis.application.service.loads.commits import (
+    commit_derived,
+    published_projection,
+)
 from finance_analysis.domain.book import (
+    FAS_PROJECTION_VERSION,
     Head,
     Versions,
 )
 from finance_analysis.domain.kernel import (
-    AlreadyExists,
     NotFound,
     effective,
     fold,
 )
+from finance_analysis.domain.periods import phase_targets
 
 LOG = logging.getLogger("fas.service")
 
@@ -91,10 +95,7 @@ async def materialize_derived(
         "files": files,
         "inputs": versions_dict,
     }
-    with contextlib.suppress(AlreadyExists):
-        await self.store.put_if_absent(
-            keys.derived_done(job_id, head.build_key, derive), dumps(done)
-        )
+    await commit_derived(self, job_id, head.build_key, done)
     new_head = {
         **head.as_dict(),
         "derive_key": derive,
@@ -164,10 +165,7 @@ async def derive_for_build(self, job_id: str, head: Head, build: str) -> str:
         "attempt": attempt,
         "files": files,
     }
-    with contextlib.suppress(AlreadyExists):
-        await self.store.put_if_absent(
-            keys.derived_done(job_id, build, head.derive_key), dumps(done)
-        )
+    await commit_derived(self, job_id, build, done)
     return head.derive_key
 
 
@@ -315,16 +313,23 @@ async def _fold_derived(
     derive = versions.derive(state_seq)
     if state_seq == head.state_seq and derive == head.derive_key:
         return head
-    projected = {
-        "dim_row": await self.books.dataset_rows(job_id, head, "dim_row"),
-        "dim_period": await self.books.dataset_rows(job_id, head, "dim_period"),
-    }
-    facts = await self.books.dataset_rows(job_id, head, "fact_observation")
-    try:
-        links = await self.books.dataset_rows(job_id, head, "graph_links")
-    except (NotFound, StopIteration):
-        links = []
-    projected = attach_graph_links(projected, links)
+    manifest = await self.books.manifest(job_id, head.build_key)
+    if manifest.get("fas_projection_version") == FAS_PROJECTION_VERSION:
+        projected, manifest = await published_projection(
+            self, job_id, head.build_key, manifest
+        )
+        facts, links = projected["fact_observation"], projected["graph_links"]
+    else:
+        projected = {
+            "dim_row": await self.books.dataset_rows(job_id, head, "dim_row"),
+            "dim_period": await self.books.dataset_rows(job_id, head, "dim_period"),
+        }
+        facts = await self.books.dataset_rows(job_id, head, "fact_observation")
+        try:
+            links = await self.books.dataset_rows(job_id, head, "graph_links")
+        except (NotFound, StopIteration):
+            links = []
+        projected = attach_graph_links(projected, links)
     versions_dict = await self._versions_dict(versions)
     derived = await self._derive(
         job_id,
@@ -352,12 +357,14 @@ async def _fold_derived(
         "attempt": attempt,
         "files": files,
     }
-    with contextlib.suppress(AlreadyExists):
-        await self.store.put_if_absent(
-            keys.derived_done(job_id, head.build_key, derive), dumps(done)
-        )
+    await commit_derived(self, job_id, head.build_key, done, manifest=manifest)
     body = {
         **head.as_dict(),
+        "binding_review": sorted(
+            set(head.binding_review).difference(
+                phase_targets(projected["dim_period"], events)
+            )
+        ),
         "derive_key": derive,
         "state_seq": state_seq,
         "versions": versions_dict,

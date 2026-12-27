@@ -112,16 +112,29 @@ class Journal:
         evidence: dict | None = None,
         incoming_source: str | None = None,
     ) -> dict | None:
-        if request_id and request_id in self._requests.get(job_id, {}):
+        # A phase request ID contains the joined target, which can denote
+        # different coordinates across publications. Check the active event.
+        phase = event_type == "phase.set"
+        if not phase and request_id and request_id in self._requests.get(job_id, {}):
             found = self._requests[job_id][request_id]
             if _same_meaning(found, meaning):
                 return found
-        body = value if evidence is None else {"value": value, "evidence": evidence}
+        body = (
+            value
+            if evidence is None or phase
+            else {"value": value, "evidence": evidence}
+        )
         canon = json.dumps(body, ensure_ascii=False, sort_keys=True, default=str)
         cached = self._values.get(job_id, {}).get((target, event_type, canon))
         if cached is None:
             return None
         found = cached
+        if phase:
+            coordinate = (found.get("evidence") or {}).get("phase_coordinate")
+            if coordinate is not None and coordinate != (evidence or {}).get(
+                "phase_coordinate"
+            ):
+                return None
         if (
             found.get("source") == "auto_confirmed"
             and incoming_source != "auto_confirmed"

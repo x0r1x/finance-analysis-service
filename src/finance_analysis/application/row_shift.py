@@ -25,13 +25,38 @@ def _code(value: object) -> str | None:
     return code.removeprefix("стр. ") if code else None
 
 
+def retain_competing_codes(rows: list[dict], sources: dict) -> None:
+    """Retain negative evidence even when a coded peer later disappears."""
+    for peers in _families(rows).values():
+        if len(peers) < 2:
+            continue
+        codes: set[str] = set()
+        uncoded = []
+        for row in peers:
+            key = row["binding_key"]
+            code = _code(row.get("line_code"))
+            saved = sources.get("line:" + key, [])
+            if code:
+                codes.add(code)
+            elif not saved:
+                uncoded.append(key)
+            codes.update(saved)
+        if codes:
+            for key in uncoded:
+                field = "peer_lines:" + key
+                sources[field] = sorted(codes.union(sources.get(field, [])))
+
+
 def conflicting_code(old: dict, current: str | None, sources: dict) -> bool:
     new = _code(current)
     if not new:
         return False
     previous = _code(old.get("line_code"))
     saved = sources.get("line:" + old["binding_key"])
-    return bool((previous and previous != new) or (saved and saved != [new]))
+    peers = sources.get("peer_lines:" + old["binding_key"], [])
+    return bool(
+        (previous and previous != new) or (saved and saved != [new]) or new in peers
+    )
 
 
 def retain_codes(previous: list[dict], rows: list[dict], sources: dict) -> None:

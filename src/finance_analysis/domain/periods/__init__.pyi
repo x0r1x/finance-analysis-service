@@ -50,6 +50,7 @@ from .phases import PHASES as PHASES
 from .phases import check_phase_order as check_phase_order
 from .phases import check_phase_value as check_phase_value
 from .phases import phase_target as phase_target
+from .phases import phase_targets as phase_targets
 from .phases import split_phase_target as split_phase_target
 from .semantics import empty_series as empty_series
 from .semantics import exclusion as exclusion
@@ -105,6 +106,7 @@ __all__ = (
     "parse_dictionary_groups",
     "peel",
     "phase_target",
+    "phase_targets",
     "plain_dictionaries",
     "resolve_period_dates",
     "restate_series",

@@ -28,8 +28,8 @@ def _dictionaries_stamp(path: Path | None = None) -> str:
     return hashlib.sha256(body).hexdigest()[:12]
 
 
-# Поколение 14 заново проверяет владельцев и цели фаз, включая старые манифесты 13.
-FAS_PROJECTION_VERSION = f"14:{_dictionaries_stamp()}"
+# Поколение 15 учитывает код соседнего дубля и единственность цели фазы.
+FAS_PROJECTION_VERSION = f"15:{_dictionaries_stamp()}"
 
 _WS = re.compile(r"\s+")
 
@@ -79,7 +79,7 @@ def canonical_json(payload: dict) -> str:
 
 
 # поднять, если правка кода меняет производные таблицы
-DERIVE_SCHEMA = "2"
+DERIVE_SCHEMA = "3"
 
 
 def derive_key_for(
