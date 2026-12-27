@@ -74,7 +74,7 @@ def _phase_order(
     for event in fold(events).values():
         if event.get("type") != "phase.set":
             continue
-        found = active.get(event.get("target"))
+        found = active.get(str(event.get("target") or ""))
         if found and found[0] == axis_id and isinstance(event.get("value"), str):
             current[found[1]] = event["value"]
     current[base] = value

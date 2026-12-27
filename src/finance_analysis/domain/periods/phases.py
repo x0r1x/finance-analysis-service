@@ -38,7 +38,9 @@ def phase_targets(
     # A new catalogue may contain only the *other* interpretation of an
     # accepted key. Older events have no coordinate and require uniqueness.
     assigned = {
-        event.get("target"): (event.get("evidence") or {}).get("phase_coordinate")
+        str(event.get("target") or ""): (event.get("evidence") or {}).get(
+            "phase_coordinate"
+        )
         for event in events
         if event.get("type") == "phase.set"
     }

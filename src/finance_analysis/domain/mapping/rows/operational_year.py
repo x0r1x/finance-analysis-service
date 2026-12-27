@@ -27,7 +27,7 @@ def _explicit_phases(events: list[dict], axis_id: str, periods: list[dict]) -> b
     for event in events:
         if event.get("type") != "phase.set":
             continue
-        parsed = targets.get(event.get("target"))
+        parsed = targets.get(str(event.get("target") or ""))
         if parsed and parsed[0] == axis_id:
             return True
     return False
