@@ -13,7 +13,6 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from finance_analysis.adapters.api.http import (
-    book_fingerprint,
     idem_abort,
     idem_begin,
     idem_finish,
@@ -21,6 +20,7 @@ from finance_analysis.adapters.api.http import (
     idem_response,
     op_headers,
     require_admin,
+    resource_fingerprint,
     route_template,
 )
 from finance_analysis.adapters.api.http import (
@@ -67,10 +67,10 @@ async def write(
     *,
     service,
     fingerprint=None,
+    profile_id: str | None = None,
     admin: bool = False,
 ):
     # fingerprint(raw, body) добавляет к телу то, что меняет смысл запроса.
-    # Без него ключ идемпотентности по-прежнему считается только по байтам тела.
     # admin=True: require_admin before idem_begin so replays without token stay 403.
     who = actor(request)
     runtime = await limited(request, who)
@@ -85,9 +85,14 @@ async def write(
         raw = await request.body()
         parsed = _json_object(raw) if fingerprint is not None else None
         hashed = raw if fingerprint is None else fingerprint(raw, parsed)
+        if profile_id is not None:
+            hashed = resource_fingerprint(profile_id, hashed)
         cached = await idem_begin(runtime, who, method, route, request, hashed)
         if cached is not None:
-            return idem_response(cached)
+            response = idem_response(cached)
+            if profile_id is not None:
+                response.headers["ETag"] = cached["response"]["etag"]
+            return response
         pending = bool(request.headers.get("idempotency-key"))
         body = parsed if parsed is not None else _json_object(raw)
         result = await run(service.glossary, body, request.headers.get("if-match"))
@@ -256,7 +261,7 @@ async def calc(
     owner = uuid4().hex if mutating and key else None
     try:
         payload = await request.body()
-        raw = book_fingerprint(checked, payload)
+        raw = resource_fingerprint(checked, payload)
         cached = await idem_begin(
             runtime, who, "POST", route, request, raw, owner=owner
         )
