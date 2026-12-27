@@ -133,3 +133,26 @@ async def test_profile_pending_request_excludes_concurrent_write(
         assert first.status_code == 200
         assert (await create("annual")).json() == first.json()
         assert calls == ["annual"]
+
+
+async def test_profile_actor_boundaries_do_not_depend_on_colon_placement(app):
+    async with _client(app) as client:
+
+        async def create(name, user, device):
+            headers = {
+                **_CREATE,
+                "X-User-Id": user,
+                "X-Client-Id": device,
+                "Idempotency-Key": "budget:review:1",
+            }
+            return await client.put(f"/v1/profiles/{name}", headers=headers, json=_BODY)
+
+        first = await create("annual", "north:ops", "desk")
+        assert first.status_code == 200
+        independent = await create("annual", "north", "ops:desk")
+        assert independent.status_code == 412, independent.text
+        second = await create("interim", "north", "ops:desk")
+        assert second.status_code == 200, second.text
+        assert second.json()["id"] == "interim"
+        assert (await create("annual", "north:ops", "desk")).json() == first.json()
+        assert (await create("interim", "north", "ops:desk")).json() == second.json()
