@@ -2,6 +2,11 @@
 
 from finance_analysis.application.compare import _row_pairs
 from finance_analysis.application.service.loads.ingestion import _decision_targets
+from finance_analysis.domain.periods import (
+    phase_target,
+    phase_targets,
+    split_phase_target,
+)
 
 
 def _row(key, number, code=None):
@@ -40,3 +45,17 @@ def test_only_active_phases_are_targets():
         {"type": "unit.set", "seq": 3, "target": "row", "value": "money"},
     ]
     assert _decision_targets(events) == (frozenset({"row"}), set())
+
+
+def test_simple_phase_key_round_trips_but_an_embedded_plus_needs_a_calendar():
+    simple = ("Budget!r7", "Y10")
+    assert split_phase_target(phase_target(*simple)) == simple
+    axis, base = "План+Факт!r12", "Год+1"
+    target = phase_target(axis, base)
+    assert split_phase_target(target) is None
+    periods = [{"axis_kind": "time", "axis_id": axis, "period_key_base": base}]
+    legacy = {"type": "phase.set", "target": target, "value": "operation"}
+    assert phase_targets(periods, [legacy]) == {target: (axis, base)}
+    other = {"axis_kind": "time", "axis_id": "План", "period_id": "Факт!r12+Год+1"}
+    assert not phase_targets([*periods, other], [legacy])
+    assert not phase_targets([other, *periods], [legacy])
