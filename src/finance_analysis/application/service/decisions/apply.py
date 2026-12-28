@@ -23,10 +23,7 @@ from finance_analysis.domain.model_types import (
     assignment_error,
     contradicts_signals,
 )
-from finance_analysis.domain.periods import (
-    phase_target,
-    split_phase_target,
-)
+from finance_analysis.domain.periods import phase_targets
 
 _BOOK_KINDS = frozenset(
     {"concept.absent", "profile.set", "model_type.set", "actuals_end.set"}
@@ -53,15 +50,6 @@ def _rejected(index: int, code: str, detail: str) -> dict:
     }
 
 
-def _decision_targets(periods: list[dict], rows: list[dict]) -> frozenset[str]:
-    targets = {row["binding_key"] for row in rows if row.get("binding_key")}
-    for period in periods:
-        base = period.get("period_key_base") or period.get("period_id")
-        if period.get("axis_id") and base:
-            targets.add(phase_target(period["axis_id"], base))
-    return frozenset(targets)
-
-
 def _concept_taken(events: list[dict], target: str, concept: str) -> bool:
     for other, event in fold(events).items():
         binding = str(event.get("binding_key") or other)
@@ -76,32 +64,39 @@ def _concept_taken(events: list[dict], target: str, concept: str) -> bool:
 
 
 def _phase_order(
-    periods: list[dict], events: list[dict], target: str, value
+    periods: list[dict], events: list[dict], targets: dict, target: str, value
 ) -> list[tuple[int, str]] | None:
-    parsed = split_phase_target(target)
-    if parsed is None or not isinstance(value, str):
-        return None
-    axis_id, base = parsed
+    if target not in targets:
+        return None  # The guard rejects unresolved references via known_targets.
+    axis_id, base = targets[target]
+    active = phase_targets(periods, events)
     current: dict[str, str] = {}
     for event in fold(events).values():
         if event.get("type") != "phase.set":
             continue
-        found = split_phase_target(str(event.get("target") or ""))
+        found = active.get(str(event.get("target") or ""))
         if found and found[0] == axis_id and isinstance(event.get("value"), str):
             current[found[1]] = event["value"]
     current[base] = value
-    indexes: dict[str, int] = {}
+    assignments = []
     for period in periods:
         if period.get("axis_id") != axis_id:
             continue
         key = period.get("period_key_base") or period.get("period_id")
-        if not isinstance(key, str):
-            continue
-        index = int(period["period_index"])
-        indexes[key] = min(indexes.get(key, index), index)
-    if base not in indexes:
-        return None
-    return [(indexes[key], phase) for key, phase in current.items() if key in indexes]
+        if key in current:
+            assignments.append((int(period["period_index"]), current[key]))
+    return assignments
+
+
+def _decision_evidence(kind, target, phases, evidence):
+    if (
+        kind == "phase.set"
+        and target in phases
+        and (target.count("+") > 1 or "phase_coordinate" in (evidence or {}))
+    ):
+        # The service owns this field. Never trust client-provided coordinates.
+        return {**(evidence or {}), "phase_coordinate": list(phases[target])}
+    return evidence
 
 
 async def _write_decisions(
@@ -262,6 +257,7 @@ async def _apply_one_decision(
     item,
     *,
     periods,
+    phases,
     known,
     events,
     seen_concepts: set[str],
@@ -278,7 +274,8 @@ async def _apply_one_decision(
         if problem:
             return _rejected(index, "schema_invalid", problem), None, events
     if event_type == "phase.set":
-        order = _phase_order(periods, events, target, item.get("value"))
+        known = frozenset(phases)
+        order = _phase_order(periods, events, phases, target, item.get("value"))
     supersedes = _decision_supersedes(item)
     if event_type == "model_type.set":
         blocked, item, supersedes = await _model_type_decision(
@@ -324,7 +321,7 @@ async def _apply_one_decision(
         binding_key=None if target == "book" else target,
         supersedes=supersedes,
         question_id=given_id if isinstance(given_id, str) else None,
-        evidence=evidence if isinstance(evidence, dict) else None,
+        evidence=_decision_evidence(event_type, target, phases, evidence),
         claimed_type=claimed_type,
     )
     if not written.accepted:
@@ -361,7 +358,8 @@ async def _apply_decisions(
         if period["axis_kind"] == "time"
     ]
     rows = await self.books.dataset_rows(job_id, head, "dim_row")
-    known = _decision_targets(periods, rows)
+    known = frozenset(row["binding_key"] for row in rows if row.get("binding_key"))
+    phases = phase_targets(periods)
     events = await self.guard.read_all(job_id)
     results = []
     records = []
@@ -377,6 +375,7 @@ async def _apply_decisions(
             index,
             item,
             periods=periods,
+            phases=phases,
             known=known,
             events=events,
             seen_concepts=seen_concepts,

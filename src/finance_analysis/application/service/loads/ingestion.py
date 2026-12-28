@@ -35,11 +35,16 @@ from finance_analysis.application.operations import (
     operation_problem as _operation_problem,
 )
 from finance_analysis.application.project import (
+    binding_evidence,
     project,
 )
 from finance_analysis.application.service.context import (
     LockTimeout,
     dumps,
+)
+from finance_analysis.application.service.loads.commits import (
+    commit_derived,
+    published_projection,
 )
 from finance_analysis.domain.book import (
     FAS_PROJECTION_VERSION,
@@ -67,9 +72,11 @@ from finance_analysis.domain.kernel import (
     NotFound,
     PreconditionFailed,
     RequestInProgress,
+    fold,
     sync_wait,
 )
 from finance_analysis.domain.kernel import job_id as check_job
+from finance_analysis.domain.periods import PHASES, phase_targets
 
 LOG = logging.getLogger("fas.service")
 
@@ -130,6 +137,170 @@ async def load_consistent(self, job_id: str, *, known_etag: str | None):
     return summary, snapshot
 
 
+async def _claim_initial_build(store, job_id: str, build: str) -> bool:
+    # An interrupted first load can leave an immutable manifest but no
+    # head. Only the original claimant may issue the legacy path keys.
+    key = keys.initial_binding_build_key(job_id)
+    try:
+        await store.put_if_absent(key, build.encode())
+        return True
+    except AlreadyExists:
+        return await store.get(key) == build.encode()
+
+
+async def _reserve_sources(store, key, meta, sources, manifest_key):
+    # An existing manifest restores its own keys and cannot publish the
+    # provisional matches. Reserve only for a new immutable projection.
+    if await store.stat(manifest_key) is not None:
+        return
+    try:
+        if meta is None:
+            await store.put_if_absent(key, dumps(sources))
+        else:
+            await store.put_if_match(key, dumps(sources), meta.etag)
+    except (AlreadyExists, PreconditionFailed) as exc:
+        # A stale match must be recomputed against the winning intersection.
+        raise BookBusy("изменились источники привязок") from exc
+
+
+def _decision_targets(events: list[dict]) -> tuple[frozenset[str], set[str]]:
+    """Separate row owners from axis/base targets stored in the same journal field."""
+    rows, phases = set(), set()
+    for event in fold(events).values():
+        kind = event.get("type")
+        target = event.get("binding_key") or event.get("target")
+        if not target or target == "book":
+            continue
+        if kind == "phase.set":
+            if event.get("value") in PHASES:
+                phases.add(target)
+        elif event.get("binding_key") or kind in {
+            "sign.set",
+            "unit.set",
+            "concept.set",
+            "concept.confirmed",
+        }:
+            rows.add(target)
+    return frozenset(rows), phases
+
+
+async def _previous_manifest(self, job_id, head):
+    if not head:
+        return None
+    try:
+        return await self.books.manifest(job_id, head.build_key)
+    except NotFound:
+        LOG.warning(
+            "previous_manifest_missing",
+            extra={"job_id": job_id, "build_key": head.build_key},
+        )
+        return None
+
+
+async def _load_projection(
+    self,
+    job_id,
+    head,
+    build,
+    derive,
+    previous,
+    previous_manifest,
+    snapshot,
+    summary,
+    same_publication,
+    ref,
+    events,
+    decision_keys,
+    fence,
+):
+    manifest_key = keys.manifest_key(job_id, build)
+    if await self.store.stat(manifest_key) is not None:
+        return await published_projection(self, job_id, build)
+    # A historical build can be pinned even after another build became head.
+    if await self.store.stat(keys.build_index_key(job_id, build)) is not None or (
+        await self.store.stat(keys.derived_done(job_id, build, derive)) is not None
+    ):
+        raise NotFound("утрачен манифест опубликованной сборки")
+    attempt = str(ULID())
+    previous_facts = (
+        await self.books.dataset_rows(
+            job_id,
+            head,
+            "fact_observation",
+            columns=[
+                "row_key",
+                "axis_id",
+                "period_id",
+                "cell_id",
+                "value_status",
+                "value_raw",
+            ],
+        )
+        if head and previous_manifest is not None and not same_publication
+        else []
+    )
+    retired = frozenset(head.retired_binding_keys if head else ())
+
+    initial = (
+        head is None
+        and not events
+        and await _claim_initial_build(self.store, job_id, build)
+    )
+    evidence = binding_evidence(snapshot)
+    source_key = keys.binding_sources_key(job_id)
+    source_meta = await self.store.stat(source_key)
+    original = json.loads(await self.store.get(source_key)) if source_meta else {}
+    sources = original.copy()
+
+    def _project():
+        return project(
+            snapshot,
+            model_id=job_id,
+            build=build,
+            previous_rows=previous,
+            previous_facts=previous_facts,
+            previous_evidence=(previous_manifest or {}).get("binding_evidence"),
+            current_evidence=evidence,
+            initial_publication=initial,
+            binding_sources=sources,
+            same_publication=same_publication,
+            retired_keys=retired,
+            decision_keys=decision_keys,
+        )
+
+    tables, projection_warnings = await anyio.to_thread.run_sync(
+        _project, limiter=self._cpu
+    )
+    previous_facts.clear()
+    file_map = await self._write_attempt(job_id, build, attempt, tables)
+    manifest = {
+        "fas_schema_version": FAS_SCHEMA_VERSION,
+        "fas_projection_version": FAS_PROJECTION_VERSION,
+        "build_key": build,
+        "builder_ref": ref.as_dict(),
+        "attempt": attempt,
+        "files": file_map,
+        "builder_warnings": [str(item) for item in summary.warnings],
+        "builder_counters": summary.counters,
+        "warnings": projection_warnings,
+        "binding_evidence": evidence,
+        "loaded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "loader_version": FAS_VERSION,
+        "fence": fence,
+    }
+    # A failed derive can leave a reusable manifest without advancing head.
+    # Commit the narrower source set first. A retry can only narrow it again.
+    if sources != original:
+        await _reserve_sources(
+            self.store, source_key, source_meta, sources, manifest_key
+        )
+    try:
+        await self.store.put_if_absent(manifest_key, dumps(manifest))
+    except AlreadyExists:
+        return await published_projection(self, job_id, build)
+    return tables, manifest
+
+
 async def perform_load(
     self,
     job_id: str,
@@ -155,57 +326,67 @@ async def perform_load(
     else:
         snapshot = await self._aligned_snapshot(job_id, summary.etag)
     build = build_key_for(job_id, summary.etag, FAS_PROJECTION_VERSION)
+    if head and head.build_key == build:
+        # A journal advance changes the derived state, never the base.
+        await self.books.manifest(job_id, build)
+        return await self._fold_derived(job_id, head, token, fence)
     events = await self.guard.read_all(job_id)
     versions = await self._versions_for(head, events, job_id)
     state_seq = int(events[-1]["seq"]) if events else (head.state_seq if head else 0)
     derive = versions.derive(state_seq)
-    if head and head.build_key == build and head.derive_key == derive:
-        return head
-    attempt = str(ULID())
 
-    def _project():
-        return project(snapshot, model_id=job_id, build=build)
-
-    tables, projection_warnings = await anyio.to_thread.run_sync(
-        _project, limiter=self._cpu
+    previous_manifest = await _previous_manifest(self, job_id, head)
+    same_publication = (previous_manifest or {}).get("builder_ref", {}).get(
+        "summary_etag"
+    ) == summary.etag
+    previous = (
+        await self.books.dataset_rows(
+            job_id,
+            head,
+            "dim_row",
+            columns=[
+                "sheet",
+                "row_num",
+                "label",
+                "row_key",
+                "binding_key",
+                "block_id",
+                "block_kind",
+                "kind",
+                "label_path_json",
+                "line_code",
+            ],
+        )
+        if head and previous_manifest is not None
+        else []
     )
-    file_map = await self._write_attempt(job_id, build, attempt, tables)
+    decision_keys, phases = _decision_targets(events)
     ref = BuilderRef(
         job_id=job_id,
         summary_etag=summary.etag,
         context_schema_version=summary.context_schema_version,
         graph_schema_version=summary.graph_schema_version,
     )
-    manifest = {
-        "fas_schema_version": FAS_SCHEMA_VERSION,
-        "fas_projection_version": FAS_PROJECTION_VERSION,
-        "build_key": build,
-        "builder_ref": ref.as_dict(),
-        "attempt": attempt,
-        "files": file_map,
-        "builder_warnings": [str(item) for item in summary.warnings],
-        "builder_counters": summary.counters,
-        "warnings": projection_warnings,
-        "loaded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "loader_version": FAS_VERSION,
-        "fence": fence,
-    }
-    try:
-        await self.store.put_if_absent(
-            keys.manifest_key(job_id, build), dumps(manifest)
-        )
-    except AlreadyExists:
-        manifest = await self.books.manifest(job_id, build)
-    previous_manifest = None
-    if head is not None:
-        try:
-            previous_manifest = await self.books.manifest(job_id, head.build_key)
-        except NotFound:
-            previous_manifest = None
+    tables, manifest = await _load_projection(
+        self,
+        job_id,
+        head,
+        build,
+        derive,
+        previous,
+        previous_manifest,
+        snapshot,
+        summary,
+        same_publication,
+        ref,
+        events,
+        decision_keys,
+        fence,
+    )
     reason = rebuild_reason(previous_manifest, ref, projection=FAS_PROJECTION_VERSION)
     index = index_document(
         build,
-        {**manifest, "files": {**manifest.get("files", {}), **file_map}},
+        manifest,
         previous=head.build_key if head else None,
         reason=reason,
         projection=FAS_PROJECTION_VERSION,
@@ -245,12 +426,16 @@ async def perform_load(
         "attempt": d_attempt,
         "files": d_files,
     }
-    with contextlib.suppress(AlreadyExists):
-        await self.store.put_if_absent(
-            keys.derived_done(job_id, build, derive), dumps(done)
-        )
+    await commit_derived(self, job_id, build, done, manifest=manifest)
     await self.glossary.note_bindings(job_id, derived["bindings"])
+    # Build-scoped issuance prevents key reuse after rollback or a
+    # failed publication. Keep only recent departures and missing targets.
+    active = {row["binding_key"] for row in tables["dim_row"]}
+    departed = {row["binding_key"] for row in previous} - active
+    phases.difference_update(phase_targets(tables["dim_period"], events))
     body = {
+        "retired_binding_keys": sorted(departed | (decision_keys - active)),
+        "binding_review": sorted((decision_keys - active) | phases),
         "build_key": build,
         "state_seq": state_seq,
         "derive_key": derive,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 
 from finance_analysis.domain.mapping.rows.binding_resolution import declared_concept
-from finance_analysis.domain.periods import split_phase_target
+from finance_analysis.domain.periods import phase_targets
 
 DEBT_SERVICE = "debt_service"
 _BOUND = frozenset({"bound", "bound_with_warning"})
@@ -22,11 +22,12 @@ def _decimal(value) -> Decimal | None:
         return None
 
 
-def _explicit_phases(events: list[dict], axis_id: str) -> bool:
+def _explicit_phases(events: list[dict], axis_id: str, periods: list[dict]) -> bool:
+    targets = phase_targets(periods, events)
     for event in events:
         if event.get("type") != "phase.set":
             continue
-        parsed = split_phase_target(str(event.get("target") or ""))
+        parsed = targets.get(str(event.get("target") or ""))
         if parsed and parsed[0] == axis_id:
             return True
     return False
@@ -64,7 +65,7 @@ def resolve_operational_year(
     timeline_id = canonical[0]["timeline_id"]
     axis_id = canonical[0]["axis_id"]
     timeline = [row for row in canonical if row["axis_id"] == axis_id]
-    explicit = _explicit_phases(journal, axis_id) or any(
+    explicit = _explicit_phases(journal, axis_id, periods) or any(
         phase_of.get((row["axis_id"], row["period_id"])) for row in timeline
     )
     if explicit:

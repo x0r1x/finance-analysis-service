@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from finance_analysis.domain.periods import GlossaryPackage, split_period_key
 
-from .fingerprints import axis_ordinals
+from .fingerprints import axis_ordinals, fingerprint
 from .graph import strongly_connected
 from .kinds import ERROR_CLASSES, check_finding_kind
 
@@ -42,6 +42,14 @@ class Finding:
     truncated: bool
     basis: tuple[str, ...]
     finding_kind: str
+    # The comparison of two independent books can substitute the subject.
+    # Keep the exact rule scope, which may differ from the first location.
+    fingerprint_scope: tuple[str, str, str] = field(
+        default=("", "", ""), compare=False, repr=False
+    )
+
+    def fingerprint_for(self, binding: str) -> str:
+        return fingerprint(self.code, binding, *self.fingerprint_scope)
 
     def __post_init__(self) -> None:
         check_finding_kind(self.finding_kind)
