@@ -14,6 +14,7 @@ from finance_analysis.adapters.api.http import (
     idem_response,
     op_headers,
     prefer_async,
+    resource_fingerprint,
 )
 from finance_analysis.application.acceptance import Accepted, Freshness
 from finance_analysis.domain.kernel import InvalidArgument
@@ -37,7 +38,7 @@ def _register_book_load(app, settings, *, actor, limited, support) -> None:
         raw = b""
         pending = False
         try:
-            raw = await request.body()
+            raw = resource_fingerprint(checked, await request.body())
             cached = await idem_begin(runtime, who, method, route, request, raw)
             if cached is not None:
                 return idem_response(cached)

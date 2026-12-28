@@ -115,6 +115,11 @@ def idem_key(request: Request) -> str | None:
     return request.headers.get("idempotency-key") or None
 
 
+def resource_fingerprint(resource_id: str, body: bytes) -> bytes:
+    # Проверенные идентификаторы книг и профилей состоят из ASCII без NUL.
+    return resource_id.encode("ascii") + b"\0" + body
+
+
 async def idem_abort(
     support,
     who,

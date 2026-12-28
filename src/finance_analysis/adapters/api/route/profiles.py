@@ -16,15 +16,16 @@ def register(app, *, write, read) -> None:
 
     @app.put("/v1/profiles/{profile}")
     async def put_profile(profile: str, request: Request, service: ServiceDep):
-        check_profile(profile)
+        checked = check_profile(profile)
         return await write(
             request,
             lambda gloss, body, match: gloss.put_profile(
-                profile,
+                checked,
                 body,
                 if_match=match,
                 if_none_match=request.headers.get("if-none-match"),
             ),
+            profile_id=checked,
             admin=True,
             service=service,
         )
